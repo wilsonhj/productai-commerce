@@ -25,3 +25,7 @@ The starter serves a landing page and health endpoint. The publisher MVP specifi
 - [Merchant promotion evidence desk](docs/applications/04-promotion-qa.md)
 - [Engineering handoff and acceptance cases](docs/platform/delivery-handoff.md)
 - [Interface examples](docs/interaction-examples.html). Open the file locally to interact with the examples.
+
+## Review of the supplied materials
+
+Read the [critical review and first integration milestone](docs/critical-review.md) before implementing the specifications. The [original hackathon research](docs/research/hackathon_research.md) and [supplied agent brief](docs/research/supplied-agent-brief.md) are preserved for provenance. The [contributor guide](AGENTS.md) applies to this checkout.
