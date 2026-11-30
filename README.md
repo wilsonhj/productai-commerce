@@ -14,3 +14,14 @@ npm run dev
 Open http://127.0.0.1:3000. Use `npm run check` to validate the server syntax and `curl --fail http://127.0.0.1:3000/health` to check the running service. Set `PORT` to use another local port.
 
 The starter serves a landing page and health endpoint. The publisher MVP specification proposes a Next.js UI and a server-side MCP client. That application work belongs in subsequent implementation changes.
+
+## Research and implementation specs
+
+- [Product decision and comparison](docs/README.md)
+- [Truth Graph research and shared architecture](docs/platform/research-and-architecture.md)
+- [Publisher savings card](docs/applications/01-publisher-card.md)
+- [Gift-budget checker](docs/applications/02-budget-checker.md)
+- [Earbud fit adviser](docs/applications/03-fit-adviser.md)
+- [Merchant promotion evidence desk](docs/applications/04-promotion-qa.md)
+- [Engineering handoff and acceptance cases](docs/platform/delivery-handoff.md)
+- [Interface examples](docs/interaction-examples.html). Open the file locally to interact with the examples.
