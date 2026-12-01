@@ -1,6 +1,6 @@
 {
   "name": "productai-commerce",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "node --watch src/server.ts",
     "start": "node src/server.ts",
-    "check": "node --check src/server.ts"
+    "check": "node --check src/server.ts && node --test test/*.test.ts",
+    "test": "node --test test/*.test.ts",
+    "discover": "node scripts/discover.ts"
   }
 }
