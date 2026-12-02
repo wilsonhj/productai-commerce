@@ -1,5 +1,7 @@
 # Implementation handoff
 
+For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md).
+
 ## First integration milestone
 
 At the hackathon, the build sprint runs from 11:15 a.m. to 3:15 p.m. Pacific, with live demos at 3:45 p.m. Build from an empty or reconciled checkout using the public documents and the account issued to the team. The critical path is one real named-merchant call rendered inside an editorial card. A labeled offline replay can demonstrate UI behavior while a credential is pending. An offline-only run leaves the event's live-integration objective outstanding. [Host schedule and access](https://luma.com/j341kku3)

@@ -1,5 +1,7 @@
 # 1. Publisher savings card
 
+For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md).
+
 **Buyer:** An independent commerce editor or creator maintaining evergreen buying guides. **User:** A reader already considering a specific product. **Promise:** Keep the product recommendation and its evidence available at the point of purchase, and let the reader ask whether SimplyCodes has tested a public offer for the store.
 
 ## Why this has leverage

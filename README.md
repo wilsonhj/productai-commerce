@@ -1,5 +1,7 @@
 # Product.ai commerce prototype
 
+For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md).
+
 This scaffold is the starting point for a shopping client using SimplyCodes Verified Deals. The first planned prototype is a publisher savings card with a sourced recommendation and a shopper-initiated offer lookup.
 
 ## Local development

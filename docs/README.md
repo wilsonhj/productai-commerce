@@ -1,5 +1,7 @@
 # Product.ai commerce applications
 
+For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](milestone-one/README.md).
+
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
 
 ## Investment decision
