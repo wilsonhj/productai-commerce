@@ -2,20 +2,29 @@
 
 For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md).
 
-This scaffold is the starting point for a shopping client using SimplyCodes Verified Deals. The first planned prototype is a publisher savings card with a sourced recommendation and a shopper-initiated offer lookup.
+The publisher savings card pairs a sourced product recommendation with a shopper-initiated SimplyCodes store lookup. The local preview uses two clearly labeled example offers. Live mode uses the operator’s approved credential.
 
-## Local development
+## Run the card
 
-Use Node.js 24 or later. The starter runs with the Node standard library and uses native TypeScript type stripping.
+Use Node 24. From this directory run:
 
 ```sh
 npm ci
-npm run dev
+npm start
 ```
 
-Open http://127.0.0.1:3000. Use `npm run check` to validate the server syntax and `curl --fail http://127.0.0.1:3000/health` to check the running service. Set `PORT` to use another local port.
+Open http://127.0.0.1:3000 and choose **Check store savings**. The source and ordinary retailer links also work with JavaScript disabled. Set `PORT` to use another local port or use `npm run dev` for watch mode.
 
-The starter serves a landing page and health endpoint. The publisher MVP specification proposes a Next.js UI and a server-side MCP client. That application work belongs in subsequent implementation changes.
+For an approved live session, set `AXIOMS_API_KEY` in the server environment or the ignored local `.env` file. Restart with `DEALS_MODE=live npm start` and check the named store once. Lookup errors are displayed in live mode. Feedback appears for eligible live offers and requires an explicit shopper observation. The server discards feedback tokens on restart and expires them after 30 minutes. See the [operator preflight and release gates](docs/milestone-one/delivery.md).
+
+## Verify
+
+```sh
+npm run check
+npm test
+```
+
+The test suite uses local HTTP and a stubbed MCP transport. See the [release verification](docs/milestone-one/verification.md) for the live acceptance status.
 
 ## Research and implementation specs
 
