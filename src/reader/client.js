@@ -1,0 +1,229 @@
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const timestampFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+});
+const outcomeLabels = {
+  worked: 'Worked', failed: 'Rejected', expired: 'Expired', not_applicable: 'Not tried',
+};
+const testLabels = {
+  green: 'Last test worked',
+  yellow: 'Mixed or uncertain test results',
+  red: 'Last test failed',
+  untested: 'No checkout test on record',
+};
+const stateLabels = {
+  empty: 'No offers returned',
+  scoped_negative: 'No offers found in checked channels',
+  untested: 'Store offers are untested',
+  withheld: 'Offer details withheld',
+  unresolved: 'Store could not be matched',
+};
+const lookupErrors = {
+  invalid_request: 'This savings check could not start. Reload the page to try again.',
+  access: 'Store checks require SimplyCodes access.',
+  rate_limited: 'SimplyCodes is limiting store checks.',
+  unavailable: 'The store check is unavailable. You can still visit the retailer.',
+};
+
+export function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
+}
+
+function timestamp(value, unavailable, prefix = '') {
+  if (!value || !Number.isFinite(Date.parse(value))) return unavailable;
+  const instant = new Date(value);
+  const label = value.length === 10 ? dateFormat.format(instant) : `${timestampFormat.format(instant)} UTC`;
+  return `${prefix}<time datetime="${escapeHtml(value)}">${label}</time>`;
+}
+
+function newTabLink(url, text, label = text) {
+  return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
+}
+
+function offerRow(offer, index, mode) {
+  const title = escapeHtml(offer.title);
+  const feedback = mode === 'live' && offer.feedbackToken ? `
+    <details class="feedback">
+      <summary>Share checkout outcome<span class="visually-hidden"> for ${title}</span></summary>
+      <form method="post" data-offer-index="${index}">
+        <fieldset>
+          <legend>What happened at checkout?</legend>
+          <div class="outcome-options">
+            ${Object.entries(outcomeLabels).map(([value, label]) => `
+              <label><input type="radio" name="outcome" value="${value}" required> ${label}</label>`).join('')}
+          </div>
+        </fieldset>
+        <p class="feedback-confirmation" id="feedback-confirmation-${index}"></p>
+        <button class="action action-retailer" type="submit" aria-describedby="feedback-confirmation-${index}">Send feedback</button>
+        <p class="feedback-status" role="status"></p>
+      </form>
+    </details>` : '';
+
+  return `<li class="offer">
+    <div class="offer-main">
+      <div>
+        <h3>${title}</h3>
+        <p class="offer-evidence"><span class="test-status ${escapeHtml(offer.testStatus)}">${testLabels[offer.testStatus]}</span>
+          ${timestamp(offer.testedAt, 'Test date unavailable', 'Tested ')}</p>
+      </div>
+      ${offer.destination
+        ? newTabLink(offer.destination, 'View offer', `View offer: ${offer.title}`)
+        : '<p class="muted">Offer link unavailable</p>'}
+    </div>
+    ${feedback}
+  </li>`;
+}
+
+export function renderLookup(lookup) {
+  const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
+  const hasOffers = state === 'offers';
+  const hasLinks = hasOffers && (checkoutLink || offers.some((offer) => offer.destination));
+  const evidence = timestamp(evidenceAt, 'Evidence date unavailable');
+  const freshnessLabel = freshness === 'stale' ? 'Stale evidence' : freshness === 'unmeasured' ? 'Unmeasured evidence' : '';
+  const separateCheckout = hasOffers && checkoutLink && checkoutLink !== offers[0]?.destination;
+  const status = hasOffers
+    ? `${offers.length} store ${offers.length === 1 ? 'offer' : 'offers'} found`
+    : stateLabels[state];
+
+  return {
+    status,
+    html: `<div class="lookup">
+      <dl class="evidence">
+        <div><dt>Store</dt><dd>${escapeHtml(merchant)}</dd></div>
+        <div><dt>Source</dt><dd>SimplyCodes</dd></div>
+        <div><dt>Store evidence</dt><dd>${evidence}
+          ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
+      </dl>
+      ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
+      ${channels.length ? `<p><strong>Checked channels</strong> ${channels.map(escapeHtml).join(', ')}</p>` : ''}
+      ${caveats.length ? `<ul class="caveats">${caveats.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+      ${hasOffers ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
+      ${hasLinks ? `<p class="muted" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
+      ${separateCheckout ? newTabLink(checkoutLink, 'View store offers') : ''}
+      ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode)).join('')}</ol>` : ''}
+    </div>`,
+  };
+}
+
+async function post(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { response, payload: await response.json() };
+}
+
+function bindFeedback(form, offer, onSending) {
+  const choices = form.querySelector('fieldset');
+  const confirmation = form.querySelector('.feedback-confirmation');
+  const button = form.querySelector('button');
+  const status = form.querySelector('[role="status"]');
+
+  choices.addEventListener('change', (event) => {
+    confirmation.textContent = `Report “${outcomeLabels[event.target.value]}” for “${offer.title}”.`;
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const outcome = choices.querySelector('input:checked')?.value;
+    if (button.hasAttribute('aria-disabled') || !Object.hasOwn(outcomeLabels, outcome)) return;
+
+    button.setAttribute('aria-disabled', 'true');
+    choices.disabled = true;
+    confirmation.textContent = '';
+    status.textContent = 'Sending feedback…';
+    onSending(1);
+    try {
+      const { response, payload } = await post('/api/outcomes', { feedbackToken: offer.feedbackToken, outcome });
+      if (response.ok && payload.status === 'recorded') {
+        status.textContent = `Feedback recorded for ${offer.title} (${outcomeLabels[outcome]}).`;
+      } else if (response.status === 403) {
+        status.textContent = 'Sending feedback requires SimplyCodes access.';
+      } else if (response.status === 404 || response.status === 409) {
+        status.textContent = 'Feedback is no longer available for this offer.';
+      } else {
+        status.textContent = 'Could not confirm receipt.';
+      }
+    } catch {
+      status.textContent = 'Could not confirm receipt.';
+    } finally {
+      onSending(-1);
+    }
+  });
+}
+
+function unlockAfter(seconds, unlock) {
+  const deadline = Date.now() + seconds * 1000;
+  function tick() {
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      setTimeout(tick, Math.min(remaining, 2_147_483_647));
+    } else {
+      unlock();
+    }
+  }
+  tick();
+}
+
+function initReader(reader) {
+  const check = reader.querySelector('#check-offers');
+  const status = reader.querySelector('#check-status');
+  const results = reader.querySelector('#offer-results');
+  let feedbackPending = 0;
+
+  function setCheckEnabled(enabled) {
+    if (enabled) check.removeAttribute('aria-disabled');
+    else check.setAttribute('aria-disabled', 'true');
+  }
+
+  check.addEventListener('click', async () => {
+    if (check.hasAttribute('aria-disabled')) return;
+    setCheckEnabled(false);
+    results.setAttribute('aria-busy', 'true');
+    results.replaceChildren();
+    status.textContent = 'Checking store savings…';
+    let delay = 0;
+
+    try {
+      const { response, payload } = await post('/api/offers/check', { cardId: reader.dataset.cardId });
+      if (payload.mode !== reader.dataset.mode) throw new Error('Response mode mismatch');
+      if (!response.ok) {
+        if (payload.error === 'rate_limited' && Number.isSafeInteger(payload.retryAfterSeconds) && payload.retryAfterSeconds > 0) {
+          delay = payload.retryAfterSeconds;
+        }
+        const error = Object.hasOwn(lookupErrors, payload.error) ? lookupErrors[payload.error] : lookupErrors.unavailable;
+        status.textContent = delay ? `${error} Try again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.` : error;
+        return;
+      }
+
+      const rendered = renderLookup(payload);
+      if (!rendered.status) throw new Error('Unknown lookup state');
+      results.innerHTML = rendered.html;
+      status.textContent = `${rendered.status}.`;
+      results.querySelectorAll('form[data-offer-index]').forEach((form) => {
+        bindFeedback(form, payload.offers[Number(form.dataset.offerIndex)], (change) => {
+          feedbackPending += change;
+          setCheckEnabled(feedbackPending === 0);
+        });
+      });
+    } catch {
+      results.replaceChildren();
+      status.textContent = lookupErrors.unavailable;
+    } finally {
+      results.setAttribute('aria-busy', 'false');
+      if (delay) {
+        unlockAfter(delay, () => {
+          setCheckEnabled(true);
+          status.textContent = 'You can check store savings again.';
+        });
+      } else {
+        setCheckEnabled(true);
+      }
+    }
+  });
+  check.disabled = false;
+}
+
+if (typeof document !== 'undefined') initReader(document.querySelector('[data-reader]'));
