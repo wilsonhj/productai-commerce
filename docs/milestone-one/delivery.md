@@ -2,6 +2,14 @@
 
 The coordinator starts from main with Node 24, runs `npm ci` and `npm run check`, and reads the [scope](README.md) and [interface contract](contract.md). Keep one merge owner. All file paths below are proposed implementation paths. Commands labeled as acceptance checks are deliverables for the implementation team.
 
+## Operator preflight · December 2
+
+Teddy’s invitation gives the invited operator until **December 7, 2026** to sign in with the invited account and create a key. It specifies **50 calls a day** for that account. Activate on December 2 to leave time to diagnose access before the December 6 demo. The invitation’s quickstart redirects to the Axioms developer manual. [Keys console](https://console.axioms.ai/account/keys) · [Invitation quickstart](https://developers.product.ai/#quickstart) · [Axioms quickstart](https://developers.axioms.ai/#quickstart)
+
+1. The operator creates the key in the console and sets `AXIOMS_API_KEY` in their local server environment. Other agents use fixtures for development and CI.
+2. Open a session on `https://mcp.axioms.ai/mcp/deals`, list tools, and call `axioms_resolve_checkout` once with the selected card’s merchant and limit 3. Record the merchant, time and sanitized result state. A valid empty result confirms access and leaves the actionable-offer demo gate open. A catalog listing alone cannot confirm tool access.
+3. Plan live lookups against one account-wide UTC-day allowance. Check for both HTTP 429 and HTTP 200 with tool-level `isError`. Respect any retry delay. If the first call returns `developer_access_required` or `access_pending`, record which one and check the account’s provisioning before trying again. [Provider limits and access](https://developers.axioms.ai/#limits)
+
 ## Dispatch order
 
 | Owner | Start condition and owned files | Assignment and handoff |

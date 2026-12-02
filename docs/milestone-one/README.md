@@ -19,7 +19,7 @@ Use the existing loopback Node 24 application, one server-owned card record and 
 
 | Date (Pacific) | Engineering budget | Exit evidence |
 |---|---:|---|
-| Wed Dec 2 | 6 hours | Lead freezes the internal types and sample cases. Integration owner checks account access. Reader renders the card and synthetic cases. |
+| Wed Dec 2 | 6 hours | Lead freezes the internal types and sample cases. Operator activates the invitation and tests one named merchant using the [preflight](delivery.md). Reader renders the card and synthetic cases. |
 | Thu Dec 3 | 6 hours | Reader action reaches the adapter. Offer order, exact URLs, feedback binding and provider-failure behavior pass offline tests. |
 | Fri Dec 4 | 6 hours | Lead runs the normal entry point with one approved merchant, verifies the evidence in the browser and exercises a controlled failure. QA records the release checks. |
 | Sat Dec 5 | Up to 6 hours | Buffer for live schema drift, accessibility or integration defects. Seek an editor's placement decision. |
