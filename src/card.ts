@@ -5,6 +5,6 @@ export const card: Card = {
   productName: 'Focusrite Scarlett 2i2 (4th Generation)',
   claim: 'Two microphone preamps make the fourth-generation Scarlett 2i2 a fit for recording a voice and an acoustic instrument with separate microphones.',
   sourceUrl: 'https://us.focusrite.com/products/scarlett-2i2',
-  retailerUrl: 'https://us.focusrite.com/products/scarlett-2i2',
-  merchant: 'focusrite.com',
+  retailerUrl: 'https://www.guitarcenter.com/Focusrite/Scarlett-2i2-USB-C-Audio-Interface-Gen-4-1500000401653.gc',
+  merchant: 'guitarcenter.com',
 };

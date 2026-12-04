@@ -8,9 +8,9 @@ import { readJson, startApp } from './fixtures/http.ts';
 const lookupPath = '/api/offers/check';
 const outcomesPath = '/api/outcomes';
 const lookupBody = { cardId: 'scarlett-2i2' };
-const retailerLink = /<a\b[^>]*\bhref="https:\/\/us\.focusrite\.com\/products\/scarlett-2i2"[^>]*>\s*Visit retailer\s*<\/a>/;
+const retailerLink = /<a\b[^>]*\bhref="https:\/\/www\.guitarcenter\.com\/Focusrite\/Scarlett-2i2-USB-C-Audio-Interface-Gen-4-1500000401653\.gc"[^>]*>\s*Visit retailer\s*<\/a>/;
 const now = Date.parse('2026-12-02T18:00:00Z');
-const liveCheckout: ProviderLookup = { ...expectedCheckout, merchant: 'focusrite.com' };
+const liveCheckout: ProviderLookup = { ...expectedCheckout, merchant: 'guitarcenter.com' };
 
 function recordingDeals(
   onReport: Deals['report'] = async () => {},
@@ -53,7 +53,7 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
 
   const response = await readJson(await app.post(lookupPath, lookupBody, cookie), 200);
   assert.deepEqual(response, exampleLookup);
-  assert.deepEqual(calls.lookups, ['focusrite.com']);
+  assert.deepEqual(calls.lookups, ['guitarcenter.com']);
 
   const unissued = await app.post(outcomesPath, { feedbackToken: 'unissued', outcome: 'worked' }, cookie);
   await readJson(unissued, 404);
@@ -70,7 +70,7 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
   assert(token && token !== offerRef);
   assert.deepEqual(response, {
     mode: 'live',
-    merchant: 'focusrite.com',
+    merchant: 'guitarcenter.com',
     state: 'offers',
     capsule: 'Illustrative store-level evidence.',
     channels: [],
@@ -83,7 +83,7 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
       { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', feedbackToken: null },
     ],
   });
-  assert.deepEqual(calls.lookups, ['focusrite.com']);
+  assert.deepEqual(calls.lookups, ['guitarcenter.com']);
   assert.deepEqual(calls.writes, []);
 });
 
@@ -105,9 +105,9 @@ test('A4 evidence state, scope and freshness remain explicit across the HTTP bou
       const { cookie, html } = await app.visit();
       assert.match(html, retailerLink);
       assert.deepEqual(await readJson(await app.post(lookupPath, lookupBody, cookie), 200), {
-        ...evidence, mode: 'live', merchant: 'focusrite.com', caveats: [], offers: [], checkoutLink: null,
+        ...evidence, mode: 'live', merchant: 'guitarcenter.com', caveats: [], offers: [], checkoutLink: null,
       });
-      assert.deepEqual(calls.lookups, ['focusrite.com']);
+      assert.deepEqual(calls.lookups, ['guitarcenter.com']);
     });
   }
 });
@@ -136,7 +136,7 @@ test('A5 access, rate, availability and timeout errors stay in live mode without
         mode: 'live', error: code, ...retry,
       });
       assert.match((await app.visit()).html, retailerLink);
-      assert.deepEqual(lookups, ['focusrite.com']);
+      assert.deepEqual(lookups, ['guitarcenter.com']);
     });
   }
 });
@@ -183,7 +183,7 @@ test('A8 an acknowledged report is the only write across concurrent attempts and
     await readJson(await app.post(outcomesPath, body, cookie), 409);
     await readJson(await app.post(outcomesPath, { ...body, outcome: 'failed' }, cookie), 409);
     assert.equal(returned, false, 'receipt must wait for acknowledgment');
-    assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'worked']]);
+    assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'worked']]);
   } finally {
     acknowledge.resolve();
   }
@@ -193,7 +193,7 @@ test('A8 an acknowledged report is the only write across concurrent attempts and
   await readJson(await app.post(outcomesPath, { ...body, outcome: 'failed' }, cookie), 409);
   time += 30 * 60_000;
   await readJson(await app.post(outcomesPath, body, cookie), 404);
-  assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'worked']]);
+  assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'worked']]);
 });
 
 test('A8 a timeout or ambiguous acknowledgment suppresses further writes for that token', async (t) => {
@@ -208,7 +208,7 @@ test('A8 a timeout or ambiguous acknowledgment suppresses further writes for tha
       assert.deepEqual(await readJson(await app.post(outcomesPath, body, cookie), 502), { status: 'unknown' });
       assert.deepEqual(await readJson(await app.post(outcomesPath, body, cookie), 502), { status: 'unknown' });
       await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'worked' }, cookie), 409);
-      assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'not_applicable']]);
+      assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'not_applicable']]);
     });
   }
 });
@@ -220,5 +220,5 @@ test('A8 a definitive access refusal returns 403 without a receipt', async (t) =
   const feedbackToken = await getLiveToken(app, cookie);
   const response = await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'failed' }, cookie), 403);
   assert.notEqual(response.status, 'recorded');
-  assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'failed']]);
+  assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'failed']]);
 });

@@ -94,7 +94,7 @@ test('a valid JSON request at the 4 KiB limit reaches the configured merchant on
     body: JSON.stringify({ cardId }).padEnd(4096, ' '),
   });
   await readJson(response, 200);
-  assert.deepEqual(calls.lookups, ['focusrite.com']);
+  assert.deepEqual(calls.lookups, ['guitarcenter.com']);
   assert.equal(calls.writes(), 0);
 });
 
