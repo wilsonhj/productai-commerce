@@ -1,5 +1,7 @@
 # Contributor guide
 
+For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md).
+
 Start with the [critical review](docs/critical-review.md) and [engineering handoff](docs/platform/delivery-handoff.md). The [hackathon research](docs/research/hackathon_research.md) includes a tool inventory, source index and proposed test matrix. Use Node 24 and the development commands in the [README](README.md).
 
 Keep each change tied to one verifiable shopper action. Run the syntax check and exercise the affected route. The current server runs locally without credentials.
