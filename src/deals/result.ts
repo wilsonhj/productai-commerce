@@ -103,6 +103,25 @@ function checkoutRefusal(merchant: string, detail: Refusal | undefined): Provide
   throw refusalError(detail);
 }
 
+// The live provider writes merchant.domain as a URL (observed: "http://www.focusrite.com")
+// while the published schema describes a bare domain. Compare hosts, allowing only a
+// scheme, a "www." prefix, a trailing slash and case to differ; any other host is a mismatch.
+export function sameMerchantDomain(returned: string, configured: string): boolean {
+  const host = (value: string): string | null => {
+    const text = value.trim().toLowerCase();
+    let name: string;
+    try {
+      name = text.includes('://') ? new URL(text).hostname : new URL('https://' + text.replace(/\/+$/, '')).hostname;
+    } catch {
+      return null;
+    }
+    name = name.replace(/\.$/, '').replace(/^www\./, '');
+    return name || null;
+  };
+  const a = host(returned);
+  return a !== null && a === host(configured);
+}
+
 export function mapCheckout(card: Card, payload: unknown, isError: boolean): ProviderLookup {
   const merchant = card.merchant;
   if (isError) {
@@ -120,7 +139,7 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
     return payload.status === 'unresolved' && !detail ? unresolved(merchant) : checkoutRefusal(merchant, detail);
   }
   if (payload.status !== 'ok' || !data || !isRecord(data.merchant)
-    || typeof data.merchant.domain !== 'string' || data.merchant.domain.toLowerCase() !== merchant.toLowerCase()
+    || typeof data.merchant.domain !== 'string' || !sameMerchantDomain(data.merchant.domain, merchant)
     || typeof data.merchant.name !== 'string' || typeof data.merchant.slug !== 'string'
     || (data.merchant.id !== null && !Number.isFinite(data.merchant.id))
     || !merchantTiers.has(data.tier) || typeof data.keyed !== 'boolean'

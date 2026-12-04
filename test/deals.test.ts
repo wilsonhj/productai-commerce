@@ -195,6 +195,27 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
   }
 });
 
+test('accepts the merchant domain the live provider writes as a URL, and still rejects other hosts', async () => {
+  const withDomain = (domain: string) => {
+    const reply = checkout();
+    reply.simplycodes.merchant.domain = domain;
+    return structured(reply);
+  };
+  // Shape observed from the live deals endpoint on December 4, 2026.
+  for (const domain of ['http://www.example.com', 'https://example.com/', 'EXAMPLE.com', 'www.example.com']) {
+    const stub = transportStub(() => withDomain(domain));
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    assert.equal((await deals.lookup(card)).state, 'offers', domain);
+    await deals.close?.();
+  }
+  for (const domain of ['http://www.other.example', 'https://shop.example.com', 'http://example.com.evil.example', '', 'http://']) {
+    const stub = transportStub(() => withDomain(domain));
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    await assert.rejects(deals.lookup(card), failure(502, 'unavailable'), domain);
+    await deals.close?.();
+  }
+});
+
 test('rejects incomplete checkout envelopes and malformed required evidence', async () => {
   const { simplycodes } = checkout();
   const variants = [
