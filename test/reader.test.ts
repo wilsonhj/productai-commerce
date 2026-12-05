@@ -214,11 +214,12 @@ test('code-free store offers get their own untested list, links and terms, and n
       { ...deal, title: 'Second sale', destination: null },
     ],
   };
-  const { html } = renderLookup(lookup);
+  const { html, status } = renderLookup(lookup);
   const start = html.indexOf('Other store offers');
   const deals = html.slice(start);
 
   assert(start > html.indexOf('class="offer-list"'), 'deals follow the offers');
+  assert.equal(status, '1 code offer and 2 code-free store offers found');
   assert.match(deals, /listed by SimplyCodes and have not been tested at checkout/);
   assert.match(deals, /Example sale page/);
   assert.match(deals, /Minimum order \$5\.00/);
@@ -237,15 +238,19 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
   const base: Lookup = { ...exampleLookup, offers: [], checkoutLink: null, deals: [deal] };
   const empty = renderLookup({ ...base, state: 'empty' });
 
-  assert.equal(empty.status, 'No offers returned');
-  assert.match(empty.html, /Other store offers/);
+  assert.equal(empty.status, '1 code-free store offer found');
+  assert.match(empty.html, /Code-free store offers/);
   assert.match(empty.html, /id="offer-link-note"/);
   assert.match(empty.html, /aria-describedby="offer-link-note"[^>]*>View offer/);
-  assert.doesNotMatch(empty.html, /class="offer-list"|qualifies at checkout/);
+  assert.match(empty.html, /Confirm whether this product qualifies at checkout/);
+  assert.doesNotMatch(empty.html, /class="offer-list"|Other store offers/);
+
+  const plural = renderLookup({ ...base, state: 'empty', deals: [deal, { ...deal, destination: null }] });
+  assert.equal(plural.status, '2 code-free store offers found');
 
   for (const state of ['scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
     const { html } = renderLookup({ ...base, state });
-    assert.doesNotMatch(html, /Other store offers|Example sale page|<a\b/, state);
+    assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|qualifies at checkout|<a\b/, state);
   }
 });
 
@@ -285,7 +290,7 @@ test('outbound links name the click they count', () => {
   const page = renderReader(card, 'live');
   const { html } = renderLookup({
     ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
-    offers: [{ ...exampleLookup.offers[0], destination: 'https://simplycodes.com/reveal?offer=a' }, exampleLookup.offers[1]],
+    offers: [{ ...exampleLookup.offers[0], destination: 'https://simplycodes.com/reveal?offer=a', linkKind: 'reveal_code' }, exampleLookup.offers[1]],
   });
   const events = Array.from(html.matchAll(/<a [^>]*data-event="([a-z_]+)"[^>]*>([^<]+)</g), (match) => [match[1], match[2]]);
 
@@ -353,6 +358,7 @@ test('the offers come first and the provenance of the check follows in a closed 
   });
   const order = [
     'These are store-level offers. Confirm whether this product qualifies at checkout.',
+    '<p class="stale-warning">Offer evidence may be out of date.</p>',
     'id="offer-link-note"', 'View store offers', 'class="offer-list"', 'Other store offers', 'About this check',
   ].map((marker) => html.indexOf(marker));
 
@@ -381,7 +387,7 @@ test('a result without offers shows the provenance of the check open', () => {
 test('each offer row leads with its test result and date, then its title and a named code link', () => {
   const [a, b] = exampleLookup.offers;
   const { html } = renderLookup({
-    ...exampleLookup, offers: [{ ...a, destination: 'https://simplycodes.com/reveal?offer=a' }, b],
+    ...exampleLookup, offers: [{ ...a, destination: 'https://simplycodes.com/reveal?offer=a', linkKind: 'reveal_code' }, b],
   }, Date.parse('2026-12-20T12:00:00Z'), 'UTC');
   const [first, second] = offerRows(html);
 
@@ -392,6 +398,24 @@ test('each offer row leads with its test result and date, then its title and a n
   // The second offer links to the store itself, so its link is named for the offer, not for SimplyCodes.
   assert.match(second, /aria-label="View offer: Example offer B"[^>]*>View offer<\/a>/);
   assert.doesNotMatch(second, /SimplyCodes/);
+});
+
+test('only a confirmed code reveal on SimplyCodes promises a code', () => {
+  const offer = exampleLookup.offers[0];
+  const cases = [
+    { destination: 'https://www.simplycodes.com/example?a=%2F&b=1', linkKind: 'reveal_code', label: 'Get code at SimplyCodes' },
+    { destination: 'https://simplycodes.com/store/example', linkKind: 'store_page', label: 'View store offers at SimplyCodes' },
+    { destination: 'https://example.com/store', linkKind: 'store_page', label: 'View store offers' },
+    { destination: 'https://simplycodes.com/reveal-looking-path', label: 'View offer at SimplyCodes' },
+    { destination: 'https://simplycodes.com.example.com/reveal', linkKind: 'reveal_code', label: 'View offer' },
+    { destination: 'https://example.com/reveal', linkKind: 'reveal_code', label: 'View offer' },
+  ] as const;
+
+  for (const { label, ...link } of cases) {
+    const row = offerRows(renderLookup({ ...exampleLookup, offers: [{ ...offer, ...link }] }).html)[0];
+    assert.match(row, new RegExp(`>${label}</a>`), link.destination);
+    assert.equal(row.match(/href="([^"]+)"/)?.[1].replaceAll('&amp;', '&'), link.destination);
+  }
 });
 
 test('a code-free offer names SimplyCodes only when its link goes there, and each row says it is not tested', () => {
@@ -448,10 +472,22 @@ test('a minimum order already stated in the title is not repeated', () => {
   assert.doesNotMatch(render('Save on orders of $199.00 or more', 19900), /Minimum order/);
   assert.doesNotMatch(render('Orders over $1,299 ship free', 129900), /Minimum order/);
   assert.doesNotMatch(render('Orders over $19.99', 1999), /Minimum order/);
+  assert.doesNotMatch(render('Get $199 off on orders over $199', 19900), /Minimum order/);
+  assert.match(render('Get $199 off', 19900), /Minimum order \$199\.00/);
+  assert.match(render('Get $199 off on orders over $250', 19900), /Minimum order \$199\.00/);
   assert.match(render('Orders over $1990', 19900), /Minimum order \$199\.00/);
   assert.match(render('Orders over $199.50', 19900), /Minimum order \$199\.00/);
   assert.match(render('Orders over $19', 1999), /Minimum order \$19\.99/);
   assert.match(render('Spend 199 dollars', 19900), /Minimum order \$199\.00/);
+});
+
+test('stale evidence stays visible by the action for a deals-only result', () => {
+  const result: Lookup = { ...exampleLookup, state: 'empty', offers: [], deals: [deal], freshness: 'stale' };
+  const { html } = renderLookup(result);
+  const warning = html.indexOf('<p class="stale-warning">');
+  assert(warning >= 0 && warning < html.indexOf('data-event="deal_click"'));
+  assert.doesNotMatch(renderLookup({ ...result, freshness: 'unmeasured' }).html, /class="stale-warning"/);
+  assert.doesNotMatch(renderLookup({ ...result, freshness: 'measured' }).html, /class="stale-warning"/);
 });
 
 test('provider wording is replaced with plain labels', () => {
@@ -527,16 +563,16 @@ test('the wordmark links home on the card page and on the index', () => {
   assert.match(renderIndex([card], 'fixture'), wordmark);
 });
 
-test('each index entry names the store it is checked at, escaped', () => {
+test('each index entry names where readers can check savings, escaped', () => {
   const page = renderIndex([
     card,
     { ...card, id: 'second', merchant: 'shop<b>&"co"</b>.example' },
   ], 'fixture');
 
-  assert.match(page, /Checked at example\.com/);
-  assert.match(page, /Checked at shop&lt;b&gt;&amp;&quot;co&quot;&lt;\/b&gt;\.example/);
-  assert.doesNotMatch(page, /<b>/);
-  assert.equal([...page.matchAll(/Checked at /g)].length, 2);
+  assert.match(page, /Check savings at example\.com/);
+  assert.match(page, /Check savings at shop&lt;b&gt;&amp;&quot;co&quot;&lt;\/b&gt;\.example/);
+  assert.doesNotMatch(page, /<b>|Checked at/);
+  assert.equal([...page.matchAll(/Check savings at /g)].length, 2);
 });
 
 test('the card page describes itself with its escaped claim and a specific title', () => {

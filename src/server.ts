@@ -11,7 +11,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const mode = process.env.DEALS_MODE ?? 'fixture';
 if (mode !== 'fixture' && mode !== 'live') throw new Error('DEALS_MODE must be fixture or live');
 
-// How long a store answer may be reused. 0 turns reuse off. An empty value counts as unset.
+// The local cap on reuse. 0 turns reuse off. An empty value counts as unset.
 const cacheSetting = process.env.LOOKUP_CACHE_SECONDS || '900';
 const cacheSeconds = Number(cacheSetting);
 if (!/^\d+$/.test(cacheSetting) || !Number.isSafeInteger(cacheSeconds)) {
@@ -28,7 +28,6 @@ const hosted: Hosted | undefined = publicHost && accessToken ? { host: publicHos
 
 const metrics = new Metrics();
 const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY);
-// One provider answer per store is reused for cacheSeconds; reuse is counted for the card being checked.
 const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: metrics.reuse });
 const server = createApp({ mode, deals, metrics, hosted });
 const address = hosted ? '0.0.0.0' : '127.0.0.1';

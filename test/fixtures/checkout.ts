@@ -67,11 +67,11 @@ export const expectedCheckout: ProviderLookup = {
   offers: [
     {
       title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z',
-      destination: revealUrl, codeRef: offerRef, percentOff: null, minimumSpendCents: null, endsOn: null,
+      destination: revealUrl, linkKind: 'reveal_code', codeRef: offerRef, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
     {
       title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z',
-      destination: 'https://example.com/reveal?offer=b', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
+      destination: 'https://example.com/reveal?offer=b', linkKind: 'reveal_code', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
   ],
   deals: [],
@@ -223,17 +223,17 @@ export const expectedLiveShape: ProviderLookup = {
   offers: [
     {
       title: 'Example 15% off orders over $199', testStatus: 'green', testedAt: '2026-12-04T12:00:00Z',
-      destination: 'https://example.com/reveal?offer=live-a', codeRef: 'synthetic-live-a',
+      destination: 'https://example.com/reveal?offer=live-a', linkKind: 'reveal_code', codeRef: 'synthetic-live-a',
       percentOff: 15, minimumSpendCents: 19900, endsOn: null,
     },
     {
       title: 'Example seasonal offer', testStatus: 'yellow', testedAt: '2026-12-03T09:00:00Z',
-      destination: 'https://example.com/reveal?offer=live-b', codeRef: 'synthetic-live-b',
+      destination: 'https://example.com/reveal?offer=live-b', linkKind: 'reveal_code', codeRef: 'synthetic-live-b',
       percentOff: 10, minimumSpendCents: null, endsOn: '2026-12-31',
     },
     {
       title: 'Example offer without stated terms', testStatus: 'untested', testedAt: null,
-      destination: storeUrl, codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
+      destination: storeUrl, linkKind: 'store_page', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
   ],
   deals: [

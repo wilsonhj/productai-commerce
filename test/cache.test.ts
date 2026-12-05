@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Card, Deals, Outcome, ProviderLookup } from '../src/contract.ts';
 import { cachedDeals } from '../src/deals/cache.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { readJson, scarlett, startApp } from './fixtures/http.ts';
 
 const start = Date.parse('2026-12-05T10:00:00.000Z');
 
@@ -90,6 +92,32 @@ test('the merchant is matched without regard to case', async () => {
   await cached.lookup(cardFor('EXAMPLE.COM'));
   assert.deepEqual(lookups, ['Example.com']);
   assert.deepEqual(reused, ['EXAMPLE.COM']);
+});
+
+test('a card-aware adapter gets a fresh read for another retailer host and cannot return off-card links', async () => {
+  const provider = adapter(card => answer(card.merchant, { checkoutLink: card.retailerUrl }));
+  const cached = cachedDeals(provider.deals, { seconds: 900, now: () => start });
+  const first = { ...cardFor('example.com'), retailerUrl: 'https://shop.example.com/product' };
+  const second = { ...first, retailerUrl: 'https://outlet.example.com/product' };
+  assert.equal((await cached.lookup(first)).checkoutLink, first.retailerUrl);
+  assert.equal((await cached.lookup(second)).checkoutLink, second.retailerUrl);
+  assert.equal((await cached.lookup(second)).checkoutLink, second.retailerUrl);
+  assert.deepEqual(provider.lookups, ['example.com', 'example.com']);
+
+  const offCard = adapter(card => answer(card.merchant, { checkoutLink: first.retailerUrl }));
+  assert.equal((await cachedDeals(offCard.deals, { seconds: 900 }).lookup(second)).checkoutLink, null);
+});
+
+test('the shipped fixture card exposes its offline offer and deal links with reuse enabled or disabled', async t => {
+  for (const seconds of [0, 900]) {
+    const app = await startApp(t, { mode: 'fixture', deals: cachedDeals(fixtureDeals, { seconds }) });
+    const body = await readJson(await app.post('/api/offers/check', { cardId: scarlett }), 200);
+    assert.deepEqual(body.offers.map(offer => [offer.destination, offer.linkKind, offer.feedbackToken]), [
+      ['https://example.com/reveal?a=2&a=1&ref=x%2Fy', 'reveal_code', null],
+      ['https://example.com/store', 'store_page', null],
+    ]);
+    assert.deepEqual(body.deals.map(deal => deal.destination), ['https://example.com/clearance']);
+  }
 });
 
 test('an answer is reused up to the last millisecond of the lifetime and fetched again at the boundary', async () => {

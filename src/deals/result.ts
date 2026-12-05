@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { Card, Deal, Outcome, ProviderLookup } from '../contract.ts';
+import type { Card, Deal, Deals, Outcome, ProviderLookup } from '../contract.ts';
 
 const accessReasons = new Set(['developer_access_required', 'access_pending', 'insufficient_scope', 'keyed_only', 'principal_suspended']);
 const rateReasons = new Set(['rate_capped', 'rate_limited']);
@@ -42,6 +42,11 @@ export function refusal(value: unknown): Refusal | undefined {
     reason,
     retryAfterSeconds: retryDelay(value.retry_after_seconds ?? value.retry_after ?? error.retry_after_seconds ?? error.retry_after),
   };
+}
+
+function hasRefusal(value: unknown): boolean {
+  return isRecord(value) && (value.status === 'refused'
+    || value.reason != null || value.code != null || value.error != null);
 }
 
 export function retryDelay(value: unknown): number | undefined {
@@ -95,24 +100,31 @@ function softDate(value: unknown): string | null {
 
 const maxDeals = 5;
 
+// A merchant read holds validated evidence and structurally safe HTTPS links.
+// A link's host is checked against the requesting card before the read is served.
+export type MerchantLookup = Omit<ProviderLookup, 'deals'> & {
+  deals: (Omit<Deal, 'title'> & { title: string | null })[];
+  providerExpiry?: number;
+};
+export type MerchantDeals = Deals & {
+  lookupMerchant(merchant: string): Promise<MerchantLookup>;
+};
+
 // Code-free store offers. A deal never carries a code reference, so none is read here.
-function mapDeals(value: unknown, hosts: Set<string>): Deal[] {
+function mapDeals(value: unknown): MerchantLookup['deals'] {
   if (!Array.isArray(value)) return [];
-  const deals: Deal[] = [];
-  for (const row of value) {
-    if (deals.length === maxDeals) break;
-    if (!isRecord(row) || typeof row.title !== 'string' || !row.title.trim()) continue;
+  return value.flatMap(row => {
+    if (!isRecord(row) || (row.title !== null && (typeof row.title !== 'string' || !row.title.trim()))) return [];
     // The deal's own page, or the store page when the deal has none. A deal link that is
     // present but not allowed leaves the deal without a link.
     const link = typeof row.deal_url === 'string' ? row.deal_url : row.store_url;
-    deals.push({
+    return [{
       title: row.title, percentOff: softPercent(row.percent_off), amountOffCents: softCents(row.amount_off_cents),
       minimumSpendCents: softCents(row.minimum_spend_cents),
       startsOn: softDate(row.starts_on), endsOn: softDate(row.ends_on),
-      destination: destination(typeof link === 'string' ? link : null, hosts),
-    });
-  }
-  return deals;
+      destination: safeHttps(typeof link === 'string' ? link : null),
+    }];
+  });
 }
 
 function textList(value: unknown): string[] {
@@ -120,13 +132,61 @@ function textList(value: unknown): string[] {
   return value;
 }
 
-function destination(value: string | null, hosts: Set<string>): string | null {
+function destinationHost(value: string | null): string | null {
   if (!value || !/^https:\/\//i.test(value) || /[\s\\\u0000-\u001f\u007f]/u.test(value)) return null;
   // URL normalizes empty userinfo away, so also reject its raw delimiter.
   const authority = value.slice(8).split(/[/?#]/, 1)[0];
   if (!authority || authority.includes('@')) return null;
   const url = URL.parse(value);
-  return url && !url.port && hosts.has(url.hostname) ? value : null;
+  return url && !url.port ? url.hostname : null;
+}
+
+function safeHttps(value: string | null): string | null {
+  return destinationHost(value) ? value : null;
+}
+
+function offerLinkKind(action: unknown, reveal: string | null): NonNullable<ProviderLookup['offers'][number]['linkKind']> | null {
+  if (reveal === null) return 'store_page';
+  switch (action) {
+    case 'visit':
+    case 'store_page':
+      return 'store_page';
+    case 'reveal':
+    case 'reveal_code':
+    case null:
+    case undefined:
+      return 'reveal_code';
+    default:
+      return null;
+  }
+}
+
+export function projectCheckout(card: Card, { providerExpiry: _providerExpiry, ...answer }: MerchantLookup): ProviderLookup {
+  const hosts = new Set([card.merchant.toLowerCase(), new URL(card.retailerUrl).hostname, 'simplycodes.com', 'www.simplycodes.com']);
+  // Offline examples use their own reserved merchant on all cards.
+  if (answer.mode === 'fixture') hosts.add(answer.merchant.toLowerCase());
+  function permitted(link: string | null): string | null {
+    const host = destinationHost(link);
+    return host && hosts.has(host) ? link : null;
+  }
+  const deals: Deal[] = [];
+  for (const deal of answer.deals) {
+    const destination = permitted(deal.destination);
+    // These terms stay visible in the reader even without a link or title.
+    const hasVisibleTerms = deal.percentOff || deal.minimumSpendCents || deal.endsOn;
+    if (deal.title === null && !destination && !hasVisibleTerms) continue;
+    deals.push({ ...deal, title: deal.title ?? 'Store deal', destination });
+    if (deals.length === maxDeals) break;
+  }
+  return {
+    ...answer,
+    checkoutLink: permitted(answer.checkoutLink),
+    offers: answer.offers.map(offer => {
+      const destination = permitted(offer.destination);
+      return { ...offer, destination, ...(offer.linkKind !== undefined && { linkKind: destination ? offer.linkKind : null }) };
+    }),
+    deals,
+  };
 }
 
 function unresolved(merchant: string): ProviderLookup {
@@ -153,8 +213,7 @@ export function sameMerchantDomain(returned: string, configured: string): boolea
   return new RegExp(`^(?:https?://)?(?:www\\.)?${domain}/?$`, 'i').test(returned.trim());
 }
 
-export function mapCheckout(card: Card, payload: unknown, isError: boolean): ProviderLookup {
-  const merchant = card.merchant;
+export function mapCheckout(merchant: string, payload: unknown, isError: boolean): MerchantLookup {
   if (isError) {
     return checkoutRefusal(merchant, refusal(payload) ?? refusal(isRecord(payload) ? payload.simplycodes : undefined));
   }
@@ -167,7 +226,8 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
   const data = payload.simplycodes;
   if (payload.status === 'unresolved' || payload.status === 'refused') {
     const detail = refusal(payload) ?? refusal(data);
-    return payload.status === 'unresolved' && !detail ? unresolved(merchant) : checkoutRefusal(merchant, detail);
+    if (payload.status === 'unresolved' && !detail && !hasRefusal(payload) && !hasRefusal(data)) return unresolved(merchant);
+    return checkoutRefusal(merchant, detail);
   }
   if (payload.status !== 'ok' || !data || !isRecord(data.merchant)
     || typeof data.merchant.domain !== 'string' || !sameMerchantDomain(data.merchant.domain, merchant)
@@ -183,11 +243,12 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
   if (caveats.includes('merchant_mismatch')) return invalidResponse();
   const { verified_at, freshness, ttl_seconds, expected_decay_rate, source, methodology_url,
     attribution_guidance, comparability, generated_at } = data.meta;
+  const generatedAt = timestamp(generated_at);
   if ((ttl_seconds !== 'unmeasured' && (typeof ttl_seconds !== 'number' || !Number.isSafeInteger(ttl_seconds) || ttl_seconds <= 0))
     || (expected_decay_rate !== 'unmeasured' && !Number.isFinite(expected_decay_rate))
     || source !== 'simplycodes_scssl' || typeof methodology_url !== 'string'
     || typeof attribution_guidance !== 'string' || typeof comparability !== 'string'
-    || timestamp(generated_at) === null) return invalidResponse();
+    || generatedAt === null) return invalidResponse();
   const evidenceAt = timestamp(verified_at);
   if (freshness !== 'measured' && freshness !== 'stale' && freshness !== 'unmeasured') return invalidResponse();
 
@@ -204,8 +265,6 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
   }
   if (state !== 'offers' && data.offers.length) return invalidResponse();
 
-  // These hosts come from the server-owned card and the reviewed SimplyCodes domain.
-  const hosts = new Set([merchant.toLowerCase(), new URL(card.retailerUrl).hostname, 'simplycodes.com', 'www.simplycodes.com']);
   const offers = data.offers.map<ProviderLookup['offers'][number]>(row => {
     if (!isRecord(row)) return invalidResponse();
     const testStatus = row.status;
@@ -221,15 +280,17 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
     return {
       title: title?.trim() ? title : 'Store offer',
       testStatus, testedAt: timestamp(row.last_verified_at), codeRef,
-      destination: destination(reveal ?? store, hosts),
+      destination: safeHttps(reveal ?? store),
+      linkKind: offerLinkKind(row.action_kind, reveal),
       percentOff: softPercent(row.percent_off), minimumSpendCents: softCents(row.minimum_spend_cents),
       endsOn: softDate(row.ends_on),
     };
   });
   return {
     mode: 'live', merchant, state, capsule: data.capsule, channels, caveats, evidenceAt, freshness,
-    checkoutLink: state === 'offers' ? destination(payload.checkout_link, hosts) : null, offers,
-    deals: state === 'offers' || state === 'empty' ? mapDeals(data.deals, hosts) : [],
+    checkoutLink: state === 'offers' ? safeHttps(payload.checkout_link) : null, offers,
+    deals: state === 'offers' || state === 'empty' ? mapDeals(data.deals) : [],
+    providerExpiry: typeof ttl_seconds === 'number' ? Date.parse(generatedAt) + ttl_seconds * 1000 : undefined,
   };
 }
 

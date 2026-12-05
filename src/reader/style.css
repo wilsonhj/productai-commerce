@@ -322,6 +322,13 @@ h1 {
 
 .scope { margin-block: 0 .35rem; }
 
+.stale-warning {
+  margin-block: .6rem .75rem;
+  padding: .45rem .7rem;
+  border-radius: .35rem;
+  font-weight: 650;
+}
+
 .link-note {
   margin-block: 0 .75rem;
   font-size: .875rem;
@@ -388,7 +395,7 @@ h1 {
 }
 
 .test-status.green { background: #e5f0d5; color: #294126; }
-.test-status.yellow { background: #f9efd1; color: #624914; }
+.test-status.yellow, .stale-warning { background: #f9efd1; color: #624914; }
 .test-status.red { background: #f7e8e6; color: #713e38; }
 
 .offer h3, .deal h4 {
@@ -655,7 +662,7 @@ h1 {
   }
 
   .test-status.green { background: #1d3222; color: #bde3b2; }
-  .test-status.yellow { background: #382e17; color: #f0d58f; }
+  .test-status.yellow, .stale-warning { background: #382e17; color: #f0d58f; }
   .test-status.red { background: #3b2322; color: #f3bdb6; }
 
   .card-entry:hover { box-shadow: 0 .5rem 1.5rem -1rem #000; }

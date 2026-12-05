@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
+import { cachedDeals } from '../src/deals/cache.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
 import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl } from './fixtures/checkout.ts';
@@ -89,6 +90,78 @@ test('queries the discovered checkout tool once, retaining the full URL, order a
   assert.equal(stub.methods.at(-1), 'DELETE');
 });
 
+test('uses the earlier of the provider generation-based deadline and the local reuse cap', async t => {
+  const start = Date.parse('2026-12-05T10:00:00Z');
+  const cases = [
+    { name: 'remaining measured TTL', generatedAt: start - 105_000, ttl: 120, lifetime: 15_000 },
+    { name: 'local cap', generatedAt: start - 10_000, ttl: 120, lifetime: 60_000 },
+    { name: 'future generation cannot increase the cap', generatedAt: start + 90_000, ttl: 120, lifetime: 60_000 },
+    { name: 'unmeasured configured fallback', generatedAt: start - 120_000, ttl: 'unmeasured', lifetime: 60_000 },
+    { name: 'expired before receipt', generatedAt: start - 121_000, ttl: 120, lifetime: 0 },
+  ];
+  for (const { name, generatedAt, ttl, lifetime } of cases) {
+    await t.test(name, async t => {
+      let now = start;
+      const body = checkout();
+      Object.assign(body.simplycodes.meta, { generated_at: new Date(generatedAt).toISOString(), ttl_seconds: ttl });
+      const stub = transportStub(() => structured(body));
+      const deals = cachedDeals(createLiveDeals('example-only', { fetch: stub.fetch }), {
+        seconds: 60, now: () => now,
+      });
+      t.after(() => deals.close?.());
+
+      const first = await deals.lookup(card);
+      assert.deepEqual(first, { ...expectedCheckout, checkedAt: new Date(start).toISOString() });
+      if (lifetime > 0) {
+        now += lifetime - 1;
+        assert.deepEqual(await deals.lookup(card), first);
+        assert.equal(stub.calls.length, 1);
+        now++;
+      }
+      const fresh = await deals.lookup(card);
+      assert.equal(stub.calls.length, 2);
+      assert.equal(fresh.checkedAt, new Date(now).toISOString());
+    });
+  }
+});
+
+test('shares one merchant read and projects checkout, offer and deal links separately for each card', async t => {
+  const first = { ...card, retailerUrl: 'https://shop.example.com/product' };
+  const second = { ...card, id: 'another', retailerUrl: 'https://outlet.example.com/product' };
+  const shop = 'https://shop.example.com/promo?b=2&a=%2F';
+  const outlet = 'https://outlet.example.com/promo?code=example%2Bvalue';
+  const body = withDeals([
+    { title: 'Shop sale', deal_url: shop },
+    { title: null, deal_url: outlet },
+    { title: 'Unsafe sale link', deal_url: 'https://username@outlet.example.com/sale' },
+  ]);
+  body.checkout_link = outlet;
+  body.simplycodes.offers[0].reveal_url = shop;
+  body.simplycodes.offers[1].reveal_url = outlet;
+  const stub = transportStub(() => structured(body));
+  const deals = cachedDeals(createLiveDeals('example-only', { fetch: stub.fetch }), {
+    seconds: 60, now: () => Date.parse('2026-11-30T18:16:00Z'),
+  });
+  t.after(() => deals.close?.());
+
+  const [a, b] = await Promise.all([deals.lookup(first), deals.lookup(second)]);
+  assert.equal(stub.calls.length, 1);
+  assert.equal(a.checkoutLink, null);
+  assert.equal(b.checkoutLink, outlet);
+  assert.deepEqual(a.offers.map(offer => [offer.destination, offer.linkKind, offer.codeRef]), [
+    [shop, 'reveal_code', offerRef], [null, null, null],
+  ]);
+  assert.deepEqual(b.offers.map(offer => [offer.destination, offer.linkKind, offer.codeRef]), [
+    [null, null, offerRef], [outlet, 'reveal_code', null],
+  ]);
+  assert.deepEqual(a.deals.map(deal => [deal.title, deal.destination]), [['Shop sale', shop], ['Unsafe sale link', null]]);
+  assert.deepEqual(b.deals.map(deal => [deal.title, deal.destination]), [
+    ['Shop sale', null], ['Store deal', outlet], ['Unsafe sale link', null],
+  ]);
+  assert.deepEqual(await deals.lookup(second), b);
+  assert.equal(stub.calls.length, 1);
+});
+
 test('decodes one JSON text result received over SSE and omits disallowed actions', async () => {
   const body = checkout();
   body.checkout_link = 'https:///example-user@example.com/checkout';
@@ -102,8 +175,8 @@ test('decodes one JSON text result received over SSE and omits disallowed action
   const result = await deals.lookup(card);
   assert.equal(result.checkoutLink, null);
   assert.deepEqual(result.offers, [
-    { ...expectedCheckout.offers[0], destination: null },
-    { title: 'Store offer', testStatus: 'yellow', testedAt: null, destination: storeUrl, codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null },
+    { ...expectedCheckout.offers[0], destination: null, linkKind: null },
+    { title: 'Store offer', testStatus: 'yellow', testedAt: null, destination: storeUrl, linkKind: 'store_page', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null },
   ]);
   assert.equal(result.capsule, '<em>Example store-level evidence.</em>');
   assert.equal(result.freshness, 'stale');
@@ -176,6 +249,10 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
     structured({ ...checkout(), contract: 'axioms/2' }),
     structured({ contract: 'axioms/1', status: 'unresolved', simplycodes: null, checkout_link: null }),
     structured({ ...checkout(), status: 'unresolved', simplycodes: null, reason: 'retrieval_failure' }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: null, reason: 'future_refusal' }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { reason: 'future_refusal' } }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { error: { code: 'future_refusal' } } }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { status: 'refused' } }),
     structured({ ...checkout(), simplycodes: { ...checkout().simplycodes, merchant: { domain: 'other.example' } } }),
     structured({ ...checkout(), simplycodes: { ...checkout().simplycodes, offers: [{}] } }),
     { result: { content: [{ type: 'text', text: 'not JSON' }] } },
@@ -344,6 +421,24 @@ function withOfferTerms(...terms: Record<string, unknown>[]) {
   return body;
 }
 
+test('identifies reveal and store actions while preserving the original permitted destination', async () => {
+  const revealUrl = 'https://simplycodes.com/action?b=2&a=%2F';
+  const terms = [
+    ['reveal_code', revealUrl, 'reveal_code', revealUrl],
+    ['reveal', revealUrl, 'reveal_code', revealUrl],
+    ['store_page', revealUrl, 'store_page', revealUrl],
+    ['visit', null, 'store_page', storeUrl],
+    ['reveal_code', null, 'store_page', storeUrl],
+    ['reveal', null, 'store_page', storeUrl],
+    [undefined, null, 'store_page', storeUrl],
+    ['future_action', revealUrl, null, revealUrl],
+  ];
+  for (const [action_kind, reveal_url, linkKind, destination] of terms) {
+    const { offers: [offer] } = await lookupOf(withOfferTerms({ action_kind, reveal_url }));
+    assert.deepEqual([offer.linkKind, offer.destination], [linkKind, destination], String(action_kind));
+  }
+});
+
 function withDeals(deals: unknown, change: Record<string, unknown> = {}) {
   const body = checkout();
   Object.assign(body.simplycodes, { deals }, change);
@@ -419,13 +514,26 @@ test('B3 maps code-free deals in provider order, capped at five, without any cod
   assert.deepEqual(empty.deals, [plainDeal]);
 });
 
-test('B3 drops a malformed deal value, a deal without a title and non-record entries, keeping the rest', async () => {
+test('B3 retains useful null-title deals and drops unusable or malformed deal rows', async () => {
+  const offsite = { ...dealRow, title: null, deal_url: 'https://offsite.example/deal' };
   const result = await lookupOf(withDeals([
-    { ...dealRow, title: null }, { ...dealRow, title: '   ' }, { ...dealRow, title: 7 }, null, 'Clearance page', [dealRow],
+    { ...dealRow, title: null },
+    { ...offsite, percent_off: 15 },
+    { ...offsite, minimum_spend_cents: 2000 },
+    { ...offsite, ends_on: '2026-12-31' },
+    { ...offsite, amount_off_cents: 1200 },
+    offsite,
+    { ...dealRow, title: '   ' }, { ...dealRow, title: 7 }, null, 'Clearance page', [dealRow],
     { ...dealRow, percent_off: 150, amount_off_cents: 19.5, minimum_spend_cents: '100', ends_on: 'soon' },
     { ...dealRow, title: 'Example deal B', amount_off_cents: 0, percent_off: 30 },
   ]));
-  assert.deepEqual(result.deals, [plainDeal, { ...plainDeal, title: 'Example deal B', percentOff: 30 }]);
+  assert.deepEqual(result.deals, [
+    { ...plainDeal, title: 'Store deal' },
+    { ...plainDeal, title: 'Store deal', percentOff: 15, destination: null },
+    { ...plainDeal, title: 'Store deal', minimumSpendCents: 2000, destination: null },
+    { ...plainDeal, title: 'Store deal', endsOn: '2026-12-31', destination: null },
+    plainDeal,
+  ]);
   assert.equal(result.state, 'offers');
 });
 

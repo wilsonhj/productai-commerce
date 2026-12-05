@@ -101,12 +101,20 @@ function dollars(cents) {
   return `$${whole}.${String(cents % 100).padStart(2, '0')}`;
 }
 
-// Whether a title already states this dollar amount, as "$199", "$199.00" or "$1,299".
-function statesAmount(title, cents) {
+// A matching dollar value must also read as an order threshold in the title.
+function statesMinimum(title, cents) {
   const whole = String(Math.trunc(cents / 100));
   const fraction = String(cents % 100).padStart(2, '0');
-  const amount = fraction === '00' ? `${whole}(?:\\.00)?` : `${whole}\\.${fraction}`;
-  return new RegExp(`\\$\\s?${amount}(?!\\d|\\.\\d)`).test(title.replace(/(\d),(?=\d{3})/g, '$1'));
+  const digits = fraction === '00' ? `${whole}(?:\\.00)?` : `${whole}\\.${fraction}`;
+  const amount = `\\$\\s*${digits}(?!\\d|\\.\\d)`;
+  const purchase = '\\b(?:orders?|purchases?)\\s+';
+  const minimum = '\\b(?:minimum(?:\\s+(?:order|purchase|spend))?(?:\\s+of)?|spend)(?:\\s*:\\s*|\\s+)';
+  const threshold = new RegExp([
+    `(?:${purchase}(?:over|above|at least)\\s+|${minimum})${amount}(?!\\s+off\\b)`,
+    `${purchase}of\\s+${amount}\\s+(?:or more|and up)\\b`,
+    `${amount}\\s+minimum\\s+(?:order|purchase|spend)\\b`,
+  ].join('|'), 'i');
+  return threshold.test(title.replace(/(\d),(?=\d{3})/g, '$1'));
 }
 
 // The provider's own terms for an offer. Never a price, a savings amount or a total.
@@ -117,7 +125,7 @@ function terms({ title, percentOff, minimumSpendCents, startsOn, endsOn }, clock
     items.push(`${percentOff}% off`);
   }
   const minimum = dollars(minimumSpendCents);
-  if (minimum && !statesAmount(title, minimumSpendCents)) items.push(`Minimum order ${minimum}`);
+  if (minimum && !statesMinimum(title, minimumSpendCents)) items.push(`Minimum order ${minimum}`);
   const starts = termDate(startsOn, clock, 'Starts ', '');
   if (starts) items.push(starts);
   const ends = termDate(endsOn, clock, 'Ends ', 'Ended ');
@@ -146,6 +154,7 @@ function channelLabel(channel) {
 }
 
 const endedLabel = '<span class="ended-label">Ended</span>';
+const countOffers = (count, label) => `${count} ${label}${count === 1 ? '' : 's'}`;
 
 function offerRow(offer, index, mode, clock) {
   const title = escapeHtml(offer.title);
@@ -167,8 +176,10 @@ function offerRow(offer, index, mode, clock) {
       </form>
     </details>` : '';
 
-  // Only a link that lands on SimplyCodes is named for it; a store's own page is not.
-  const linkText = offer.destination && onSimplyCodes(offer.destination) ? 'Get code at SimplyCodes' : 'View offer';
+  const simplyCodes = offer.destination && onSimplyCodes(offer.destination);
+  const viewLabel = offer.linkKind === 'store_page' ? 'View store offers' : 'View offer';
+  const linkText = offer.linkKind === 'reveal_code' && simplyCodes
+    ? 'Get code at SimplyCodes' : `${viewLabel}${simplyCodes ? ' at SimplyCodes' : ''}`;
 
   return `<li class="offer${ended ? ' offer-ended' : ''}">
     <div class="offer-main">
@@ -211,6 +222,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const clock = clockFor(now, timeZone);
   const hasOffers = state === 'offers';
   const deals = (hasOffers || state === 'empty') && Array.isArray(lookup.deals) ? lookup.deals : [];
+  const hasDeals = deals.length > 0;
   const hasLinks = (hasOffers && (checkoutLink || offers.some((offer) => offer.destination)))
     || deals.some((deal) => deal.destination);
   const checked = typeof lookup.checkedAt === 'string' && lookup.checkedAt.length > 10
@@ -218,19 +230,21 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const evidence = timestamp(evidenceAt, 'Evidence date unavailable', clock);
   const freshnessLabel = Object.hasOwn(freshnessLabels, freshness) ? freshnessLabels[freshness] : '';
   const separateCheckout = hasOffers && checkoutLink && checkoutLink !== offers[0]?.destination;
-  const status = hasOffers
-    ? `${offers.length} store ${offers.length === 1 ? 'offer' : 'offers'} found`
-    : stateLabels[state];
+  const counts = [];
+  if (hasOffers) counts.push(countOffers(offers.length, hasDeals ? 'code offer' : 'store offer'));
+  if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
+  const status = counts.length ? `${counts.join(' and ')} found` : stateLabels[state];
 
   return {
     status,
     html: `<div class="lookup">
-      ${hasOffers ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
+      ${hasOffers || hasDeals ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
+      ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
       ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
       ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
       ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode, clock)).join('')}</ol>` : ''}
-      ${deals.length ? `<section class="deals" aria-labelledby="deals-heading">
-        <h3 id="deals-heading">Other store offers</h3>
+      ${hasDeals ? `<section class="deals" aria-labelledby="deals-heading">
+        <h3 id="deals-heading">${hasOffers ? 'Other store offers' : 'Code-free store offers'}</h3>
         <p class="muted">These offers are listed by SimplyCodes and have not been tested at checkout.</p>
         <ul class="deal-list">${deals.map((deal) => dealRow(deal, clock)).join('')}</ul>
       </section>` : ''}
@@ -277,8 +291,9 @@ function bindFeedback(form, offer, onSending) {
   const button = form.querySelector('button');
   const status = form.querySelector('[role="status"]');
 
+  const confirmOutcome = (outcome) => `Report “${outcomeLabels[outcome]}” for “${offer.title}”.`;
   choices.addEventListener('change', (event) => {
-    confirmation.textContent = `Report “${outcomeLabels[event.target.value]}” for “${offer.title}”.`;
+    confirmation.textContent = confirmOutcome(event.target.value);
   });
 
   form.addEventListener('submit', async (event) => {
@@ -295,6 +310,12 @@ function bindFeedback(form, offer, onSending) {
       const { response, payload } = await post('/api/outcomes', { feedbackToken: offer.feedbackToken, outcome });
       if (response.ok && payload.status === 'recorded') {
         status.textContent = `Feedback recorded for ${offer.title} (${outcomeLabels[outcome]}).`;
+      } else if (response.status === 401 && payload?.error === 'access') {
+        // The hosted gate rejects the request before it reaches the feedback handler.
+        status.textContent = 'Your access to this page has ended. Open your original access link in a new tab, then return here and select Send feedback again.';
+        confirmation.textContent = confirmOutcome(outcome);
+        choices.disabled = false;
+        button.removeAttribute('aria-disabled');
       } else if (response.status === 403) {
         status.textContent = 'Sending feedback requires SimplyCodes access.';
       } else if (response.status === 404 || response.status === 409) {

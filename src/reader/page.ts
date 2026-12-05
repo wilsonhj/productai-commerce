@@ -123,7 +123,7 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
         ${cards.map((card) => `<li class="card-entry">
           <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
           <p class="card-claim">${escapeHtml(card.claim)}</p>
-          <p class="card-store">Checked at ${escapeHtml(card.merchant)}</p>
+          <p class="card-store">Check savings at ${escapeHtml(card.merchant)}</p>
         </li>`).join('')}
       </ul>
     </main>

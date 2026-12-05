@@ -6,6 +6,7 @@ export type Card = {
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';
   testedAt: string | null; destination: string | null; feedbackToken: string | null;
+  linkKind?: 'reveal_code' | 'store_page' | null;
   // Offer terms as the provider states them. Null when the provider gives none.
   percentOff: number | null; minimumSpendCents: number | null; endsOn: string | null;
 };

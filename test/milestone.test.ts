@@ -44,7 +44,8 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
   const calls = recordingDeals(async () => {}, {
     ...expectedCheckout,
     mode: 'fixture',
-    offers: [expectedCheckout.offers[0], { ...expectedCheckout.offers[1], testedAt: null, destination: storeUrl }],
+    offers: [expectedCheckout.offers[0],
+      { ...expectedCheckout.offers[1], testedAt: null, destination: storeUrl, linkKind: 'store_page' }],
   });
   const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => now });
   const { cookie, html } = await app.visit();
@@ -53,7 +54,11 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
   assert.deepEqual(calls.lookups, []);
 
   const response = await readJson(await app.post(lookupPath, lookupBody, cookie), 200);
-  assert.deepEqual(response, exampleLookup);
+  assert.deepEqual(response, {
+    ...exampleLookup,
+    offers: [{ ...exampleLookup.offers[0], linkKind: 'reveal_code' },
+      { ...exampleLookup.offers[1], linkKind: 'store_page' }],
+  });
   assert.deepEqual(calls.lookups, ['guitarcenter.com']);
 
   const unissued = await app.post(outcomesPath, { feedbackToken: 'unissued', outcome: 'worked' }, cookie);
@@ -80,8 +85,8 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
     freshness: 'measured',
     checkoutLink: revealUrl,
     offers: [
-      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, feedbackToken: token, percentOff: null, minimumSpendCents: null, endsOn: null },
-      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null },
+      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, linkKind: 'reveal_code', feedbackToken: token, percentOff: null, minimumSpendCents: null, endsOn: null },
+      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', linkKind: 'reveal_code', feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null },
     ],
     deals: [],
     checkedAt: '2026-12-02T18:00:00.000Z',

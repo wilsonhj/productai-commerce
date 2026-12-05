@@ -37,8 +37,10 @@ const lookupResult = { structuredContent: structuredClone(checkoutEnvelope), con
 
 type Hooks = {
   initialize?: (signal: AbortSignal) => Promise<void>;
+  toolsList?: (signal: AbortSignal) => Promise<string[]>;
   toolsCall?: (signal: AbortSignal) => Promise<void>;
   get?: (signal: AbortSignal) => Response;
+  terminate?: (signal: AbortSignal) => Promise<Response>;
 };
 
 function providerStub(hooks: Hooks) {
@@ -48,7 +50,7 @@ function providerStub(hooks: Hooks) {
     if (init.method === 'GET') return hooks.get?.(signal) ?? new Response(null, { status: 405 });
     if (init.method === 'DELETE') {
       methods.push('DELETE');
-      return new Response(null, { status: 204 });
+      return hooks.terminate?.(signal) ?? new Response(null, { status: 204 });
     }
     const request = JSON.parse(String(init.body));
     methods.push(request.method);
@@ -59,7 +61,8 @@ function providerStub(hooks: Hooks) {
     }
     if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
     if (request.method === 'tools/list') {
-      return json(request.id, { tools: tools.map(name => ({ name, inputSchema: { type: 'object' } })) });
+      const advertised = await hooks.toolsList?.(signal) ?? tools;
+      return json(request.id, { tools: advertised.map(name => ({ name, inputSchema: { type: 'object' } })) });
     }
     assert.equal(request.method, 'tools/call');
     await hooks.toolsCall?.(signal);
@@ -202,4 +205,53 @@ test('a call made while an abandoned open is being aborted does not join it', as
   assert.deepEqual(await duringAbort, { value: expectedCheckout });
   assert.equal(stub.methods.filter(method => method === 'initialize').length, 2);
   await deals.close?.();
+});
+
+test('failed discovery keeps the original access error and bounds cleanup even if DELETE stalls', { timeout: 3000 }, async t => {
+  const deleteArrived = deferred<AbortSignal>();
+  const releaseDelete = deferred<Response>();
+  const getClosed = deferred();
+  const stub = providerStub({
+    toolsList: async () => [tools[0]],
+    get: signal => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => {
+          controller.error(signal.reason);
+          getClosed.resolve();
+        }, { once: true });
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } }),
+    terminate: signal => {
+      deleteArrived.resolve(signal);
+      return releaseDelete.promise; // This stub deliberately ignores cancellation.
+    },
+  });
+  t.after(() => releaseDelete.resolve(new Response(null, { status: 204 })));
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 200 });
+  t.after(() => deals.close?.());
+
+  assert.deepEqual(await settle(deals.lookup(card)), { error: '403 access' });
+  const signal = await deleteArrived.promise;
+  assert.equal(signal.aborted, false);
+  await getClosed.promise;
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'DELETE']);
+});
+
+test('an abandoned discovery can still terminate its negotiated remote session', { timeout: 3000 }, async t => {
+  const deleteArrived = deferred<AbortSignal>();
+  const stub = providerStub({
+    toolsList: signal => untilAborted(signal),
+    terminate: async signal => {
+      deleteArrived.resolve(signal);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 100 });
+  t.after(() => deals.close?.());
+
+  assert.deepEqual(await settle(deals.lookup(card)), { error: '504 unavailable' });
+  const signal = await deleteArrived.promise;
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'DELETE']);
 });
