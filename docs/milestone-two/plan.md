@@ -45,7 +45,7 @@ Deployment, durable metrics storage, a second provider, and prices or savings to
 
 ## Results
 
-**B1–B6 are met.** `npm run check` is clean and `npm test` reports 110 passed, zero failed. An independent review of the merged change found no blocking defect.
+**B1–B6 are met.** `npm run check` is clean and `npm test` reported 110 passed, zero failed, when the six features were finished. An independent review of the merged change found no blocking defect.
 
 | ID | Evidence |
 |---|---|
@@ -67,5 +67,7 @@ Deployment, durable metrics storage, a second provider, and prices or savings to
 - Deals beyond the first five are dropped.
 - Tests and `src/reader/client.js` are not type-checked.
 
-**Quota.** Nine lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape and four end-to-end runs.
+**Reader redesign, December 5.** After a design critique the result now leads with the offers and keeps provenance in "About this check". Each offer row leads with its test result and date, links are named for where they go, wording is plain, times are local, the check shows a waiting state, and the shell gained a dark theme, an index grid, a styled access page and an illustration. The suite reports 125 passed. A live run against guitarcenter.com rendered three offers in both themes at 390px and 1280px with no page errors, no horizontal scroll and no third-party requests.
+
+**Quota.** Eleven lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape and six end-to-end runs.
 

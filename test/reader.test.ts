@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
-import { renderLookup, sendClick } from '../src/reader/client.js';
+import { renderLookup, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -285,6 +285,7 @@ test('outbound links name the click they count', () => {
   const page = renderReader(card, 'live');
   const { html } = renderLookup({
     ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
+    offers: [{ ...exampleLookup.offers[0], destination: 'https://simplycodes.com/reveal?offer=a' }, exampleLookup.offers[1]],
   });
   const events = Array.from(html.matchAll(/<a [^>]*data-event="([a-z_]+)"[^>]*>([^<]+)</g), (match) => [match[1], match[2]]);
 
@@ -293,7 +294,8 @@ test('outbound links name the click they count', () => {
   assert.deepEqual(events, [
     ['checkout_click', 'View store offers'],
     ['offer_click', 'Get code at SimplyCodes'],
-    ['offer_click', 'Get code at SimplyCodes'],
+    // An offer whose link is the store's own page does not promise a SimplyCodes page.
+    ['offer_click', 'View offer'],
     ['deal_click', 'View offer'],
   ]);
   assert.equal([...html.matchAll(/<a\b/g)].length, events.length);
@@ -377,14 +379,19 @@ test('a result without offers shows the provenance of the check open', () => {
 });
 
 test('each offer row leads with its test result and date, then its title and a named code link', () => {
-  const { html } = renderLookup(exampleLookup, Date.parse('2026-12-20T12:00:00Z'), 'UTC');
+  const [a, b] = exampleLookup.offers;
+  const { html } = renderLookup({
+    ...exampleLookup, offers: [{ ...a, destination: 'https://simplycodes.com/reveal?offer=a' }, b],
+  }, Date.parse('2026-12-20T12:00:00Z'), 'UTC');
   const [first, second] = offerRows(html);
 
   assert(first.indexOf('Last test worked') < first.indexOf('Tested <time'));
   assert(first.indexOf('Tested <time') < first.indexOf('<h3>Example offer A</h3>'));
   assert(second.indexOf('Test date unavailable') < second.indexOf('<h3>Example offer B</h3>'));
   assert.match(first, /<a [^>]*target="_blank" rel="noopener" data-event="offer_click" aria-label="Get code at SimplyCodes: Example offer A" aria-describedby="offer-link-note">Get code at SimplyCodes<\/a>/);
-  assert.doesNotMatch(html, />View offer</);
+  // The second offer links to the store itself, so its link is named for the offer, not for SimplyCodes.
+  assert.match(second, /aria-label="View offer: Example offer B"[^>]*>View offer<\/a>/);
+  assert.doesNotMatch(second, /SimplyCodes/);
 });
 
 test('a code-free offer names SimplyCodes only when its link goes there, and each row says it is not tested', () => {
@@ -482,19 +489,17 @@ test('a recent test date reads as a relative day in the shopper time zone, with 
     return offerRows(html)[0].match(/Tested <time[^>]*>[^<]*<\/time>/)?.[0].replace(/\s/g, ' ');
   };
 
-  assert.equal(tested('2026-12-05T09:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-05T09:00:00Z" title="Dec 5, 2026, 9:00 AM UTC">today</time>');
-  assert.equal(tested('2026-12-04T12:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-04T12:00:00Z" title="Dec 4, 2026, 12:00 PM UTC">yesterday</time>');
+  assert.equal(tested('2026-12-05T09:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-05T09:00:00Z" title="Dec 5, 2026, 9:00 AM UTC">today at 9:00 AM</time>');
+  assert.equal(tested('2026-12-04T12:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-04T12:00:00Z" title="Dec 4, 2026, 12:00 PM UTC">yesterday at 12:00 PM</time>');
   assert.equal(tested('2026-12-03T23:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-03T23:00:00Z" title="Dec 3, 2026, 11:00 PM UTC">2 days ago</time>');
   assert.match(tested('2026-11-29T12:00:00Z', 'UTC')!, />6 days ago</);
   assert.equal(tested('2026-11-28T12:00:00Z', 'UTC'), 'Tested <time datetime="2026-11-28T12:00:00Z">Nov 28, 2026, 12:00 PM UTC</time>');
   // Early on December 5 in UTC is still the evening of December 4 in New York.
-  assert.match(tested('2026-12-05T02:00:00Z', 'UTC')!, />today</);
-  assert.match(tested('2026-12-05T02:00:00Z', 'America/New_York')!, /title="Dec 4, 2026, 9:00 PM EST">yesterday</);
+  assert.match(tested('2026-12-05T02:00:00Z', 'UTC')!, />today at 2:00 AM</);
+  assert.match(tested('2026-12-05T02:00:00Z', 'America/New_York')!, /title="Dec 4, 2026, 9:00 PM EST">yesterday at 9:00 PM</);
   // A test date in the future is shown as it is.
   assert.match(tested('2026-12-06T12:00:00Z', 'UTC')!, />Dec 6, 2026, 12:00 PM UTC</);
-
-// Imports are hoisted, so this one sits with its tests to keep merges with the file's head clean.
-import { renderPlaceholders } from '../src/reader/client.js';
+});
 
 test('the waiting placeholders are three offer-shaped rows hidden from assistive technology', () => {
   const html = renderPlaceholders();
@@ -513,6 +518,7 @@ test('the waiting placeholders carry no readable text and nothing that takes foc
   assert.doesNotMatch(html, /<(a|button|input|select|textarea|details|summary)\b|tabindex|href=/);
   assert.doesNotMatch(html, /\b(role|aria-live|aria-label)=/);
   assert.equal(renderPlaceholders(), html);
+});
 
 test('the wordmark links home on the card page and on the index', () => {
   const wordmark = /<a class="wordmark" href="\/">Product<span>\.ai<\/span><\/a>/;

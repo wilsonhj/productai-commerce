@@ -50,7 +50,8 @@ function clockFor(now, timeZone) {
     const parts = Object.fromEntries(calendar.formatToParts(instant).map(({ type, value }) => [type, value]));
     return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / day;
   };
-  return { now, exact: (instant) => exact.format(instant), dayNumber };
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone });
+  return { now, exact: (instant) => exact.format(instant), time: (instant) => time.format(instant), dayNumber };
 }
 
 function timestamp(value, unavailable, clock, prefix = '', wholeDay = value?.length === 10) {
@@ -67,7 +68,8 @@ function testedAt(value, clock) {
   const instant = new Date(value);
   const days = clock.dayNumber(new Date(clock.now)) - clock.dayNumber(instant);
   if (instant.getTime() > clock.now || days < 0 || days > 6) return exact;
-  const relative = days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  // Today and yesterday carry the time of day, so two offers tested on one day can be told apart.
+  const relative = days > 1 ? `${days} days ago` : `${days ? 'yesterday' : 'today'} at ${clock.time(instant)}`;
   return `Tested <time datetime="${escapeHtml(value)}" title="${clock.exact(instant)}">${relative}</time>`;
 }
 
@@ -165,6 +167,9 @@ function offerRow(offer, index, mode, clock) {
       </form>
     </details>` : '';
 
+  // Only a link that lands on SimplyCodes is named for it; a store's own page is not.
+  const linkText = offer.destination && onSimplyCodes(offer.destination) ? 'Get code at SimplyCodes' : 'View offer';
+
   return `<li class="offer${ended ? ' offer-ended' : ''}">
     <div class="offer-main">
       <div>
@@ -175,7 +180,7 @@ function offerRow(offer, index, mode, clock) {
         ${terms(offer, clock)}
       </div>
       ${offer.destination
-        ? newTabLink(offer.destination, 'Get code at SimplyCodes', 'offer_click', `Get code at SimplyCodes: ${offer.title}`)
+        ? newTabLink(offer.destination, linkText, 'offer_click', `${linkText}: ${offer.title}`)
         : '<p class="muted">Offer link unavailable</p>'}
     </div>
     ${feedback}
