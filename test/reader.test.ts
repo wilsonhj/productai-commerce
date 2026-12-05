@@ -583,3 +583,24 @@ test('the card page describes itself with its escaped claim and a specific title
   assert.match(page, /<title>Recording &lt;Interface&gt; \| Product\.ai<\/title>/);
   assert.match(renderIndex([card], 'fixture'), /<title>Recommendations \| Product\.ai<\/title>/);
 });
+
+test('an untitled code-free offer with no link and only a start date shows when it starts', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const render = (startsOn: string) => renderLookup({
+    ...exampleLookup, offers: [], checkoutLink: null, state: 'empty',
+    deals: [{ ...deal, title: 'Store deal', destination: null, startsOn }],
+  }, now, 'UTC').html;
+  const item = (html: string) => html.match(/<ul class="deal-list">([\s\S]*)<\/ul>\s*<\/section>/)?.[1] ?? '';
+
+  const future = item(render('2027-01-01'));
+  assert.match(future, /<h4>Store deal<\/h4>/);
+  assert.match(future, /Not tested/);
+  assert.match(future, /Starts <time datetime="2027-01-01">Jan 1, 2027<\/time>/);
+  assert.match(future, /Offer link unavailable/);
+  assert.doesNotMatch(future, /<a\b|href=/);
+
+  // Once the start has passed the reader prints no terms: the deal reads as a bare "Store deal".
+  const started = item(render('2026-12-01'));
+  assert.match(started, /<h4>Store deal<\/h4>/);
+  assert.doesNotMatch(started, /offer-terms|Starts |<a\b/);
+});
