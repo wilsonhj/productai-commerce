@@ -15,7 +15,7 @@ npm start
 
 Open http://127.0.0.1:3000 and choose **Check store savings**. The source and ordinary retailer links also work with JavaScript disabled. Set `PORT` to use another local port or use `npm run dev` for watch mode.
 
-For an approved live session, set `AXIOMS_API_KEY` in the server environment or the ignored local `.env` file. Restart with `DEALS_MODE=live npm start` and check the named store once. Lookup errors are displayed in live mode. Feedback appears for eligible live offers and requires an explicit shopper observation. The server discards feedback tokens on restart and expires them after 30 minutes. See the [operator preflight and release gates](docs/milestone-one/delivery.md).
+For an approved live session, set `AXIOMS_API_KEY` in the server environment or the ignored local `.env` file. Restart with `DEALS_MODE=live npm start` and check the named store once. Behind an HTTPS proxy, also set `NODE_USE_ENV_PROXY=1`: Node's built-in fetch ignores `HTTPS_PROXY` without it, and the provider then reports an access error. Lookup errors are displayed in live mode. Feedback appears for eligible live offers and requires an explicit shopper observation. The server discards feedback tokens on restart and expires them after 30 minutes. See the [operator preflight and release gates](docs/milestone-one/delivery.md).
 
 ## Verify
 
