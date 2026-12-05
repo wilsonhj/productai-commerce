@@ -10,6 +10,19 @@ const endpoint = new URL('https://mcp.axioms.ai/mcp/deals');
 const lookupTool = 'axioms_resolve_checkout';
 const reportTool = 'report_code_outcome';
 type Session = { client: Client; transport: StreamableHTTPClientTransport };
+type Open = { controller: AbortController; waiters: number; session?: Promise<Session> };
+
+async function waitWithSignal<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  const { promise: aborted, reject } = Promise.withResolvers<never>();
+  const abort = () => reject(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await Promise.race([pending, aborted]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
 
 export function createLiveDeals(
   apiKey: string | undefined,
@@ -18,6 +31,7 @@ export function createLiveDeals(
   const credential = apiKey?.trim();
   const deadlines = new AsyncLocalStorage<AbortSignal>();
   let connection: Promise<Session> | undefined;
+  let opening: Open | undefined;
   let closed = false;
 
   // SDK request cancellation and the HTTP request need the same deadline. The
@@ -29,6 +43,18 @@ export function createLiveDeals(
       return await deadlines.run(controller.signal, run, controller.signal);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  async function closeSession({ client, transport }: Session): Promise<void> {
+    try {
+      if (transport.sessionId) {
+        await withDeadline(1000, signal => waitWithSignal(transport.terminateSession(), signal));
+      }
+    } catch {
+      // The transport still releases its local resources if DELETE fails.
+    } finally {
+      await client.close().catch(() => {});
     }
   }
 
@@ -71,8 +97,38 @@ export function createLiveDeals(
       } while (cursor);
       throw new DealsError(403, 'access');
     } catch (error) {
-      await client.close().catch(() => {});
+      // Terminate independently so a slow DELETE cannot mask the discovery error.
+      void closeSession({ client, transport });
       throw error;
+    }
+  }
+
+  // The SDK's standing GET stream inherits the signal from session startup.
+  // Give the shared session its own signal and let each caller wait on its deadline.
+  function startOpen(): Promise<Session> {
+    const open: Open = { controller: new AbortController(), waiters: 0 };
+    opening = open;
+    open.session = deadlines.run(open.controller.signal, openSession, open.controller.signal).finally(() => {
+      if (opening === open) opening = undefined;
+    }).catch(error => {
+      if (connection === open.session) connection = undefined;
+      throw error;
+    });
+    return open.session;
+  }
+
+  async function waitForSession(session: Promise<Session>, signal: AbortSignal): Promise<Session> {
+    const open = opening;
+    if (open) open.waiters++;
+    try {
+      return await waitWithSignal(session, signal);
+    } finally {
+      if (open && --open.waiters === 0 && opening === open) {
+        // Detach the abandoned open before aborting it so the next caller can start afresh.
+        opening = undefined;
+        if (connection === open.session) connection = undefined;
+        open.controller.abort();
+      }
     }
   }
 
@@ -80,12 +136,9 @@ export function createLiveDeals(
     if (!credential) throw new DealsError(403, 'access');
     return withDeadline(timeoutMs, async signal => {
       if (closed) throw new DealsError(502, 'unavailable');
-      const session = connection ??= openSession(signal).catch(error => {
-        connection = undefined;
-        throw error;
-      });
+      const session = connection ??= startOpen();
       try {
-        const { client } = await session;
+        const { client } = await waitForSession(session, signal);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
@@ -134,14 +187,7 @@ export function createLiveDeals(
       const pending = connection;
       connection = undefined;
       const session = await pending?.catch(() => undefined);
-      if (!session) return;
-      try {
-        await withDeadline(1000, () => session.transport.terminateSession());
-      } catch {
-        // The transport still releases its local resources if DELETE fails.
-      } finally {
-        await session.client.close().catch(() => {});
-      }
+      if (session) await closeSession(session);
     },
   };
 }

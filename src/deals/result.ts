@@ -44,6 +44,11 @@ export function refusal(value: unknown): Refusal | undefined {
   };
 }
 
+function hasRefusal(value: unknown): boolean {
+  return isRecord(value) && (value.status === 'refused'
+    || value.reason != null || value.code != null || value.error != null);
+}
+
 export function retryDelay(value: unknown): number | undefined {
   if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value);
   if (typeof value === 'string' && /^[A-Z][a-z]{2}, .+ GMT$/.test(value)) {
@@ -103,6 +108,14 @@ function checkoutRefusal(merchant: string, detail: Refusal | undefined): Provide
   throw refusalError(detail);
 }
 
+// The provider may return a URL-shaped merchant domain. Match only the reviewed
+// scheme, www prefix and trailing slash around the configured host.
+function sameMerchantDomain(returned: string, configured: string): boolean {
+  const domain = configured.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Omit the u flag so Unicode lookalikes cannot case-fold to ASCII.
+  return new RegExp(`^(?:https?://)?(?:www\\.)?${domain}/?$`, 'i').test(returned.trim());
+}
+
 export function mapCheckout(card: Card, payload: unknown, isError: boolean): ProviderLookup {
   const merchant = card.merchant;
   if (isError) {
@@ -117,10 +130,11 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
   const data = payload.simplycodes;
   if (payload.status === 'unresolved' || payload.status === 'refused') {
     const detail = refusal(payload) ?? refusal(data);
-    return payload.status === 'unresolved' && !detail ? unresolved(merchant) : checkoutRefusal(merchant, detail);
+    if (payload.status === 'unresolved' && !detail && !hasRefusal(payload) && !hasRefusal(data)) return unresolved(merchant);
+    return checkoutRefusal(merchant, detail);
   }
   if (payload.status !== 'ok' || !data || !isRecord(data.merchant)
-    || typeof data.merchant.domain !== 'string' || data.merchant.domain.toLowerCase() !== merchant.toLowerCase()
+    || typeof data.merchant.domain !== 'string' || !sameMerchantDomain(data.merchant.domain, merchant)
     || typeof data.merchant.name !== 'string' || typeof data.merchant.slug !== 'string'
     || (data.merchant.id !== null && !Number.isFinite(data.merchant.id))
     || !merchantTiers.has(data.tier) || typeof data.keyed !== 'boolean'

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { DealsError } from '../src/contract.ts';
-import type { Card } from '../src/contract.ts';
+import type { Card, ProviderLookup } from '../src/contract.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
 import { checkoutEnvelope, expectedCheckout, offerRef, storeUrl } from './fixtures/checkout.ts';
 
@@ -116,6 +117,35 @@ test('requires access and both discovered tools before attempting checkout', asy
   assert.deepEqual(stub.methods, []);
   await assert.rejects(createLiveDeals('example-only', { fetch: stub.fetch }).lookup(card), failure(403, 'access'));
   assert.deepEqual(stub.calls, []);
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'DELETE']);
+});
+
+test('bounds cleanup on a failed discovery and keeps the original error', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stub = transportStub(() => structured(checkout()), [lookupTool]);
+  let deleteSignal: AbortSignal | null | undefined;
+  let transportSignal: AbortSignal | null | undefined;
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const response = await stub.fetch(url, init);
+    if (init?.method === 'GET') transportSignal = init.signal;
+    if (init?.method !== 'DELETE') return response;
+    deleteSignal = init.signal;
+    return new Promise<Response>(() => {});
+  };
+  const deals = createLiveDeals('example-only', { fetch, timeoutMs: 100 });
+  const lookup = assert.rejects(deals.lookup(card), failure(403, 'access'));
+  void lookup.catch(() => {});
+  await setImmediate();
+  assert.ok(deleteSignal, 'discovery failure must attempt session termination');
+  t.mock.timers.tick(100);
+  await lookup;
+  assert.equal(deleteSignal.aborted, false);
+  t.mock.timers.tick(900);
+  await setImmediate();
+  assert.equal(deleteSignal.aborted, true);
+  assert.equal(transportSignal?.aborted, true);
+  assert.deepEqual(stub.calls, []);
+  await deals.close?.();
 });
 
 test('recognizes distinct evidence verdicts and rejects an unscoped or contradictory negative', async () => {
@@ -167,6 +197,7 @@ test('exposes only sanitized access and rate-limit errors with no automatic tool
 test('resolves a merchant miss without actions and fails closed for unknown or malformed results', async () => {
   const unresolved = [
     structured({ ...checkout(), status: 'unresolved', simplycodes: null, checkout_link: null }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { status: 'refused', reason: 'merchant_not_found' } }),
     structured({ ...checkout(), status: 'refused', simplycodes: { reason: 'merchant_not_found' }, checkout_link: null }),
     structured({ reason: 'merchant_not_found' }, true),
     { error: { code: -32603, message: 'merchant_not_found' } },
@@ -175,6 +206,11 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
     structured({ ...checkout(), contract: 'axioms/2' }),
     structured({ contract: 'axioms/1', status: 'unresolved', simplycodes: null, checkout_link: null }),
     structured({ ...checkout(), status: 'unresolved', simplycodes: null, reason: 'retrieval_failure' }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: null, reason: 'future_refusal' }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: null, code: 123 }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { error: { reason: 'future_refusal' } } }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { error: { message: 'Unknown refusal' } } }),
+    structured({ ...checkout(), status: 'unresolved', simplycodes: { status: 'refused' } }),
     structured({ ...checkout(), simplycodes: { ...checkout().simplycodes, merchant: { domain: 'other.example' } } }),
     structured({ ...checkout(), simplycodes: { ...checkout().simplycodes, offers: [{}] } }),
     { result: { content: [{ type: 'text', text: 'not JSON' }] } },
@@ -192,6 +228,29 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
       await assert.rejects(deals.lookup(card), failure(502, 'unavailable'));
     }
     await deals.close?.();
+  }
+});
+
+test('accepts only the reviewed spellings of the merchant domain', async () => {
+  const accepted = ['example.com', ' http://www.example.com/ ', 'HTTPS://WWW.EXAMPLE.COM', 'Www.Example.Com/'];
+  const invalid = [
+    'other.example', 'example.com.other.example', 'example.com:443', 'https://example.com/path',
+    'https://example.com/?checkout=1', 'https://example.com/#top', 'https://user@example.com',
+    'ftp://www.example.com', 'example.com.', 'www.www.example.com', 'example.com//',
+    'example.com\\evil.example', 'ｅxample.com', 'example。com', 'ex%61mple.com',
+  ];
+  for (const domain of [...accepted, ...invalid]) {
+    const body = checkout();
+    body.simplycodes.merchant.domain = domain;
+    const stub = transportStub(() => structured(body));
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    try {
+      if (accepted.includes(domain)) assert.deepEqual(await deals.lookup(card), expectedCheckout, domain);
+      else await assert.rejects(deals.lookup(card), failure(502, 'unavailable'), domain);
+      assert.equal(stub.calls[0].arguments.merchant, card.merchant);
+    } finally {
+      await deals.close?.();
+    }
   }
 });
 
@@ -271,5 +330,92 @@ test('times out an operation with a single deadline and aborts its HTTP request'
   await assert.rejects(deals.lookup(card), failure(504, 'unavailable'));
   assert.equal(providerAborted, true);
   assert.equal(stub.calls.length, 1);
+  await deals.close?.();
+});
+
+test('a timed-out caller leaves shared discovery and the standing stream available to another caller', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stub = transportStub(() => structured(checkout()));
+  const { promise: discovering, resolve: recordDiscovery } = Promise.withResolvers<AbortSignal>();
+  const { promise: discoveryReady, resolve: releaseDiscovery } = Promise.withResolvers<void>();
+  const { promise: listening, resolve: recordStream } = Promise.withResolvers<AbortSignal>();
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (init?.method === 'GET') {
+      const signal = init.signal;
+      assert.ok(signal);
+      recordStream(signal);
+      const stream = new ReadableStream({ start(controller) {
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      } });
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (init?.method === 'POST' && JSON.parse(String(init.body)).method === 'tools/list') {
+      const signal = init.signal;
+      assert.ok(signal);
+      recordDiscovery(signal);
+      await new Promise<void>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        void discoveryReady.then(resolve);
+      });
+    }
+    return stub.fetch(url, init);
+  };
+  const deals = createLiveDeals('example-only', { fetch, timeoutMs: 100 });
+  const first = assert.rejects(deals.lookup(card), failure(504, 'unavailable'));
+  const [discoverySignal, streamSignal] = await Promise.all([discovering, listening]);
+  t.mock.timers.tick(50);
+  const second = deals.lookup(card);
+  // Observe the rejection early so the regression cannot produce an unhandled rejection.
+  void second.catch(() => {});
+  try {
+    t.mock.timers.tick(50);
+    await first;
+    assert.equal(discoverySignal.aborted, false);
+    assert.equal(streamSignal.aborted, false);
+    releaseDiscovery();
+    assert.deepEqual(await second, expectedCheckout);
+    assert.equal(stub.methods.filter(method => method === 'initialize').length, 1);
+    assert.equal(stub.calls.length, 1);
+  } finally {
+    releaseDiscovery();
+    await deals.close?.();
+  }
+  assert.equal(streamSignal.aborted, true);
+});
+
+test('a new caller opens a fresh session while an abandoned discovery is cleaning up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stub = transportStub(() => structured(checkout()));
+  const { promise: discovering, resolve: recordDiscovery } = Promise.withResolvers<void>();
+  const { promise: cleanedUp, resolve: recordCleanup } = Promise.withResolvers<void>();
+  let discoveries = 0;
+  let next: Promise<ProviderLookup> | undefined;
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST' && JSON.parse(String(init.body)).method === 'tools/list' && ++discoveries === 1) {
+      const signal = init.signal;
+      assert.ok(signal);
+      recordDiscovery();
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => {
+          next = deals.lookup(card);
+          void next.catch(() => {});
+          reject(signal.reason);
+        }, { once: true });
+      });
+    }
+    const response = await stub.fetch(url, init);
+    if (init?.method === 'DELETE') recordCleanup();
+    return response;
+  };
+  const deals = createLiveDeals('example-only', { fetch, timeoutMs: 100 });
+  const first = assert.rejects(deals.lookup(card), failure(504, 'unavailable'));
+  await discovering;
+  t.mock.timers.tick(100);
+  await first;
+  assert.ok(next);
+  assert.deepEqual(await next, expectedCheckout);
+  await cleanedUp;
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(stub.methods.filter(method => method === 'initialize').length, 2);
   await deals.close?.();
 });
