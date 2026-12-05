@@ -141,8 +141,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
 
   function renderPage(page: Card | 'index') {
     if (page === 'index') return renderIndex(cards, mode);
-    // INTEGRATION(m2): after the reader slice merges, pass { index: cards.length > 1 } as the third argument.
-    return renderReader(page, mode);
+    return renderReader(page, mode, { index: cards.length > 1 });
   }
 
   async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {

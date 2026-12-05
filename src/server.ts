@@ -1,4 +1,5 @@
 import { createApp, type Hosted } from './app.ts';
+import { cachedDeals } from './deals/cache.ts';
 import { fixtureDeals } from './deals/fixture.ts';
 import { createLiveDeals } from './deals/live.ts';
 import { Metrics } from './metrics.ts';
@@ -27,9 +28,8 @@ const hosted: Hosted | undefined = publicHost && accessToken ? { host: publicHos
 
 const metrics = new Metrics();
 const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY);
-// TODO(integrator, B1): once src/deals/cache.ts is merged, replace the next line with
-//   const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: metrics.reuse });
-const deals = adapter;
+// One provider answer per store is reused for cacheSeconds; reuse is counted for the card being checked.
+const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: metrics.reuse });
 const server = createApp({ mode, deals, metrics, hosted });
 const address = hosted ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {

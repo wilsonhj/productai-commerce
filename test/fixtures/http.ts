@@ -3,9 +3,11 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import type { TestContext } from 'node:test';
 import { createApp } from '../../src/app.ts';
+import { cards as shippedCards } from '../../src/cards.ts';
 
 export async function startApp(t: TestContext, options: Parameters<typeof createApp>[0]) {
-  const server = createApp(options);
+  // Tests that do not name a catalog get the first shipped card alone, so they do not depend on how many cards ship.
+  const server = createApp({ cards: [shippedCards[0]], ...options });
   server.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
