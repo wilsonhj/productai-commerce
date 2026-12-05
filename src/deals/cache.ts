@@ -8,7 +8,7 @@ type Entry = { answer: Stamped; expiresAt: number };
 // Errors are never kept, and nothing here retries. `seconds <= 0` turns the cache off.
 export function cachedDeals(
   deals: Deals & Partial<MerchantDeals>,
-  options: { seconds: number; now?: () => number; onReuse?: (merchant: string) => void },
+  options: { seconds: number; now?: () => number; onReuse?: (cardId: string) => void },
 ): Deals {
   const now = options.now ?? Date.now;
   const lifetimeMs = options.seconds * 1000;
@@ -36,7 +36,7 @@ export function cachedDeals(
       const entry = stored.get(key);
       if (entry) {
         if (!expired(entry, now())) {
-          options.onReuse?.(card.merchant);
+          options.onReuse?.(card.id);
           return projectCheckout(card, structuredClone(entry.answer));
         }
         stored.delete(key);
@@ -58,7 +58,7 @@ export function cachedDeals(
       }
       const answer = await call;
       // An answer from a call another lookup started spent no provider call, so it counts as reuse.
-      if (joined) options.onReuse?.(card.merchant);
+      if (joined) options.onReuse?.(card.id);
       // Every caller, the first included, gets its own copy of the shared answer.
       return projectCheckout(card, structuredClone(answer));
     },

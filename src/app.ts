@@ -133,7 +133,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   deals: Deals;
   cards?: Card[];
   now?: () => number;
-  // Share one Metrics with the answer cache: pass its `reuse` as the cache's onReuse hook.
+  // Share one Metrics with the answer cache: have its onReuse hook count 'cache_reuse' for the card it names.
   metrics?: Metrics;
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
@@ -175,7 +175,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     if (!card) throw new InputError(404);
     const session = readerSession();
     metrics.count(card.id, 'check');
-    const result = await metrics.during(card.id, () => deals.lookup(card));
+    const result = await deals.lookup(card);
     if (result.mode !== mode) throw new DealsError(502, 'unavailable');
     const offers = result.offers.map(({ codeRef, ...offer }) => ({
       ...offer,
