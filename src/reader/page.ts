@@ -1,7 +1,8 @@
 import type { Card, SourceMode } from '../contract.ts';
 import { escapeHtml } from './client.js';
 
-export function renderReader(card: Card, mode: SourceMode): string {
+// `index` adds a link back to the card list. Set it when the catalog holds several cards.
+export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -21,6 +22,7 @@ export function renderReader(card: Card, mode: SourceMode): string {
     </header>
 
     <main>
+      ${options.index ? '<nav class="index-nav" aria-label="Recommendations"><a class="index-link" href="/">All recommendations</a></nav>' : ''}
       <article class="recommendation" aria-labelledby="product-name">
         <div class="editorial">
           <p class="category">Recording gear</p>
@@ -42,7 +44,7 @@ export function renderReader(card: Card, mode: SourceMode): string {
             <p>${mode === 'fixture' ? 'Preview a store-level offer check.' : `Check offers at <strong>${escapeHtml(merchant)}</strong>.`}</p>
           </div>
           <div class="actions">
-            <a class="action action-retailer" href="${escapeHtml(retailerUrl)}">Visit retailer</a>
+            <a class="action action-retailer" href="${escapeHtml(retailerUrl)}" data-event="retailer_click">Visit retailer</a>
             <button class="action action-check" id="check-offers" type="button" aria-controls="offer-results" disabled>Check store savings</button>
           </div>
         </div>
@@ -73,9 +75,12 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
       ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
     </header>
     <main>
-      <h1>Recommendations</h1>
+      <h1 class="index-heading">Recommendations</h1>
       <ul class="card-list">
-        ${cards.map(card => `<li><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></li>`).join('')}
+        ${cards.map((card) => `<li class="card-entry">
+          <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
+          <p>${escapeHtml(card.claim)}</p>
+        </li>`).join('')}
       </ul>
     </main>
   </div>
