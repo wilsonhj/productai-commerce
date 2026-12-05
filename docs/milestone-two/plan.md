@@ -51,7 +51,7 @@ Deployment, durable metrics storage, a second provider, and prices or savings to
 |---|---|
 | B1 | `test/cache.test.ts`. Live: two cards checked against guitarcenter.com made one provider request; the second check took 1 ms and showed the first check's time. |
 | B2 | `test/deals.test.ts`, `test/reader.test.ts`. Live: "Minimum order $199.00" on the two tested offers and "Ended Dec 2, 2026" on the third. |
-| B3 | `test/deals.test.ts`, `test/reader.test.ts`, fixture browser run. guitarcenter.com returned no deals on December 5, so the deals list has only been seen with example data. |
+| B3 | `test/deals.test.ts`, `test/reader.test.ts`, fixture browser run, and a live target.com check that rendered two deals. |
 | B4 | `test/metrics.test.ts`, `test/http.test.ts`, browser run: clicks and checks landed on the right card. |
 | B5 | `test/http.test.ts`, browser run at 390px and 1280px. |
 | B6 | `test/hosted.test.ts`, browser run through a local TLS proxy. Nothing is deployed. |
@@ -71,7 +71,7 @@ Deployment, durable metrics storage, a second provider, and prices or savings to
 
 **Summary line and return prompt, December 5.** A line above the offers says how many current offers passed their last checkout test, and a shopper who follows an offer link and returns is asked what happened. The suite reports 148 passed.
 
-**Deals with live data: still not seen.** A temporary target.com card was checked live. The provider's answer for that store carries deals, but its state is `untested`, and deals are shown only for the `offers` and `empty` states, so the reader correctly showed none. Whether code-free deals should also show for an `untested` store is an open product decision.
+**Deals with live data: seen.** Code-free deals now also show for a store whose codes are `untested`, since deals were never checkout-tested. A temporary target.com card checked live returned state `untested`, no code offers and two deals; the reader showed "Store codes are untested; 2 code-free store offers found", both rows labelled "Not tested", with links to simplycodes.com and no feedback form.
 
-**Quota.** Twelve lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape, six end-to-end runs and the target.com check.
+**Quota.** Thirteen lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape, six end-to-end runs and two target.com checks.
 

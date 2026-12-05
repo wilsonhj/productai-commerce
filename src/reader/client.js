@@ -254,7 +254,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const clock = clockFor(now, timeZone);
   const hasOffers = state === 'offers';
-  const deals = (hasOffers || state === 'empty') && Array.isArray(lookup.deals) ? lookup.deals : [];
+  const deals = (hasOffers || state === 'empty' || state === 'untested') && Array.isArray(lookup.deals) ? lookup.deals : [];
   const hasDeals = deals.length > 0;
   const hasLinks = (hasOffers && (checkoutLink || offers.some((offer) => offer.destination)))
     || deals.some((deal) => deal.destination);
@@ -266,7 +266,9 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const counts = [];
   if (hasOffers) counts.push(countOffers(offers.length, hasDeals ? 'code offer' : 'store offer'));
   if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
-  const status = counts.length ? `${counts.join(' and ')} found` : stateLabels[state];
+  const found = counts.length ? `${counts.join(' and ')} found` : '';
+  // With deals to show, an untested store still says that its codes are untested.
+  const status = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
 
   return {
     status,

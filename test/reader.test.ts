@@ -248,7 +248,18 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
   const plural = renderLookup({ ...base, state: 'empty', deals: [deal, { ...deal, destination: null }] });
   assert.equal(plural.status, '2 code-free store offers found');
 
-  for (const state of ['scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
+  // A store whose codes are untested can still list code-free offers, which were never tested anyway.
+  const untested = renderLookup({ ...base, state: 'untested' });
+  assert.equal(untested.status, 'Store codes are untested; 1 code-free store offer found');
+  assert.match(untested.html, /Code-free store offers/);
+  assert.match(untested.html, /Example sale page/);
+  assert.match(untested.html, /have not been tested at checkout/);
+  assert.match(untested.html, /Confirm whether this product qualifies at checkout/);
+  assert.doesNotMatch(untested.html, /class="offer-list"|class="summary"|Other store offers|<form/);
+  assert.match(untested.html, /<details class="about" open>/);
+  assert.equal(renderLookup({ ...base, state: 'untested', deals: [] }).status, 'Store offers are untested');
+
+  for (const state of ['scoped_negative', 'withheld', 'unresolved'] as const) {
     const { html } = renderLookup({ ...base, state });
     assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|qualifies at checkout|<a\b/, state);
   }

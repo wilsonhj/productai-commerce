@@ -567,14 +567,23 @@ test('B3 holds deal links to the offer host rules and keeps a deal whose link is
   assert.deepEqual(rest.deals, links.slice(5).map(([, , destination]) => ({ ...plainDeal, destination })));
 });
 
-test('B3 treats absent or non-array deals as none and drops deals outside the offers and empty states', async () => {
+test('B3 keeps code-free deals for a store whose codes are untested', async () => {
+  // Shape seen live for target.com on December 5: verdict UNTESTED, no offers, deals present.
+  const result = await lookupOf(withDeals([dealRow], { verdict: 'UNTESTED', channels_observed: [], offers: [] }));
+  assert.equal(result.state, 'untested');
+  assert.deepEqual(result.deals, [plainDeal]);
+  assert.deepEqual(result.offers, []);
+  assert.equal(result.checkoutLink, null);
+});
+
+test('B3 treats absent or non-array deals as none and drops deals for negative and withheld answers', async () => {
   for (const deals of [undefined, null, 'Clearance page', 3, { 0: dealRow, length: 1 }, dealRow]) {
     const result = await lookupOf(withDeals(deals));
     assert.equal(result.state, 'offers');
     assert.deepEqual(result.deals, [], JSON.stringify(deals));
   }
   const states: [string, string[], string][] = [
-    ['CONFIDENT_NO', ['web'], 'scoped_negative'], ['UNTESTED', [], 'untested'], ['WITHHELD', [], 'withheld'],
+    ['CONFIDENT_NO', ['web'], 'scoped_negative'], ['WITHHELD', [], 'withheld'],
   ];
   for (const [verdict, channels, state] of states) {
     const result = await lookupOf(withDeals([dealRow], { verdict, channels_observed: channels, offers: [] }));
