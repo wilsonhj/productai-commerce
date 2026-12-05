@@ -81,14 +81,19 @@ export function createLiveDeals(
   // the deadline store) for requests it makes later, such as the standing GET
   // stream. Each call waits for the open only until its own deadline, and the
   // open is abandoned once no call is waiting for it.
-  let opening: { controller: AbortController; waiters: number } | undefined;
+  type Open = { controller: AbortController; waiters: number; session?: Promise<Session> };
+  let opening: Open | undefined;
 
   function startOpen(): Promise<Session> {
-    const open = { controller: new AbortController(), waiters: 0 };
+    const open: Open = { controller: new AbortController(), waiters: 0 };
     opening = open;
-    return deadlines.run(open.controller.signal, openSession, open.controller.signal).finally(() => {
+    open.session = deadlines.run(open.controller.signal, openSession, open.controller.signal).finally(() => {
       if (opening === open) opening = undefined;
+    }).catch(error => {
+      if (connection === open.session) connection = undefined;
+      throw error;
     });
+    return open.session;
   }
 
   async function waitForSession(session: Promise<Session>, signal: AbortSignal): Promise<Session> {
@@ -101,7 +106,13 @@ export function createLiveDeals(
         session.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
       });
     } finally {
-      if (open && --open.waiters === 0 && opening === open) open.controller.abort();
+      if (open && --open.waiters === 0 && opening === open) {
+        // Detach the abandoned open before aborting it, so any call made from
+        // here on, even one made while the abort is handled, opens afresh.
+        opening = undefined;
+        if (connection === open.session) connection = undefined;
+        open.controller.abort();
+      }
     }
   }
 
@@ -109,10 +120,7 @@ export function createLiveDeals(
     if (!credential) throw new DealsError(403, 'access');
     return withDeadline(timeoutMs, async signal => {
       if (closed) throw new DealsError(502, 'unavailable');
-      const session = connection ??= startOpen().catch(error => {
-        connection = undefined;
-        throw error;
-      });
+      const session = connection ??= startOpen();
       try {
         const { client } = await waitForSession(session, signal);
         signal.throwIfAborted();

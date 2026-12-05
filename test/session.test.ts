@@ -162,3 +162,44 @@ test('the session\'s standing SSE stream is not cut off when the opening call la
   assert.equal(streamSignal.aborted, true, 'close() still ends the stream');
   assert.equal(stub.methods.at(-1), 'DELETE');
 });
+
+test('a call made just after the last waiter gives up on an open starts a fresh session', async () => {
+  let initializes = 0;
+  const stub = providerStub({
+    // The first open hangs until it is abandoned; the next one answers.
+    initialize: signal => (++initializes === 1 ? untilAborted(signal) : Promise.resolve()),
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 100 });
+
+  // The next call starts in the same microtask flush that delivers the first call's timeout.
+  let next!: Promise<Awaited<ReturnType<typeof settle>>>;
+  const first = deals.lookup(card).catch((error: unknown) => {
+    next = settle(deals.lookup(card));
+    throw error;
+  });
+
+  assert.deepEqual(await settle(first), { error: '504 unavailable' });
+  assert.deepEqual(await next, { value: expectedCheckout });
+  assert.deepEqual(stub.methods, ['initialize', 'initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  await deals.close?.();
+});
+
+test('a call made while an abandoned open is being aborted does not join it', async () => {
+  let initializes = 0;
+  let deals!: ReturnType<typeof createLiveDeals>;
+  let duringAbort: ReturnType<typeof settle> | undefined;
+  const stub = providerStub({
+    initialize: signal => {
+      if (++initializes > 1) return Promise.resolve();
+      signal.addEventListener('abort', () => { duringAbort = settle(deals.lookup(card)); }, { once: true });
+      return untilAborted(signal);
+    },
+  });
+  deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 100 });
+
+  assert.deepEqual(await settle(deals.lookup(card)), { error: '504 unavailable' });
+  assert.ok(duringAbort, 'the abandoned open was aborted');
+  assert.deepEqual(await duringAbort, { value: expectedCheckout });
+  assert.equal(stub.methods.filter(method => method === 'initialize').length, 2);
+  await deals.close?.();
+});
