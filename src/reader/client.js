@@ -233,9 +233,15 @@ function testSummary(offers, now) {
   const one = ended ? 'The one current offer' : 'This offer';
   let line;
   if (total === 1) {
-    line = passed ? `${one} passed its last checkout test.` : `${one} has no passing checkout test on record.`;
+    const lastResult = {
+      green: 'passed its last checkout test.',
+      red: 'failed its last checkout test.',
+      yellow: 'has mixed or uncertain checkout test results.',
+      untested: 'has no checkout test on record.',
+    };
+    line = `${one} ${lastResult[current[0].testStatus]}`;
   } else if (!passed) {
-    line = `None of the ${total} ${kind}s has a passing checkout test on record.`;
+    line = `None of the ${total} ${kind}s shows a passing result on its latest checkout test.`;
   } else if (passed < total) {
     line = `${passed} of ${total} ${kind}s passed their last checkout test.`;
   } else {
@@ -406,6 +412,30 @@ function onFollow(target, follow) {
   target.addEventListener('auxclick', (event) => { if (event.button === 1) follow(event); });
 }
 
+export function bindReturnPrompt(results) {
+  // After a shopper follows an offer link and comes back to this tab, open that offer's
+  // feedback form and ask what happened. Nothing is sent until they choose and confirm.
+  let visited = null;
+  onFollow(results, (event) => {
+    const link = event.target?.closest?.('a[data-event]');
+    if (link) visited = link.closest('.offer')?.querySelector('details.feedback') ?? null;
+  });
+  const doc = results.ownerDocument;
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState !== 'visible' || !visited?.isConnected) return;
+    const section = visited;
+    visited = null;
+    // Leave it alone once feedback for this offer is being sent or has been sent.
+    if (section.querySelector('button[aria-disabled], fieldset:disabled')) return;
+    section.querySelector('.feedback-prompt').hidden = false;
+    section.open = true;
+    section.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  });
+}
+
 function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
@@ -432,26 +462,7 @@ function initReader(reader) {
     else delete check.dataset.busy;
   }
 
-  // After a shopper follows an offer link and comes back to this tab, open that offer's
-  // feedback form and ask what happened. Nothing is sent until they choose and confirm.
-  let visited = null;
-  onFollow(results, (event) => {
-    const link = event.target instanceof Element ? event.target.closest('a[data-event="offer_click"]') : null;
-    visited = link?.closest('.offer')?.querySelector('details.feedback') ?? visited;
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !visited?.isConnected) return;
-    const section = visited;
-    visited = null;
-    // Leave it alone once feedback for this offer is being sent or has been sent.
-    if (section.querySelector('button[aria-disabled], fieldset:disabled')) return;
-    section.querySelector('.feedback-prompt').hidden = false;
-    section.open = true;
-    section.scrollIntoView({
-      block: 'nearest',
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    });
-  });
+  bindReturnPrompt(results);
 
   onFollow(reader, (event) => {
     const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
