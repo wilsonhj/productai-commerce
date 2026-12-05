@@ -623,7 +623,18 @@ test('a summary line above the offers says how many passed their last checkout t
   assert.equal(summary([offer('green')]), 'This offer passed its last checkout test.');
   assert.equal(summary([offer('untested')]), 'This offer has no passing checkout test on record.');
   // An offer that has ended does not count as passing, whatever its last test said.
-  assert.equal(summary([offer('green'), offer('green', '2026-12-02')]), '1 of 2 offers passed their last checkout test.');
+  // It is set apart as ended, so the line never contradicts a row that says its last test worked.
+  assert.equal(summary([offer('green'), offer('green', '2026-12-02')]),
+    'The one current offer passed its last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('yellow'), offer('green', '2026-12-02'), offer('green', '2026-12-01')]),
+    'The one current offer has no passing checkout test on record. 2 offers have ended.');
+  assert.equal(summary([offer('green'), offer('red'), offer('green'), offer('green', '2026-12-02')]),
+    '2 of 3 current offers passed their last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('green'), offer('green'), offer('red', '2026-12-02')]),
+    'Both current offers passed their last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('green', '2026-12-02'), offer('green', '2026-12-01')]), 'Both offers have ended.');
+  assert.equal(summary([offer('green', '2026-12-02')]), 'This offer has ended.');
+  assert.equal(summary([offer('red', '2026-12-02'), offer('green', '2026-12-01'), offer('green', '2026-12-01')]), 'All 3 offers have ended.');
   // No offers, no summary: other states and code-free deals make no claim about tests.
   assert.equal(summary([], { state: 'empty', deals: [deal] }), undefined);
   assert.equal(summary([], { state: 'unresolved' }), undefined);

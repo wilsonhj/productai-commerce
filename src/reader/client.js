@@ -218,17 +218,30 @@ function dealRow(deal, clock) {
   </li>`;
 }
 
-// One line above the offers: how many passed their last checkout test. An offer that
-// has ended does not count as passing. It states test results only, never a saving.
+// One line above the offers: how many current offers passed their last checkout test.
+// Ended offers are set apart and named as ended, so the line never contradicts a row
+// whose last test worked. It states test results only, never a saving.
 function testSummary(offers, now) {
-  const total = offers.length;
-  const passed = offers.filter((offer) => offer.testStatus === 'green' && !hasEnded(offer.endsOn, now)).length;
-  if (total === 1) {
-    return passed ? 'This offer passed its last checkout test.' : 'This offer has no passing checkout test on record.';
+  const current = offers.filter((offer) => !hasEnded(offer.endsOn, now));
+  const ended = offers.length - current.length;
+  const total = current.length;
+  if (!total) {
+    return ended === 1 ? 'This offer has ended.' : `${ended === 2 ? 'Both' : `All ${ended}`} offers have ended.`;
   }
-  if (!passed) return `None of the ${total} offers has a passing checkout test on record.`;
-  if (passed < total) return `${passed} of ${total} offers passed their last checkout test.`;
-  return `${total === 2 ? 'Both' : `All ${total}`} offers passed their last checkout test.`;
+  const passed = current.filter((offer) => offer.testStatus === 'green').length;
+  const kind = ended ? 'current offer' : 'offer';
+  const one = ended ? 'The one current offer' : 'This offer';
+  let line;
+  if (total === 1) {
+    line = passed ? `${one} passed its last checkout test.` : `${one} has no passing checkout test on record.`;
+  } else if (!passed) {
+    line = `None of the ${total} ${kind}s has a passing checkout test on record.`;
+  } else if (passed < total) {
+    line = `${passed} of ${total} ${kind}s passed their last checkout test.`;
+  } else {
+    line = `${total === 2 ? 'Both' : `All ${total}`} ${kind}s passed their last checkout test.`;
+  }
+  return ended ? `${line} ${ended === 1 ? '1 offer has' : `${ended} offers have`} ended.` : line;
 }
 
 export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
@@ -386,6 +399,13 @@ function revealResults(results) {
   results.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 }
 
+// Runs when a link is followed: an ordinary click, or a middle click, which opens the
+// link in a new tab and arrives as auxclick instead of click.
+function onFollow(target, follow) {
+  target.addEventListener('click', follow);
+  target.addEventListener('auxclick', (event) => { if (event.button === 1) follow(event); });
+}
+
 function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
@@ -415,7 +435,7 @@ function initReader(reader) {
   // After a shopper follows an offer link and comes back to this tab, open that offer's
   // feedback form and ask what happened. Nothing is sent until they choose and confirm.
   let visited = null;
-  results.addEventListener('click', (event) => {
+  onFollow(results, (event) => {
     const link = event.target instanceof Element ? event.target.closest('a[data-event="offer_click"]') : null;
     visited = link?.closest('.offer')?.querySelector('details.feedback') ?? visited;
   });
@@ -433,7 +453,7 @@ function initReader(reader) {
     });
   });
 
-  reader.addEventListener('click', (event) => {
+  onFollow(reader, (event) => {
     const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
     if (link) sendClick(reader.dataset.cardId, link.dataset.event);
   });
