@@ -604,3 +604,37 @@ test('an untitled code-free offer with no link and only a start date shows when 
   assert.match(started, /<h4>Store deal<\/h4>/);
   assert.doesNotMatch(started, /offer-terms|Starts |<a\b/);
 });
+
+test('a summary line above the offers says how many passed their last checkout test', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const [a] = exampleLookup.offers;
+  const offer = (testStatus: string, endsOn: string | null = null) => ({ ...a, testStatus, endsOn });
+  const summary = (offers: unknown[], extra: object = {}) => {
+    const { html } = renderLookup({ ...exampleLookup, offers, ...extra } as Lookup, now, 'UTC');
+    const line = html.match(/<p class="summary">([^<]*)<\/p>/)?.[1];
+    if (line !== undefined) assert(html.indexOf('class="summary"') < html.indexOf('class="offer-list"'), 'summary comes before the offers');
+    return line;
+  };
+
+  assert.equal(summary([offer('green'), offer('green'), offer('yellow')]), '2 of 3 offers passed their last checkout test.');
+  assert.equal(summary([offer('green'), offer('green')]), 'Both offers passed their last checkout test.');
+  assert.equal(summary([offer('green'), offer('green'), offer('green')]), 'All 3 offers passed their last checkout test.');
+  assert.equal(summary([offer('yellow'), offer('red'), offer('untested')]), 'None of the 3 offers has a passing checkout test on record.');
+  assert.equal(summary([offer('green')]), 'This offer passed its last checkout test.');
+  assert.equal(summary([offer('untested')]), 'This offer has no passing checkout test on record.');
+  // An offer that has ended does not count as passing, whatever its last test said.
+  assert.equal(summary([offer('green'), offer('green', '2026-12-02')]), '1 of 2 offers passed their last checkout test.');
+  // No offers, no summary: other states and code-free deals make no claim about tests.
+  assert.equal(summary([], { state: 'empty', deals: [deal] }), undefined);
+  assert.equal(summary([], { state: 'unresolved' }), undefined);
+});
+
+test('a live offer that takes feedback carries a hidden prompt for the shopper who returns from the store', () => {
+  const [a, b] = exampleLookup.offers;
+  const live = renderLookup({ ...exampleLookup, mode: 'live', offers: [{ ...a, feedbackToken: 'token-a' }, b] }).html;
+  const [first, second] = offerRows(live);
+  assert.match(first, /<p class="feedback-prompt" hidden>Back from the store\? Tell us whether it worked\.<\/p>/);
+  assert(first.indexOf('feedback-prompt') > first.indexOf('<details class="feedback"'), 'the prompt sits inside the feedback section');
+  assert.doesNotMatch(second, /feedback-prompt/);
+  assert.doesNotMatch(renderLookup(exampleLookup).html, /feedback-prompt/);
+});

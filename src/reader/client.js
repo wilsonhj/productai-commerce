@@ -163,6 +163,7 @@ function offerRow(offer, index, mode, clock) {
     <details class="feedback">
       <summary>Share checkout outcome<span class="visually-hidden"> for ${title}</span></summary>
       <form method="post" data-offer-index="${index}">
+        <p class="feedback-prompt" hidden>Back from the store? Tell us whether it worked.</p>
         <fieldset>
           <legend>What happened at checkout?</legend>
           <div class="outcome-options">
@@ -217,6 +218,19 @@ function dealRow(deal, clock) {
   </li>`;
 }
 
+// One line above the offers: how many passed their last checkout test. An offer that
+// has ended does not count as passing. It states test results only, never a saving.
+function testSummary(offers, now) {
+  const total = offers.length;
+  const passed = offers.filter((offer) => offer.testStatus === 'green' && !hasEnded(offer.endsOn, now)).length;
+  if (total === 1) {
+    return passed ? 'This offer passed its last checkout test.' : 'This offer has no passing checkout test on record.';
+  }
+  if (!passed) return `None of the ${total} offers has a passing checkout test on record.`;
+  if (passed < total) return `${passed} of ${total} offers passed their last checkout test.`;
+  return `${total === 2 ? 'Both' : `All ${total}`} offers passed their last checkout test.`;
+}
+
 export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const clock = clockFor(now, timeZone);
@@ -238,6 +252,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   return {
     status,
     html: `<div class="lookup">
+      ${hasOffers && offers.length ? `<p class="summary">${testSummary(offers, now)}</p>` : ''}
       ${hasOffers || hasDeals ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
       ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
       ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
@@ -396,6 +411,27 @@ function initReader(reader) {
     if (busy) check.dataset.busy = 'true';
     else delete check.dataset.busy;
   }
+
+  // After a shopper follows an offer link and comes back to this tab, open that offer's
+  // feedback form and ask what happened. Nothing is sent until they choose and confirm.
+  let visited = null;
+  results.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[data-event="offer_click"]') : null;
+    visited = link?.closest('.offer')?.querySelector('details.feedback') ?? visited;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !visited?.isConnected) return;
+    const section = visited;
+    visited = null;
+    // Leave it alone once feedback for this offer is being sent or has been sent.
+    if (section.querySelector('button[aria-disabled], fieldset:disabled')) return;
+    section.querySelector('.feedback-prompt').hidden = false;
+    section.open = true;
+    section.scrollIntoView({
+      block: 'nearest',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  });
 
   reader.addEventListener('click', (event) => {
     const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
