@@ -8,9 +8,10 @@ import { readJson, scarlett, startApp } from './fixtures/http.ts';
 
 const start = Date.parse('2026-12-05T10:00:00.000Z');
 
-function cardFor(merchant: string): Card {
+// Each card's id differs from its merchant, so a test can tell which one the cache reported.
+function cardFor(merchant: string, id = `card:${merchant}`): Card {
   return {
-    id: 'example', productName: 'Example product', claim: 'Example editorial claim.',
+    id, productName: 'Example product', claim: 'Example editorial claim.',
     sourceUrl: 'https://example.com/source', retailerUrl: `https://${merchant}/product`, merchant,
   };
 }
@@ -65,7 +66,7 @@ test('a second lookup within the lifetime makes no provider call and keeps the f
   const time = clock();
   const reused: string[] = [];
   const { deals, lookups } = adapter();
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   const first = await cached.lookup(cardFor('example.com'));
   assert.equal(first.checkedAt, '2026-12-05T10:00:00.000Z');
@@ -75,23 +76,23 @@ test('a second lookup within the lifetime makes no provider call and keeps the f
   const second = await cached.lookup(cardFor('example.com'));
   assert.deepEqual(lookups, ['example.com']);
   assert.deepEqual(second, first);
-  assert.deepEqual(reused, ['example.com']);
+  assert.deepEqual(reused, ['card:example.com']);
 
   await cached.lookup(cardFor('example.com'));
   assert.deepEqual(lookups, ['example.com']);
-  assert.deepEqual(reused, ['example.com', 'example.com']);
+  assert.deepEqual(reused, ['card:example.com', 'card:example.com']);
 });
 
 test('the merchant is matched without regard to case', async () => {
   const time = clock();
   const reused: string[] = [];
   const { deals, lookups } = adapter();
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   await cached.lookup(cardFor('Example.com'));
   await cached.lookup(cardFor('EXAMPLE.COM'));
   assert.deepEqual(lookups, ['Example.com']);
-  assert.deepEqual(reused, ['EXAMPLE.COM']);
+  assert.deepEqual(reused, ['card:EXAMPLE.COM']);
 });
 
 test('a card-aware adapter gets a fresh read for another retailer host and cannot return off-card links', async () => {
@@ -124,7 +125,7 @@ test('an answer is reused up to the last millisecond of the lifetime and fetched
   const time = clock();
   const reused: string[] = [];
   const { deals, lookups } = adapter();
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   await cached.lookup(cardFor('example.com'));
   time.advance(899_999);
@@ -204,7 +205,7 @@ test('an error is passed through unchanged, is not cached, and is not retried', 
     if (call === 1) throw failure;
     return answer(card.merchant);
   });
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   await assert.rejects(cached.lookup(cardFor('example.com')), error => error === failure);
   assert.equal(lookups.length, 1);
@@ -237,7 +238,7 @@ test('concurrent lookups for one merchant share a single provider call', async (
   const reused: string[] = [];
   const held = pending();
   const { deals, lookups } = adapter(() => held.promise);
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   const all = [cached.lookup(cardFor('example.com')), cached.lookup(cardFor('Example.com')),
     cached.lookup(cardFor('example.com'))];
@@ -254,10 +255,34 @@ test('concurrent lookups for one merchant share a single provider call', async (
   assert.notEqual(b, a);
   assert.notEqual(b.offers, a.offers);
   // Each caller answered by a call it did not start counts as one reuse.
-  assert.deepEqual(reused.map(m => m.toLowerCase()), ['example.com', 'example.com']);
+  assert.deepEqual(reused, ['card:Example.com', 'card:example.com']);
   await cached.lookup(cardFor('example.com'));
   assert.deepEqual(lookups, ['example.com']);
-  assert.equal(reused.length, 3);
+  assert.deepEqual(reused, ['card:Example.com', 'card:example.com', 'card:example.com']);
+});
+
+test('two cards that share a store share its answer, and each reuse names the card that asked', async () => {
+  const time = clock();
+  const reused: string[] = [];
+  const held = pending();
+  const { deals, lookups } = adapter((card, call) => call === 1 ? held.promise : answer(card.merchant));
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
+  const first = cardFor('example.com', 'first-card');
+  const second = cardFor('example.com', 'second-card');
+
+  // Overlapping: the first card starts the call, and both cards join it while it is in flight.
+  const overlapping = [cached.lookup(first), cached.lookup(second), cached.lookup(first), cached.lookup(second)];
+  await new Promise(resolve => setImmediate(resolve));
+  held.resolve(answer('example.com'));
+  await Promise.all(overlapping);
+  assert.deepEqual(lookups, ['example.com']);
+  assert.deepEqual(reused, ['second-card', 'first-card', 'second-card']);
+
+  // Stored hits, asked by each card in turn.
+  await cached.lookup(second);
+  await cached.lookup(first);
+  assert.deepEqual(lookups, ['example.com']);
+  assert.deepEqual(reused, ['second-card', 'first-card', 'second-card', 'second-card', 'first-card']);
 });
 
 test('a call in flight for one merchant does not hold up or absorb another merchant', async () => {
@@ -280,7 +305,7 @@ test('when a shared call fails every waiting lookup rejects with it and nothing 
   const held = pending();
   const failure = new DealsError(503, 'unavailable');
   const { deals, lookups } = adapter((card, call) => call === 1 ? held.promise : answer(card.merchant));
-  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
 
   const all = [cached.lookup(cardFor('example.com')), cached.lookup(cardFor('example.com'))];
   await new Promise(resolve => setImmediate(resolve));
@@ -300,7 +325,7 @@ test('zero or negative seconds turns caching off: every lookup calls the provide
     const time = clock();
     const reused: string[] = [];
     const { deals, lookups } = adapter();
-    const cached = cachedDeals(deals, { seconds, now: time.now, onReuse: m => reused.push(m) });
+    const cached = cachedDeals(deals, { seconds, now: time.now, onReuse: id => reused.push(id) });
 
     const first = await cached.lookup(cardFor('example.com'));
     assert.equal(first.checkedAt, '2026-12-05T10:00:00.000Z');
@@ -380,7 +405,7 @@ test('storing a new answer clears out expired ones and leaves the fresh ones alo
   const time = clock();
   const reused: string[] = [];
   const { deals, lookups } = adapter();
-  const cached = cachedDeals(deals, { seconds: 10, now: time.now, onReuse: m => reused.push(m) });
+  const cached = cachedDeals(deals, { seconds: 10, now: time.now, onReuse: id => reused.push(id) });
 
   await cached.lookup(cardFor('old.example'));
   time.advance(6_000);
@@ -393,7 +418,7 @@ test('storing a new answer clears out expired ones and leaves the fresh ones alo
   await cached.lookup(cardFor('fresh.example'));
   await cached.lookup(cardFor('new.example'));
   assert.equal(lookups.length, 3);
-  assert.deepEqual(reused, ['fresh.example', 'new.example']);
+  assert.deepEqual(reused, ['card:fresh.example', 'card:new.example']);
 
   const again = await cached.lookup(cardFor('old.example'));
   assert.equal(lookups.length, 4);

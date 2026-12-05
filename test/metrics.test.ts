@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Deals, Lookup, ProviderLookup } from '../src/contract.ts';
 import { cards } from '../src/cards.ts';
+import { cachedDeals } from '../src/deals/cache.ts';
 import { Metrics } from '../src/metrics.ts';
 import { expectedCheckout } from './fixtures/checkout.ts';
 import { readJson, scarlett, secondCard, startApp } from './fixtures/http.ts';
@@ -119,38 +120,51 @@ test('B4 feedback is counted once per recorded outcome, not per attempt or repla
   assert.deepEqual((await metricsOf(app)).cards, { [scarlett]: { check: 2, feedback: 1 } });
 });
 
-test('B4 the reuse hook counts against the card being checked, even when two cards share a store', async (t) => {
+test('B4 a reuse from the answer cache counts against the card that asked, even when two cards share a store', async (t) => {
   const metrics = new Metrics(() => now);
-  const sameStore = { ...secondCard, merchant: 'guitarcenter.com' };
+  // Both shipped cards sell at one store through one retailer host, so they share one cached answer.
+  const [twoInputs, solo] = cards;
+  assert.equal(twoInputs.merchant, solo.merchant);
+  const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  let calls = 0;
-  // Stands in for the answer cache: the first call is fresh, later calls report reuse by merchant only.
-  const deals: Deals = {
+  const providerCalls: string[] = [];
+  const provider: Deals = {
     async lookup(card) {
-      if (calls++ > 0) {
-        await release.promise;
-        metrics.reuse(card.merchant);
-      }
+      providerCalls.push(card.id);
+      started.resolve();
+      await release.promise;
       return liveCheckout;
     },
     async report() {},
   };
-  const app = await startApp(t, { mode: 'live', deals, cards: [...cards, sameStore], metrics, now: () => now });
+  const cached = cachedDeals(provider, {
+    seconds: 900, now: () => now, onReuse: (cardId) => metrics.count(cardId, 'cache_reuse'),
+  });
+  // Lets the test hold the provider call until every overlapping check has reached the cache.
+  let entered = 0;
+  const allEntered = Promise.withResolvers<void>();
+  const deals: Deals = {
+    lookup(card) {
+      if (++entered === 4) allEntered.resolve();
+      return cached.lookup(card);
+    },
+    report: cached.report,
+  };
+  const app = await startApp(t, { mode: 'live', deals, cards, metrics, now: () => now });
   const { cookie } = await app.visit();
-  await readJson(await app.post(lookupPath, { cardId: scarlett }, cookie), 200);
-  const overlapping = [
-    app.post(lookupPath, { cardId: sameStore.id }, cookie),
-    app.post(lookupPath, { cardId: scarlett }, cookie),
-    app.post(lookupPath, { cardId: sameStore.id }, cookie),
-  ];
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const first = app.post(lookupPath, { cardId: twoInputs.id }, cookie);
+  await started.promise;
+  const joining = [solo.id, twoInputs.id, solo.id].map((cardId) => app.post(lookupPath, { cardId }, cookie));
+  await allEntered.promise;
   release.resolve();
-  for (const response of await Promise.all(overlapping)) await readJson(response, 200);
+  for (const response of await Promise.all([first, ...joining])) await readJson(response, 200);
+  // A stored answer, asked for by the card that did not start the call.
+  await readJson(await app.post(lookupPath, { cardId: solo.id }, cookie), 200);
 
-  metrics.reuse('guitarcenter.com'); // outside a check: nothing to attribute, nothing counted
+  assert.deepEqual(providerCalls, [twoInputs.id]);
   assert.deepEqual((await metricsOf(app)).cards, {
-    [scarlett]: { check: 2, cache_reuse: 1 },
-    [sameStore.id]: { check: 2, cache_reuse: 2 },
+    [twoInputs.id]: { check: 2, cache_reuse: 1 },
+    [solo.id]: { check: 3, cache_reuse: 3 },
   });
   assert.deepEqual(metrics.snapshot(), await metricsOf(app));
 });

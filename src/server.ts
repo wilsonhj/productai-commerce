@@ -28,7 +28,7 @@ const hosted: Hosted | undefined = publicHost && accessToken ? { host: publicHos
 
 const metrics = new Metrics();
 const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY);
-const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: metrics.reuse });
+const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => metrics.count(cardId, 'cache_reuse') });
 const server = createApp({ mode, deals, metrics, hosted });
 const address = hosted ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
