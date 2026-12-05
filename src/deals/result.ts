@@ -104,22 +104,15 @@ function checkoutRefusal(merchant: string, detail: Refusal | undefined): Provide
 }
 
 // The live provider writes merchant.domain as a URL (observed: "http://www.focusrite.com")
-// while the published schema describes a bare domain. Compare hosts, allowing only a
-// scheme, a "www." prefix, a trailing slash and case to differ; any other host is a mismatch.
+// while the published schema describes a bare domain. Accept exactly the reviewed spellings
+// of the configured domain: an optional "http://" or "https://", an optional "www.", the
+// domain itself and an optional single trailing "/", in any case, ignoring surrounding
+// whitespace. Anything else (a port, path, query, fragment, credentials, another scheme,
+// a trailing dot or another spelling of the host) is a mismatch.
 export function sameMerchantDomain(returned: string, configured: string): boolean {
-  const host = (value: string): string | null => {
-    const text = value.trim().toLowerCase();
-    let name: string;
-    try {
-      name = text.includes('://') ? new URL(text).hostname : new URL('https://' + text.replace(/\/+$/, '')).hostname;
-    } catch {
-      return null;
-    }
-    name = name.replace(/\.$/, '').replace(/^www\./, '');
-    return name || null;
-  };
-  const a = host(returned);
-  return a !== null && a === host(configured);
+  const domain = configured.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Case-insensitive without the u flag, so no non-ASCII letter folds onto an ASCII one.
+  return new RegExp(`^(?:https?://)?(?:www\\.)?${domain}/?$`, 'i').test(returned.trim());
 }
 
 export function mapCheckout(card: Card, payload: unknown, isError: boolean): ProviderLookup {

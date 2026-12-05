@@ -216,6 +216,38 @@ test('accepts the merchant domain the live provider writes as a URL, and still r
   }
 });
 
+test('accepts only the reviewed spellings of the merchant domain', async () => {
+  const lookupWith = async (domain: string) => {
+    const stub = transportStub(() => {
+      const reply = checkout();
+      reply.simplycodes.merchant.domain = domain;
+      return structured(reply);
+    });
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    try {
+      return (await deals.lookup(card)).state;
+    } catch (error) {
+      return error instanceof DealsError ? `${error.status} ${error.code}` : String(error);
+    } finally {
+      await deals.close?.();
+    }
+  };
+  for (const domain of [' https://www.example.com/ ', 'HTTP://WWW.EXAMPLE.COM', 'Www.Example.Com/']) {
+    assert.equal(await lookupWith(domain), 'offers', domain);
+  }
+  const lookalikes = [
+    'example.com:8443', 'https://example.com:8443/', 'example.com/any/path?x=1', 'https://example.com/#top',
+    'user:pass@example.com', 'http://evil@example.com', 'javascript://example.com', 'ftp://www.example.com',
+    'example.com.', 'www.www.example.com', 'example.com//', 'example.com\\evil.example',
+    '\uFF45xample.com', 'example\u3002com', 'exam\u00ADple.com', 'ex%61mple.com',
+  ];
+  const accepted = [];
+  for (const domain of lookalikes) {
+    if (await lookupWith(domain) !== '502 unavailable') accepted.push(domain);
+  }
+  assert.deepEqual(accepted, []);
+});
+
 test('rejects incomplete checkout envelopes and malformed required evidence', async () => {
   const { simplycodes } = checkout();
   const variants = [
