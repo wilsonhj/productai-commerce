@@ -332,3 +332,31 @@ test('a card links back to the index only when there are several cards', () => {
   assert.doesNotMatch(renderReader(card, 'fixture', { index: false }), /All recommendations/);
   assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
 });
+
+test('the wordmark links home on the card page and on the index', () => {
+  const wordmark = /<a class="wordmark" href="\/">Product<span>\.ai<\/span><\/a>/;
+  assert.match(renderReader(card, 'fixture'), wordmark);
+  assert.match(renderReader(card, 'live', { index: true }), wordmark);
+  assert.match(renderIndex([card], 'fixture'), wordmark);
+});
+
+test('each index entry names the store it is checked at, escaped', () => {
+  const page = renderIndex([
+    card,
+    { ...card, id: 'second', merchant: 'shop<b>&"co"</b>.example' },
+  ], 'fixture');
+
+  assert.match(page, /Checked at example\.com/);
+  assert.match(page, /Checked at shop&lt;b&gt;&amp;&quot;co&quot;&lt;\/b&gt;\.example/);
+  assert.doesNotMatch(page, /<b>/);
+  assert.equal([...page.matchAll(/Checked at /g)].length, 2);
+});
+
+test('the card page describes itself with its escaped claim and a specific title', () => {
+  const page = renderReader({ ...card, claim: 'Quiet "at night" <i>& small</i>' }, 'fixture');
+
+  assert.match(page, /<meta name="description" content="Quiet &quot;at night&quot; &lt;i&gt;&amp; small&lt;\/i&gt;">/);
+  assert.doesNotMatch(page, /<i>/);
+  assert.match(page, /<title>Recording &lt;Interface&gt; \| Product\.ai<\/title>/);
+  assert.match(renderIndex([card], 'fixture'), /<title>Recommendations \| Product\.ai<\/title>/);
+});

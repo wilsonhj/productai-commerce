@@ -20,8 +20,33 @@ const grantLifetime = 12 * 60 * 60_000;
 const hostName = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 // A redirect after the access link stays on a plain path of this site.
 const plainPath = /^(?:\/[A-Za-z0-9._~-]+)+$/;
-const accessPage = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Access required</title>' +
-  '<p>Access required.</p><p><a href="">Try again</a></p></html>';
+// /style.css sits behind the same gate, so this page carries its own small stylesheet.
+// It names neither the token nor the requested address. "Try again" reloads the current address.
+const accessStyle = ':root{color-scheme:light dark;--canvas:#eef2f6;--paper:#fff;--ink:#182239;--muted:#4e5c70;' +
+  '--line:#c8d1df;--blue:#27365e;--mark:#425a91;--focus:#374fc3;font:100%/1.55 system-ui,sans-serif;color:var(--ink);' +
+  'background:var(--canvas)}*{box-sizing:border-box}@media (prefers-color-scheme:dark){:root{--canvas:#10151e;--paper:#18202c;--ink:#e7ecf4;' +
+  '--muted:#a9b5c7;--line:#334055;--blue:#a8c0ff;--mark:#9db4ec;--focus:#8eaaff}}' +
+  'body{display:grid;grid-template-rows:auto 1fr;min-height:100vh;min-height:100dvh;margin:0;padding:0 clamp(1rem,4vw,3rem)}' +
+  'header{display:flex;align-items:center;min-height:4rem;border-bottom:1px solid var(--line)}' +
+  '.wordmark{font-size:1.375rem;font-weight:750;letter-spacing:-.07em}.wordmark span{color:var(--mark)}' +
+  'main{display:grid;place-items:center;padding:2rem 0 18vh}' +
+  'section{width:100%;max-width:28rem;padding:clamp(1.5rem,5vw,2.25rem);border:1px solid var(--line);' +
+  'border-radius:.85rem;background:var(--paper)}' +
+  'h1{margin:0 0 .6rem;font:400 clamp(1.9rem,6vw,2.4rem)/1.1 Georgia,serif;letter-spacing:-.02em}' +
+  'p{margin:0;color:var(--muted)}a{display:inline-flex;align-items:center;justify-content:center;min-height:3rem;' +
+  'margin-top:1.4rem;padding:.5rem 1.1rem;border-radius:.35rem;background:var(--blue);color:var(--paper);' +
+  'font-weight:650;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.2em}' +
+  ':focus-visible{outline:3px solid var(--focus);outline-offset:4px}';
+const accessPage = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+  '<meta name="robots" content="noindex">' +
+  '<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">' +
+  '<meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">' +
+  '<title>Access required | Product.ai</title><style>' + accessStyle + '</style></head><body>' +
+  '<header><span class="wordmark">Product<span>.ai</span></span></header>' +
+  '<main><section aria-labelledby="access-heading"><h1 id="access-heading">Access required</h1>' +
+  '<p>Open the access link you were sent. If you just did, choose Try again.</p>' +
+  '<a href="">Try again</a></section></main></body></html>';
 
 export type Hosted = { host: string; token: string };
 type Input = Record<string, unknown>;

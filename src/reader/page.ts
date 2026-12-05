@@ -1,6 +1,45 @@
 import type { Card, SourceMode } from '../contract.ts';
 import { escapeHtml } from './client.js';
 
+const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
+
+// Matches --canvas in each colour scheme, so the browser chrome blends with the masthead.
+const themeColor = '<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">\n  ' +
+  '<meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">';
+
+// A generic two-input desktop audio interface, drawn in the page's colours. Decorative only.
+const interfaceDrawing = `<svg class="interface-drawing" viewBox="0 64 520 200" focusable="false">
+  <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path class="art-desk" d="M16 254h488"/>
+    <path class="art-top" d="M58 108 80 80h360l22 28z"/>
+    <rect class="art-body" x="40" y="106" width="440" height="128" rx="16"/>
+    <path d="M58 240v12M462 240v12" stroke-width="6"/>
+    <g class="art-socket">
+      <circle cx="104" cy="170" r="30"/><circle cx="104" cy="170" r="19"/>
+      <circle cx="104" cy="170" r="5" class="art-dot"/>
+      <circle cx="176" cy="170" r="30"/><circle cx="176" cy="170" r="19"/>
+      <circle cx="176" cy="170" r="5" class="art-dot"/>
+    </g>
+    <g class="art-knob">
+      <path class="art-ring" d="M233 186a21 21 0 1 1 30 0M291 186a21 21 0 1 1 30 0"/>
+      <circle cx="248" cy="171" r="13"/><path d="m248 171-6-9"/>
+      <circle cx="306" cy="171" r="13"/><path d="m306 171 7-8"/>
+    </g>
+    <g class="art-meter">
+      <rect x="346" y="134" width="10" height="8" rx="2"/><rect x="346" y="147" width="10" height="8" rx="2" class="art-lit"/>
+      <rect x="346" y="160" width="10" height="8" rx="2" class="art-lit"/><rect x="346" y="173" width="10" height="8" rx="2" class="art-lit"/>
+      <rect x="346" y="186" width="10" height="8" rx="2" class="art-lit"/><rect x="346" y="199" width="10" height="8" rx="2" class="art-lit"/>
+      <rect x="361" y="134" width="10" height="8" rx="2"/><rect x="361" y="147" width="10" height="8" rx="2"/>
+      <rect x="361" y="160" width="10" height="8" rx="2" class="art-lit"/><rect x="361" y="173" width="10" height="8" rx="2" class="art-lit"/>
+      <rect x="361" y="186" width="10" height="8" rx="2" class="art-lit"/><rect x="361" y="199" width="10" height="8" rx="2" class="art-lit"/>
+    </g>
+    <g class="art-knob">
+      <circle cx="420" cy="170" r="32"/><circle cx="420" cy="170" r="24"/><path d="M420 170v-17"/>
+    </g>
+    <path class="art-rule" d="M68 216h384" stroke-width="1.5" stroke-dasharray="2 7"/>
+  </g>
+</svg>`;
+
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
 export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
@@ -11,13 +50,15 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(productName)} | Product.ai</title>
+  <meta name="description" content="${escapeHtml(claim)}">
+  ${themeColor}
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/client.js"></script>
 </head>
 <body>
   <div class="layout" data-reader data-card-id="${escapeHtml(id)}" data-mode="${mode}">
     <header class="masthead">
-      <span class="wordmark">Product<span>.ai</span></span>
+      ${wordmark}
       ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
     </header>
 
@@ -31,10 +72,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
           <p class="claim">${escapeHtml(claim)}</p>
           <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
         </div>
-        <div class="sound-panel" aria-hidden="true">
-          <div class="sound-track"></div>
-          <div class="sound-track"></div>
-        </div>
+        <div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>
       </article>
 
       <section class="savings" aria-labelledby="savings-heading">
@@ -66,20 +104,26 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Recommendations | Product.ai</title>
+  <meta name="description" content="Recording gear we recommend, each with a check for savings at the store that sells it.">
+  ${themeColor}
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div class="layout">
     <header class="masthead">
-      <span class="wordmark">Product<span>.ai</span></span>
+      ${wordmark}
       ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
     </header>
     <main>
-      <h1 class="index-heading">Recommendations</h1>
+      <div class="index-intro">
+        <h1 class="index-heading">Recommendations</h1>
+        <p>Recording gear we would buy, each with a check for savings at the store that sells it.</p>
+      </div>
       <ul class="card-list">
         ${cards.map((card) => `<li class="card-entry">
           <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
-          <p>${escapeHtml(card.claim)}</p>
+          <p class="card-claim">${escapeHtml(card.claim)}</p>
+          <p class="card-store">Checked at ${escapeHtml(card.merchant)}</p>
         </li>`).join('')}
       </ul>
     </main>

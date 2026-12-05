@@ -268,3 +268,18 @@ test('B6 the server refuses to start on half a hosted configuration or a bad cac
     });
   })));
 });
+
+test('B6 the access page stays 401, styles itself inline and tells the visitor what to do without the token', async (t) => {
+  const { get } = await startHosted(t);
+  for (const path of ['/', `/cards/${scarlett}?access=${token.slice(0, -1)}`]) {
+    const response = await get(path);
+    assert.equal(response.status, 401, path);
+    assert.match(String(response.headers['content-type']), /^text\/html\b/);
+    assert.match(response.body, /Open the access link you were sent\. If you just did, choose Try again\./);
+    assert.match(response.body, /<a [^>]*href=""[^>]*>Try again<\/a>/);
+    assert.match(response.body, /<style>[^<]+<\/style>/, 'the stylesheet is gated, so the page carries its own');
+    assert.doesNotMatch(response.body, /<link\b|\/style\.css|<script\b/);
+    assert(!response.body.includes(token.slice(0, 12)), 'the token never appears in the page');
+    assert.doesNotMatch(response.body, /scarlett|\?access|cards\//i, 'the requested address is not echoed');
+  }
+});
