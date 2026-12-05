@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { Card, Outcome, ProviderLookup } from '../contract.ts';
+import type { Card, Deal, Outcome, ProviderLookup } from '../contract.ts';
 
 const accessReasons = new Set(['developer_access_required', 'access_pending', 'insufficient_scope', 'keyed_only', 'principal_suspended']);
 const rateReasons = new Set(['rate_capped', 'rate_limited']);
@@ -68,13 +68,48 @@ function nullableText(value: unknown): string | null {
   return value;
 }
 
+function isTimestamp(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}(?:T.+(?:Z|[+-]\d{2}:?\d{2}))?$/.test(date) || !Number.isFinite(Date.parse(date))) return false;
+  const day = new Date(date.slice(0, 10));
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date.slice(0, 10);
+}
+
 function timestamp(value: unknown): string | null {
   const date = nullableText(value);
-  if (date !== null && (!/^\d{4}-\d{2}-\d{2}(?:T.+(?:Z|[+-]\d{2}:?\d{2}))?$/.test(date)
-    || !Number.isFinite(Date.parse(date)) || new Date(date.slice(0, 10)).toISOString().slice(0, 10) !== date.slice(0, 10))) {
-    return invalidResponse();
-  }
+  if (date !== null && !isTimestamp(date)) return invalidResponse();
   return date;
+}
+
+// Optional display terms fail soft: an absent or malformed value is null and nothing is thrown.
+function softPercent(value: unknown): number | null {
+  return typeof value === 'number' && value > 0 && value <= 100 ? value : null;
+}
+
+function softCents(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function softDate(value: unknown): string | null {
+  return typeof value === 'string' && isTimestamp(value) ? value : null;
+}
+
+const maxDeals = 5;
+
+// Code-free store offers. A deal never carries a code reference, so none is read here.
+function mapDeals(value: unknown, hosts: Set<string>): Deal[] {
+  if (!Array.isArray(value)) return [];
+  const deals: Deal[] = [];
+  for (const row of value) {
+    if (deals.length === maxDeals) break;
+    if (!isRecord(row) || typeof row.title !== 'string' || !row.title.trim()) continue;
+    const link = row.deal_url ?? row.store_url;
+    deals.push({
+      title: row.title, percentOff: softPercent(row.percent_off), amountOffCents: softCents(row.amount_off_cents),
+      minimumSpendCents: softCents(row.minimum_spend_cents), endsOn: softDate(row.ends_on),
+      destination: destination(typeof link === 'string' ? link : null, hosts),
+    });
+  }
+  return deals;
 }
 
 function textList(value: unknown): string[] {
@@ -184,12 +219,14 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
       title: title?.trim() ? title : 'Store offer',
       testStatus, testedAt: timestamp(row.last_verified_at), codeRef,
       destination: destination(reveal ?? store, hosts),
-      percentOff: null, minimumSpendCents: null, endsOn: null,
+      percentOff: softPercent(row.percent_off), minimumSpendCents: softCents(row.minimum_spend_cents),
+      endsOn: softDate(row.ends_on),
     };
   });
   return {
     mode: 'live', merchant, state, capsule: data.capsule, channels, caveats, evidenceAt, freshness,
-    checkoutLink: state === 'offers' ? destination(payload.checkout_link, hosts) : null, offers, deals: [],
+    checkoutLink: state === 'offers' ? destination(payload.checkout_link, hosts) : null, offers,
+    deals: state === 'offers' || state === 'empty' ? mapDeals(data.deals, hosts) : [],
   };
 }
 

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
-import { checkoutEnvelope, expectedCheckout, offerRef, storeUrl } from './fixtures/checkout.ts';
+import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl } from './fixtures/checkout.ts';
 
 const card: Card = {
   id: 'example', productName: 'Example product', claim: 'Example editorial claim.',
@@ -325,4 +326,159 @@ test('times out an operation with a single deadline and aborts its HTTP request'
   assert.equal(providerAborted, true);
   assert.equal(stub.calls.length, 1);
   await deals.close?.();
+});
+
+async function lookupOf(body: Record<string, unknown>) {
+  const stub = transportStub(() => structured(body));
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  try {
+    return await deals.lookup(card);
+  } finally {
+    await deals.close?.();
+  }
+}
+
+function withOfferTerms(...terms: Record<string, unknown>[]) {
+  const body = checkout();
+  terms.forEach((term, index) => Object.assign(body.simplycodes.offers[index], term));
+  return body;
+}
+
+function withDeals(deals: unknown, change: Record<string, unknown> = {}) {
+  const body = checkout();
+  Object.assign(body.simplycodes, { deals }, change);
+  return body;
+}
+
+const dealRow = {
+  action_kind: 'visit', deal_ref: null, title: 'Clearance page', offer_type: 'sale', percent_off: null,
+  amount_off_cents: null, storewide: null, minimum_spend_cents: null, starts_on: null, ends_on: null,
+  validity: 'unmeasured', verified: false, store_url: storeUrl, deal_url: 'https://example.com/clearance?ref=example',
+};
+const plainDeal = {
+  title: 'Clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, endsOn: null,
+  destination: 'https://example.com/clearance?ref=example',
+};
+
+test('B2 maps the percent, minimum spend and end date the provider states on an offer', async () => {
+  const result = await lookupOf(withOfferTerms(
+    { percent_off: 15, minimum_spend_cents: 19900 },
+    { percent_off: 12.5, ends_on: '2026-12-31T23:59:59Z' },
+  ));
+  assert.deepEqual(result.offers, [
+    { ...expectedCheckout.offers[0], percentOff: 15, minimumSpendCents: 19900, endsOn: null },
+    { ...expectedCheckout.offers[1], percentOff: 12.5, minimumSpendCents: null, endsOn: '2026-12-31T23:59:59Z' },
+  ]);
+  const dated = await lookupOf(withOfferTerms({ percent_off: 100, ends_on: '2026-12-31' }));
+  assert.deepEqual(dated.offers[0], { ...expectedCheckout.offers[0], percentOff: 100, endsOn: '2026-12-31' });
+});
+
+test('B2 drops a malformed optional offer term and keeps the offer and the lookup', async () => {
+  const malformed: [string, unknown[]][] = [
+    ['percent_off', [0, -5, 100.5, '15', Number.NaN, true, {}, null]],
+    ['minimum_spend_cents', [0, -1, 199.5, '19900', 2 ** 53, [], null]],
+    ['ends_on', ['soon', '2026-02-30', '2026-12-31T10:00:00', 20261231, '', {}, null]],
+  ];
+  for (const [field, values] of malformed) {
+    for (const value of values) {
+      const result = await lookupOf(withOfferTerms({ percent_off: 15, minimum_spend_cents: 19900, ends_on: '2026-12-31', [field]: value }));
+      const expected = { ...expectedCheckout.offers[0], percentOff: 15, minimumSpendCents: 19900, endsOn: '2026-12-31' };
+      const key = { percent_off: 'percentOff', minimum_spend_cents: 'minimumSpendCents', ends_on: 'endsOn' }[field];
+      assert.deepEqual(result.offers, [{ ...expected, [key!]: null }, expectedCheckout.offers[1]], `${field} ${String(value)}`);
+      assert.equal(result.state, 'offers');
+    }
+  }
+});
+
+test('B2 keeps failing closed for malformed required offer evidence beside valid terms', async () => {
+  for (const broken of [{ status: 'blue' }, { last_verified_at: 'recently' }, { store_url: null }, { code_ref: '' }]) {
+    await assert.rejects(lookupOf(withOfferTerms({ percent_off: 15, minimum_spend_cents: 19900, ...broken })),
+      failure(502, 'unavailable'), JSON.stringify(broken));
+  }
+});
+
+test('B3 maps code-free deals in provider order, capped at five, without any code reference', async () => {
+  const rows = [
+    dealRow,
+    { ...dealRow, title: 'Example sale', percent_off: 25, amount_off_cents: 2000, minimum_spend_cents: 10000,
+      ends_on: '2026-12-24', deal_url: null, deal_ref: 'synthetic-deal-ref', code_ref: 'synthetic-deal-code' },
+    ...[3, 4, 5, 6, 7].map(n => ({ ...dealRow, title: `Example deal ${n}` })),
+  ];
+  const result = await lookupOf(withDeals(rows));
+  assert.equal(result.state, 'offers');
+  assert.deepEqual(result.offers, expectedCheckout.offers);
+  assert.deepEqual(result.deals, [
+    plainDeal,
+    { title: 'Example sale', percentOff: 25, amountOffCents: 2000, minimumSpendCents: 10000, endsOn: '2026-12-24', destination: storeUrl },
+    ...[3, 4, 5].map(n => ({ ...plainDeal, title: `Example deal ${n}` })),
+  ]);
+  assert.doesNotMatch(JSON.stringify(result.deals), /synthetic-deal/);
+
+  const empty = await lookupOf(withDeals([dealRow], { offers: [] }));
+  assert.equal(empty.state, 'empty');
+  assert.deepEqual(empty.deals, [plainDeal]);
+});
+
+test('B3 drops a malformed deal value, a deal without a title and non-record entries, keeping the rest', async () => {
+  const result = await lookupOf(withDeals([
+    { ...dealRow, title: null }, { ...dealRow, title: '   ' }, { ...dealRow, title: 7 }, null, 'Clearance page', [dealRow],
+    { ...dealRow, percent_off: 150, amount_off_cents: 19.5, minimum_spend_cents: '100', ends_on: 'soon' },
+    { ...dealRow, title: 'Example deal B', amount_off_cents: 0, percent_off: 30 },
+  ]));
+  assert.deepEqual(result.deals, [plainDeal, { ...plainDeal, title: 'Example deal B', percentOff: 30 }]);
+  assert.equal(result.state, 'offers');
+});
+
+test('B3 holds deal links to the offer host rules and keeps a deal whose link is not allowed', async () => {
+  const links: [unknown, unknown, string | null][] = [
+    ['https://simplycodes.com/store/example.com?ref=example', storeUrl, 'https://simplycodes.com/store/example.com?ref=example'],
+    [null, storeUrl, storeUrl],
+    [undefined, storeUrl, storeUrl],
+    ['https://example.com.other.example/clearance', storeUrl, null],
+    ['http://example.com/clearance', storeUrl, null],
+    ['https://example-user@example.com/clearance', storeUrl, null],
+    [42, storeUrl, null],
+    [null, 'https://other.example/store', null],
+    [null, null, null],
+  ];
+  const result = await lookupOf(withDeals(links.map(([deal_url, store_url]) => ({ ...dealRow, deal_url, store_url })).slice(0, 5)));
+  assert.deepEqual(result.deals, links.slice(0, 5).map(([, , destination]) => ({ ...plainDeal, destination })));
+  const rest = await lookupOf(withDeals(links.map(([deal_url, store_url]) => ({ ...dealRow, deal_url, store_url })).slice(5)));
+  assert.deepEqual(rest.deals, links.slice(5).map(([, , destination]) => ({ ...plainDeal, destination })));
+});
+
+test('B3 treats absent or non-array deals as none and drops deals outside the offers and empty states', async () => {
+  for (const deals of [undefined, null, 'Clearance page', 3, { 0: dealRow, length: 1 }, dealRow]) {
+    const result = await lookupOf(withDeals(deals));
+    assert.equal(result.state, 'offers');
+    assert.deepEqual(result.deals, [], JSON.stringify(deals));
+  }
+  const states: [string, string[], string][] = [
+    ['CONFIDENT_NO', ['web'], 'scoped_negative'], ['UNTESTED', [], 'untested'], ['WITHHELD', [], 'withheld'],
+  ];
+  for (const [verdict, channels, state] of states) {
+    const result = await lookupOf(withDeals([dealRow], { verdict, channels_observed: channels, offers: [] }));
+    assert.equal(result.state, state);
+    assert.deepEqual(result.deals, [], verdict);
+  }
+});
+
+test('maps the full answer shape observed live on December 5 to offers with terms and deals', async () => {
+  const result = await lookupOf(structuredClone(liveShapeEnvelope));
+  assert.equal(result.state, 'offers');
+  assert.deepEqual(result, expectedLiveShape);
+  assert.deepEqual(Object.keys(result.deals[0]).sort(),
+    ['amountOffCents', 'destination', 'endsOn', 'minimumSpendCents', 'percentOff', 'title']);
+});
+
+test('the offline preview states offer terms and one code-free deal on example.com', async () => {
+  const preview = await fixtureDeals.lookup(card);
+  assert.deepEqual(preview.offers.map(({ title, percentOff, minimumSpendCents, endsOn }) => ({ title, percentOff, minimumSpendCents, endsOn })), [
+    { title: 'Example offer A', percentOff: 15, minimumSpendCents: 19900, endsOn: null },
+    { title: 'Example offer B', percentOff: null, minimumSpendCents: null, endsOn: '2026-12-31' },
+  ]);
+  assert.equal(preview.deals.length, 1);
+  const [deal] = preview.deals;
+  assert.ok(deal.title.trim());
+  assert.match(deal.destination ?? '', /^https:\/\/example\.com\//);
 });
