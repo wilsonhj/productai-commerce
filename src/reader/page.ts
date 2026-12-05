@@ -55,3 +55,30 @@ export function renderReader(card: Card, mode: SourceMode): string {
 </body>
 </html>`;
 }
+
+// Lists the cards when the catalog holds more than one.
+export function renderIndex(cards: Card[], mode: SourceMode): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recommendations | Product.ai</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="layout">
+    <header class="masthead">
+      <span class="wordmark">Product<span>.ai</span></span>
+      ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
+    </header>
+    <main>
+      <h1>Recommendations</h1>
+      <ul class="card-list">
+        ${cards.map(card => `<li><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></li>`).join('')}
+      </ul>
+    </main>
+  </div>
+</body>
+</html>`;
+}
