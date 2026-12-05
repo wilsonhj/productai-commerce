@@ -537,6 +537,18 @@ test('B3 retains useful null-title deals and drops unusable or malformed deal ro
   assert.equal(result.state, 'offers');
 });
 
+test('B3 keeps an untitled deal without a permitted link when its only term is a start date', async () => {
+  const offsite = { ...dealRow, title: null, deal_url: 'https://offsite.example/deal' };
+  const result = await lookupOf(withDeals([
+    { ...offsite, starts_on: '2027-01-01' },
+    { ...offsite, starts_on: 'soon' },
+    { ...offsite, amount_off_cents: 1200 },
+  ]));
+  assert.deepEqual(result.deals, [
+    { ...plainDeal, title: 'Store deal', startsOn: '2027-01-01', destination: null },
+  ]);
+});
+
 test('B3 holds deal links to the offer host rules and keeps a deal whose link is not allowed', async () => {
   const links: [unknown, unknown, string | null][] = [
     ['https://simplycodes.com/store/example.com?ref=example', storeUrl, 'https://simplycodes.com/store/example.com?ref=example'],

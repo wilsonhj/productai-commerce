@@ -172,8 +172,9 @@ export function projectCheckout(card: Card, { providerExpiry: _providerExpiry, .
   const deals: Deal[] = [];
   for (const deal of answer.deals) {
     const destination = permitted(deal.destination);
-    // These terms stay visible in the reader even without a link or title.
-    const hasVisibleTerms = deal.percentOff || deal.minimumSpendCents || deal.endsOn;
+    // The terms the reader prints for an untitled deal: percent, minimum, start and end.
+    // A start prints only while it is in the future; this has no clock, so any start keeps the deal.
+    const hasVisibleTerms = deal.percentOff || deal.minimumSpendCents || deal.startsOn || deal.endsOn;
     if (deal.title === null && !destination && !hasVisibleTerms) continue;
     deals.push({ ...deal, title: deal.title ?? 'Store deal', destination });
     if (deals.length === maxDeals) break;
