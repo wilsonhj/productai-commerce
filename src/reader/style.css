@@ -221,6 +221,66 @@ h1 {
   cursor: default;
 }
 
+/* Waiting state for the store check. Both labels share one cell, so the button
+   keeps the width of the longer label and nothing shifts when it changes. */
+.check-labels { display: grid; }
+
+.check-idle, .check-busy {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+}
+
+.action-check:not([data-busy]) .check-busy,
+.action-check[data-busy] .check-idle { visibility: hidden; }
+
+.check-spinner {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-block-start-color: currentColor;
+  border-radius: 50%;
+  animation: check-spin .8s linear infinite;
+}
+
+.placeholder-list { list-style: none; }
+
+.placeholder-text {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: .55rem;
+  padding-block: .2rem;
+}
+
+.placeholder-bar {
+  display: block;
+  height: .8rem;
+  border-radius: .25rem;
+  background: color-mix(in srgb, var(--line) 55%, var(--paper));
+  animation: placeholder-pulse 1.4s ease-in-out infinite alternate;
+}
+
+.placeholder-title { width: min(16rem, 70%); height: 1rem; }
+.placeholder-line { width: min(22rem, 90%); }
+.placeholder-short { width: min(10rem, 45%); }
+
+.placeholder-action {
+  width: 7.5rem;
+  height: 3rem;
+  border-radius: .35rem;
+}
+
+@keyframes check-spin { to { transform: rotate(1turn); } }
+
+@keyframes placeholder-pulse { to { opacity: .45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .check-spinner, .placeholder-bar { animation: none; }
+}
+
 .status, .feedback-status {
   margin: 1rem 0 0;
   font-weight: 650;

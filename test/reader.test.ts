@@ -332,3 +332,25 @@ test('a card links back to the index only when there are several cards', () => {
   assert.doesNotMatch(renderReader(card, 'fixture', { index: false }), /All recommendations/);
   assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
 });
+
+// Imports are hoisted, so this one sits with its tests to keep merges with the file's head clean.
+import { renderPlaceholders } from '../src/reader/client.js';
+
+test('the waiting placeholders are three offer-shaped rows hidden from assistive technology', () => {
+  const html = renderPlaceholders();
+
+  assert.match(html, /^<ol class="[^"]*\boffer-list\b[^"]*"[^>]*\baria-hidden="true"/);
+  const rows = [...html.matchAll(/<li class="([^"]*)"/g)].map((match) => match[1]);
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.match(row, /\boffer\b/);
+  assert.equal([...html.matchAll(/class="offer-main"/g)].length, 3);
+});
+
+test('the waiting placeholders carry no readable text and nothing that takes focus', () => {
+  const html = renderPlaceholders();
+
+  assert.equal(html.replace(/<[^>]*>/g, '').trim(), '');
+  assert.doesNotMatch(html, /<(a|button|input|select|textarea|details|summary)\b|tabindex|href=/);
+  assert.doesNotMatch(html, /\b(role|aria-live|aria-label)=/);
+  assert.equal(renderPlaceholders(), html);
+});
