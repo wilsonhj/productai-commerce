@@ -1,0 +1,271 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { createApp } from '../src/app.ts';
+import type { Deals } from '../src/contract.ts';
+import { expectedCheckout } from './fixtures/checkout.ts';
+import { scarlett, startApp } from './fixtures/http.ts';
+
+const host = 'cards.example.com';
+const token = 'synthetic-access-token-0123456789';
+const origin = `https://${host}`;
+const start = Date.parse('2026-12-05T09:00:00Z');
+const hours = 60 * 60_000;
+
+function recordCalls() {
+  const lookups: string[] = [];
+  const deals: Deals = {
+    async lookup(card) {
+      lookups.push(card.merchant);
+      return { ...expectedCheckout, mode: 'fixture' };
+    },
+    async report() {},
+  };
+  return { deals, lookups };
+}
+
+async function startHosted(t: TestContext) {
+  const calls = recordCalls();
+  const clock = { time: start };
+  const lines: string[] = [];
+  t.mock.method(console, 'info', (line: string) => { lines.push(line); });
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => clock.time, hosted: { host, token } });
+  const get = (path: string, headers: Record<string, string> = {}) => app.raw(path, { headers: { Host: host, ...headers } });
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => app.raw(path, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { Host: host, Origin: origin, 'Content-Type': 'application/json', ...headers },
+  });
+  async function grant(path = '/') {
+    const response = await get(`${path}?access=${token}`);
+    assert.equal(response.status, 303);
+    const cookies = response.headers['set-cookie'];
+    assert(cookies && cookies.length === 1);
+    return { response, setCookie: cookies[0], cookie: cookies[0].split(';', 1)[0] };
+  }
+  return { ...calls, app, clock, lines, get, post, grant };
+}
+
+test('B6 hosted mode accepts only the configured host, without a port', async (t) => {
+  const { app, get, grant, lookups } = await startHosted(t);
+  const { cookie } = await grant();
+  for (const wrong of [`127.0.0.1:${app.port}`, `localhost:${app.port}`, `${host}:${app.port}`, `${host}:443`, `evil.${host}`, `${host}.evil.example`, 'example.com']) {
+    for (const path of ['/', '/health', `/?access=${token}`]) {
+      const response = await get(path, { Host: wrong, Cookie: cookie });
+      assert.equal(response.status, 403, `${wrong} ${path}`);
+      assert.equal(response.headers['set-cookie'], undefined);
+    }
+  }
+  assert.equal((await get('/', { Host: 'CARDS.Example.COM', Cookie: cookie })).status, 200);
+  assert.deepEqual(lookups, []);
+});
+
+test('B6 a configured host written in capitals still matches the browser\'s lowercase host and origin', async (t) => {
+  const calls = recordCalls();
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, hosted: { host: 'Cards.Example.COM', token } });
+  const granted = await app.raw(`/?access=${token}`, { headers: { Host: host } });
+  assert.equal(granted.status, 303);
+  const cookie = granted.headers['set-cookie']![0].split(';', 1)[0];
+  const click = await app.raw('/api/events', {
+    method: 'POST', body: JSON.stringify({ cardId: scarlett, event: 'retailer_click' }),
+    headers: { Host: host, Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
+  });
+  assert.equal(click.status, 204);
+});
+
+test('B6 the access link sets a strict, secure, script-hidden grant and redirects without the query', async (t) => {
+  const { get, grant } = await startHosted(t);
+  const { response, setCookie, cookie } = await grant('/cards/scarlett-2i2');
+  assert.equal(response.headers.location, '/cards/scarlett-2i2');
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.headers['strict-transport-security'], 'max-age=31536000');
+  assert.equal(response.body, '');
+  assert.match(setCookie, /^access=[0-9a-f]{64}; /);
+  assert.match(setCookie, /;\s*HttpOnly(?:;|$)/);
+  assert.match(setCookie, /;\s*Secure(?:;|$)/);
+  assert.match(setCookie, /;\s*SameSite=Strict(?:;|$)/);
+  assert.match(setCookie, /;\s*Path=\/(?:;|$)/);
+  assert(!setCookie.includes(token), 'the cookie holds a grant, never the token');
+
+  const page = await get('/cards/scarlett-2i2', { Cookie: cookie });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /Scarlett 2i2/);
+  assert.equal(page.headers['strict-transport-security'], 'max-age=31536000');
+  const reader = page.headers['set-cookie'];
+  assert(reader && reader.length === 1);
+  assert.match(reader[0], /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
+  for (const path of ['/style.css', '/client.js']) assert.equal((await get(path, { Cookie: cookie })).status, 200);
+
+  const another = await grant();
+  assert.equal(another.response.headers.location, '/');
+  assert.notEqual(another.cookie, cookie, 'each access link visit gets its own grant');
+  // A redirect target is always a path on this site.
+  for (const path of ['//evil.example/', '/\\evil.example', '/%0d%0aSet-Cookie:x=1']) {
+    const { response } = await grant(path);
+    assert.equal(response.headers.location, '/', path);
+  }
+});
+
+test('B6 without a grant every page and API route answers 401 and gives no hint', async (t) => {
+  const { get, post, lines, lookups } = await startHosted(t);
+  for (const path of ['/', '/cards/scarlett-2i2', '/cards/missing', '/style.css', '/client.js', '/missing']) {
+    const response = await get(path);
+    assert.equal(response.status, 401, path);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.equal(response.headers['set-cookie'], undefined);
+    assert.doesNotMatch(response.body, /Scarlett|token|\?access/i);
+  }
+  const wrong = [
+    `/?access=${token.slice(0, -1)}`, `/?access=${token}x`, '/?access=', '/?access', `/?access=${token.toUpperCase()}`,
+    `/?access=${'x'.repeat(token.length)}`,
+  ];
+  const bodies = new Set<string>();
+  for (const path of wrong) {
+    const response = await get(path);
+    assert.equal(response.status, 401, path);
+    assert.equal(response.headers['set-cookie'], undefined);
+    assert.equal(response.headers.location, undefined);
+    bodies.add(response.body);
+  }
+  bodies.add((await get('/')).body);
+  assert.equal(bodies.size, 1, 'a wrong token looks exactly like no token');
+  for (const cookie of ['access=' + '0'.repeat(64), `access=${token}`, 'access=', 'reader=' + '0'.repeat(64)]) {
+    assert.equal((await get('/', { Cookie: cookie })).status, 401, cookie);
+  }
+
+  const denied = { mode: 'fixture', error: 'access' };
+  const metrics = await get('/api/metrics');
+  assert.equal(metrics.status, 401);
+  assert.equal(metrics.headers['cache-control'], 'no-store');
+  assert.deepEqual(JSON.parse(metrics.body), denied);
+  for (const [path, body] of [
+    ['/api/offers/check', { cardId: scarlett }],
+    ['/api/outcomes', { feedbackToken: 'unissued', outcome: 'worked' }],
+    ['/api/events', { cardId: scarlett, event: 'retailer_click' }],
+  ] as const) {
+    const response = await post(path, body);
+    assert.equal(response.status, 401, path);
+    assert.match(String(response.headers['content-type']), /^application\/json\b/);
+    assert.deepEqual(JSON.parse(response.body), denied);
+  }
+  // The token in a POST query or a body never grants access.
+  assert.equal((await post(`/api/events?access=${token}`, { cardId: scarlett, event: 'retailer_click' })).status, 401);
+  assert.deepEqual(lookups, []);
+  assert(!lines.join('\n').includes(token.slice(0, 12)), 'the token must not be logged');
+});
+
+test('B6 a grant opens the API over the https origin only', async (t) => {
+  const { app, get, post, grant, lookups, lines } = await startHosted(t);
+  const { cookie } = await grant();
+  const reader = (await get('/', { Cookie: cookie })).headers['set-cookie']![0].split(';', 1)[0];
+  const cookies = { Cookie: `${cookie}; ${reader}` };
+
+  for (const bad of [`http://${host}`, `https://${host}:443`, `http://127.0.0.1:${app.port}`, 'https://example.com', 'null']) {
+    const response = await post('/api/offers/check', { cardId: scarlett }, { ...cookies, Origin: bad });
+    assert.equal(response.status, 403, bad);
+    assert.deepEqual(JSON.parse(response.body), { mode: 'fixture', error: 'invalid_request' });
+    assert.equal((await post('/api/events', { cardId: scarlett, event: 'offer_click' }, { ...cookies, Origin: bad })).status, 403);
+  }
+  assert.deepEqual(lookups, []);
+
+  const check = await post('/api/offers/check', { cardId: scarlett }, cookies);
+  assert.equal(check.status, 200);
+  assert.equal(check.headers['strict-transport-security'], 'max-age=31536000');
+  assert.equal(JSON.parse(check.body).state, 'offers');
+  assert.equal((await post('/api/events', { cardId: scarlett, event: 'offer_click' }, cookies)).status, 204);
+  const metrics = await get('/api/metrics', cookies);
+  assert.equal(metrics.status, 200);
+  assert.deepEqual(JSON.parse(metrics.body).cards, { [scarlett]: { check: 1, offer_click: 1 } });
+  assert.deepEqual(lookups, ['guitarcenter.com']);
+
+  // A check without an earlier page visit still gets a Secure session cookie.
+  const fresh = await post('/api/offers/check', { cardId: scarlett }, { Cookie: cookie });
+  assert.match(fresh.headers['set-cookie']![0], /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
+  const logged = lines.join('\n');
+  for (const secret of [token, cookie.split('=')[1], reader.split('=')[1]]) assert(!logged.includes(secret));
+});
+
+test('B6 a grant expires after 12 hours and the access link issues a new one', async (t) => {
+  const { clock, get, post, grant } = await startHosted(t);
+  const { cookie } = await grant();
+  clock.time = start + 12 * hours - 1;
+  assert.equal((await get('/', { Cookie: cookie })).status, 200);
+  clock.time = start + 12 * hours;
+  assert.equal((await get('/', { Cookie: cookie })).status, 401);
+  assert.equal((await get('/api/metrics', { Cookie: cookie })).status, 401);
+  assert.equal((await post('/api/events', { cardId: scarlett, event: 'offer_click' }, { Cookie: cookie })).status, 401);
+  const renewed = await grant();
+  assert.equal((await get('/', { Cookie: renewed.cookie })).status, 200);
+  assert.equal((await get('/', { Cookie: cookie })).status, 401);
+});
+
+test('B6 /health stays open in hosted mode and takes no access token', async (t) => {
+  const { get } = await startHosted(t);
+  const health = await get('/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(JSON.parse(health.body), { status: 'ok' });
+  assert.equal(health.headers['strict-transport-security'], 'max-age=31536000');
+  const withToken = await get(`/health?access=${token}`);
+  assert.equal(withToken.status, 200);
+  assert.equal(withToken.headers['set-cookie'], undefined);
+});
+
+test('B6 local mode is unchanged: loopback host, http origin, no Secure, no HSTS, no access gate', async (t) => {
+  const calls = recordCalls();
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals });
+  const page = await app.request(`/?access=${token}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('strict-transport-security'), null);
+  assert.equal(page.headers.get('set-cookie')?.replace(/=[^;]+/, '=x'), 'reader=x; Path=/; HttpOnly; SameSite=Strict');
+  await page.text();
+  assert.equal((await app.request('/api/metrics')).status, 200);
+  assert.equal((await app.raw('/', { headers: { Host: host } })).status, 403);
+  assert.equal((await app.raw('/', { headers: { Host: `localhost:${app.port}` } })).status, 200);
+  const https = await app.raw('/api/events', {
+    method: 'POST', body: JSON.stringify({ cardId: scarlett, event: 'offer_click' }),
+    headers: { Host: `127.0.0.1:${app.port}`, Origin: `https://127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+  });
+  assert.equal(https.status, 403);
+});
+
+test('B6 an unusable hosted configuration is refused without echoing the token', () => {
+  const calls = recordCalls();
+  const refuse = (hosted: { host: string; token: string }, message: RegExp) => assert.throws(
+    () => createApp({ mode: 'fixture', deals: calls.deals, hosted }),
+    (error: Error) => message.test(error.message) && !error.message.includes(hosted.token || 'never'),
+  );
+  refuse({ host, token: 'short-token-of-23-chars' }, /ACCESS_TOKEN.*24/);
+  refuse({ host, token: '' }, /ACCESS_TOKEN/);
+  for (const bad of ['https://cards.example.com', 'cards.example.com/', 'cards.example.com:443', 'cards.example.com/path', '', ' cards.example.com', 'user@cards.example.com']) {
+    refuse({ host: bad, token }, /PUBLIC_HOST/);
+  }
+});
+
+test('B6 the server refuses to start on half a hosted configuration or a bad cache lifetime', { timeout: 20_000 }, async () => {
+  const cases: [Record<string, string>, RegExp][] = [
+    [{ PUBLIC_HOST: host }, /PUBLIC_HOST and ACCESS_TOKEN/],
+    [{ ACCESS_TOKEN: token }, /PUBLIC_HOST and ACCESS_TOKEN/],
+    [{ PUBLIC_HOST: host, ACCESS_TOKEN: '' }, /PUBLIC_HOST and ACCESS_TOKEN/],
+    [{ PUBLIC_HOST: host, ACCESS_TOKEN: 'short-token-of-23-chars' }, /ACCESS_TOKEN.*24/],
+    [{ PUBLIC_HOST: `https://${host}`, ACCESS_TOKEN: token }, /PUBLIC_HOST/],
+    [{ PUBLIC_HOST: `${host}:8443`, ACCESS_TOKEN: token }, /PUBLIC_HOST/],
+    [{ LOOKUP_CACHE_SECONDS: '-1' }, /LOOKUP_CACHE_SECONDS/],
+    [{ LOOKUP_CACHE_SECONDS: '1.5' }, /LOOKUP_CACHE_SECONDS/],
+    [{ LOOKUP_CACHE_SECONDS: 'soon' }, /LOOKUP_CACHE_SECONDS/],
+    [{ LOOKUP_CACHE_SECONDS: '' }, /LOOKUP_CACHE_SECONDS/],
+  ];
+  await Promise.all(cases.map(([env, message]) => new Promise<void>((resolve, reject) => {
+    // Port 1 cannot be bound without privileges; a configuration that is wrongly accepted still exits.
+    execFile(process.execPath, ['src/server.ts'], { env: { PATH: process.env.PATH, PORT: '1', ...env }, timeout: 15_000 }, (error, stdout, stderr) => {
+      try {
+        assert(error, `${JSON.stringify(Object.keys(env))} must not start`);
+        assert.match(stderr, message);
+        assert.doesNotMatch(stdout, /Listening/);
+        if (env.ACCESS_TOKEN) assert(!(stdout + stderr).includes(env.ACCESS_TOKEN), 'the token must not be printed');
+        resolve();
+      } catch (failure) {
+        reject(failure);
+      }
+    });
+  })));
+});

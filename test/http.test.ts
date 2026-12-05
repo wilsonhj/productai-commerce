@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Deals } from '../src/contract.ts';
 import { expectedCheckout } from './fixtures/checkout.ts';
-import { readJson, startApp } from './fixtures/http.ts';
+import { createApp } from '../src/app.ts';
+import { cards } from '../src/cards.ts';
+import { readJson, secondCard, startApp } from './fixtures/http.ts';
 
 const cardId = 'scarlett-2i2';
 const offersPath = '/api/offers/check';
@@ -109,4 +111,66 @@ test('A6 a browser on another origin cannot check offers or send feedback', asyn
   }
   assert.deepEqual(calls.lookups, []);
   assert.equal(calls.writes(), 0);
+});
+
+test('B5 a single-card catalog shows that card at / and at its own address', async (t) => {
+  const calls = recordCalls();
+  const { request, visit } = await startApp(t, { mode: 'fixture', deals: calls.deals });
+  const { html } = await visit();
+  assert.match(html, /data-card-id="scarlett-2i2"/);
+  const direct = await request('/cards/scarlett-2i2');
+  assert.equal(direct.status, 200);
+  assert.match(direct.headers.get('content-type') ?? '', /^text\/html\b/i);
+  assert.equal(direct.headers.get('cache-control'), 'no-store');
+  assert.match(direct.headers.get('set-cookie') ?? '', /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Strict$/);
+  assert.match(await direct.text(), /data-card-id="scarlett-2i2"/);
+  assert.deepEqual(calls.lookups, []);
+});
+
+test('B5 a catalog of several cards lists them at / and serves each by id', async (t) => {
+  const calls = recordCalls();
+  const { request, visit } = await startApp(t, { mode: 'fixture', deals: calls.deals, cards: [...cards, secondCard] });
+  const { html } = await visit();
+  assert.match(html, /<a href="\/cards\/scarlett-2i2">[^<]*Scarlett 2i2/);
+  assert.match(html, /<a href="\/cards\/example-speaker">Example Speaker<\/a>/);
+  assert.doesNotMatch(html, /data-card-id/);
+
+  const speaker = await request('/cards/example-speaker');
+  assert.equal(speaker.status, 200);
+  const page = await speaker.text();
+  assert.match(page, /data-card-id="example-speaker"/);
+  assert.match(page, /href="https:\/\/example\.net\/speaker"/);
+  assert.doesNotMatch(page, /Scarlett/);
+  assert.match(await (await request('/cards/scarlett-2i2')).text(), /data-card-id="scarlett-2i2"/);
+
+  const head = await request('/cards/example-speaker', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  for (const path of ['/cards/missing', '/cards/', '/cards', '/cards/example-speaker/extra', '/cards/%E0%A4%A', '/cards/__proto__']) {
+    const missing = await request(path);
+    assert.equal(missing.status, 404, path);
+    await missing.text();
+  }
+  const unsupported = await request('/cards/example-speaker', { method: 'POST' });
+  assert.equal(unsupported.status, 405);
+  await unsupported.text();
+  assert.deepEqual(calls.lookups, []);
+});
+
+test('B5 a check names its card and reaches only that card\'s store', async (t) => {
+  const calls = recordCalls();
+  const { post, visit } = await startApp(t, { mode: 'fixture', deals: calls.deals, cards: [...cards, secondCard] });
+  const { cookie } = await visit();
+  await readJson(await post(offersPath, { cardId: 'example-speaker' }, cookie), 200);
+  await readJson(await post(offersPath, { cardId }, cookie), 200);
+  assert.deepEqual(await readJson(await post(offersPath, { cardId: 'missing' }, cookie), 404), { mode: 'fixture', error: 'invalid_request' });
+  assert.deepEqual(calls.lookups, ['example.net', 'guitarcenter.com']);
+});
+
+test('B5 a catalog with a repeated card id refuses to start', () => {
+  const calls = recordCalls();
+  assert.throws(
+    () => createApp({ mode: 'fixture', deals: calls.deals, cards: [...cards, { ...secondCard, id: cardId }] }),
+    /scarlett-2i2/,
+  );
 });

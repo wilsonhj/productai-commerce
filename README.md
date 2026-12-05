@@ -17,6 +17,41 @@ Open http://127.0.0.1:3000 and choose **Check store savings**. The source and or
 
 For an approved live session, set `AXIOMS_API_KEY` in the server environment or the ignored local `.env` file. Restart with `DEALS_MODE=live npm start` and check the named store once. Behind an HTTPS proxy, also set `NODE_USE_ENV_PROXY=1`: Node's built-in fetch ignores `HTTPS_PROXY` without it, and the provider then reports an access error. Lookup errors are displayed in live mode. Feedback appears for eligible live offers and requires an explicit shopper observation. The server discards feedback tokens on restart and expires them after 30 minutes. See the [operator preflight and release gates](docs/milestone-one/delivery.md).
 
+### Cards
+
+The server holds a small catalog in `src/cards.ts`. With one card, `/` shows it. With several, `/` lists them and `/cards/<id>` shows one. Each check names its card, and an unknown card gets a 404.
+
+### Answer reuse
+
+`LOOKUP_CACHE_SECONDS` sets how long a store's answer may be reused before the provider is asked again. The default is 900 (15 minutes) and 0 turns reuse off. The value must be a whole number of seconds, 0 or more; any other value stops the server at startup.
+
+### Counts
+
+`GET /api/metrics` returns how often each card was checked, how often an answer was reused, how many outcomes were recorded and how many links were clicked:
+
+```json
+{ "since": "2026-12-05T09:00:00.000Z", "cards": { "scarlett-2i2": { "check": 3, "cache_reuse": 1, "retailer_click": 2 } } }
+```
+
+The event names are `check`, `cache_reuse`, `feedback`, `retailer_click`, `offer_click`, `deal_click` and `checkout_click`. The reader reports clicks to `POST /api/events`. Counts live in memory and reset on restart. Nothing about the shopper is stored or logged: no address, cookie, session or user agent.
+
+### Hosted mode
+
+Hosted mode is off by default and this change deploys nothing. To serve the card on a public host name, set both:
+
+- `PUBLIC_HOST`: the host name alone, such as `cards.example.com`, with no scheme, port or path.
+- `ACCESS_TOKEN`: a random secret of at least 24 characters, for example from `openssl rand -hex 24`.
+
+With both set, the server listens on `0.0.0.0` and expects a TLS-terminating proxy in front of it. The server itself speaks plain HTTP, so never expose its port directly. The proxy must pass the original `Host` header through. With only one of the two set, a short token or a malformed host, the server refuses to start. With neither set, it runs locally as before.
+
+In hosted mode the server:
+
+- answers only requests for `PUBLIC_HOST`, and accepts API writes only from `https://<PUBLIC_HOST>`;
+- marks every cookie `Secure` and sends `Strict-Transport-Security`;
+- answers 401 until the browser has opened a page once with `?access=<ACCESS_TOKEN>`, for example `https://cards.example.com/?access=<token>`. That visit sets a 12-hour cookie and redirects to the same page without the token. `/api/metrics` needs the same access; `/health` stays open.
+
+Paste the access link into the address bar. A browser that follows it from another website withholds the new cookie on the redirect and shows "Access required"; choose **Try again** on that page. Access ends after 12 hours or when the server restarts. The server never logs the token, but the proxy in front may log request URLs, so turn off query logging there or treat its logs as secret.
+
 ## Verify
 
 ```sh
