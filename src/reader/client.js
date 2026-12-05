@@ -318,11 +318,58 @@ function unlockAfter(seconds, unlock) {
   tick();
 }
 
+// Offer-shaped rows shown while a store check is pending. Decorative only: hidden
+// from assistive technology, with no text and nothing that takes focus.
+export function renderPlaceholders(count = 3) {
+  const row = `<li class="offer placeholder">
+      <div class="offer-main">
+        <div class="placeholder-text">
+          <span class="placeholder-bar placeholder-title"></span>
+          <span class="placeholder-bar placeholder-line"></span>
+          <span class="placeholder-bar placeholder-line placeholder-short"></span>
+        </div>
+        <span class="placeholder-bar placeholder-action"></span>
+      </div>
+    </li>`;
+  return `<ol class="offer-list placeholder-list" aria-hidden="true">${row.repeat(count)}</ol>`;
+}
+
+function prefersReducedMotion() {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+// Brings fresh results on screen only when none of them is visible. Focus stays where it is.
+function revealResults(results) {
+  const { top, bottom } = results.getBoundingClientRect();
+  if (top < innerHeight && bottom > 0) return;
+  results.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
+
 function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');
   let feedbackPending = 0;
+
+  // Both labels share one grid cell, so the button keeps the width of the longer one.
+  const idleLabel = document.createElement('span');
+  idleLabel.className = 'check-idle';
+  idleLabel.textContent = check.textContent.trim();
+  const busyLabel = document.createElement('span');
+  busyLabel.className = 'check-busy';
+  const spinner = document.createElement('span');
+  spinner.className = 'check-spinner';
+  spinner.setAttribute('aria-hidden', 'true');
+  busyLabel.append(spinner, 'Checking…');
+  const labels = document.createElement('span');
+  labels.className = 'check-labels';
+  labels.append(idleLabel, busyLabel);
+  check.replaceChildren(labels);
+
+  function setCheckBusy(busy) {
+    if (busy) check.dataset.busy = 'true';
+    else delete check.dataset.busy;
+  }
 
   reader.addEventListener('click', (event) => {
     const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
@@ -337,8 +384,9 @@ function initReader(reader) {
   check.addEventListener('click', async () => {
     if (check.hasAttribute('aria-disabled')) return;
     setCheckEnabled(false);
+    setCheckBusy(true);
     results.setAttribute('aria-busy', 'true');
-    results.replaceChildren();
+    results.innerHTML = renderPlaceholders();
     status.textContent = 'Checking store savings…';
     let delay = 0;
 
@@ -360,6 +408,7 @@ function initReader(reader) {
       if (!rendered.status) throw new Error('Unknown lookup state');
       results.innerHTML = rendered.html;
       status.textContent = `${rendered.status}.`;
+      revealResults(results);
       results.querySelectorAll('form[data-offer-index]').forEach((form) => {
         bindFeedback(form, payload.offers[Number(form.dataset.offerIndex)], (change) => {
           feedbackPending += change;
@@ -370,7 +419,10 @@ function initReader(reader) {
       results.replaceChildren();
       status.textContent = lookupErrors.unavailable;
     } finally {
+      // Every outcome that did not render results leaves the area empty.
+      results.querySelector('.placeholder-list')?.remove();
       results.setAttribute('aria-busy', 'false');
+      setCheckBusy(false);
       if (delay) {
         unlockAfter(delay, () => {
           setCheckEnabled(true);

@@ -492,4 +492,25 @@ test('a recent test date reads as a relative day in the shopper time zone, with 
   assert.match(tested('2026-12-05T02:00:00Z', 'America/New_York')!, /title="Dec 4, 2026, 9:00 PM EST">yesterday</);
   // A test date in the future is shown as it is.
   assert.match(tested('2026-12-06T12:00:00Z', 'UTC')!, />Dec 6, 2026, 12:00 PM UTC</);
+
+// Imports are hoisted, so this one sits with its tests to keep merges with the file's head clean.
+import { renderPlaceholders } from '../src/reader/client.js';
+
+test('the waiting placeholders are three offer-shaped rows hidden from assistive technology', () => {
+  const html = renderPlaceholders();
+
+  assert.match(html, /^<ol class="[^"]*\boffer-list\b[^"]*"[^>]*\baria-hidden="true"/);
+  const rows = [...html.matchAll(/<li class="([^"]*)"/g)].map((match) => match[1]);
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.match(row, /\boffer\b/);
+  assert.equal([...html.matchAll(/class="offer-main"/g)].length, 3);
+});
+
+test('the waiting placeholders carry no readable text and nothing that takes focus', () => {
+  const html = renderPlaceholders();
+
+  assert.equal(html.replace(/<[^>]*>/g, '').trim(), '');
+  assert.doesNotMatch(html, /<(a|button|input|select|textarea|details|summary)\b|tabindex|href=/);
+  assert.doesNotMatch(html, /\b(role|aria-live|aria-label)=/);
+  assert.equal(renderPlaceholders(), html);
 });
