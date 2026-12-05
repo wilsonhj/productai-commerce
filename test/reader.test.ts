@@ -14,6 +14,16 @@ const card: Card = {
   merchant: 'example.com',
 };
 
+// The rendered rows of the tested offer list, in document order.
+const listRows = (html: string, start: string, end: string, row: string) => {
+  const from = html.indexOf(start);
+  return from < 0 ? [] : html.slice(from, html.indexOf(end, from)).split(row).slice(1);
+};
+const offerRows = (html: string) => listRows(html, '<ol class="offer-list">', '</ol>', '<li class="offer');
+const dealRows = (html: string) => listRows(html, '<ul class="deal-list">', '</section>', '<li class="deal');
+// The provenance section, from its opening tag to its end.
+const about = (html: string) => html.slice(html.indexOf('<details class="about'), html.indexOf('</details>', html.indexOf('<details class="about')));
+
 test('the initial recommendation and original links are available without JavaScript', () => {
   const page = renderReader(card, 'fixture');
 
@@ -29,18 +39,19 @@ test('the initial recommendation and original links are available without JavaSc
 
 test('offer results preserve provider order, exact decoded URLs and separate evidence dates', () => {
   const { html } = renderLookup({ ...exampleLookup, freshness: 'stale' });
-  const first = html.indexOf('Example offer A');
-  const second = html.indexOf('Example offer B');
+  const [first, second] = offerRows(html);
 
   assert.match(html, /SimplyCodes/);
   assert.match(html, /example\.com/);
   assert.match(html, /Confirm whether this product qualifies at checkout/);
-  assert.match(html, /<time datetime="2026-11-30T18:00:00Z">[^<]+<\/time>[^<]*\s*<[^>]+>Stale evidence/);
-  assert(first >= 0 && second > first);
-  assert.match(html.slice(first, second), /datetime="2026-11-29T12:00:00Z"/);
-  assert.match(html.slice(first, second), /Last test worked/);
-  assert.match(html.slice(second), /Test date unavailable/);
-  assert.match(html.slice(second), /Mixed or uncertain test results/);
+  assert.match(html, /<time datetime="2026-11-30T18:00:00Z">[^<]+<\/time>[^<]*\s*<[^>]+>May be out of date/);
+  assert.match(first, /Example offer A/);
+  assert.match(second, /Example offer B/);
+  assert(html.indexOf('Example offer A') < html.indexOf('Example offer B'));
+  assert.match(first, /datetime="2026-11-29T12:00:00Z"/);
+  assert.match(first, /Last test worked/);
+  assert.match(second, /Test date unavailable/);
+  assert.match(second, /Mixed or uncertain test results/);
 
   const hrefs = Array.from(html.matchAll(/href="([^"]+)"/g), (match) => match[1].replaceAll('&amp;', '&'));
   assert.deepEqual(hrefs, [revealUrl, 'https://example.com/store']);
@@ -65,7 +76,7 @@ test('non-offer results explain their own scope and omit handoff actions', () =>
     assert.equal(result.status, message, state);
     assert.doesNotMatch(result.html, /<a\b|Send feedback/, state);
     assert.match(result.html, /Evidence date unavailable/, state);
-    if (state === 'scoped_negative') assert.match(result.html, /public store promotions/);
+    if (state === 'scoped_negative') assert.match(result.html, /Public store promotions/);
   }
 });
 
@@ -127,7 +138,7 @@ test('an offer shows its minimum order and end date only when the provider gives
 test('an end date that has passed reads as ended, and a midnight timestamp is shown as a date', () => {
   const [first] = exampleLookup.offers;
   const at = (endsOn: string, now: string) =>
-    renderLookup({ ...exampleLookup, offers: [{ ...first, endsOn }] }, Date.parse(now)).html;
+    renderLookup({ ...exampleLookup, offers: [{ ...first, endsOn }] }, Date.parse(now), 'UTC').html;
 
   // Shape seen live on December 5: a midnight timestamp three days in the past.
   assert.match(at('2026-12-02T00:00:00Z', '2026-12-05T12:00:00Z'),
@@ -254,11 +265,11 @@ test('text and links from a code-free store offer stay inert', () => {
 });
 
 test('the fetch time is shown apart from the unchanged evidence dates', () => {
-  const { html } = renderLookup(exampleLookup);
+  const { html } = renderLookup(exampleLookup, Date.parse('2026-12-20T12:00:00Z'), 'UTC');
 
   assert.match(html, /Checked <time datetime="2026-12-02T18:00:00\.000Z">Dec 2, 2026, 6:00\sPM UTC<\/time>/);
-  assert.match(html, /<dt>Store evidence<\/dt><dd><time datetime="2026-11-30T18:00:00Z">Nov 30, 2026, 6:00\sPM UTC<\/time>/);
-  assert.match(html, /Tested <time datetime="2026-11-29T12:00:00Z">/);
+  assert.match(html, /<dt>Last verified<\/dt><dd><time datetime="2026-11-30T18:00:00Z">Nov 30, 2026, 6:00\sPM UTC<\/time>/);
+  assert.match(html, /Tested <time datetime="2026-11-29T12:00:00Z">Nov 29, 2026, 12:00\sPM UTC<\/time>/);
   assert.equal([...html.matchAll(/datetime="2026-12-02T18:00:00\.000Z"/g)].length, 1);
 
   const unresolved = renderLookup({ ...exampleLookup, state: 'unresolved', offers: [], evidenceAt: null }).html;
@@ -281,8 +292,8 @@ test('outbound links name the click they count', () => {
   assert.equal([...page.matchAll(/data-event=/g)].length, 1);
   assert.deepEqual(events, [
     ['checkout_click', 'View store offers'],
-    ['offer_click', 'View offer'],
-    ['offer_click', 'View offer'],
+    ['offer_click', 'Get code at SimplyCodes'],
+    ['offer_click', 'Get code at SimplyCodes'],
     ['deal_click', 'View offer'],
   ]);
   assert.equal([...html.matchAll(/<a\b/g)].length, events.length);
@@ -331,4 +342,154 @@ test('a card links back to the index only when there are several cards', () => {
   assert.doesNotMatch(renderReader(card, 'fixture', {}), /All recommendations/);
   assert.doesNotMatch(renderReader(card, 'fixture', { index: false }), /All recommendations/);
   assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
+});
+
+test('the offers come first and the provenance of the check follows in a closed section', () => {
+  const { html } = renderLookup({
+    ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
+    channels: ['web'], caveats: ['Store-level only.'], freshness: 'stale',
+  });
+  const order = [
+    'These are store-level offers. Confirm whether this product qualifies at checkout.',
+    'id="offer-link-note"', 'View store offers', 'class="offer-list"', 'Other store offers', 'About this check',
+  ].map((marker) => html.indexOf(marker));
+
+  assert(order.every((at) => at >= 0), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(html, /<details class="about">\s*<summary>About this check<\/summary>/);
+
+  const section = about(html);
+  for (const text of [
+    'example.com', 'SimplyCodes', 'Last verified', 'datetime="2026-11-30T18:00:00Z"', 'May be out of date',
+    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'Store-level only.',
+  ]) assert(section.includes(text), text);
+  assert.doesNotMatch(html.slice(0, html.indexOf('<details class="about')), /Last verified|Illustrative store-level/);
+});
+
+test('a result without offers shows the provenance of the check open', () => {
+  for (const state of ['empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
+    const { html } = renderLookup({ ...exampleLookup, state, offers: [], channels: ['shopper_extension'] });
+    assert.match(html, /<details class="about" open>\s*<summary>About this check<\/summary>/, state);
+    assert.match(about(html), /SimplyCodes/, state);
+    assert.match(about(html), /Illustrative store-level evidence\./, state);
+    assert.doesNotMatch(html, /qualifies at checkout/, state);
+  }
+});
+
+test('each offer row leads with its test result and date, then its title and a named code link', () => {
+  const { html } = renderLookup(exampleLookup, Date.parse('2026-12-20T12:00:00Z'), 'UTC');
+  const [first, second] = offerRows(html);
+
+  assert(first.indexOf('Last test worked') < first.indexOf('Tested <time'));
+  assert(first.indexOf('Tested <time') < first.indexOf('<h3>Example offer A</h3>'));
+  assert(second.indexOf('Test date unavailable') < second.indexOf('<h3>Example offer B</h3>'));
+  assert.match(first, /<a [^>]*target="_blank" rel="noopener" data-event="offer_click" aria-label="Get code at SimplyCodes: Example offer A" aria-describedby="offer-link-note">Get code at SimplyCodes<\/a>/);
+  assert.doesNotMatch(html, />View offer</);
+});
+
+test('a code-free offer names SimplyCodes only when its link goes there, and each row says it is not tested', () => {
+  const links = [
+    ['https://simplycodes.com/store/example?x=1', 'View at SimplyCodes'],
+    ['https://www.simplycodes.com/deal', 'View at SimplyCodes'],
+    ['https://example.com/sale', 'View offer'],
+    ['https://simplycodes.com.example.com/sale', 'View offer'],
+    ['not a url', 'View offer'],
+  ];
+  const { html } = renderLookup({
+    ...exampleLookup, deals: links.map(([destination], index) => ({ ...deal, title: `Deal ${index}`, destination })),
+  });
+  const rows = dealRows(html);
+
+  assert.equal(rows.length, links.length);
+  rows.forEach((row, index) => {
+    const [, text] = links[index];
+    assert.match(row, new RegExp(`aria-label="${text}: Deal ${index}"[^>]*>${text}</a>`), String(index));
+    assert.match(row, /<span class="test-status untested">Not tested<\/span>/, String(index));
+    assert(row.indexOf('Not tested') < row.indexOf(`Deal ${index}<`), String(index));
+  });
+});
+
+test('an offer or deal that has ended is marked ended and keeps its link', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const [first, second] = exampleLookup.offers;
+  const { html } = renderLookup({
+    ...exampleLookup,
+    offers: [{ ...first, endsOn: '2026-12-02' }, { ...second, endsOn: '2026-12-31' }],
+    deals: [{ ...deal, endsOn: '2026-12-04T00:00:00Z' }, { ...deal, title: 'Current sale', endsOn: null }],
+  }, now, 'UTC');
+  const [ended, current] = offerRows(html);
+  const [endedDeal, currentDeal] = dealRows(html);
+
+  assert.match(ended, /^ offer-ended"/);
+  assert.match(ended, /Last test worked<\/span>\s*<span class="ended-label">Ended<\/span>/);
+  assert.match(ended, /data-event="offer_click"/);
+  assert.match(current, /^">/);
+  assert.doesNotMatch(current, /offer-ended|ended-label/);
+  assert.match(endedDeal, /^ offer-ended"/);
+  assert.match(endedDeal, /Not tested<\/span>\s*<span class="ended-label">Ended<\/span>/);
+  assert.match(endedDeal, /data-event="deal_click"/);
+  assert.doesNotMatch(currentDeal, /offer-ended|ended-label/);
+});
+
+test('a minimum order already stated in the title is not repeated', () => {
+  const offer = exampleLookup.offers[0];
+  const render = (title: string, minimumSpendCents: number) => renderLookup({
+    ...exampleLookup, offers: [{ ...offer, title, minimumSpendCents }],
+  }).html;
+
+  assert.doesNotMatch(render('Example 15% off orders over $199', 19900), /Minimum order/);
+  assert.doesNotMatch(render('Save on orders of $199.00 or more', 19900), /Minimum order/);
+  assert.doesNotMatch(render('Orders over $1,299 ship free', 129900), /Minimum order/);
+  assert.doesNotMatch(render('Orders over $19.99', 1999), /Minimum order/);
+  assert.match(render('Orders over $1990', 19900), /Minimum order \$199\.00/);
+  assert.match(render('Orders over $199.50', 19900), /Minimum order \$199\.00/);
+  assert.match(render('Orders over $19', 1999), /Minimum order \$19\.99/);
+  assert.match(render('Spend 199 dollars', 19900), /Minimum order \$199\.00/);
+});
+
+test('provider wording is replaced with plain labels', () => {
+  const render = (lookup: Partial<Lookup>) => renderLookup({ ...exampleLookup, ...lookup }).html;
+
+  assert.match(render({ freshness: 'unmeasured' }), /Freshness not reported/);
+  assert.match(render({ freshness: 'stale' }), /May be out of date/);
+  assert.doesNotMatch(render({ freshness: 'measured' }), /Freshness not reported|May be out of date/);
+  const channels = render({ channels: ['shopper_extension', 'expert_verification', 'public_store_<b>promos'] });
+  assert.match(channels, /<strong>Checked through<\/strong> Browser extension, Expert review, Public store &lt;b&gt;promos/);
+  assert.doesNotMatch(channels, /shopper_extension|Store evidence|Checked channels|Unmeasured|Stale evidence|<b>/);
+});
+
+test('times show in the shopper time zone, while whole days and the machine value stay exact', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  const { html } = renderLookup({
+    ...exampleLookup, checkedAt: '2026-12-04T14:10:00.000Z', evidenceAt: '2026-11-30T03:00:00Z',
+    offers: [{ ...exampleLookup.offers[0], endsOn: '2026-12-25T00:00:00Z' }, { ...exampleLookup.offers[1], endsOn: '2026-12-26T15:30:00Z' }],
+  }, now, 'America/New_York');
+
+  assert.match(html, /Checked <time datetime="2026-12-04T14:10:00\.000Z">Dec 4, 2026, 9:10\sAM EST<\/time>/);
+  assert.match(html, /<time datetime="2026-11-30T03:00:00Z">Nov 29, 2026, 10:00\sPM EST<\/time>/);
+  assert.match(html, /Tested <time datetime="2026-11-29T12:00:00Z">Nov 29, 2026, 7:00\sAM EST<\/time>/);
+  assert.match(html, /Ends <time datetime="2026-12-25T00:00:00Z">Dec 25, 2026<\/time>/);
+  assert.match(html, /Ends <time datetime="2026-12-26T15:30:00Z">Dec 26, 2026, 10:30\sAM EST<\/time>/);
+  assert.match(renderLookup({ ...exampleLookup, evidenceAt: '2026-11-30' }, now, 'America/New_York').html,
+    /<time datetime="2026-11-30">Nov 30, 2026<\/time>/);
+});
+
+test('a recent test date reads as a relative day in the shopper time zone, with the exact time on hover', () => {
+  const now = Date.parse('2026-12-05T14:00:00Z');
+  const tested = (testedAt: string, timeZone: string) => {
+    const { html } = renderLookup({ ...exampleLookup, offers: [{ ...exampleLookup.offers[0], testedAt }] }, now, timeZone);
+    // Locale data may put a narrow no-break space before AM or PM.
+    return offerRows(html)[0].match(/Tested <time[^>]*>[^<]*<\/time>/)?.[0].replace(/\s/g, ' ');
+  };
+
+  assert.equal(tested('2026-12-05T09:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-05T09:00:00Z" title="Dec 5, 2026, 9:00 AM UTC">today</time>');
+  assert.equal(tested('2026-12-04T12:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-04T12:00:00Z" title="Dec 4, 2026, 12:00 PM UTC">yesterday</time>');
+  assert.equal(tested('2026-12-03T23:00:00Z', 'UTC'), 'Tested <time datetime="2026-12-03T23:00:00Z" title="Dec 3, 2026, 11:00 PM UTC">2 days ago</time>');
+  assert.match(tested('2026-11-29T12:00:00Z', 'UTC')!, />6 days ago</);
+  assert.equal(tested('2026-11-28T12:00:00Z', 'UTC'), 'Tested <time datetime="2026-11-28T12:00:00Z">Nov 28, 2026, 12:00 PM UTC</time>');
+  // Early on December 5 in UTC is still the evening of December 4 in New York.
+  assert.match(tested('2026-12-05T02:00:00Z', 'UTC')!, />today</);
+  assert.match(tested('2026-12-05T02:00:00Z', 'America/New_York')!, /title="Dec 4, 2026, 9:00 PM EST">yesterday</);
+  // A test date in the future is shown as it is.
+  assert.match(tested('2026-12-06T12:00:00Z', 'UTC')!, />Dec 6, 2026, 12:00 PM UTC</);
 });
