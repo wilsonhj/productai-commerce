@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { readFileSync } from 'node:fs';
 import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
-import { Feedback } from './feedback.ts';
+import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
 import { renderIndex, renderReader } from './reader/page.ts';
 
@@ -192,7 +192,21 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     }
     const receipt = await feedback.submit(session, feedbackToken, outcome as Outcome, deals);
     if (receipt.recordedFor !== null) metrics.count(receipt.recordedFor, 'feedback');
-    reply(receipt.http, { status: receipt.status });
+    reply(receiptHttpStatus(receipt.status), { status: receipt.status });
+  }
+
+  function receiptHttpStatus(status: FeedbackReceipt['status']) {
+    switch (status) {
+      case 'recorded': return 200;
+      case 'access': return 403;
+      case 'unknown': return 502;
+      case 'unavailable': return 404;
+      case 'conflict': return 409;
+      default: {
+        const unmapped: never = status;
+        throw new Error(`feedback receipt without an HTTP status: ${unmapped}`);
+      }
+    }
   }
 
   function countClick(input: Input, reply: Reply) {

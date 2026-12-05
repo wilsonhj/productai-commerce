@@ -11,6 +11,13 @@ type Entry = {
   outcome?: Outcome;
 };
 
+// What a feedback submission came to. The HTTP route maps it to a response status.
+export type FeedbackReceipt = {
+  status: 'recorded' | 'access' | 'unknown' | 'unavailable' | 'conflict';
+  // The card whose outcome this call recorded. Null otherwise, including for a replayed receipt.
+  recordedFor: string | null;
+};
+
 export class Feedback {
   private entries = new Map<string, Entry>();
   private now: () => number;
@@ -31,15 +38,14 @@ export class Feedback {
     return token;
   }
 
-  async submit(session: string | undefined, token: string, outcome: Outcome, deals: Deals) {
+  async submit(session: string | undefined, token: string, outcome: Outcome, deals: Deals): Promise<FeedbackReceipt> {
     const entry = this.entries.get(token);
     if (!entry || entry.session !== session || entry.expires <= this.now()) {
-      return { http: 404, status: 'unavailable', recordedFor: null };
+      return { status: 'unavailable', recordedFor: null };
     }
     if (entry.state === 'sending' || (entry.outcome && outcome !== entry.outcome)) {
-      return { http: 409, status: 'conflict', recordedFor: null };
+      return { status: 'conflict', recordedFor: null };
     }
-    // The card whose outcome this call recorded. Null for a replayed receipt.
     let recordedFor: string | null = null;
     if (entry.state === 'ready') {
       entry.state = 'sending';
@@ -52,7 +58,6 @@ export class Feedback {
         entry.state = error instanceof DealsError && error.code === 'access' ? 'access' : 'unknown';
       }
     }
-    const http = { recorded: 200, access: 403, unknown: 502 }[entry.state];
-    return { http, status: entry.state, recordedFor };
+    return { status: entry.state, recordedFor };
   }
 }
