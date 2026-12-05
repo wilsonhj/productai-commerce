@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import type { TestContext } from 'node:test';
 import { createApp } from '../../src/app.ts';
 
@@ -33,8 +34,32 @@ export async function startApp(t: TestContext, options: Parameters<typeof create
     return request(path, { method: 'POST', headers, body: JSON.stringify(body) });
   }
 
-  return { origin, request, visit, post };
+  // Sends a request with any Host header, which fetch does not allow.
+  function raw(path: string, { method = 'GET', headers = {}, body }: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+    return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port: address.port, path, method, headers, agent: false }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { text += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  return { origin, port: address.port, request, visit, post, raw };
 }
+
+export const scarlett = 'scarlett-2i2';
+export const secondCard = {
+  id: 'example-speaker',
+  productName: 'Example Speaker',
+  claim: 'An illustrative second recommendation.',
+  sourceUrl: 'https://example.com/speaker',
+  retailerUrl: 'https://example.net/speaker',
+  merchant: 'example.net',
+};
 
 export async function readJson(response: Response, status: number) {
   assert.equal(response.status, status);

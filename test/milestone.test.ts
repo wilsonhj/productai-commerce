@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Deals, Lookup, Outcome, ProviderLookup } from '../src/contract.ts';
 import { exampleLookup, expectedCheckout, offerRef, revealUrl, storeUrl } from './fixtures/checkout.ts';
-import { readJson, startApp } from './fixtures/http.ts';
+import { cards } from '../src/cards.ts';
+import { readJson, secondCard, startApp } from './fixtures/http.ts';
 
 const lookupPath = '/api/offers/check';
 const outcomesPath = '/api/outcomes';
@@ -158,6 +159,18 @@ test('A7 an offer token is scoped to its reader and expires after 30 minutes', a
   time += 30 * 60_000;
   await readJson(await app.post(outcomesPath, body, reader.cookie), 404);
   assert.deepEqual(calls.writes, []);
+});
+
+test('A7 feedback from a several-card catalog reports to the store of the card that was checked', async (t) => {
+  const calls = recordingDeals(async () => {}, { ...liveCheckout, merchant: 'example.net' });
+  const app = await startApp(t, { mode: 'live', deals: calls.deals, cards: [...cards, secondCard], now: () => now });
+  const { cookie } = await app.visit();
+  const lookup: Lookup = await readJson(await app.post(lookupPath, { cardId: secondCard.id }, cookie), 200);
+  const feedbackToken = lookup.offers[0]?.feedbackToken;
+  assert(feedbackToken);
+  await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'worked' }, cookie), 200);
+  assert.deepEqual(calls.lookups, ['example.net']);
+  assert.deepEqual(calls.writes, [['example.net', offerRef, 'worked']]);
 });
 
 test('A8 an acknowledged report is the only write across concurrent attempts and receipt replay', { timeout: 5000 }, async (t) => {
