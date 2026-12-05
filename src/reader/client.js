@@ -26,6 +26,8 @@ const lookupErrors = {
   unavailable: 'The store check is unavailable. You can still visit the retailer.',
 };
 
+const clickEvents = ['retailer_click', 'offer_click', 'deal_click', 'checkout_click'];
+
 export function escapeHtml(value) {
   return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
@@ -37,8 +39,29 @@ function timestamp(value, unavailable, prefix = '') {
   return `${prefix}<time datetime="${escapeHtml(value)}">${label}</time>`;
 }
 
-function newTabLink(url, text, label = text) {
-  return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
+// Money from whole cents, with integer arithmetic only.
+function dollars(cents) {
+  if (!Number.isSafeInteger(cents) || cents < 0) return '';
+  const whole = String(Math.trunc(cents / 100)).replace(/\B(?=(\d{3})+$)/g, ',');
+  return `$${whole}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+// The provider's own terms for an offer. Never a price, a savings amount or a total.
+function terms({ title, percentOff, minimumSpendCents, endsOn }) {
+  const items = [];
+  if (Number.isFinite(percentOff) && percentOff > 0 && percentOff <= 100
+    && !new RegExp(`(?<![\\d.])${String(percentOff).replace('.', '\\.')}\\s*%`).test(title)) {
+    items.push(`${percentOff}% off`);
+  }
+  const minimum = dollars(minimumSpendCents);
+  if (minimum) items.push(`Minimum order ${minimum}`);
+  const ends = typeof endsOn === 'string' ? timestamp(endsOn, '', 'Ends ') : '';
+  if (ends) items.push(ends);
+  return items.length ? `<ul class="offer-terms">${items.map((item) => `<li>${item}</li>`).join('')}</ul>` : '';
+}
+
+function newTabLink(url, text, event, label = text) {
+  return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" data-event="${event}" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
 }
 
 function offerRow(offer, index, mode) {
@@ -66,19 +89,39 @@ function offerRow(offer, index, mode) {
         <h3>${title}</h3>
         <p class="offer-evidence"><span class="test-status ${escapeHtml(offer.testStatus)}">${testLabels[offer.testStatus]}</span>
           ${timestamp(offer.testedAt, 'Test date unavailable', 'Tested ')}</p>
+        ${terms(offer)}
       </div>
       ${offer.destination
-        ? newTabLink(offer.destination, 'View offer', `View offer: ${offer.title}`)
+        ? newTabLink(offer.destination, 'View offer', 'offer_click', `View offer: ${offer.title}`)
         : '<p class="muted">Offer link unavailable</p>'}
     </div>
     ${feedback}
   </li>`;
 }
 
+// A store offer that needs no code. It has no test record and never takes feedback.
+function dealRow(deal) {
+  return `<li class="deal">
+    <div class="offer-main">
+      <div>
+        <h4>${escapeHtml(deal.title)}</h4>
+        ${terms(deal)}
+      </div>
+      ${deal.destination
+        ? newTabLink(deal.destination, 'View offer', 'deal_click', `View offer: ${deal.title}`)
+        : '<p class="muted">Offer link unavailable</p>'}
+    </div>
+  </li>`;
+}
+
 export function renderLookup(lookup) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const hasOffers = state === 'offers';
-  const hasLinks = hasOffers && (checkoutLink || offers.some((offer) => offer.destination));
+  const deals = (hasOffers || state === 'empty') && Array.isArray(lookup.deals) ? lookup.deals : [];
+  const hasLinks = (hasOffers && (checkoutLink || offers.some((offer) => offer.destination)))
+    || deals.some((deal) => deal.destination);
+  const checked = typeof lookup.checkedAt === 'string' && lookup.checkedAt.length > 10
+    ? timestamp(lookup.checkedAt, '', 'Checked ') : '';
   const evidence = timestamp(evidenceAt, 'Evidence date unavailable');
   const freshnessLabel = freshness === 'stale' ? 'Stale evidence' : freshness === 'unmeasured' ? 'Unmeasured evidence' : '';
   const separateCheckout = hasOffers && checkoutLink && checkoutLink !== offers[0]?.destination;
@@ -95,15 +138,32 @@ export function renderLookup(lookup) {
         <div><dt>Store evidence</dt><dd>${evidence}
           ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
       </dl>
+      ${checked ? `<p class="checked-at">${checked}</p>` : ''}
       ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
       ${channels.length ? `<p><strong>Checked channels</strong> ${channels.map(escapeHtml).join(', ')}</p>` : ''}
       ${caveats.length ? `<ul class="caveats">${caveats.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
       ${hasOffers ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
       ${hasLinks ? `<p class="muted" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
-      ${separateCheckout ? newTabLink(checkoutLink, 'View store offers') : ''}
+      ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
       ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode)).join('')}</ol>` : ''}
+      ${deals.length ? `<section class="deals" aria-labelledby="deals-heading">
+        <h3 id="deals-heading">Other store offers</h3>
+        <p class="muted">These offers are listed by SimplyCodes and have not been tested at checkout.</p>
+        <ul class="deal-list">${deals.map(dealRow).join('')}</ul>
+      </section>` : ''}
     </div>`,
   };
+}
+
+// Counts one link click. Best effort: it sends the card and event name only,
+// and it never delays or blocks the navigation that follows.
+export function sendClick(cardId, event, agent = globalThis.navigator) {
+  if (!cardId || !clickEvents.includes(event)) return;
+  try {
+    agent?.sendBeacon?.('/api/events', new Blob([JSON.stringify({ cardId, event })], { type: 'application/json' }));
+  } catch {
+    // A click that cannot be counted still goes through.
+  }
 }
 
 async function post(path, body) {
@@ -172,6 +232,11 @@ function initReader(reader) {
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');
   let feedbackPending = 0;
+
+  reader.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
+    if (link) sendClick(reader.dataset.cardId, link.dataset.event);
+  });
 
   function setCheckEnabled(enabled) {
     if (enabled) check.removeAttribute('aria-disabled');

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Card, Lookup } from '../src/contract.ts';
-import { renderLookup } from '../src/reader/client.js';
-import { renderReader } from '../src/reader/page.ts';
+import type { Card, Deal, Lookup } from '../src/contract.ts';
+import { renderLookup, sendClick } from '../src/reader/client.js';
+import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
 const card: Card = {
@@ -103,4 +103,201 @@ test('only eligible live offers render an explicit unselected feedback form', ()
   assert.doesNotMatch(html, /\bchecked\s*=/);
   assert.match(html, /SimplyCodes may earn a commission/);
   assert.doesNotMatch(html, /opaque-token/);
+});
+
+const deal: Deal = {
+  title: 'Example sale page', percentOff: null, amountOffCents: null,
+  minimumSpendCents: null, endsOn: null, destination: 'https://example.com/sale?ref=a%2Fb&x=1',
+};
+
+test('an offer shows its minimum order and end date only when the provider gives them', () => {
+  const [first, second] = exampleLookup.offers;
+  const { html } = renderLookup({
+    ...exampleLookup,
+    offers: [{ ...first, minimumSpendCents: 19900, endsOn: '2026-12-31' }, second],
+  });
+  const split = html.indexOf('Example offer B');
+
+  assert.match(html.slice(0, split), /Minimum order \$199\.00/);
+  assert.match(html.slice(0, split), /Ends <time datetime="2026-12-31">Dec 31, 2026<\/time>/);
+  assert.doesNotMatch(html.slice(split), /Minimum order|Ends |% off/);
+  assert.doesNotMatch(renderLookup(exampleLookup).html, /Minimum order|Ends |% off|offer-terms/);
+});
+
+test('minimum orders are formatted from cents without floating-point artifacts', () => {
+  const amounts: [number, string | null][] = [
+    [19900, '$199.00'], [500, '$5.00'], [5, '$0.05'], [1999, '$19.99'], [129900, '$1,299.00'],
+    [-500, null], [19.5, null], [Number.NaN, null],
+  ];
+
+  for (const [cents, text] of amounts) {
+    const { html } = renderLookup({
+      ...exampleLookup, offers: [{ ...exampleLookup.offers[0], minimumSpendCents: cents }],
+    });
+    if (text) assert(html.includes(`Minimum order ${text}<`), String(cents));
+    else assert.doesNotMatch(html, /Minimum order/, String(cents));
+  }
+});
+
+test('a stated percentage is shown once, and never as a price or savings amount', () => {
+  const offer = exampleLookup.offers[0];
+  const stated = renderLookup({ ...exampleLookup, offers: [{ ...offer, percentOff: 15 }] }).html;
+  const repeated = renderLookup({
+    ...exampleLookup, offers: [{ ...offer, title: 'Take 15% off amplifiers', percentOff: 15 }],
+  }).html;
+  const different = renderLookup({
+    ...exampleLookup, offers: [{ ...offer, title: 'Take 115% effort', percentOff: 15 }],
+  }).html;
+  const withDeal = renderLookup({
+    ...exampleLookup,
+    offers: [{ ...offer, percentOff: 15, minimumSpendCents: 5000 }],
+    deals: [{ ...deal, amountOffCents: 2500, percentOff: 10 }],
+  }).html;
+
+  assert.equal([...stated.matchAll(/15% off/g)].length, 1);
+  assert.equal([...repeated.matchAll(/15% off/g)].length, 2, 'title and its accessible link label only');
+  assert.doesNotMatch(repeated, /offer-terms/);
+  assert.match(different, /<li>15% off<\/li>/);
+  assert.match(withDeal, /<li>10% off<\/li>/);
+  assert.deepEqual([...withDeal.matchAll(/\$[\d,.]+/g)].map((match) => match[0]), ['$50.00']);
+  assert.doesNotMatch(withDeal, /\$25|sav(e|ing) \$|total/i);
+});
+
+test('code-free store offers get their own untested list, links and terms, and no feedback', () => {
+  const lookup: Lookup = {
+    ...exampleLookup, mode: 'live',
+    offers: [{ ...exampleLookup.offers[0], feedbackToken: 'opaque-token' }],
+    deals: [
+      { ...deal, minimumSpendCents: 500, endsOn: '2026-12-24', percentOff: 20 },
+      { ...deal, title: 'Second sale', destination: null },
+    ],
+  };
+  const { html } = renderLookup(lookup);
+  const start = html.indexOf('Other store offers');
+  const deals = html.slice(start);
+
+  assert(start > html.indexOf('class="offer-list"'), 'deals follow the offers');
+  assert.match(deals, /listed by SimplyCodes and have not been tested at checkout/);
+  assert.match(deals, /Example sale page/);
+  assert.match(deals, /Minimum order \$5\.00/);
+  assert.match(deals, /Ends <time datetime="2026-12-24">Dec 24, 2026<\/time>/);
+  assert.match(deals, /20% off/);
+  assert.match(deals, /<a [^>]*href="https:\/\/example\.com\/sale\?ref=a%2Fb&amp;x=1"[^>]*>View offer<\/a>/);
+  assert.match(deals, /<a [^>]*target="_blank" rel="noopener"/);
+  assert.equal([...deals.matchAll(/<a\b/g)].length, 1);
+  assert.match(deals.slice(deals.indexOf('Second sale')), /Offer link unavailable/);
+  assert.doesNotMatch(deals, /<form|Send feedback|Share checkout outcome|Last test|Tested /);
+  assert.equal([...html.matchAll(/Send feedback/g)].length, 1, 'feedback stays on the tested offer');
+  assert.doesNotMatch(renderLookup(exampleLookup).html, /Other store offers/);
+});
+
+test('code-free store offers appear with an empty answer and stay hidden in other states', () => {
+  const base: Lookup = { ...exampleLookup, offers: [], checkoutLink: null, deals: [deal] };
+  const empty = renderLookup({ ...base, state: 'empty' });
+
+  assert.equal(empty.status, 'No offers returned');
+  assert.match(empty.html, /Other store offers/);
+  assert.match(empty.html, /id="offer-link-note"/);
+  assert.match(empty.html, /aria-describedby="offer-link-note"[^>]*>View offer/);
+  assert.doesNotMatch(empty.html, /class="offer-list"|qualifies at checkout/);
+
+  for (const state of ['scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
+    const { html } = renderLookup({ ...base, state });
+    assert.doesNotMatch(html, /Other store offers|Example sale page|<a\b/, state);
+  }
+});
+
+test('text and links from a code-free store offer stay inert', () => {
+  const { html } = renderLookup({
+    ...exampleLookup,
+    deals: [{
+      ...deal, title: '<img src=x onerror="alert(1)">', endsOn: '"><script>x</script>',
+      destination: 'https://example.com/"onmouseover="alert(1)',
+    }],
+  });
+
+  assert.doesNotMatch(html, /<img|<script|"onmouseover=/);
+  assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  assert.match(html, /href="https:\/\/example\.com\/&quot;onmouseover=&quot;alert\(1\)"/);
+  assert.doesNotMatch(html, /Ends /);
+});
+
+test('the fetch time is shown apart from the unchanged evidence dates', () => {
+  const { html } = renderLookup(exampleLookup);
+
+  assert.match(html, /Checked <time datetime="2026-12-02T18:00:00\.000Z">Dec 2, 2026, 6:00\sPM UTC<\/time>/);
+  assert.match(html, /<dt>Store evidence<\/dt><dd><time datetime="2026-11-30T18:00:00Z">Nov 30, 2026, 6:00\sPM UTC<\/time>/);
+  assert.match(html, /Tested <time datetime="2026-11-29T12:00:00Z">/);
+  assert.equal([...html.matchAll(/datetime="2026-12-02T18:00:00\.000Z"/g)].length, 1);
+
+  const unresolved = renderLookup({ ...exampleLookup, state: 'unresolved', offers: [], evidenceAt: null }).html;
+  assert.match(unresolved, /Evidence date unavailable/);
+  assert.match(unresolved, /Checked <time datetime="2026-12-02T18:00:00\.000Z">/);
+
+  const { checkedAt: _, ...older } = exampleLookup;
+  assert.doesNotMatch(renderLookup(older as Lookup).html, /Checked </);
+  assert.doesNotMatch(renderLookup({ ...exampleLookup, checkedAt: '<b>soon</b>' }).html, /Checked <|<b>/);
+});
+
+test('outbound links name the click they count', () => {
+  const page = renderReader(card, 'live');
+  const { html } = renderLookup({
+    ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
+  });
+  const events = Array.from(html.matchAll(/<a [^>]*data-event="([a-z_]+)"[^>]*>([^<]+)</g), (match) => [match[1], match[2]]);
+
+  assert.match(page, /<a [^>]*href="https:\/\/example.com\/product\?ref=x%2Fy&amp;partner=guide"[^>]*data-event="retailer_click"[^>]*>Visit retailer/);
+  assert.equal([...page.matchAll(/data-event=/g)].length, 1);
+  assert.deepEqual(events, [
+    ['checkout_click', 'View store offers'],
+    ['offer_click', 'View offer'],
+    ['offer_click', 'View offer'],
+    ['deal_click', 'View offer'],
+  ]);
+  assert.equal([...html.matchAll(/<a\b/g)].length, events.length);
+});
+
+test('a counted click sends only the card and event name and never throws', async () => {
+  const sent: [string, Blob][] = [];
+  const agent = { sendBeacon: (url: string, body: Blob) => { sent.push([url, body]); return true; } };
+
+  sendClick('recording-card', 'deal_click', agent);
+  sendClick('recording-card', 'made_up', agent);
+  sendClick('', 'offer_click', agent);
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], '/api/events');
+  assert.equal(sent[0][1].type, 'application/json');
+  assert.deepEqual(JSON.parse(await sent[0][1].text()), { cardId: 'recording-card', event: 'deal_click' });
+
+  assert.doesNotThrow(() => sendClick('recording-card', 'offer_click', {}));
+  assert.doesNotThrow(() => sendClick('recording-card', 'offer_click', undefined));
+  assert.doesNotThrow(() => sendClick('recording-card', 'offer_click', {
+    sendBeacon() { throw new Error('blocked'); },
+  }));
+});
+
+test('the card index links each recommendation with its claim and escapes card text', () => {
+  const cards: Card[] = [
+    card,
+    { ...card, id: 'amp/2 <b>', productName: 'Practice "Amp"', claim: '<script>alert(1)</script> Quiet at night.' },
+  ];
+  const page = renderIndex(cards, 'fixture');
+
+  assert.match(page, /<h1[^>]*>Recommendations<\/h1>/);
+  assert.match(page, /<a href="\/cards\/recording-card">Recording &lt;Interface&gt;<\/a>/);
+  assert.match(page, /Two inputs for a singer &amp; guitarist\./);
+  assert.match(page, /<a href="\/cards\/amp%2F2%20%3Cb%3E">Practice &quot;Amp&quot;<\/a>/);
+  assert.match(page, /&lt;script&gt;alert\(1\)&lt;\/script&gt; Quiet at night\./);
+  assert.doesNotMatch(page, /<script>alert|<b>/);
+  assert.equal([...page.matchAll(/<li\b/g)].length, 2);
+  assert.match(page, /Example data/);
+  assert.doesNotMatch(renderIndex(cards, 'live'), /Example data/);
+});
+
+test('a card links back to the index only when there are several cards', () => {
+  assert.doesNotMatch(renderReader(card, 'fixture'), /All recommendations/);
+  assert.doesNotMatch(renderReader(card, 'fixture', {}), /All recommendations/);
+  assert.doesNotMatch(renderReader(card, 'fixture', { index: false }), /All recommendations/);
+  assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
 });

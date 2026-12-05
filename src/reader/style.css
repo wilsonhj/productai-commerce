@@ -92,7 +92,7 @@ h1 {
   text-wrap: balance;
 }
 
-.editorial h2, .offer h3 {
+.editorial h2, .offer h3, .deal h4 {
   margin: 0;
   font-size: 1rem;
 }
@@ -255,6 +255,12 @@ h1 {
   background: var(--canvas);
 }
 
+.checked-at {
+  margin: .5rem 0 0;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
 .scope { font-weight: 650; }
 
 .caveats { padding-inline-start: 1.15rem; }
@@ -269,6 +275,38 @@ h1 {
 .offer::marker { color: var(--muted); }
 
 .offer-evidence { margin: .25rem 0 0; }
+
+.offer-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem 1.1rem;
+  padding: 0;
+  margin: .3rem 0 0;
+  list-style: none;
+  font-size: .9375rem;
+}
+
+.deals { margin-block-start: 1.75rem; }
+
+.deals h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.deals > p { margin: .2rem 0 .85rem; }
+
+.deal-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.deal {
+  padding-block: .85rem .75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.offer-main > div { min-width: 0; }
 
 .test-status {
   display: inline-block;
@@ -329,6 +367,56 @@ h1 {
 .feedback-confirmation { margin: 0; }
 
 .feedback-confirmation:empty { display: none; }
+
+.index-nav { margin-block-end: 1.25rem; }
+
+.index-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 650;
+  text-underline-offset: .2em;
+}
+
+.index-link::before {
+  display: inline-block;
+  margin-inline-end: .4rem;
+  content: "\2190";
+}
+
+.index-heading {
+  max-width: none;
+  font-size: clamp(2.1rem, 5vw, 3.5rem);
+}
+
+.card-list {
+  display: grid;
+  gap: .85rem;
+  max-width: 46rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.card-entry {
+  padding: clamp(1rem, 3vw, 1.4rem);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: var(--paper);
+}
+
+.card-entry h2 {
+  margin: 0;
+  font: 400 clamp(1.35rem, 3vw, 1.65rem)/1.15 Georgia, serif;
+  letter-spacing: -.02em;
+}
+
+.card-entry a { text-underline-offset: .18em; }
+
+.card-entry p {
+  margin: .4rem 0 0;
+  color: var(--muted);
+}
 
 .visually-hidden {
   position: absolute;
