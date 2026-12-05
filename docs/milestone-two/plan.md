@@ -69,5 +69,9 @@ Deployment, durable metrics storage, a second provider, and prices or savings to
 
 **Reader redesign, December 5.** After a design critique the result now leads with the offers and keeps provenance in "About this check". Each offer row leads with its test result and date, links are named for where they go, wording is plain, times are local, the check shows a waiting state, and the shell gained a dark theme, an index grid, a styled access page and an illustration. The suite reported 125 passed then and reports 146 after the review fixes that followed. A live run against guitarcenter.com rendered three offers in both themes at 390px and 1280px with no page errors, no horizontal scroll and no third-party requests.
 
-**Quota.** Eleven lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape and six end-to-end runs.
+**Summary line and return prompt, December 5.** A line above the offers says how many current offers passed their last checkout test, and a shopper who follows an offer link and returns is asked what happened. The suite reports 148 passed.
+
+**Deals with live data: still not seen.** A temporary target.com card was checked live. The provider's answer for that store carries deals, but its state is `untested`, and deals are shown only for the `offers` and `empty` states, so the reader correctly showed none. Whether code-free deals should also show for an `untested` store is an open product decision.
+
+**Quota.** Twelve lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape, six end-to-end runs and the target.com check.
 
