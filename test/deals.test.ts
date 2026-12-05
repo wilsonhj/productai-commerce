@@ -102,7 +102,7 @@ test('decodes one JSON text result received over SSE and omits disallowed action
   assert.equal(result.checkoutLink, null);
   assert.deepEqual(result.offers, [
     { ...expectedCheckout.offers[0], destination: null },
-    { title: 'Store offer', testStatus: 'yellow', testedAt: null, destination: storeUrl, codeRef: null },
+    { title: 'Store offer', testStatus: 'yellow', testedAt: null, destination: storeUrl, codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null },
   ]);
   assert.equal(result.capsule, '<em>Example store-level evidence.</em>');
   assert.equal(result.freshness, 'stale');
@@ -186,7 +186,7 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
     if (unresolved.includes(reply)) {
       assert.deepEqual(await deals.lookup(card), {
         mode: 'live', merchant: 'example.com', state: 'unresolved', capsule: null, channels: [], caveats: [],
-        evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [],
+        evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [], deals: [],
       });
     } else {
       await assert.rejects(deals.lookup(card), failure(502, 'unavailable'));

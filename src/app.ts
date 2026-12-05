@@ -113,7 +113,7 @@ export function createApp({ mode, deals, now = Date.now }: { mode: SourceMode; d
           feedbackToken: mode === 'live' && result.state === 'offers' && codeRef
             ? feedback.issue(id, card.merchant, codeRef) : null,
         }));
-        return reply(200, { ...result, offers });
+        return reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
       }
       const { feedbackToken, outcome } = input;
       if (Object.keys(input).length !== 2 || typeof feedbackToken !== 'string' || !outcomes.has(outcome as Outcome)) {

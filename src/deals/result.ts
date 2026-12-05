@@ -94,7 +94,7 @@ function destination(value: string | null, hosts: Set<string>): string | null {
 function unresolved(merchant: string): ProviderLookup {
   return {
     mode: 'live', merchant, state: 'unresolved', capsule: null, channels: [], caveats: [],
-    evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [],
+    evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [], deals: [],
   };
 }
 
@@ -184,11 +184,12 @@ export function mapCheckout(card: Card, payload: unknown, isError: boolean): Pro
       title: title?.trim() ? title : 'Store offer',
       testStatus, testedAt: timestamp(row.last_verified_at), codeRef,
       destination: destination(reveal ?? store, hosts),
+      percentOff: null, minimumSpendCents: null, endsOn: null,
     };
   });
   return {
     mode: 'live', merchant, state, capsule: data.capsule, channels, caveats, evidenceAt, freshness,
-    checkoutLink: state === 'offers' ? destination(payload.checkout_link, hosts) : null, offers,
+    checkoutLink: state === 'offers' ? destination(payload.checkout_link, hosts) : null, offers, deals: [],
   };
 }
 

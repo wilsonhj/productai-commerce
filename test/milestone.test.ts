@@ -45,7 +45,7 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
     mode: 'fixture',
     offers: [expectedCheckout.offers[0], { ...expectedCheckout.offers[1], testedAt: null, destination: storeUrl }],
   });
-  const app = await startApp(t, { mode: 'fixture', deals: calls.deals });
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => now });
   const { cookie, html } = await app.visit();
   assert.match(html, retailerLink);
   assert.match(html, /Example data/);
@@ -62,7 +62,7 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
 
 test('A3 live offers retain order, original URLs and per-offer evidence', async (t) => {
   const calls = recordingDeals();
-  const app = await startApp(t, { mode: 'live', deals: calls.deals });
+  const app = await startApp(t, { mode: 'live', deals: calls.deals, now: () => now });
   const { cookie, html } = await app.visit();
   assert.match(html, retailerLink);
   const response: Lookup = await readJson(await app.post(lookupPath, lookupBody, cookie), 200);
@@ -79,9 +79,11 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
     freshness: 'measured',
     checkoutLink: revealUrl,
     offers: [
-      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, feedbackToken: token },
-      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', feedbackToken: null },
+      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, feedbackToken: token, percentOff: null, minimumSpendCents: null, endsOn: null },
+      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null },
     ],
+    deals: [],
+    checkedAt: '2026-12-02T18:00:00.000Z',
   });
   assert.deepEqual(calls.lookups, ['guitarcenter.com']);
   assert.deepEqual(calls.writes, []);
@@ -101,11 +103,12 @@ test('A4 evidence state, scope and freshness remain explicit across the HTTP bou
     await t.test(evidence.state, async (t) => {
       const result: ProviderLookup = { ...liveCheckout, ...evidence, offers: [], checkoutLink: null };
       const calls = recordingDeals(async () => {}, result);
-      const app = await startApp(t, { mode: 'live', deals: calls.deals });
+      const app = await startApp(t, { mode: 'live', deals: calls.deals, now: () => now });
       const { cookie, html } = await app.visit();
       assert.match(html, retailerLink);
       assert.deepEqual(await readJson(await app.post(lookupPath, lookupBody, cookie), 200), {
         ...evidence, mode: 'live', merchant: 'guitarcenter.com', caveats: [], offers: [], checkoutLink: null,
+        deals: [], checkedAt: '2026-12-02T18:00:00.000Z',
       });
       assert.deepEqual(calls.lookups, ['guitarcenter.com']);
     });

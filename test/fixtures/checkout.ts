@@ -69,13 +69,14 @@ export const expectedCheckout: ProviderLookup = {
   offers: [
     {
       title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z',
-      destination: revealUrl, codeRef: offerRef,
+      destination: revealUrl, codeRef: offerRef, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
     {
       title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z',
-      destination: 'https://example.com/reveal?offer=b', codeRef: null,
+      destination: 'https://example.com/reveal?offer=b', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
   ],
+  deals: [],
 };
 
 export const exampleLookup: Lookup = {
@@ -91,11 +92,13 @@ export const exampleLookup: Lookup = {
   offers: [
     {
       title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z',
-      destination: revealUrl, feedbackToken: null,
+      destination: revealUrl, feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
     {
       title: 'Example offer B', testStatus: 'yellow', testedAt: null,
-      destination: storeUrl, feedbackToken: null,
+      destination: storeUrl, feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
   ],
+  deals: [],
+  checkedAt: '2026-12-02T18:00:00.000Z',
 };
