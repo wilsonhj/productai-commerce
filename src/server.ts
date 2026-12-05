@@ -11,8 +11,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const mode = process.env.DEALS_MODE ?? 'fixture';
 if (mode !== 'fixture' && mode !== 'live') throw new Error('DEALS_MODE must be fixture or live');
 
-// How long a store answer may be reused. 0 turns reuse off.
-const cacheSetting = process.env.LOOKUP_CACHE_SECONDS ?? '900';
+// How long a store answer may be reused. 0 turns reuse off. An empty value counts as unset.
+const cacheSetting = process.env.LOOKUP_CACHE_SECONDS || '900';
 const cacheSeconds = Number(cacheSetting);
 if (!/^\d+$/.test(cacheSetting) || !Number.isSafeInteger(cacheSeconds)) {
   throw new RangeError('LOOKUP_CACHE_SECONDS must be a whole number of seconds, 0 or more');

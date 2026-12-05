@@ -12,7 +12,7 @@ export type Offer = {
 // A store offer that needs no code, such as a sale page. Never carries feedback.
 export type Deal = {
   title: string; percentOff: number | null; amountOffCents: number | null;
-  minimumSpendCents: number | null; endsOn: string | null; destination: string | null;
+  minimumSpendCents: number | null; startsOn: string | null; endsOn: string | null; destination: string | null;
 };
 export type Lookup = {
   mode: SourceMode; merchant: string;

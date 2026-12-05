@@ -252,7 +252,6 @@ test('B6 the server refuses to start on half a hosted configuration or a bad cac
     [{ LOOKUP_CACHE_SECONDS: '-1' }, /LOOKUP_CACHE_SECONDS/],
     [{ LOOKUP_CACHE_SECONDS: '1.5' }, /LOOKUP_CACHE_SECONDS/],
     [{ LOOKUP_CACHE_SECONDS: 'soon' }, /LOOKUP_CACHE_SECONDS/],
-    [{ LOOKUP_CACHE_SECONDS: '' }, /LOOKUP_CACHE_SECONDS/],
   ];
   await Promise.all(cases.map(([env, message]) => new Promise<void>((resolve, reject) => {
     // Port 1 cannot be bound without privileges; a configuration that is wrongly accepted still exits.

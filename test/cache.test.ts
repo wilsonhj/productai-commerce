@@ -225,11 +225,11 @@ test('concurrent lookups for one merchant share a single provider call', async (
   assert.deepEqual(c, a);
   assert.notEqual(b, a);
   assert.notEqual(b.offers, a.offers);
-  // Joining a call in flight is not counted as reuse; a later read of the stored answer is.
-  assert.deepEqual(reused, []);
+  // Each caller answered by a call it did not start counts as one reuse.
+  assert.deepEqual(reused.map(m => m.toLowerCase()), ['example.com', 'example.com']);
   await cached.lookup(cardFor('example.com'));
   assert.deepEqual(lookups, ['example.com']);
-  assert.deepEqual(reused, ['example.com']);
+  assert.equal(reused.length, 3);
 });
 
 test('a call in flight for one merchant does not hold up or absorb another merchant', async () => {

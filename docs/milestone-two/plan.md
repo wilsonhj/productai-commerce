@@ -1,6 +1,6 @@
 # Milestone two plan: six card features
 
-**Status: in progress, December 5, 2026.** This plan extends [milestone one](../milestone-one/README.md). Its [contract](../milestone-one/contract.md) still applies: one lookup on explicit shopper intent, no automatic retries, no prices or savings totals, and no secrets, session IDs, codes or link queries in logs.
+**Status: built and verified on December 5, 2026; see [Results](#results).** This plan extends [milestone one](../milestone-one/README.md). Its [contract](../milestone-one/contract.md) still applies: one lookup on explicit shopper intent, no automatic retries, no prices or savings totals, and no secrets, session IDs, codes or link queries in logs.
 
 ## Evidence from the live answer (December 5)
 
@@ -42,3 +42,30 @@ Shared types in `src/contract.ts` were settled first, so the slices can be built
 ## Out of scope
 
 Deployment, durable metrics storage, a second provider, and prices or savings totals.
+
+## Results
+
+**B1–B6 are met.** `npm run check` is clean and `npm test` reports 110 passed, zero failed. An independent review of the merged change found no blocking defect.
+
+| ID | Evidence |
+|---|---|
+| B1 | `test/cache.test.ts`. Live: two cards checked against guitarcenter.com made one provider request; the second check took 1 ms and showed the first check's time. |
+| B2 | `test/deals.test.ts`, `test/reader.test.ts`. Live: "Minimum order $199.00" on the two tested offers and "Ended Dec 2, 2026" on the third. |
+| B3 | `test/deals.test.ts`, `test/reader.test.ts`, fixture browser run. guitarcenter.com returned no deals on December 5, so the deals list has only been seen with example data. |
+| B4 | `test/metrics.test.ts`, `test/http.test.ts`, browser run: clicks and checks landed on the right card. |
+| B5 | `test/http.test.ts`, browser run at 390px and 1280px. |
+| B6 | `test/hosted.test.ts`, browser run through a local TLS proxy. Nothing is deployed. |
+
+**Changes after review.** An end date that has passed reads "Ended", and a midnight timestamp is shown as a date. A deal that has not started says when it starts. A deal whose own link is missing or not text uses the store link. A check answered by a call another check started counts as reuse. An empty `LOOKUP_CACHE_SECONDS` counts as unset. An expired hosted-mode grant tells the reader to open the access link again.
+
+**Known limits.**
+
+- Hosted mode relies on the proxy for HTTPS, puts the access token in the first URL (proxy logs may record it) and does not limit token guesses beyond the 24-character minimum.
+- The grant cookie is `SameSite=Strict`, so an access link followed from another site needs one "Try again".
+- Anyone who can open the reader can read `/api/metrics` and add click counts through `/api/events`.
+- A deal's `amountOffCents` is sent to the reader but not shown; the deal's title carries it.
+- Deals beyond the first five are dropped.
+- Tests and `src/reader/client.js` are not type-checked.
+
+**Quota.** Nine lookups were spent on December 5 (UTC): two re-checks of the earlier fixes, three diagnostic reads of the answer shape and four end-to-end runs.
+

@@ -12,7 +12,7 @@ export const fixtureDeals: Deals = {
         { title: 'Example offer B', testStatus: 'yellow', testedAt: null, destination: 'https://example.com/store', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: '2026-12-31' },
       ],
       deals: [
-        { title: 'Example clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, endsOn: null, destination: 'https://example.com/clearance' },
+        { title: 'Example clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, startsOn: null, endsOn: null, destination: 'https://example.com/clearance' },
       ],
     };
   },

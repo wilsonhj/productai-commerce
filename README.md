@@ -23,7 +23,7 @@ The server holds a small catalog in `src/cards.ts`. With one card, `/` shows it.
 
 ### Answer reuse
 
-`LOOKUP_CACHE_SECONDS` sets how long a store's answer may be reused before the provider is asked again. The default is 900 (15 minutes) and 0 turns reuse off. The value must be a whole number of seconds, 0 or more; any other value stops the server at startup.
+`LOOKUP_CACHE_SECONDS` sets how long a store's answer may be reused before the provider is asked again. The default is 900 (15 minutes) and 0 turns reuse off. The value must be a whole number of seconds, 0 or more; any other value stops the server at startup. An empty value counts as unset.
 
 ### Counts
 

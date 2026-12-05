@@ -107,7 +107,7 @@ test('only eligible live offers render an explicit unselected feedback form', ()
 
 const deal: Deal = {
   title: 'Example sale page', percentOff: null, amountOffCents: null,
-  minimumSpendCents: null, endsOn: null, destination: 'https://example.com/sale?ref=a%2Fb&x=1',
+  minimumSpendCents: null, startsOn: null, endsOn: null, destination: 'https://example.com/sale?ref=a%2Fb&x=1',
 };
 
 test('an offer shows its minimum order and end date only when the provider gives them', () => {
@@ -115,13 +115,44 @@ test('an offer shows its minimum order and end date only when the provider gives
   const { html } = renderLookup({
     ...exampleLookup,
     offers: [{ ...first, minimumSpendCents: 19900, endsOn: '2026-12-31' }, second],
-  });
+  }, Date.parse('2026-12-05T12:00:00Z'));
   const split = html.indexOf('Example offer B');
 
   assert.match(html.slice(0, split), /Minimum order \$199\.00/);
   assert.match(html.slice(0, split), /Ends <time datetime="2026-12-31">Dec 31, 2026<\/time>/);
   assert.doesNotMatch(html.slice(split), /Minimum order|Ends |% off/);
   assert.doesNotMatch(renderLookup(exampleLookup).html, /Minimum order|Ends |% off|offer-terms/);
+});
+
+test('an end date that has passed reads as ended, and a midnight timestamp is shown as a date', () => {
+  const [first] = exampleLookup.offers;
+  const at = (endsOn: string, now: string) =>
+    renderLookup({ ...exampleLookup, offers: [{ ...first, endsOn }] }, Date.parse(now)).html;
+
+  // Shape seen live on December 5: a midnight timestamp three days in the past.
+  assert.match(at('2026-12-02T00:00:00Z', '2026-12-05T12:00:00Z'),
+    /Ended <time datetime="2026-12-02T00:00:00Z">Dec 2, 2026<\/time>/);
+  assert.match(at('2026-12-02', '2026-12-05T12:00:00Z'), /Ended <time datetime="2026-12-02">Dec 2, 2026<\/time>/);
+  // An end date covers its whole day.
+  assert.match(at('2026-12-05', '2026-12-05T23:59:00Z'), /Ends <time datetime="2026-12-05">Dec 5, 2026<\/time>/);
+  assert.match(at('2026-12-05T00:00:00Z', '2026-12-05T23:59:00Z'), /Ends <time[^>]*>Dec 5, 2026<\/time>/);
+  assert.match(at('2026-12-05', '2026-12-06T00:00:00Z'), /Ended <time/);
+  // A timestamp with a time of day ends at that instant and keeps its time.
+  assert.match(at('2026-12-05T15:30:00Z', '2026-12-05T12:00:00Z'), /Ends <time[^>]*>Dec 5, 2026, 3:30 PM UTC<\/time>/);
+  assert.match(at('2026-12-05T15:30:00Z', '2026-12-05T16:00:00Z'), /Ended <time[^>]*>Dec 5, 2026, 3:30 PM UTC<\/time>/);
+});
+
+test('a code-free store offer that has not started yet says when it starts', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const render = (startsOn: string | null) => renderLookup({
+    ...exampleLookup, deals: [{ ...deal, startsOn, endsOn: '2027-01-31' }],
+  }, now).html;
+
+  assert.match(render('2027-01-01'), /Starts <time datetime="2027-01-01">Jan 1, 2027<\/time>/);
+  assert.match(render('2027-01-01'), /Ends <time datetime="2027-01-31">Jan 31, 2027<\/time>/);
+  assert.doesNotMatch(render('2026-12-01'), /Starts /);
+  assert.doesNotMatch(render('2026-12-05'), /Starts /);
+  assert.doesNotMatch(render(null), /Starts /);
 });
 
 test('minimum orders are formatted from cents without floating-point artifacts', () => {

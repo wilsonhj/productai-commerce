@@ -356,7 +356,7 @@ const dealRow = {
   validity: 'unmeasured', verified: false, store_url: storeUrl, deal_url: 'https://example.com/clearance?ref=example',
 };
 const plainDeal = {
-  title: 'Clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, endsOn: null,
+  title: 'Clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, startsOn: null, endsOn: null,
   destination: 'https://example.com/clearance?ref=example',
 };
 
@@ -409,7 +409,7 @@ test('B3 maps code-free deals in provider order, capped at five, without any cod
   assert.deepEqual(result.offers, expectedCheckout.offers);
   assert.deepEqual(result.deals, [
     plainDeal,
-    { title: 'Example sale', percentOff: 25, amountOffCents: 2000, minimumSpendCents: 10000, endsOn: '2026-12-24', destination: storeUrl },
+    { title: 'Example sale', percentOff: 25, amountOffCents: 2000, minimumSpendCents: 10000, startsOn: null, endsOn: '2026-12-24', destination: storeUrl },
     ...[3, 4, 5].map(n => ({ ...plainDeal, title: `Example deal ${n}` })),
   ]);
   assert.doesNotMatch(JSON.stringify(result.deals), /synthetic-deal/);
@@ -437,7 +437,7 @@ test('B3 holds deal links to the offer host rules and keeps a deal whose link is
     ['https://example.com.other.example/clearance', storeUrl, null],
     ['http://example.com/clearance', storeUrl, null],
     ['https://example-user@example.com/clearance', storeUrl, null],
-    [42, storeUrl, null],
+    [42, storeUrl, storeUrl],
     [null, 'https://other.example/store', null],
     [null, null, null],
   ];
@@ -468,7 +468,28 @@ test('maps the full answer shape observed live on December 5 to offers with term
   assert.equal(result.state, 'offers');
   assert.deepEqual(result, expectedLiveShape);
   assert.deepEqual(Object.keys(result.deals[0]).sort(),
-    ['amountOffCents', 'destination', 'endsOn', 'minimumSpendCents', 'percentOff', 'title']);
+    ['amountOffCents', 'destination', 'endsOn', 'minimumSpendCents', 'percentOff', 'startsOn', 'title']);
+});
+
+test('a deal keeps its start date and uses the store link only when it has no link of its own', async () => {
+  const envelope = structuredClone(liveShapeEnvelope);
+  const [template] = envelope.simplycodes.deals;
+  const store = 'https://example.com/store?ref=example';
+  envelope.simplycodes.deals = [
+    { ...template, title: 'Starts later', starts_on: '2027-01-01', ends_on: '2027-01-31' },
+    { ...template, title: 'Malformed start', starts_on: 'soon' },
+    { ...template, title: 'Link is not text', deal_url: 7, store_url: store },
+    { ...template, title: 'Link on another host', deal_url: 'https://example.org/sale', store_url: store },
+    { ...template, title: 'No usable link', deal_url: 7, store_url: 'https://example.org/store' },
+  ] as typeof envelope.simplycodes.deals;
+  const { deals } = await lookupOf(envelope);
+  assert.deepEqual(deals.map(({ title, startsOn, endsOn, destination }) => ({ title, startsOn, endsOn, destination })), [
+    { title: 'Starts later', startsOn: '2027-01-01', endsOn: '2027-01-31', destination: 'https://example.com/clearance?ref=example' },
+    { title: 'Malformed start', startsOn: null, endsOn: null, destination: 'https://example.com/clearance?ref=example' },
+    { title: 'Link is not text', startsOn: null, endsOn: null, destination: store },
+    { title: 'Link on another host', startsOn: null, endsOn: null, destination: null },
+    { title: 'No usable link', startsOn: null, endsOn: null, destination: null },
+  ]);
 });
 
 test('the offline preview states offer terms and one code-free deal on example.com', async () => {

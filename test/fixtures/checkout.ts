@@ -238,12 +238,12 @@ export const expectedLiveShape: ProviderLookup = {
   ],
   deals: [
     {
-      title: 'Clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, endsOn: null,
-      destination: 'https://example.com/clearance?ref=example',
+      title: 'Clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null,
+      startsOn: null, endsOn: null, destination: 'https://example.com/clearance?ref=example',
     },
     {
       title: 'Example $20 off orders over $100', percentOff: null, amountOffCents: 2000, minimumSpendCents: 10000,
-      endsOn: '2026-12-24', destination: 'https://example.com/store?ref=example',
+      startsOn: null, endsOn: '2026-12-24', destination: 'https://example.com/store?ref=example',
     },
   ],
 };

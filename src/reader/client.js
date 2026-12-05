@@ -22,6 +22,7 @@ const stateLabels = {
 const lookupErrors = {
   invalid_request: 'This savings check could not start. Reload the page to try again.',
   access: 'Store checks require SimplyCodes access.',
+  grant: 'Your access to this page has ended. Open your access link again.',
   rate_limited: 'SimplyCodes is limiting store checks.',
   unavailable: 'The store check is unavailable. You can still visit the retailer.',
 };
@@ -32,11 +33,23 @@ export function escapeHtml(value) {
   return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
 
-function timestamp(value, unavailable, prefix = '') {
+function timestamp(value, unavailable, prefix = '', wholeDay = value?.length === 10) {
   if (!value || !Number.isFinite(Date.parse(value))) return unavailable;
   const instant = new Date(value);
-  const label = value.length === 10 ? dateFormat.format(instant) : `${timestampFormat.format(instant)} UTC`;
+  const label = wholeDay ? dateFormat.format(instant) : `${timestampFormat.format(instant)} UTC`;
   return `${prefix}<time datetime="${escapeHtml(value)}">${label}</time>`;
+}
+
+const day = 86_400_000;
+
+// A start or end date for an offer. A date, or a timestamp at midnight UTC, names a whole day.
+function termDate(value, now, before, after) {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(at)) return '';
+  const wholeDay = at % day === 0;
+  const passed = now >= at + (wholeDay && after ? day : 0);
+  const prefix = passed ? after : before;
+  return prefix ? timestamp(value, '', prefix, wholeDay) : '';
 }
 
 // Money from whole cents, with integer arithmetic only.
@@ -47,7 +60,7 @@ function dollars(cents) {
 }
 
 // The provider's own terms for an offer. Never a price, a savings amount or a total.
-function terms({ title, percentOff, minimumSpendCents, endsOn }) {
+function terms({ title, percentOff, minimumSpendCents, startsOn, endsOn }, now) {
   const items = [];
   if (Number.isFinite(percentOff) && percentOff > 0 && percentOff <= 100
     && !new RegExp(`(?<![\\d.])${String(percentOff).replace('.', '\\.')}\\s*%`).test(title)) {
@@ -55,7 +68,9 @@ function terms({ title, percentOff, minimumSpendCents, endsOn }) {
   }
   const minimum = dollars(minimumSpendCents);
   if (minimum) items.push(`Minimum order ${minimum}`);
-  const ends = typeof endsOn === 'string' ? timestamp(endsOn, '', 'Ends ') : '';
+  const starts = termDate(startsOn, now, 'Starts ', '');
+  if (starts) items.push(starts);
+  const ends = termDate(endsOn, now, 'Ends ', 'Ended ');
   if (ends) items.push(ends);
   return items.length ? `<ul class="offer-terms">${items.map((item) => `<li>${item}</li>`).join('')}</ul>` : '';
 }
@@ -64,7 +79,7 @@ function newTabLink(url, text, event, label = text) {
   return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" data-event="${event}" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
 }
 
-function offerRow(offer, index, mode) {
+function offerRow(offer, index, mode, now) {
   const title = escapeHtml(offer.title);
   const feedback = mode === 'live' && offer.feedbackToken ? `
     <details class="feedback">
@@ -89,7 +104,7 @@ function offerRow(offer, index, mode) {
         <h3>${title}</h3>
         <p class="offer-evidence"><span class="test-status ${escapeHtml(offer.testStatus)}">${testLabels[offer.testStatus]}</span>
           ${timestamp(offer.testedAt, 'Test date unavailable', 'Tested ')}</p>
-        ${terms(offer)}
+        ${terms(offer, now)}
       </div>
       ${offer.destination
         ? newTabLink(offer.destination, 'View offer', 'offer_click', `View offer: ${offer.title}`)
@@ -100,12 +115,12 @@ function offerRow(offer, index, mode) {
 }
 
 // A store offer that needs no code. It has no test record and never takes feedback.
-function dealRow(deal) {
+function dealRow(deal, now) {
   return `<li class="deal">
     <div class="offer-main">
       <div>
         <h4>${escapeHtml(deal.title)}</h4>
-        ${terms(deal)}
+        ${terms(deal, now)}
       </div>
       ${deal.destination
         ? newTabLink(deal.destination, 'View offer', 'deal_click', `View offer: ${deal.title}`)
@@ -114,7 +129,7 @@ function dealRow(deal) {
   </li>`;
 }
 
-export function renderLookup(lookup) {
+export function renderLookup(lookup, now = Date.now()) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const hasOffers = state === 'offers';
   const deals = (hasOffers || state === 'empty') && Array.isArray(lookup.deals) ? lookup.deals : [];
@@ -145,11 +160,11 @@ export function renderLookup(lookup) {
       ${hasOffers ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
       ${hasLinks ? `<p class="muted" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
       ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
-      ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode)).join('')}</ol>` : ''}
+      ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode, now)).join('')}</ol>` : ''}
       ${deals.length ? `<section class="deals" aria-labelledby="deals-heading">
         <h3 id="deals-heading">Other store offers</h3>
         <p class="muted">These offers are listed by SimplyCodes and have not been tested at checkout.</p>
-        <ul class="deal-list">${deals.map(dealRow).join('')}</ul>
+        <ul class="deal-list">${deals.map((deal) => dealRow(deal, now)).join('')}</ul>
       </section>` : ''}
     </div>`,
   };
@@ -258,7 +273,9 @@ function initReader(reader) {
         if (payload.error === 'rate_limited' && Number.isSafeInteger(payload.retryAfterSeconds) && payload.retryAfterSeconds > 0) {
           delay = payload.retryAfterSeconds;
         }
-        const error = Object.hasOwn(lookupErrors, payload.error) ? lookupErrors[payload.error] : lookupErrors.unavailable;
+        // 401 comes only from the hosted-mode gate; the provider's own refusal is 403.
+        const code = response.status === 401 ? 'grant' : payload.error;
+        const error = Object.hasOwn(lookupErrors, code) ? lookupErrors[code] : lookupErrors.unavailable;
         status.textContent = delay ? `${error} Try again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.` : error;
         return;
       }

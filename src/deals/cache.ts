@@ -41,6 +41,7 @@ export function cachedDeals(
       }
 
       let call = inFlight.get(key);
+      const joined = call !== undefined;
       if (!call) {
         call = fetchAnswer(card).then(({ answer, at }) => {
           // Sweep on every store, so answers for stores nobody asks about again do not pile up.
@@ -52,8 +53,11 @@ export function cachedDeals(
         });
         inFlight.set(key, call);
       }
+      const answer = await call;
+      // An answer from a call another lookup started spent no provider call, so it counts as reuse.
+      if (joined) options.onReuse?.(card.merchant);
       // Every caller, the first included, gets its own copy of the shared answer.
-      return structuredClone(await call);
+      return structuredClone(answer);
     },
     report: (merchant, codeRef, outcome) => deals.report(merchant, codeRef, outcome),
   };

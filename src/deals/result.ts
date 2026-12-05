@@ -102,10 +102,13 @@ function mapDeals(value: unknown, hosts: Set<string>): Deal[] {
   for (const row of value) {
     if (deals.length === maxDeals) break;
     if (!isRecord(row) || typeof row.title !== 'string' || !row.title.trim()) continue;
-    const link = row.deal_url ?? row.store_url;
+    // The deal's own page, or the store page when the deal has none. A deal link that is
+    // present but not allowed leaves the deal without a link.
+    const link = typeof row.deal_url === 'string' ? row.deal_url : row.store_url;
     deals.push({
       title: row.title, percentOff: softPercent(row.percent_off), amountOffCents: softCents(row.amount_off_cents),
-      minimumSpendCents: softCents(row.minimum_spend_cents), endsOn: softDate(row.ends_on),
+      minimumSpendCents: softCents(row.minimum_spend_cents),
+      startsOn: softDate(row.starts_on), endsOn: softDate(row.ends_on),
       destination: destination(typeof link === 'string' ? link : null, hosts),
     });
   }
