@@ -1,8 +1,6 @@
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// A whole day is the same day everywhere, so it is shown in UTC, where the provider names it.
 const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-const timestampFormat = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
-});
 const outcomeLabels = {
   worked: 'Worked', failed: 'Rejected', expired: 'Expired', not_applicable: 'Not tried',
 };
@@ -19,30 +17,148 @@ const stateLabels = {
   withheld: 'Offer details withheld',
   unresolved: 'Store could not be matched',
 };
+const freshnessLabels = { stale: 'May be out of date', unmeasured: 'Freshness not reported' };
+const channelLabels = { shopper_extension: 'Browser extension', expert_verification: 'Expert review' };
 const lookupErrors = {
   invalid_request: 'This savings check could not start. Reload the page to try again.',
   access: 'Store checks require SimplyCodes access.',
+  grant: 'Your access to this page has ended. Open your access link again.',
   rate_limited: 'SimplyCodes is limiting store checks.',
   unavailable: 'The store check is unavailable. You can still visit the retailer.',
 };
+
+const clickEvents = ['retailer_click', 'offer_click', 'deal_click', 'checkout_click'];
 
 export function escapeHtml(value) {
   return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
 
-function timestamp(value, unavailable, prefix = '') {
+const day = 86_400_000;
+
+// The shopper's clock: the current instant and the time zone times are shown in.
+// An undefined zone is the browser's own.
+function clockFor(now, timeZone) {
+  const exact = new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZoneName: 'short', timeZone,
+  });
+  const calendar = new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'numeric', day: 'numeric', timeZone,
+  });
+  // The local calendar day of an instant, as a count of days.
+  const dayNumber = (instant) => {
+    const parts = Object.fromEntries(calendar.formatToParts(instant).map(({ type, value }) => [type, value]));
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / day;
+  };
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone });
+  return { now, exact: (instant) => exact.format(instant), time: (instant) => time.format(instant), dayNumber };
+}
+
+function timestamp(value, unavailable, clock, prefix = '', wholeDay = value?.length === 10) {
   if (!value || !Number.isFinite(Date.parse(value))) return unavailable;
   const instant = new Date(value);
-  const label = value.length === 10 ? dateFormat.format(instant) : `${timestampFormat.format(instant)} UTC`;
+  const label = wholeDay ? dateFormat.format(instant) : clock.exact(instant);
   return `${prefix}<time datetime="${escapeHtml(value)}">${label}</time>`;
 }
 
-function newTabLink(url, text, label = text) {
-  return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
+// When an offer was last tested. Within the last week it reads as a day relative to today.
+function testedAt(value, clock) {
+  const exact = timestamp(value, 'Test date unavailable', clock, 'Tested ');
+  if (!value || value.length === 10 || !Number.isFinite(Date.parse(value))) return exact;
+  const instant = new Date(value);
+  const days = clock.dayNumber(new Date(clock.now)) - clock.dayNumber(instant);
+  if (instant.getTime() > clock.now || days < 0 || days > 6) return exact;
+  // Today and yesterday carry the time of day, so two offers tested on one day can be told apart.
+  const relative = days > 1 ? `${days} days ago` : `${days ? 'yesterday' : 'today'} at ${clock.time(instant)}`;
+  return `Tested <time datetime="${escapeHtml(value)}" title="${clock.exact(instant)}">${relative}</time>`;
 }
 
-function offerRow(offer, index, mode) {
+// Whether a start or end date names a whole day: a date, or a timestamp at midnight UTC.
+function termDay(value) {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? { at, wholeDay: at % day === 0 } : null;
+}
+
+// Whether an offer's end date has passed. An end date covers its whole day.
+function hasEnded(endsOn, now) {
+  const end = termDay(endsOn);
+  return Boolean(end) && now >= end.at + (end.wholeDay ? day : 0);
+}
+
+// A start or end date for an offer.
+function termDate(value, clock, before, after) {
+  const term = termDay(value);
+  if (!term) return '';
+  const passed = clock.now >= term.at + (term.wholeDay && after ? day : 0);
+  const prefix = passed ? after : before;
+  return prefix ? timestamp(value, '', clock, prefix, term.wholeDay) : '';
+}
+
+// Money from whole cents, with integer arithmetic only.
+function dollars(cents) {
+  if (!Number.isSafeInteger(cents) || cents < 0) return '';
+  const whole = String(Math.trunc(cents / 100)).replace(/\B(?=(\d{3})+$)/g, ',');
+  return `$${whole}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+// A matching dollar value must also read as an order threshold in the title.
+function statesMinimum(title, cents) {
+  const whole = String(Math.trunc(cents / 100));
+  const fraction = String(cents % 100).padStart(2, '0');
+  const digits = fraction === '00' ? `${whole}(?:\\.00)?` : `${whole}\\.${fraction}`;
+  const amount = `\\$\\s*${digits}(?!\\d|\\.\\d)`;
+  const purchase = '\\b(?:orders?|purchases?)\\s+';
+  const minimum = '\\b(?:minimum(?:\\s+(?:order|purchase|spend))?(?:\\s+of)?|spend)(?:\\s*:\\s*|\\s+)';
+  const threshold = new RegExp([
+    `(?:${purchase}(?:over|above|at least)\\s+|${minimum})${amount}(?!\\s+off\\b)`,
+    `${purchase}of\\s+${amount}\\s+(?:or more|and up)\\b`,
+    `${amount}\\s+minimum\\s+(?:order|purchase|spend)\\b`,
+  ].join('|'), 'i');
+  return threshold.test(title.replace(/(\d),(?=\d{3})/g, '$1'));
+}
+
+// The provider's own terms for an offer. Never a price, a savings amount or a total.
+function terms({ title, percentOff, minimumSpendCents, startsOn, endsOn }, clock) {
+  const items = [];
+  if (Number.isFinite(percentOff) && percentOff > 0 && percentOff <= 100
+    && !new RegExp(`(?<![\\d.])${String(percentOff).replace('.', '\\.')}\\s*%`).test(title)) {
+    items.push(`${percentOff}% off`);
+  }
+  const minimum = dollars(minimumSpendCents);
+  if (minimum && !statesMinimum(title, minimumSpendCents)) items.push(`Minimum order ${minimum}`);
+  const starts = termDate(startsOn, clock, 'Starts ', '');
+  if (starts) items.push(starts);
+  const ends = termDate(endsOn, clock, 'Ends ', 'Ended ');
+  if (ends) items.push(ends);
+  return items.length ? `<ul class="offer-terms">${items.map((item) => `<li>${item}</li>`).join('')}</ul>` : '';
+}
+
+function newTabLink(url, text, event, label = text) {
+  return `<a class="action action-offer" href="${escapeHtml(url)}" target="_blank" rel="noopener" data-event="${event}" aria-label="${escapeHtml(label)}" aria-describedby="offer-link-note">${text}</a>`;
+}
+
+function onSimplyCodes(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && (hostname === 'simplycodes.com' || hostname.endsWith('.simplycodes.com'));
+  } catch {
+    return false;
+  }
+}
+
+// A provider channel identifier as words a shopper reads.
+function channelLabel(channel) {
+  if (Object.hasOwn(channelLabels, channel)) return channelLabels[channel];
+  const words = channel.replaceAll('_', ' ');
+  return escapeHtml(words.charAt(0).toUpperCase() + words.slice(1));
+}
+
+const endedLabel = '<span class="ended-label">Ended</span>';
+const countOffers = (count, label) => `${count} ${label}${count === 1 ? '' : 's'}`;
+
+function offerRow(offer, index, mode, clock) {
   const title = escapeHtml(offer.title);
+  const ended = hasEnded(offer.endsOn, clock.now);
   const feedback = mode === 'live' && offer.feedbackToken ? `
     <details class="feedback">
       <summary>Share checkout outcome<span class="visually-hidden"> for ${title}</span></summary>
@@ -60,50 +176,104 @@ function offerRow(offer, index, mode) {
       </form>
     </details>` : '';
 
-  return `<li class="offer">
+  const simplyCodes = offer.destination && onSimplyCodes(offer.destination);
+  const viewLabel = offer.linkKind === 'store_page' ? 'View store offers' : 'View offer';
+  const linkText = offer.linkKind === 'reveal_code' && simplyCodes
+    ? 'Get code at SimplyCodes' : `${viewLabel}${simplyCodes ? ' at SimplyCodes' : ''}`;
+
+  return `<li class="offer${ended ? ' offer-ended' : ''}">
     <div class="offer-main">
       <div>
-        <h3>${title}</h3>
         <p class="offer-evidence"><span class="test-status ${escapeHtml(offer.testStatus)}">${testLabels[offer.testStatus]}</span>
-          ${timestamp(offer.testedAt, 'Test date unavailable', 'Tested ')}</p>
+          ${ended ? endedLabel : ''}
+          <span class="tested-at">${testedAt(offer.testedAt, clock)}</span></p>
+        <h3>${title}</h3>
+        ${terms(offer, clock)}
       </div>
       ${offer.destination
-        ? newTabLink(offer.destination, 'View offer', `View offer: ${offer.title}`)
+        ? newTabLink(offer.destination, linkText, 'offer_click', `${linkText}: ${offer.title}`)
         : '<p class="muted">Offer link unavailable</p>'}
     </div>
     ${feedback}
   </li>`;
 }
 
-export function renderLookup(lookup) {
+// A store offer that needs no code. It has no test record and never takes feedback.
+function dealRow(deal, clock) {
+  const ended = hasEnded(deal.endsOn, clock.now);
+  const text = deal.destination && onSimplyCodes(deal.destination) ? 'View at SimplyCodes' : 'View offer';
+  return `<li class="deal${ended ? ' offer-ended' : ''}">
+    <div class="offer-main">
+      <div>
+        <p class="offer-evidence"><span class="test-status untested">Not tested</span>
+          ${ended ? endedLabel : ''}</p>
+        <h4>${escapeHtml(deal.title)}</h4>
+        ${terms(deal, clock)}
+      </div>
+      ${deal.destination
+        ? newTabLink(deal.destination, text, 'deal_click', `${text}: ${deal.title}`)
+        : '<p class="muted">Offer link unavailable</p>'}
+    </div>
+  </li>`;
+}
+
+export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
+  const clock = clockFor(now, timeZone);
   const hasOffers = state === 'offers';
-  const hasLinks = hasOffers && (checkoutLink || offers.some((offer) => offer.destination));
-  const evidence = timestamp(evidenceAt, 'Evidence date unavailable');
-  const freshnessLabel = freshness === 'stale' ? 'Stale evidence' : freshness === 'unmeasured' ? 'Unmeasured evidence' : '';
+  const deals = (hasOffers || state === 'empty') && Array.isArray(lookup.deals) ? lookup.deals : [];
+  const hasDeals = deals.length > 0;
+  const hasLinks = (hasOffers && (checkoutLink || offers.some((offer) => offer.destination)))
+    || deals.some((deal) => deal.destination);
+  const checked = typeof lookup.checkedAt === 'string' && lookup.checkedAt.length > 10
+    ? timestamp(lookup.checkedAt, '', clock, 'Checked ') : '';
+  const evidence = timestamp(evidenceAt, 'Evidence date unavailable', clock);
+  const freshnessLabel = Object.hasOwn(freshnessLabels, freshness) ? freshnessLabels[freshness] : '';
   const separateCheckout = hasOffers && checkoutLink && checkoutLink !== offers[0]?.destination;
-  const status = hasOffers
-    ? `${offers.length} store ${offers.length === 1 ? 'offer' : 'offers'} found`
-    : stateLabels[state];
+  const counts = [];
+  if (hasOffers) counts.push(countOffers(offers.length, hasDeals ? 'code offer' : 'store offer'));
+  if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
+  const status = counts.length ? `${counts.join(' and ')} found` : stateLabels[state];
 
   return {
     status,
     html: `<div class="lookup">
-      <dl class="evidence">
-        <div><dt>Store</dt><dd>${escapeHtml(merchant)}</dd></div>
-        <div><dt>Source</dt><dd>SimplyCodes</dd></div>
-        <div><dt>Store evidence</dt><dd>${evidence}
-          ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
-      </dl>
-      ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
-      ${channels.length ? `<p><strong>Checked channels</strong> ${channels.map(escapeHtml).join(', ')}</p>` : ''}
-      ${caveats.length ? `<ul class="caveats">${caveats.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
-      ${hasOffers ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
-      ${hasLinks ? `<p class="muted" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
-      ${separateCheckout ? newTabLink(checkoutLink, 'View store offers') : ''}
-      ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode)).join('')}</ol>` : ''}
+      ${hasOffers || hasDeals ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
+      ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
+      ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
+      ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
+      ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode, clock)).join('')}</ol>` : ''}
+      ${hasDeals ? `<section class="deals" aria-labelledby="deals-heading">
+        <h3 id="deals-heading">${hasOffers ? 'Other store offers' : 'Code-free store offers'}</h3>
+        <p class="muted">These offers are listed by SimplyCodes and have not been tested at checkout.</p>
+        <ul class="deal-list">${deals.map((deal) => dealRow(deal, clock)).join('')}</ul>
+      </section>` : ''}
+      <details class="about"${hasOffers ? '' : ' open'}>
+        <summary>About this check</summary>
+        <dl class="evidence">
+          <div><dt>Store</dt><dd>${escapeHtml(merchant)}</dd></div>
+          <div><dt>Source</dt><dd>SimplyCodes</dd></div>
+          <div><dt>Last verified</dt><dd>${evidence}
+            ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
+        </dl>
+        ${checked ? `<p class="checked-at">${checked}</p>` : ''}
+        ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
+        ${channels.length ? `<p><strong>Checked through</strong> ${channels.map(channelLabel).join(', ')}</p>` : ''}
+        ${caveats.length ? `<ul class="caveats">${caveats.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+      </details>
     </div>`,
   };
+}
+
+// Counts one link click. Best effort: it sends the card and event name only,
+// and it never delays or blocks the navigation that follows.
+export function sendClick(cardId, event, agent = globalThis.navigator) {
+  if (!cardId || !clickEvents.includes(event)) return;
+  try {
+    agent?.sendBeacon?.('/api/events', new Blob([JSON.stringify({ cardId, event })], { type: 'application/json' }));
+  } catch {
+    // A click that cannot be counted still goes through.
+  }
 }
 
 async function post(path, body) {
@@ -121,8 +291,9 @@ function bindFeedback(form, offer, onSending) {
   const button = form.querySelector('button');
   const status = form.querySelector('[role="status"]');
 
+  const confirmOutcome = (outcome) => `Report “${outcomeLabels[outcome]}” for “${offer.title}”.`;
   choices.addEventListener('change', (event) => {
-    confirmation.textContent = `Report “${outcomeLabels[event.target.value]}” for “${offer.title}”.`;
+    confirmation.textContent = confirmOutcome(event.target.value);
   });
 
   form.addEventListener('submit', async (event) => {
@@ -139,6 +310,12 @@ function bindFeedback(form, offer, onSending) {
       const { response, payload } = await post('/api/outcomes', { feedbackToken: offer.feedbackToken, outcome });
       if (response.ok && payload.status === 'recorded') {
         status.textContent = `Feedback recorded for ${offer.title} (${outcomeLabels[outcome]}).`;
+      } else if (response.status === 401 && payload?.error === 'access') {
+        // The hosted gate rejects the request before it reaches the feedback handler.
+        status.textContent = 'Your access to this page has ended. Open your original access link in a new tab, then return here and select Send feedback again.';
+        confirmation.textContent = confirmOutcome(outcome);
+        choices.disabled = false;
+        button.removeAttribute('aria-disabled');
       } else if (response.status === 403) {
         status.textContent = 'Sending feedback requires SimplyCodes access.';
       } else if (response.status === 404 || response.status === 409) {
@@ -167,11 +344,63 @@ function unlockAfter(seconds, unlock) {
   tick();
 }
 
+// Offer-shaped rows shown while a store check is pending. Decorative only: hidden
+// from assistive technology, with no text and nothing that takes focus.
+export function renderPlaceholders(count = 3) {
+  const row = `<li class="offer placeholder">
+      <div class="offer-main">
+        <div class="placeholder-text">
+          <span class="placeholder-bar placeholder-title"></span>
+          <span class="placeholder-bar placeholder-line"></span>
+          <span class="placeholder-bar placeholder-line placeholder-short"></span>
+        </div>
+        <span class="placeholder-bar placeholder-action"></span>
+      </div>
+    </li>`;
+  return `<ol class="offer-list placeholder-list" aria-hidden="true">${row.repeat(count)}</ol>`;
+}
+
+function prefersReducedMotion() {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+// Brings fresh results on screen only when none of them is visible. Focus stays where it is.
+function revealResults(results) {
+  const { top, bottom } = results.getBoundingClientRect();
+  if (top < innerHeight && bottom > 0) return;
+  results.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
+
 function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');
   let feedbackPending = 0;
+
+  // Both labels share one grid cell, so the button keeps the width of the longer one.
+  const idleLabel = document.createElement('span');
+  idleLabel.className = 'check-idle';
+  idleLabel.textContent = check.textContent.trim();
+  const busyLabel = document.createElement('span');
+  busyLabel.className = 'check-busy';
+  const spinner = document.createElement('span');
+  spinner.className = 'check-spinner';
+  spinner.setAttribute('aria-hidden', 'true');
+  busyLabel.append(spinner, 'Checking…');
+  const labels = document.createElement('span');
+  labels.className = 'check-labels';
+  labels.append(idleLabel, busyLabel);
+  check.replaceChildren(labels);
+
+  function setCheckBusy(busy) {
+    if (busy) check.dataset.busy = 'true';
+    else delete check.dataset.busy;
+  }
+
+  reader.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
+    if (link) sendClick(reader.dataset.cardId, link.dataset.event);
+  });
 
   function setCheckEnabled(enabled) {
     if (enabled) check.removeAttribute('aria-disabled');
@@ -181,8 +410,9 @@ function initReader(reader) {
   check.addEventListener('click', async () => {
     if (check.hasAttribute('aria-disabled')) return;
     setCheckEnabled(false);
+    setCheckBusy(true);
     results.setAttribute('aria-busy', 'true');
-    results.replaceChildren();
+    results.innerHTML = renderPlaceholders();
     status.textContent = 'Checking store savings…';
     let delay = 0;
 
@@ -193,7 +423,9 @@ function initReader(reader) {
         if (payload.error === 'rate_limited' && Number.isSafeInteger(payload.retryAfterSeconds) && payload.retryAfterSeconds > 0) {
           delay = payload.retryAfterSeconds;
         }
-        const error = Object.hasOwn(lookupErrors, payload.error) ? lookupErrors[payload.error] : lookupErrors.unavailable;
+        // 401 comes only from the hosted-mode gate; the provider's own refusal is 403.
+        const code = response.status === 401 ? 'grant' : payload.error;
+        const error = Object.hasOwn(lookupErrors, code) ? lookupErrors[code] : lookupErrors.unavailable;
         status.textContent = delay ? `${error} Try again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.` : error;
         return;
       }
@@ -202,6 +434,7 @@ function initReader(reader) {
       if (!rendered.status) throw new Error('Unknown lookup state');
       results.innerHTML = rendered.html;
       status.textContent = `${rendered.status}.`;
+      revealResults(results);
       results.querySelectorAll('form[data-offer-index]').forEach((form) => {
         bindFeedback(form, payload.offers[Number(form.dataset.offerIndex)], (change) => {
           feedbackPending += change;
@@ -212,7 +445,10 @@ function initReader(reader) {
       results.replaceChildren();
       status.textContent = lookupErrors.unavailable;
     } finally {
+      // Every outcome that did not render results leaves the area empty.
+      results.querySelector('.placeholder-list')?.remove();
       results.setAttribute('aria-busy', 'false');
+      setCheckBusy(false);
       if (delay) {
         unlockAfter(delay, () => {
           setCheckEnabled(true);

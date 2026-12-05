@@ -3,8 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema, ErrorCode, ListToolsResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { Deals } from '../contract.ts';
-import { decodeResult, mapCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
+import { decodeResult, mapCheckout, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
+import type { MerchantDeals } from './result.ts';
 
 const endpoint = new URL('https://mcp.axioms.ai/mcp/deals');
 const lookupTool = 'axioms_resolve_checkout';
@@ -14,7 +14,7 @@ type Session = { client: Client; transport: StreamableHTTPClientTransport };
 export function createLiveDeals(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
-): Deals {
+): MerchantDeals {
   const credential = apiKey?.trim();
   const deadlines = new AsyncLocalStorage<AbortSignal>();
   let connection: Promise<Session> | undefined;
@@ -29,6 +29,27 @@ export function createLiveDeals(
       return await deadlines.run(controller.signal, run, controller.signal);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      if (signal.aborted) abort();
+    });
+  }
+
+  async function releaseSession({ client, transport }: Session): Promise<void> {
+    try {
+      if (transport.sessionId) {
+        await withDeadline(1000, signal => untilAborted(transport.terminateSession(), signal));
+      }
+    } catch {
+      // Release local resources even if the remote session can't be terminated.
+    } finally {
+      await client.close().catch(() => {});
     }
   }
 
@@ -71,8 +92,46 @@ export function createLiveDeals(
       } while (cursor);
       throw new DealsError(403, 'access');
     } catch (error) {
-      await client.close().catch(() => {});
+      // Use a separate deadline so an abandoned discovery can still send DELETE.
+      // Return the discovery failure even if cleanup is slow or fails.
+      void releaseSession({ client, transport });
       throw error;
+    }
+  }
+
+  // The session is shared, so it opens under its own signal rather than the
+  // deadline of whichever call started it: the SDK keeps using that signal (and
+  // the deadline store) for requests it makes later, such as the standing GET
+  // stream. Each call waits for the open only until its own deadline, and the
+  // open is abandoned once no call is waiting for it.
+  type Open = { controller: AbortController; waiters: number; session?: Promise<Session> };
+  let opening: Open | undefined;
+
+  function startOpen(): Promise<Session> {
+    const open: Open = { controller: new AbortController(), waiters: 0 };
+    opening = open;
+    open.session = deadlines.run(open.controller.signal, openSession, open.controller.signal).finally(() => {
+      if (opening === open) opening = undefined;
+    }).catch(error => {
+      if (connection === open.session) connection = undefined;
+      throw error;
+    });
+    return open.session;
+  }
+
+  async function waitForSession(session: Promise<Session>, signal: AbortSignal): Promise<Session> {
+    const open = opening;
+    if (open) open.waiters++;
+    try {
+      return await untilAborted(session, signal);
+    } finally {
+      if (open && --open.waiters === 0 && opening === open) {
+        // Detach the abandoned open before aborting it, so any call made from
+        // here on, even one made while the abort is handled, opens afresh.
+        opening = undefined;
+        if (connection === open.session) connection = undefined;
+        open.controller.abort();
+      }
     }
   }
 
@@ -80,12 +139,9 @@ export function createLiveDeals(
     if (!credential) throw new DealsError(403, 'access');
     return withDeadline(timeoutMs, async signal => {
       if (closed) throw new DealsError(502, 'unavailable');
-      const session = connection ??= openSession(signal).catch(error => {
-        connection = undefined;
-        throw error;
-      });
+      const session = connection ??= startOpen();
       try {
-        const { client } = await session;
+        const { client } = await waitForSession(session, signal);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
@@ -119,11 +175,14 @@ export function createLiveDeals(
     });
   }
 
+  async function lookupMerchant(merchant: string) {
+    const result = await call(lookupTool, { merchant, limit: 3 });
+    return mapCheckout(merchant, result.payload, result.isError);
+  }
+
   return {
-    async lookup(card) {
-      const result = await call(lookupTool, { merchant: card.merchant, limit: 3 });
-      return mapCheckout(card, result.payload, result.isError);
-    },
+    lookupMerchant,
+    async lookup(card) { return projectCheckout(card, await lookupMerchant(card.merchant)); },
     async report(merchant, codeRef, outcome) {
       const { payload: receipt, isError } = await call(reportTool, { merchant, code_ref: codeRef, outcome });
       if (isError) throw refusalError(refusal(receipt));
@@ -134,14 +193,7 @@ export function createLiveDeals(
       const pending = connection;
       connection = undefined;
       const session = await pending?.catch(() => undefined);
-      if (!session) return;
-      try {
-        await withDeadline(1000, () => session.transport.terminateSession());
-      } catch {
-        // The transport still releases its local resources if DELETE fails.
-      } finally {
-        await session.client.close().catch(() => {});
-      }
+      if (session) await releaseSession(session);
     },
   };
 }

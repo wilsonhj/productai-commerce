@@ -3,14 +3,15 @@ import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Deals, Lookup, Outcome, ProviderLookup } from '../src/contract.ts';
 import { exampleLookup, expectedCheckout, offerRef, revealUrl, storeUrl } from './fixtures/checkout.ts';
-import { readJson, startApp } from './fixtures/http.ts';
+import { cards } from '../src/cards.ts';
+import { readJson, secondCard, startApp } from './fixtures/http.ts';
 
 const lookupPath = '/api/offers/check';
 const outcomesPath = '/api/outcomes';
 const lookupBody = { cardId: 'scarlett-2i2' };
-const retailerLink = /<a\b[^>]*\bhref="https:\/\/us\.focusrite\.com\/products\/scarlett-2i2"[^>]*>\s*Visit retailer\s*<\/a>/;
+const retailerLink = /<a\b[^>]*\bhref="https:\/\/www\.guitarcenter\.com\/Focusrite\/Scarlett-2i2-USB-C-Audio-Interface-Gen-4-1500000401653\.gc"[^>]*>\s*Visit retailer\s*<\/a>/;
 const now = Date.parse('2026-12-02T18:00:00Z');
-const liveCheckout: ProviderLookup = { ...expectedCheckout, merchant: 'focusrite.com' };
+const liveCheckout: ProviderLookup = { ...expectedCheckout, merchant: 'guitarcenter.com' };
 
 function recordingDeals(
   onReport: Deals['report'] = async () => {},
@@ -43,17 +44,22 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
   const calls = recordingDeals(async () => {}, {
     ...expectedCheckout,
     mode: 'fixture',
-    offers: [expectedCheckout.offers[0], { ...expectedCheckout.offers[1], testedAt: null, destination: storeUrl }],
+    offers: [expectedCheckout.offers[0],
+      { ...expectedCheckout.offers[1], testedAt: null, destination: storeUrl, linkKind: 'store_page' }],
   });
-  const app = await startApp(t, { mode: 'fixture', deals: calls.deals });
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => now });
   const { cookie, html } = await app.visit();
   assert.match(html, retailerLink);
   assert.match(html, /Example data/);
   assert.deepEqual(calls.lookups, []);
 
   const response = await readJson(await app.post(lookupPath, lookupBody, cookie), 200);
-  assert.deepEqual(response, exampleLookup);
-  assert.deepEqual(calls.lookups, ['focusrite.com']);
+  assert.deepEqual(response, {
+    ...exampleLookup,
+    offers: [{ ...exampleLookup.offers[0], linkKind: 'reveal_code' },
+      { ...exampleLookup.offers[1], linkKind: 'store_page' }],
+  });
+  assert.deepEqual(calls.lookups, ['guitarcenter.com']);
 
   const unissued = await app.post(outcomesPath, { feedbackToken: 'unissued', outcome: 'worked' }, cookie);
   await readJson(unissued, 404);
@@ -62,7 +68,7 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
 
 test('A3 live offers retain order, original URLs and per-offer evidence', async (t) => {
   const calls = recordingDeals();
-  const app = await startApp(t, { mode: 'live', deals: calls.deals });
+  const app = await startApp(t, { mode: 'live', deals: calls.deals, now: () => now });
   const { cookie, html } = await app.visit();
   assert.match(html, retailerLink);
   const response: Lookup = await readJson(await app.post(lookupPath, lookupBody, cookie), 200);
@@ -70,7 +76,7 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
   assert(token && token !== offerRef);
   assert.deepEqual(response, {
     mode: 'live',
-    merchant: 'focusrite.com',
+    merchant: 'guitarcenter.com',
     state: 'offers',
     capsule: 'Illustrative store-level evidence.',
     channels: [],
@@ -79,11 +85,13 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
     freshness: 'measured',
     checkoutLink: revealUrl,
     offers: [
-      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, feedbackToken: token },
-      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', feedbackToken: null },
+      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: revealUrl, linkKind: 'reveal_code', feedbackToken: token, percentOff: null, minimumSpendCents: null, endsOn: null },
+      { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', linkKind: 'reveal_code', feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null },
     ],
+    deals: [],
+    checkedAt: '2026-12-02T18:00:00.000Z',
   });
-  assert.deepEqual(calls.lookups, ['focusrite.com']);
+  assert.deepEqual(calls.lookups, ['guitarcenter.com']);
   assert.deepEqual(calls.writes, []);
 });
 
@@ -101,13 +109,14 @@ test('A4 evidence state, scope and freshness remain explicit across the HTTP bou
     await t.test(evidence.state, async (t) => {
       const result: ProviderLookup = { ...liveCheckout, ...evidence, offers: [], checkoutLink: null };
       const calls = recordingDeals(async () => {}, result);
-      const app = await startApp(t, { mode: 'live', deals: calls.deals });
+      const app = await startApp(t, { mode: 'live', deals: calls.deals, now: () => now });
       const { cookie, html } = await app.visit();
       assert.match(html, retailerLink);
       assert.deepEqual(await readJson(await app.post(lookupPath, lookupBody, cookie), 200), {
-        ...evidence, mode: 'live', merchant: 'focusrite.com', caveats: [], offers: [], checkoutLink: null,
+        ...evidence, mode: 'live', merchant: 'guitarcenter.com', caveats: [], offers: [], checkoutLink: null,
+        deals: [], checkedAt: '2026-12-02T18:00:00.000Z',
       });
-      assert.deepEqual(calls.lookups, ['focusrite.com']);
+      assert.deepEqual(calls.lookups, ['guitarcenter.com']);
     });
   }
 });
@@ -136,7 +145,7 @@ test('A5 access, rate, availability and timeout errors stay in live mode without
         mode: 'live', error: code, ...retry,
       });
       assert.match((await app.visit()).html, retailerLink);
-      assert.deepEqual(lookups, ['focusrite.com']);
+      assert.deepEqual(lookups, ['guitarcenter.com']);
     });
   }
 });
@@ -155,6 +164,18 @@ test('A7 an offer token is scoped to its reader and expires after 30 minutes', a
   time += 30 * 60_000;
   await readJson(await app.post(outcomesPath, body, reader.cookie), 404);
   assert.deepEqual(calls.writes, []);
+});
+
+test('A7 feedback from a several-card catalog reports to the store of the card that was checked', async (t) => {
+  const calls = recordingDeals(async () => {}, { ...liveCheckout, merchant: 'example.net' });
+  const app = await startApp(t, { mode: 'live', deals: calls.deals, cards: [...cards, secondCard], now: () => now });
+  const { cookie } = await app.visit();
+  const lookup: Lookup = await readJson(await app.post(lookupPath, { cardId: secondCard.id }, cookie), 200);
+  const feedbackToken = lookup.offers[0]?.feedbackToken;
+  assert(feedbackToken);
+  await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'worked' }, cookie), 200);
+  assert.deepEqual(calls.lookups, ['example.net']);
+  assert.deepEqual(calls.writes, [['example.net', offerRef, 'worked']]);
 });
 
 test('A8 an acknowledged report is the only write across concurrent attempts and receipt replay', { timeout: 5000 }, async (t) => {
@@ -183,7 +204,7 @@ test('A8 an acknowledged report is the only write across concurrent attempts and
     await readJson(await app.post(outcomesPath, body, cookie), 409);
     await readJson(await app.post(outcomesPath, { ...body, outcome: 'failed' }, cookie), 409);
     assert.equal(returned, false, 'receipt must wait for acknowledgment');
-    assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'worked']]);
+    assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'worked']]);
   } finally {
     acknowledge.resolve();
   }
@@ -193,7 +214,7 @@ test('A8 an acknowledged report is the only write across concurrent attempts and
   await readJson(await app.post(outcomesPath, { ...body, outcome: 'failed' }, cookie), 409);
   time += 30 * 60_000;
   await readJson(await app.post(outcomesPath, body, cookie), 404);
-  assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'worked']]);
+  assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'worked']]);
 });
 
 test('A8 a timeout or ambiguous acknowledgment suppresses further writes for that token', async (t) => {
@@ -208,7 +229,7 @@ test('A8 a timeout or ambiguous acknowledgment suppresses further writes for tha
       assert.deepEqual(await readJson(await app.post(outcomesPath, body, cookie), 502), { status: 'unknown' });
       assert.deepEqual(await readJson(await app.post(outcomesPath, body, cookie), 502), { status: 'unknown' });
       await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'worked' }, cookie), 409);
-      assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'not_applicable']]);
+      assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'not_applicable']]);
     });
   }
 });
@@ -220,5 +241,5 @@ test('A8 a definitive access refusal returns 403 without a receipt', async (t) =
   const feedbackToken = await getLiveToken(app, cookie);
   const response = await readJson(await app.post(outcomesPath, { feedbackToken, outcome: 'failed' }, cookie), 403);
   assert.notEqual(response.status, 'recorded');
-  assert.deepEqual(calls.writes, [['focusrite.com', offerRef, 'failed']]);
+  assert.deepEqual(calls.writes, [['guitarcenter.com', offerRef, 'failed']]);
 });

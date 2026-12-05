@@ -10,7 +10,7 @@ The server-owned card record has id, productName, claim, sourceUrl, retailerUrl 
 
 ## POST /api/offers/check
 
-Request: `{"cardId":"scarlett-2i2"}`. A successful lookup returns HTTP 200 with this internal model. The type names and state names below belong to this project.
+Request: `{"cardId":"scarlett-2i2"}`. A successful lookup returns HTTP 200 with this internal model. The type names and state names below belong to this project. Milestone two adds offer terms, `deals` and `checkedAt`; `src/contract.ts` holds the current types.
 
 ```ts
 type SourceMode = 'fixture' | 'live'

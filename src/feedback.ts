@@ -3,11 +3,19 @@ import { DealsError, type Deals, type Outcome } from './contract.ts';
 
 type Entry = {
   session: string;
+  cardId: string;
   merchant: string;
   codeRef: string;
   expires: number;
   state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access';
   outcome?: Outcome;
+};
+
+// What a feedback submission came to. The HTTP route maps it to a response status.
+export type FeedbackReceipt = {
+  status: 'recorded' | 'access' | 'unknown' | 'unavailable' | 'conflict';
+  // The card whose outcome this call recorded. Null otherwise, including for a replayed receipt.
+  recordedFor: string | null;
 };
 
 export class Feedback {
@@ -24,31 +32,32 @@ export class Feedback {
     }
   }
 
-  issue(session: string, merchant: string, codeRef: string) {
+  issue(session: string, cardId: string, merchant: string, codeRef: string) {
     const token = randomUUID();
-    this.entries.set(token, { session, merchant, codeRef, expires: this.now() + 30 * 60_000, state: 'ready' });
+    this.entries.set(token, { session, cardId, merchant, codeRef, expires: this.now() + 30 * 60_000, state: 'ready' });
     return token;
   }
 
-  async submit(session: string | undefined, token: string, outcome: Outcome, deals: Deals) {
+  async submit(session: string | undefined, token: string, outcome: Outcome, deals: Deals): Promise<FeedbackReceipt> {
     const entry = this.entries.get(token);
     if (!entry || entry.session !== session || entry.expires <= this.now()) {
-      return { http: 404, status: 'unavailable' };
+      return { status: 'unavailable', recordedFor: null };
     }
     if (entry.state === 'sending' || (entry.outcome && outcome !== entry.outcome)) {
-      return { http: 409, status: 'conflict' };
+      return { status: 'conflict', recordedFor: null };
     }
+    let recordedFor: string | null = null;
     if (entry.state === 'ready') {
       entry.state = 'sending';
       entry.outcome = outcome;
       try {
         await deals.report(entry.merchant, entry.codeRef, outcome);
         entry.state = 'recorded';
+        recordedFor = entry.cardId;
       } catch (error) {
         entry.state = error instanceof DealsError && error.code === 'access' ? 'access' : 'unknown';
       }
     }
-    const http = { recorded: 200, access: 403, unknown: 502 }[entry.state];
-    return { http, status: entry.state };
+    return { status: entry.state, recordedFor };
   }
 }

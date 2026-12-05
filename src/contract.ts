@@ -6,14 +6,26 @@ export type Card = {
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';
   testedAt: string | null; destination: string | null; feedbackToken: string | null;
+  linkKind?: 'reveal_code' | 'store_page' | null;
+  // Offer terms as the provider states them. Null when the provider gives none.
+  percentOff: number | null; minimumSpendCents: number | null; endsOn: string | null;
+};
+// A store offer that needs no code, such as a sale page. Never carries feedback.
+export type Deal = {
+  title: string; percentOff: number | null; amountOffCents: number | null;
+  minimumSpendCents: number | null; startsOn: string | null; endsOn: string | null; destination: string | null;
 };
 export type Lookup = {
   mode: SourceMode; merchant: string;
   state: 'offers' | 'empty' | 'scoped_negative' | 'untested' | 'withheld' | 'unresolved';
   capsule: string | null; channels: string[]; caveats: string[]; evidenceAt: string | null;
   freshness: 'measured' | 'stale' | 'unmeasured'; checkoutLink: string | null; offers: Offer[];
+  deals: Deal[];
+  // When the provider gave this answer. Older than the request when the answer was reused.
+  checkedAt: string;
 };
-export type ProviderLookup = Omit<Lookup, 'offers'> & {
+export type ProviderLookup = Omit<Lookup, 'offers' | 'checkedAt'> & {
+  checkedAt?: string;
   offers: (Omit<Offer, 'feedbackToken'> & { codeRef: string | null })[];
 };
 export interface Deals {
