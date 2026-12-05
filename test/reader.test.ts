@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
-import { renderLookup, renderPlaceholders, sendClick } from '../src/reader/client.js';
+import { bindReturnPrompt, renderLookup, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -603,4 +603,115 @@ test('an untitled code-free offer with no link and only a start date shows when 
   const started = item(render('2026-12-01'));
   assert.match(started, /<h4>Store deal<\/h4>/);
   assert.doesNotMatch(started, /offer-terms|Starts |<a\b/);
+});
+
+test('a summary line above the offers says how many passed their last checkout test', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const [a] = exampleLookup.offers;
+  const offer = (testStatus: string, endsOn: string | null = null) => ({ ...a, testStatus, endsOn });
+  const summary = (offers: unknown[], extra: object = {}) => {
+    const { html } = renderLookup({ ...exampleLookup, offers, ...extra } as Lookup, now, 'UTC');
+    const line = html.match(/<p class="summary">([^<]*)<\/p>/)?.[1];
+    if (line !== undefined) assert(html.indexOf('class="summary"') < html.indexOf('class="offer-list"'), 'summary comes before the offers');
+    return line;
+  };
+
+  assert.equal(summary([offer('green'), offer('green'), offer('yellow')]), '2 of 3 offers passed their last checkout test.');
+  assert.equal(summary([offer('green'), offer('green')]), 'Both offers passed their last checkout test.');
+  assert.equal(summary([offer('green'), offer('green'), offer('green')]), 'All 3 offers passed their last checkout test.');
+  assert.equal(summary([offer('yellow'), offer('red'), offer('untested')]), 'None of the 3 offers shows a passing result on its latest checkout test.');
+  assert.equal(summary([offer('green')]), 'This offer passed its last checkout test.');
+  assert.equal(summary([offer('red')]), 'This offer failed its last checkout test.');
+  assert.equal(summary([offer('yellow')]), 'This offer has mixed or uncertain checkout test results.');
+  assert.equal(summary([offer('untested')]), 'This offer has no checkout test on record.');
+  // An offer that has ended does not count as passing, whatever its last test said.
+  // It is set apart as ended, so the line never contradicts a row that says its last test worked.
+  assert.equal(summary([offer('green'), offer('green', '2026-12-02')]),
+    'The one current offer passed its last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('yellow'), offer('green', '2026-12-02'), offer('green', '2026-12-01')]),
+    'The one current offer has mixed or uncertain checkout test results. 2 offers have ended.');
+  assert.equal(summary([offer('green'), offer('red'), offer('green'), offer('green', '2026-12-02')]),
+    '2 of 3 current offers passed their last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('green'), offer('green'), offer('red', '2026-12-02')]),
+    'Both current offers passed their last checkout test. 1 offer has ended.');
+  assert.equal(summary([offer('green', '2026-12-02'), offer('green', '2026-12-01')]), 'Both offers have ended.');
+  assert.equal(summary([offer('green', '2026-12-02')]), 'This offer has ended.');
+  assert.equal(summary([offer('red', '2026-12-02'), offer('green', '2026-12-01'), offer('green', '2026-12-01')]), 'All 3 offers have ended.');
+  // No offers, no summary: other states and code-free deals make no claim about tests.
+  assert.equal(summary([], { state: 'empty', deals: [deal] }), undefined);
+  assert.equal(summary([], { state: 'unresolved' }), undefined);
+});
+
+test('a live offer that takes feedback carries a hidden prompt for the shopper who returns from the store', () => {
+  const [a, b] = exampleLookup.offers;
+  const live = renderLookup({ ...exampleLookup, mode: 'live', offers: [{ ...a, feedbackToken: 'token-a' }, b] }).html;
+  const [first, second] = offerRows(live);
+  assert.match(first, /<p class="feedback-prompt" hidden>Back from the store\? Tell us whether it worked\.<\/p>/);
+  assert(first.indexOf('feedback-prompt') > first.indexOf('<details class="feedback"'), 'the prompt sits inside the feedback section');
+  assert.doesNotMatch(second, /feedback-prompt/);
+  assert.doesNotMatch(renderLookup(exampleLookup).html, /feedback-prompt/);
+});
+
+test('the return prompt follows the latest offer link', async (t) => {
+  const cases = [
+    { name: 'another eligible offer becomes the prompt target', actions: [['first', 0], ['second', 0]], expected: 'second' },
+    { name: 'an ineligible offer clears the pending prompt', actions: [['first', 0], ['ineligible', 0]], expected: null },
+    { name: 'a code-free deal clears the pending prompt', actions: [['first', 0], ['deal', 0]], expected: null },
+    { name: 'an unrelated click preserves the pending prompt', actions: [['first', 0], ['unrelated', 0]], expected: 'first' },
+    { name: 'a middle click follows the offer link', actions: [['first', 1]], expected: 'first' },
+    { name: 'a right click leaves the pending prompt alone', actions: [['first', 0], ['second', 2]], expected: 'first' },
+    { name: 'a right click alone does not open the prompt', actions: [['first', 2]], expected: null },
+  ] as const;
+
+  function outboundLink(event: string, row: { querySelector: (selector: string) => unknown } | null) {
+    const link = { dataset: { event }, closest: (selector: string) => selector === '.offer' ? row : null };
+    return { closest: (selector: string) => selector === 'a[data-event]' || selector === `a[data-event="${event}"]` ? link : null };
+  }
+
+  function offer(eligible: boolean) {
+    const prompt = { hidden: true };
+    const section = {
+      isConnected: true,
+      open: false,
+      querySelector: (selector: string) => selector === '.feedback-prompt' ? prompt : null,
+      scrollIntoView() {},
+    };
+    const row = { querySelector: (selector: string) => selector === 'details.feedback' && eligible ? section : null };
+    return { target: outboundLink('offer_click', row), section, prompt };
+  }
+
+  for (const { name, actions, expected } of cases) {
+    await t.test(name, () => {
+      const ownerDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+      const results = Object.assign(new EventTarget(), { ownerDocument });
+      bindReturnPrompt(results);
+
+      const first = offer(true);
+      const second = offer(true);
+      const targets = {
+        first: first.target,
+        second: second.target,
+        ineligible: offer(false).target,
+        deal: outboundLink('deal_click', null),
+        unrelated: { closest: () => null },
+      };
+      for (const [target, button] of actions) {
+        const event = new Event(button === 0 ? 'click' : 'auxclick');
+        Object.defineProperties(event, { target: { value: targets[target] }, button: { value: button } });
+        results.dispatchEvent(event);
+      }
+
+      ownerDocument.visibilityState = 'hidden';
+      ownerDocument.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(first.section.open, false);
+      assert.equal(second.section.open, false);
+
+      ownerDocument.visibilityState = 'visible';
+      ownerDocument.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(first.section.open, expected === 'first');
+      assert.equal(first.prompt.hidden, expected !== 'first');
+      assert.equal(second.section.open, expected === 'second');
+      assert.equal(second.prompt.hidden, expected !== 'second');
+    });
+  }
 });

@@ -320,6 +320,12 @@ h1 {
   font-size: .875rem;
 }
 
+.summary {
+  margin-block: 0 .5rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
 .scope { margin-block: 0 .35rem; }
 
 .stale-warning {
@@ -441,6 +447,14 @@ h1 {
 .about > :not(summary) { margin-block: .5rem 0; }
 
 .about > .caveats { padding-inline-start: 1.15rem; }
+
+.feedback-prompt {
+  margin: 0;
+  padding: .45rem .7rem;
+  border-radius: .35rem;
+  background: color-mix(in srgb, var(--signal) 45%, var(--paper));
+  font-weight: 650;
+}
 
 .feedback summary {
   min-height: 3rem;
