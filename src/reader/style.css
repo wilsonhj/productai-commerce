@@ -261,7 +261,12 @@ h1 {
   font-size: .875rem;
 }
 
-.scope { font-weight: 650; }
+.scope { margin-block: 0 .35rem; }
+
+.link-note {
+  margin-block: 0 .75rem;
+  font-size: .875rem;
+}
 
 .caveats { padding-inline-start: 1.15rem; }
 
@@ -274,7 +279,14 @@ h1 {
 
 .offer::marker { color: var(--muted); }
 
-.offer-evidence { margin: .25rem 0 0; }
+.offer-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem .5rem;
+  margin: 0;
+  font-size: .875rem;
+}
 
 .offer-terms {
   display: flex;
@@ -311,7 +323,6 @@ h1 {
 .test-status {
   display: inline-block;
   padding: 0 .4rem;
-  margin-inline-end: .25rem;
   background: var(--canvas);
   color: var(--ink);
   font-size: .875rem;
@@ -320,6 +331,50 @@ h1 {
 .test-status.green { background: #e5f0d5; color: #294126; }
 .test-status.yellow { background: #f9efd1; color: #624914; }
 .test-status.red { background: #f7e8e6; color: #713e38; }
+
+.offer h3, .deal h4 {
+  margin-block-start: .3rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.ended-label {
+  display: inline-block;
+  padding: 0 .4rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+/* Dimmed by colour, not opacity, so every line keeps at least 4.5:1 contrast. */
+.offer-ended {
+  padding-inline: .6rem;
+  background: color-mix(in srgb, var(--canvas) 55%, var(--paper));
+}
+
+.offer-ended :is(h3, h4, .offer-terms) { color: var(--muted); }
+
+.offer-ended h3, .offer-ended h4 { font-weight: 650; }
+
+.lookup > .action-offer { margin-block-end: .5rem; }
+
+.about {
+  margin-block-start: 1.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.about > summary {
+  min-height: 2.75rem;
+  padding-block: .6rem;
+  color: var(--blue);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.about > :not(summary) { margin-block: .5rem 0; }
+
+.about > .caveats { padding-inline-start: 1.15rem; }
 
 .feedback summary {
   min-height: 3rem;
