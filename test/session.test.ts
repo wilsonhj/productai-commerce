@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { DealsError } from '../src/contract.ts';
+import type { Card } from '../src/contract.ts';
+import { createLiveDeals } from '../src/deals/live.ts';
+import { checkoutEnvelope, expectedCheckout } from './fixtures/checkout.ts';
+
+// The MCP session is shared by every call. These tests cover calls that arrive
+// while it is being opened, and requests the SDK makes on it afterwards.
+
+const card: Card = {
+  id: 'example', productName: 'Example product', claim: 'Example editorial claim.',
+  sourceUrl: 'https://example.com/source', retailerUrl: 'https://example.com/product', merchant: 'example.com',
+};
+const tools = ['axioms_resolve_checkout', 'report_code_outcome'];
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+function untilAborted(signal: AbortSignal | null | undefined) {
+  return new Promise<never>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
+function json(id: unknown, result: unknown, session = false) {
+  const headers = new Headers({ 'content-type': 'application/json' });
+  if (session) headers.set('mcp-session-id', 'example-session');
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { headers });
+}
+
+const lookupResult = { structuredContent: structuredClone(checkoutEnvelope), content: [], isError: false };
+
+type Hooks = {
+  initialize?: (signal: AbortSignal) => Promise<void>;
+  toolsCall?: (signal: AbortSignal) => Promise<void>;
+  get?: (signal: AbortSignal) => Response;
+};
+
+function providerStub(hooks: Hooks) {
+  const methods: string[] = [];
+  const fetch: typeof globalThis.fetch = async (_url, init = {}) => {
+    const signal = init.signal!;
+    if (init.method === 'GET') return hooks.get?.(signal) ?? new Response(null, { status: 405 });
+    if (init.method === 'DELETE') {
+      methods.push('DELETE');
+      return new Response(null, { status: 204 });
+    }
+    const request = JSON.parse(String(init.body));
+    methods.push(request.method);
+    if (request.method === 'initialize') {
+      await hooks.initialize?.(signal);
+      return json(request.id, { protocolVersion: '2025-06-18', serverInfo: { name: 'example', version: '1' },
+        capabilities: { tools: {} } }, true);
+    }
+    if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    if (request.method === 'tools/list') {
+      return json(request.id, { tools: tools.map(name => ({ name, inputSchema: { type: 'object' } })) });
+    }
+    assert.equal(request.method, 'tools/call');
+    await hooks.toolsCall?.(signal);
+    return json(request.id, lookupResult);
+  };
+  return { fetch, methods };
+}
+
+function failure(status: number) {
+  return (error: unknown) => error instanceof DealsError && error.status === status && error.code === 'unavailable';
+}
+
+async function settle<T>(promise: Promise<T>) {
+  return promise.then(value => ({ value }), (error: unknown) => ({
+    error: error instanceof DealsError ? `${error.status} ${error.code}` : String(error),
+  }));
+}
+
+test('a call that joins an in-flight session open is not failed by the opener\'s deadline', async () => {
+  const initializeArrived = deferred();
+  const releaseInitialize = deferred();
+  let initializeAborted = false;
+  const stub = providerStub({
+    initialize: signal => {
+      signal.addEventListener('abort', () => { initializeAborted = true; }, { once: true });
+      initializeArrived.resolve();
+      return Promise.race([releaseInitialize.promise, untilAborted(signal)]);
+    },
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 300 });
+
+  const first = settle(deals.lookup(card));
+  await initializeArrived.promise;
+  await delay(150);
+  const second = settle(deals.lookup(card));
+
+  // The opener's own deadline expires while the shared open is still in flight.
+  assert.deepEqual(await first, { error: '504 unavailable' });
+  assert.equal(initializeAborted, false, 'the shared open must outlive the deadline of the call that started it');
+
+  // The open then completes inside the second call's deadline.
+  releaseInitialize.resolve();
+  assert.deepEqual(await second, { value: expectedCheckout });
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  await deals.close?.();
+});
+
+test('each waiting call times out on its own deadline and the open is abandoned after the last one', async () => {
+  const initializeArrived = deferred();
+  let initializeAborted = false;
+  const stub = providerStub({
+    initialize: signal => {
+      signal.addEventListener('abort', () => { initializeAborted = true; }, { once: true });
+      initializeArrived.resolve();
+      return untilAborted(signal);
+    },
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 200 });
+
+  const first = settle(deals.lookup(card));
+  await initializeArrived.promise;
+  await delay(100);
+  const startedSecond = performance.now();
+  const second = settle(deals.lookup(card));
+
+  assert.deepEqual(await first, { error: '504 unavailable' });
+  assert.equal(initializeAborted, false);
+  assert.deepEqual(await second, { error: '504 unavailable' });
+  assert.ok(performance.now() - startedSecond >= 190, 'the second call must run to its own deadline');
+  assert.equal(initializeAborted, true, 'the open must be aborted once no call waits on it');
+  assert.deepEqual(stub.methods, ['initialize']);
+  await deals.close?.();
+});
+
+test('the session\'s standing SSE stream is not cut off when the opening call later times out', async () => {
+  let streamSignal: AbortSignal | undefined;
+  let toolCalls = 0;
+  const stub = providerStub({
+    get: signal => {
+      streamSignal = signal;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    },
+    // The first tool call hangs past its deadline; later ones answer.
+    toolsCall: signal => (++toolCalls === 1 ? untilAborted(signal) : Promise.resolve()),
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 100 });
+
+  assert.deepEqual(await settle(deals.lookup(card)), { error: '504 unavailable' });
+  assert.ok(streamSignal, 'the SDK opens its standing GET stream after initialization');
+  assert.equal(streamSignal.aborted, false, 'the opener\'s deadline must not reach requests made later on the session');
+
+  assert.deepEqual(await settle(deals.lookup(card)), { value: expectedCheckout });
+  assert.equal(stub.methods.filter(method => method === 'initialize').length, 1);
+  await deals.close?.();
+  assert.equal(streamSignal.aborted, true, 'close() still ends the stream');
+  assert.equal(stub.methods.at(-1), 'DELETE');
+});

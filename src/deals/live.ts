@@ -76,16 +76,45 @@ export function createLiveDeals(
     }
   }
 
+  // The session is shared, so it opens under its own signal rather than the
+  // deadline of whichever call started it: the SDK keeps using that signal (and
+  // the deadline store) for requests it makes later, such as the standing GET
+  // stream. Each call waits for the open only until its own deadline, and the
+  // open is abandoned once no call is waiting for it.
+  let opening: { controller: AbortController; waiters: number } | undefined;
+
+  function startOpen(): Promise<Session> {
+    const open = { controller: new AbortController(), waiters: 0 };
+    opening = open;
+    return deadlines.run(open.controller.signal, openSession, open.controller.signal).finally(() => {
+      if (opening === open) opening = undefined;
+    });
+  }
+
+  async function waitForSession(session: Promise<Session>, signal: AbortSignal): Promise<Session> {
+    const open = opening;
+    if (open) open.waiters++;
+    try {
+      return await new Promise<Session>((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        session.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      });
+    } finally {
+      if (open && --open.waiters === 0 && opening === open) open.controller.abort();
+    }
+  }
+
   async function call(name: string, args: Record<string, unknown>) {
     if (!credential) throw new DealsError(403, 'access');
     return withDeadline(timeoutMs, async signal => {
       if (closed) throw new DealsError(502, 'unavailable');
-      const session = connection ??= openSession(signal).catch(error => {
+      const session = connection ??= startOpen().catch(error => {
         connection = undefined;
         throw error;
       });
       try {
-        const { client } = await session;
+        const { client } = await waitForSession(session, signal);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
