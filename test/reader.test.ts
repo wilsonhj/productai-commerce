@@ -848,3 +848,43 @@ test('each recommendation links to its own buying-options worksheet', () => {
   const page = renderReader({ ...card, id: 'interface/test' }, 'live');
   assert.match(page, /href="\/cards\/interface%2Ftest\/compare">Compare buying options<\/a>/);
 });
+
+test('a live store check names SimplyCodes, states its finding and date, and sits after the scope', () => {
+  const store = { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T15:00:20.790Z', stale: false } as const;
+  const { html } = renderLookup({ ...exampleLookup, mode: 'live', store });
+  assert.match(html, /<p class="store-check"><strong>Store check by SimplyCodes:<\/strong> 1 code listed as working · Last tested <time datetime="2026-12-05T15:00:20.790Z">Dec 5, 2026<\/time><\/p>/);
+  assert.ok(html.indexOf('class="scope"') < html.indexOf('class="store-check"'));
+  assert.ok(html.indexOf('class="store-check"') < html.indexOf('class="summary"'));
+  // No rate, price or saving: the working rate the provider also returns is never shown.
+  assert.doesNotMatch(html.match(/<p class="store-check">.*?<\/p>/)?.[0] ?? '', /%|\$|rate/);
+
+  const plural = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, workingCount: 3 } }).html;
+  assert.match(plural, /3 codes listed as working/);
+  const negative = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, verdict: 'CONFIDENT_NO', workingCount: 0 } }).html;
+  assert.match(negative, /Store check by SimplyCodes:<\/strong> Codes tested and not working · Last tested/);
+  const untested = renderLookup({ ...exampleLookup, mode: 'live', store: { verdict: 'UNTESTED', workingCount: null, lastTestedAt: null, stale: true } }).html;
+  assert.match(untested, /No passing checkout test on record · Test date unavailable · May be out of date<\/p>/);
+});
+
+test('a store check stays inert and is absent when there is none, after an error or with an unknown verdict', () => {
+  const hostile = renderLookup({
+    ...exampleLookup, mode: 'live',
+    store: { verdict: 'VERIFIED_OK', workingCount: '<b>9</b>', lastTestedAt: '2026-12-05"><script>x</script>', stale: false },
+  } as unknown as Lookup).html;
+  assert.match(hostile, /Store check by SimplyCodes:<\/strong> Codes listed as working · Test date unavailable/);
+  assert.doesNotMatch(hostile, /<b>|<script>/);
+
+  for (const store of [null, undefined, { verdict: 'WITHHELD', workingCount: null, lastTestedAt: null, stale: false }]) {
+    assert.doesNotMatch(renderLookup({ ...exampleLookup, mode: 'live', store } as Lookup).html, /store-check|Store check/);
+  }
+  for (const code of ['unavailable', 'rate_limited', 'access']) {
+    assert.doesNotMatch(renderLookupError('live', code).html, /store-check|Store check/);
+  }
+});
+
+test('the example store check is labelled as an example', () => {
+  const store = { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-11-29T12:00:00Z', stale: false } as const;
+  const { html } = renderLookup({ ...exampleLookup, store });
+  assert.match(html, /<strong>Example store check:<\/strong> 2 codes listed as working/);
+  assert.doesNotMatch(html, /Store check by SimplyCodes/);
+});

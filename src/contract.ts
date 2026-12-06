@@ -15,12 +15,24 @@ export type Deal = {
   title: string; percentOff: number | null; amountOffCents: number | null;
   minimumSpendCents: number | null; startsOn: string | null; endsOn: string | null; destination: string | null;
 };
+// SimplyCodes' verification record for the store, read live from get_merchant_verification.
+// Only fields whose meaning the provider documents: its verdict, how many codes it lists as
+// working, and when its last checkout test ran. Never a rate, a price or a saving.
+export type StoreCheck = {
+  verdict: 'VERIFIED_OK' | 'CONFIDENT_NO' | 'UNTESTED';
+  workingCount: number | null;
+  lastTestedAt: string | null;
+  stale: boolean;
+};
 export type Lookup = {
   mode: SourceMode; merchant: string;
   state: 'offers' | 'empty' | 'scoped_negative' | 'untested' | 'withheld' | 'unresolved';
   capsule: string | null; channels: string[]; caveats: string[]; evidenceAt: string | null;
   freshness: 'measured' | 'stale' | 'unmeasured'; checkoutLink: string | null; offers: Offer[];
   deals: Deal[];
+  // The store's verification record, or null when it is absent, refused or malformed.
+  // Live answers carry it; it travels with a reused answer unchanged.
+  store?: StoreCheck | null;
   // When the provider gave this answer. Older than the request when the answer was reused.
   checkedAt: string;
   reused?: boolean;

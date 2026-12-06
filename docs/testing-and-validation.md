@@ -43,7 +43,7 @@ npm test
 |---|---|---|---|
 | `npm ci` | The exact dependency versions in `package-lock.json` install. There is no build step. | `added 98 packages, and audited 99 packages`, exit status 0 | 2 s with a warm npm cache |
 | `npm run check` | `tsc --noEmit` finds no type error in `src/`, and `node --check` finds no syntax error in the browser script `src/reader/client.js`. | Only the two script header lines, exit status 0 | 2 s |
-| `npm test` | All behavior tests pass, offline. | `tests 184`, `pass 184`, `fail 0` | 3.7 to 4.5 s over six runs |
+| `npm test` | All behavior tests pass, offline. | `tests 197`, `pass 197`, `fail 0` | 3.7 to 4.5 s over six runs |
 
 `npm run check` type-checks `src/` only (`tsconfig.json` includes `src`). Test files are not type-checked. Node removes their type annotations when it runs them, so a type mistake in a test shows up only if it changes what the test does.
 
@@ -65,9 +65,9 @@ Expected output of `npm test`, shortened:
 {"operation":"lookup","durationMs":2,"state":"offers","status":200}
 ...
 ✔ an abandoned discovery can still terminate its negotiated remote session (100.992699ms)
-ℹ tests 184
+ℹ tests 197
 ℹ suites 0
-ℹ pass 184
+ℹ pass 197
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -189,7 +189,7 @@ Three things to know:
 
 - Across several files, each file with no matching test is listed as one passing line and counted. The `11` above is 2 matching tests plus 9 files.
 - A pattern that matches a parent test also runs its subtests. `"^A5 "` in `test/milestone.test.ts` reports 5 tests: the parent and its four status cases.
-- `npm test -- --test-name-pattern="..."` does not filter. The option lands after the file list and all 184 tests run. Call `node --test` directly, with the option before the files.
+- `npm test -- --test-name-pattern="..."` does not filter. The option lands after the file list and every test runs. Call `node --test` directly, with the option before the files.
 
 ## 3. How the tests are built
 
@@ -1061,6 +1061,12 @@ Every result, in every state, shows these lines first:
 > **Savings provider: SimplyCodes**
 > Savings checks cover the store. Confirm whether this product qualifies at checkout.
 
+When the provider returns a store verification record, the next line is the store check, for example:
+
+> **Store check by SimplyCodes:** 1 code listed as working · Last tested Dec 5, 2026
+
+The verdict sets its wording: `VERIFIED_OK` gives "N code(s) listed as working", `CONFIDENT_NO` gives "Codes tested and not working", `UNTESTED` gives "No passing checkout test on record". A stale record adds "· May be out of date". No line appears when the record is missing, refused or `WITHHELD`, or after an error. In fixture mode the line starts "Example store check:". Observed live at 1:25 pm on December 6, 2026, with the wording above.
+
 Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes" and Last verified (a time, or "Evidence date unavailable"). Every result shows a "Checked" time: inside that section for a fresh answer, above the offers for a reused one. No state shows a coupon code or a price.
 
 The state comes from the provider's verdict, mapped in `src/deals/result.ts`. The wording comes from `src/reader/client.js`. The wording below was confirmed by rendering each state offline with synthetic data, not against the provider.
@@ -1297,7 +1303,7 @@ Every release:
 - [ ] `git status` shows no uncommitted change, and `git check-ignore .env` prints `.env`.
 - [ ] `npm ci` succeeds.
 - [ ] `npm run check` prints no error.
-- [ ] `npm test` reports `pass 184`, `fail 0`. If the count changed, the change that added or removed tests explains it.
+- [ ] `npm test` reports `pass 197`, `fail 0`. If the count changed, the change that added or removed tests explains it.
 - [ ] Fixture server started; `scripts/validate-fixture.sh` reports `25 passed, 0 failed`.
 - [ ] Browser walkthrough (4.5) rows 1 to 22 pass in the browser that will be used. Rows 23 to 29 done or consciously skipped.
 - [ ] The **Example data** label is on every fixture page, and on no live page.
@@ -1360,6 +1366,6 @@ If live mode is used, by the operator with their own key:
 | Pilot: a guest gets 429 `too_many_requests`. | The grant made 30 writes within 60 seconds. | Wait for the `Retry-After` seconds. | Run |
 | Pilot: `/api/metrics` answers 401 with a valid guest cookie. | In a pilot, counts need `Authorization: Bearer <PILOT_OPERATOR_TOKEN>`. | Send the operator token. | Run |
 | The **Check store savings** button stays disabled. | JavaScript is off, or `/client.js` did not load. | Turn JavaScript on. In a hosted profile, confirm the grant cookie is sent for `/client.js`. | JavaScript off: run |
-| `npm test -- --test-name-pattern=…` runs all 184 tests. | The option lands after the file list. | Use `node --test --test-name-pattern=… test/*.test.ts`. | Run |
+| `npm test -- --test-name-pattern=…` runs the whole suite. | The option lands after the file list. | Use `node --test --test-name-pattern=… test/*.test.ts`. | Run |
 | Counts in `/api/metrics` are back to zero. | Counts are in memory and reset when the server restarts. `since` shows when it started. | None needed. Take a snapshot before stopping. | Run |
 | In fixture mode, "Example offer B" is marked **Ended**. | The example data has fixed dates and the offer ends December 31, 2026. | None needed. The rest of the walkthrough is unchanged. | Run, by rendering with a later clock |

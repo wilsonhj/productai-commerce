@@ -258,6 +258,25 @@ function renderScope(mode) {
   return `<p class="scope"><strong>${source}</strong><br>Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>`;
 }
 
+// The provider's store verification record, in its own terms. Never a rate, price or saving.
+const storeFindings = {
+  VERIFIED_OK: 'Codes listed as working',
+  CONFIDENT_NO: 'Codes tested and not working',
+  UNTESTED: 'No passing checkout test on record',
+};
+
+function renderStoreCheck(store, mode, clock) {
+  if (!store || typeof store !== 'object' || !Object.hasOwn(storeFindings, store.verdict)) return '';
+  const count = store.workingCount;
+  const finding = store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count > 0
+    ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
+  const tested = timestamp(typeof store.lastTestedAt === 'string' ? store.lastTestedAt : null,
+    'Test date unavailable', clock, 'Last tested ', true);
+  const source = mode === 'fixture' ? 'Example store check' : 'Store check by SimplyCodes';
+  const stale = store.stale === true ? ' · May be out of date' : '';
+  return `<p class="store-check"><strong>${source}:</strong> ${escapeHtml(finding)} · ${tested}${stale}</p>`;
+}
+
 function retryDelay(seconds) {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
 }
@@ -302,6 +321,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
     status: reused && result ? `Previous answer reused. ${result}` : result,
     html: `<div class="lookup">
       ${renderScope(mode)}
+      ${renderStoreCheck(lookup.store, mode, clock)}
       ${reused ? checkedAt : ''}
       ${hasOffers && offers.length ? `<p class="summary">${testSummary(offers, now)}</p>` : ''}
       ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
