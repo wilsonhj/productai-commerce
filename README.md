@@ -48,6 +48,7 @@ Settings for each are in [configuration](docs/configuration.md); step-by-step in
 
 | Read this | When you want to |
 |---|---|
+| [Purchase-decision skill](docs/purchase-decisions.md) | Compare exact configurations, local inventory, checkout totals and optional protection across sellers. |
 | [Demo runbook](docs/demo-runbook.md) | Present the card: schedule, setup, three-minute script and fallbacks. |
 | [Testing and validation](docs/testing-and-validation.md) | Run the tests, validate a build by hand, or sign off a release. |
 | [Architecture](docs/architecture.md) | Understand the modules, the request lifecycle and the access profiles. |
