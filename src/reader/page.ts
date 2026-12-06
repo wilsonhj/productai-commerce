@@ -70,7 +70,10 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
           <h1 id="product-name">${escapeHtml(productName)}</h1>
           <h2>Why we picked it</h2>
           <p class="claim">${escapeHtml(claim)}</p>
-          <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
+          <div class="actions recommendation-actions">
+            <a class="action action-retailer" href="/cards/${encodeURIComponent(id)}/compare">Compare buying options</a>
+            <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
+          </div>
         </div>
         <div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>
       </article>
@@ -126,6 +129,56 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
           <p class="card-store">Check savings at ${escapeHtml(card.merchant)}</p>
         </li>`).join('')}
       </ul>
+    </main>
+  </div>
+</body>
+</html>`;
+}
+
+export function renderComparison(card: Card, mode: SourceMode): string {
+  const product = escapeHtml(card.productName);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare buying options for ${product} | Product.ai</title>
+  ${themeColor}
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/compare.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <header class="masthead">${wordmark}${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}</header>
+    <main class="comparison">
+      <nav class="index-nav"><a class="index-link" href="/cards/${encodeURIComponent(card.id)}">Back to recommendation</a></nav>
+      <h1>Compare buying options</h1>
+      <h2>${product}</h2>
+      <p>Enter checkout quotes for this exact configuration and condition. Include tax, shipping and required fees in each total. Your quotes stay in this tab.</p>
+      <a class="source" href="${escapeHtml(card.retailerUrl)}" target="_blank" rel="noopener noreferrer">Check price at ${escapeHtml(card.merchant)} (opens in a new tab)</a>
+      <noscript><p>Turn on JavaScript to compare quotes.</p></noscript>
+      <form id="quote-comparison" hidden>
+        <div class="quote-grid"></div>
+        <button class="action action-retailer add-quote" type="button">Add a retailer</button>
+        <label class="coverage"><input type="checkbox" name="protected"> Include extra protection</label>
+        <button class="action action-check" type="submit">Compare quotes</button>
+        <p class="quote-result" role="status"></p>
+      </form>
+      <template id="quote-row">
+        <fieldset class="quote">
+          <legend></legend>
+          <label>Retailer or seller<input name="seller" autocomplete="off" maxlength="100"></label>
+          <label>Checkout total (USD)<input name="base" type="text" inputmode="decimal" pattern="[0-9]{1,9}([.][0-9]{1,2})?" placeholder="0.00" title="Enter a dollar amount such as 2799.99"></label>
+          <label class="plan-field" hidden>Extra protection, including tax (USD)<input name="plan" type="text" inputmode="decimal" pattern="[0-9]{1,9}([.][0-9]{1,2})?" placeholder="Unknown" title="Enter the extra amount added at checkout"></label>
+          <label>Offer status<select name="eligibility">
+            <option value="pending">Needs confirmation</option>
+            <option value="confirmed">Exact item, available at this price</option>
+            <option value="unavailable">Unavailable by my deadline</option>
+            <option value="different">Different configuration or condition</option>
+            <option value="excluded">Price or match ineligible</option>
+          </select></label>
+        </fieldset>
+      </template>
     </main>
   </div>
 </body>

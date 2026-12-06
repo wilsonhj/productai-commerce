@@ -843,3 +843,8 @@ test('the return prompt follows the latest offer link', async (t) => {
     });
   }
 });
+
+test('each recommendation links to its own buying-options worksheet', () => {
+  const page = renderReader({ ...card, id: 'interface/test' }, 'live');
+  assert.match(page, /href="\/cards\/interface%2Ftest\/compare">Compare buying options<\/a>/);
+});

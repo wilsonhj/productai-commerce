@@ -1054,6 +1054,8 @@ Do not send feedback as a test. "Send feedback" writes a report about a real off
 
 ### 6.3 Reader state table: what a valid result looks like
 
+On a recommendation, follow **Compare buying options** and verify the product and return link. Enter two confirmed checkout quotes, compare them, then mark the cheaper quote unavailable. Only the available seller should qualify. Turn on extra protection with one plan price missing and verify that row requests a quote. These edits should generate no network traffic.
+
 Every result, in every state, shows these lines first:
 
 > **Savings provider: SimplyCodes**

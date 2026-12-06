@@ -19,6 +19,8 @@ The original wording of these rules is in the [reader, server and provider contr
 | Example data is always labelled. | An illustration must never pass for a provider answer. | Fixture mode sets the **Example data** label and the wording "SimplyCodes demonstration with example data". | Any fixture page. |
 | Illustrative examples stay offline. | Example offers on a public address can be mistaken for real ones. | Fixture runs are for local use, rehearsal and clearly labelled previews. The Docker preview is published on the host's loopback address only; the Vercel container preview answers only on its own deployment host and serves no metrics. | Review any deployment plan against this rule before publishing. |
 
+The separate buying-options worksheet can compare shopper-entered checkout quotes. It never converts a store-level savings result into a product price.
+
 ## What the shopper may report
 
 | Rule | Why | Where it is kept |

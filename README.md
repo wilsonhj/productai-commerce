@@ -44,6 +44,8 @@ With a fixture server running, `scripts/validate-fixture.sh` exercises the HTTP 
 
 Settings for each are in [configuration](docs/configuration.md); step-by-step instructions are in [deployment](docs/deployment.md).
 
+On any recommendation, choose **Compare buying options** to compare retailer checkout totals and optional protection for that product. The worksheet uses prices you enter and runs entirely in your browser.
+
 ## Documentation
 
 | Read this | When you want to |

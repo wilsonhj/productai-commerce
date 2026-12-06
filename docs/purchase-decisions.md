@@ -6,7 +6,9 @@ The purchase adviser is a repository-local Codex skill. Open this checkout in Co
 
 ## From research to a shopper-facing comparison
 
-A useful next addition to the product is a **Compare buying options** action beside a recommendation. Open a separate comparison view so the original card keeps its store-level savings contract.
+Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
+
+Further improvements could expand this manual comparison:
 
 1. **Confirm the configuration once.** Show the matched manufacturer part number, display, chip, memory, storage and condition above the comparison. Ask about pickup area, deadline and required protection only when those affect the decision.
 2. **Show a short decision first.** Lead with the lowest confirmed, fulfillable cash total for the selected coverage, the runner-up, the difference and the condition that would reverse their order. When evidence is missing, name the single highest-value check. Let the shopper switch between included coverage and a selected plan.
