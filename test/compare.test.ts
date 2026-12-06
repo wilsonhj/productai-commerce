@@ -13,6 +13,24 @@ test('rank comparable checkout totals, report gaps, and handle ties to the cent'
   assert.match(compareQuotes([pickup, { ...delivery, plan: '163.90' }], true), /Delivery.*\$3,268\.90.*\$0\.01 more/);
 });
 
+test('ranks repeat-seller quotes by their original option numbers', () => {
+  const empty = { seller: '', base: '', plan: '', eligibility: 'pending' };
+  const result = compareQuotes([{ ...delivery, seller: 'Pickup' }, empty, { ...pickup, seller: 'pickup' }], false);
+  assert.match(result, /pickup \(Option 3\) has the lowest confirmed total at \$3,052\.00/);
+  assert.match(result, /Pickup \(Option 1\) is \$3,105\.00 \(\$53\.00 more\)/);
+});
+
+test('identifies each option in a repeat-seller tie', () => {
+  const result = compareQuotes([pickup, { ...pickup }], false);
+  assert.match(result, /Pickup \(Option 1\) and Pickup \(Option 2\) tie at \$3,052\.00/);
+});
+
+test('identifies repeat-seller options in exclusion notes', () => {
+  const result = compareQuotes([pickup, { ...pickup, eligibility: 'unavailable' }], false);
+  assert.match(result, /^Pickup \(Option 1\) is the only confirmed total/);
+  assert.match(result, /Pickup \(Option 2\): unavailable by your deadline\./);
+});
+
 test('unknown amounts and ineligible quotes cannot become the cheapest confirmed option', () => {
   for (const eligibility of ['pending', 'unavailable', 'different', 'excluded']) {
     assert.match(compareQuotes([{ ...pickup, eligibility }, delivery], false), /Delivery is the only confirmed/);

@@ -14,13 +14,21 @@ function cents(input) {
 
 // Only shopper-confirmed quotes with all amounts for the selected coverage enter the ranking.
 export function compareQuotes(quotes, withProtection) {
+  const sellerCounts = new Map();
+  for (const quote of quotes) {
+    const seller = quote.seller?.toLowerCase();
+    if (seller) sellerCounts.set(seller, (sellerCounts.get(seller) ?? 0) + 1);
+  }
+
   const eligible = [];
   const notes = [];
   for (const [index, quote] of quotes.entries()) {
     // A plan typed before protection was switched off is hidden and does not count.
     const planEntered = withProtection && quote.plan;
     if (!quote.seller && !quote.base && !planEntered && quote.eligibility === 'pending') continue;
-    const name = quote.seller || `Option ${index + 1}`;
+    const option = `Option ${index + 1}`;
+    const repeatedSeller = quote.seller && sellerCounts.get(quote.seller.toLowerCase()) > 1;
+    const name = repeatedSeller ? `${quote.seller} (${option})` : quote.seller || option;
     const base = cents(quote.base);
     const plan = withProtection ? cents(quote.plan) : 0;
     if (quote.eligibility !== 'confirmed') {
