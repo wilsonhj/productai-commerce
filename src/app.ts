@@ -5,10 +5,11 @@ import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
-import { renderIndex, renderReader } from './reader/page.ts';
+import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
+  ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
 const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicable']);
@@ -197,7 +198,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   const site = gate ? { host: gate.host, origin: gate.origin }
     : fixturePreviewHost ? { host: fixturePreviewHost, origin: 'https://' + fixturePreviewHost } : undefined;
   const pilotOperator = pilot && digest('Bearer ' + pilot.operatorToken);
-  const pilotPaths = new Set(pilot ? ['/', ...cards.map(cardPath)] : []);
+  const pilotPaths = new Set(pilot ? ['/', ...cards.flatMap(card => [cardPath(card), cardPath(card) + '/compare'])] : []);
   let pilotGrantsIssued = 0;
   const feedback = new Feedback(now);
   const cleanup = setInterval(() => {
@@ -214,18 +215,15 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   }
 
   function pageFor(path: string) {
-    if (path === '/') return cards.length === 1 ? cards[0] : 'index';
-    const id = /^\/cards\/([^/]+)$/.exec(path)?.[1];
+    if (path === '/') return cards.length === 1 ? { card: cards[0], comparison: false } : 'index';
+    const match = /^\/cards\/([^/]+)(\/compare)?$/.exec(path);
+    if (!match) return undefined;
     try {
-      return id === undefined ? undefined : catalog.get(decodeURIComponent(id));
+      const card = catalog.get(decodeURIComponent(match[1]));
+      return card && { card, comparison: Boolean(match[2]) };
     } catch {
       return undefined;
     }
-  }
-
-  function renderPage(page: Card | 'index') {
-    if (page === 'index') return renderIndex(cards, mode);
-    return renderReader(page, mode, { index: cards.length > 1, pilot: Boolean(pilot) });
   }
 
   async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
@@ -345,7 +343,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           if (operation) return reply(401, { mode, error: 'access' });
           if (pilot) {
             const page = pageFor(path);
-            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? cardPath(page) : '/');
+            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? cardPath(page.card) + (page.comparison ? '/compare' : '') : '/');
           }
           return html(res, 401, accessPage);
         }
@@ -359,7 +357,9 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         const page = pageFor(path);
         if (page) {
           readerSession();
-          return html(res, 200, renderPage(page));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode));
+          if (page.comparison) return html(res, 200, renderComparison(page.card, mode));
+          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
         }
         const asset = assets.get(path);
         if (asset) {

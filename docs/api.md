@@ -10,7 +10,8 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The response typ
 |---|---|---|---|---|---|---|
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant | Open |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant | Open |
-| [`/style.css`, `/client.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant | Open |
+| `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant | Open |
+| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant | Open |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant | Open |
 | [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant | Open |
@@ -190,6 +191,10 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 200
 ```
 
+### Buying options for a card
+
+`GET /cards/<id>/compare` opens a separate comparison worksheet and supports the same host, access, HEAD and unknown-card behavior as the recommendation. A pilot passphrase submission returns the visitor to the requested comparison. Seller names, prices and offer status are entered and compared in the browser. This page calls no provider or quote API.
+
 ### Static assets
 
 **Purpose.** The stylesheet and the browser script.
@@ -197,6 +202,7 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 | Path | `Content-Type` | Source |
 |---|---|---|
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
+| `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |
 | `/client.js` | `text/javascript; charset=utf-8` | [`../src/reader/client.js`](../src/reader/client.js) |
 
 **Profiles.** All. Hosted and pilot need a grant, which is why the access pages carry their own styles.

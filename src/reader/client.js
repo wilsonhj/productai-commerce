@@ -471,7 +471,7 @@ function revealResults(results) {
 
 // Runs when a link is followed: an ordinary click, or a middle click, which opens the
 // link in a new tab and arrives as auxclick instead of click.
-function onFollow(target, follow) {
+export function onFollow(target, follow) {
   target.addEventListener('click', follow);
   target.addEventListener('auxclick', (event) => { if (event.button === 1) follow(event); });
 }
@@ -593,4 +593,5 @@ function initReader(reader) {
   check.disabled = false;
 }
 
-if (typeof document !== 'undefined') initReader(document.querySelector('[data-reader]'));
+const readerRoot = typeof document !== 'undefined' ? document.querySelector('[data-reader]') : null;
+if (readerRoot) initReader(readerRoot);

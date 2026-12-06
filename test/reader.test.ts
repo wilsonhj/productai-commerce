@@ -844,6 +844,11 @@ test('the return prompt follows the latest offer link', async (t) => {
   }
 });
 
+test('each recommendation links to its own buying-options worksheet', () => {
+  const page = renderReader({ ...card, id: 'interface/test' }, 'live');
+  assert.match(page, /href="\/cards\/interface%2Ftest\/compare">Compare buying options<\/a>/);
+});
+
 test('a live store check names SimplyCodes, states its finding and date, and sits after the scope', () => {
   const store = { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T15:00:20.790Z', stale: false } as const;
   const { html } = renderLookup({ ...exampleLookup, mode: 'live', store });

@@ -681,3 +681,17 @@ h1 {
 
   .card-entry:hover { box-shadow: 0 .5rem 1.5rem -1rem #000; }
 }
+
+.recommendation-actions { align-items: center; margin-block-start: .85rem; }
+.comparison { max-width: 56rem; }
+.comparison h1 { max-width: none; margin-bottom: 1rem; }
+.comparison h2 { margin: 0; font-size: 1.15rem; }
+.comparison > p { max-width: 65ch; color: var(--muted); }
+.quote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.quote { min-width: 0; margin: 0; padding: .8rem 1.2rem 1.2rem; background: var(--paper); border: 1px solid var(--line); border-radius: .7rem; }
+.quote legend { padding-inline: .35rem; font-weight: 700; }
+.quote label { display: block; margin-top: .55rem; color: var(--muted); }
+.quote label[hidden] { display: none; }
+.quote input, .quote select { display: block; width: 100%; min-height: 2.75rem; margin-top: .2rem; padding: .45rem; border: 1px solid var(--line); border-radius: .35rem; font: inherit; color: var(--ink); background: var(--canvas); }
+.coverage { display: block; margin-block: 1rem; }
+.quote-result { white-space: pre-line; font-weight: 600; }
