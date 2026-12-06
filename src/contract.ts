@@ -36,7 +36,7 @@ export interface Deals {
 }
 export class DealsError extends Error {
   status: number;
-  code: 'access' | 'rate_limited' | 'unavailable' | 'pilot_budget_exhausted' | 'too_many_requests';
+  code: 'access' | 'rate_limited' | 'unavailable' | 'pilot_budget_exhausted';
   retryAfterSeconds?: number;
   constructor(status: number, code: DealsError['code'], retryAfterSeconds?: number) {
     super(code);

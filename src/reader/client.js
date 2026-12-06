@@ -296,11 +296,13 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
     ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];
 
+  const checkedAt = checked ? `<p class="checked-at">${checked}</p>` : '';
+
   return {
     status: reused && result ? `Previous answer reused. ${result}` : result,
     html: `<div class="lookup">
       ${renderScope(mode)}
-      ${reused && checked ? `<p class="checked-at">${checked}</p>` : ''}
+      ${reused ? checkedAt : ''}
       ${hasOffers && offers.length ? `<p class="summary">${testSummary(offers, now)}</p>` : ''}
       ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
       ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
@@ -319,7 +321,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
           <div><dt>Last verified</dt><dd>${evidence}
             ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
         </dl>
-        ${!reused && checked ? `<p class="checked-at">${checked}</p>` : ''}
+        ${reused ? '' : checkedAt}
         ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
         ${channels.length ? `<p><strong>Checked through</strong> ${channels.map(channelLabel).join(', ')}</p>` : ''}
         ${caveatNotes.length ? `<ul class="caveats">${caveatNotes.map((note) => `<li>${note}</li>`).join('')}</ul>` : ''}
@@ -482,7 +484,8 @@ function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');
-  const { mode, cardId, pilot } = reader.dataset;
+  const { mode, cardId } = reader.dataset;
+  const pilot = reader.dataset.pilot === 'true';
   let feedbackPending = 0;
 
   // Both labels share one grid cell, so the button keeps the width of the longer one.
@@ -509,7 +512,7 @@ function initReader(reader) {
 
   onFollow(reader, (event) => {
     const link = event.target instanceof Element ? event.target.closest('[data-event]') : null;
-    if (link) sendClick(reader.dataset.cardId, link.dataset.event);
+    if (link) sendClick(cardId, link.dataset.event);
   });
 
   function setCheckEnabled(enabled) {
@@ -527,7 +530,7 @@ function initReader(reader) {
     let delay = 0;
 
     function showLookupError(code, retryAfterSeconds) {
-      const error = renderLookupError(mode, code, { pilot: pilot === 'true', retryAfterSeconds });
+      const error = renderLookupError(mode, code, { pilot, retryAfterSeconds });
       results.innerHTML = error.html;
       status.textContent = error.status;
       delay = error.delay;
@@ -550,7 +553,7 @@ function initReader(reader) {
         bindFeedback(form, payload.offers[Number(form.dataset.offerIndex)], (change) => {
           feedbackPending += change;
           setCheckEnabled(feedbackPending === 0);
-        }, pilot === 'true');
+        }, pilot);
       });
     } catch {
       showLookupError('unavailable');

@@ -120,6 +120,8 @@ async function readInput(req: IncomingMessage): Promise<Input> {
   throw new InputError(400);
 }
 
+const cardPath = (card: Card) => `/cards/${encodeURIComponent(card.id)}`;
+
 function catalogOf(cards: Card[]) {
   const catalog = new Map<string, Card>();
   for (const card of cards) {
@@ -192,8 +194,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
   if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
+  const site = gate ? { host: gate.host, origin: gate.origin }
+    : fixturePreviewHost ? { host: fixturePreviewHost, origin: 'https://' + fixturePreviewHost } : undefined;
   const pilotOperator = pilot && digest('Bearer ' + pilot.operatorToken);
-  const pilotPaths = new Set(pilot ? ['/', ...cards.map((card) => `/cards/${encodeURIComponent(card.id)}`)] : []);
+  const pilotPaths = new Set(pilot ? ['/', ...cards.map(cardPath)] : []);
   let pilotGrantsIssued = 0;
   const feedback = new Feedback(now);
   const cleanup = setInterval(() => {
@@ -203,8 +207,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
 
   function allowedHost(req: IncomingMessage) {
     const host = req.headers.host;
-    if (gate) return host?.toLowerCase() === gate.host;
-    if (fixturePreviewHost) return host?.toLowerCase() === fixturePreviewHost;
+    if (site) return host?.toLowerCase() === site.host;
     const port = req.socket.localPort;
     return host === '127.0.0.1:' + port || host === 'localhost:' + port ||
       (port === 80 && (host === '127.0.0.1' || host === 'localhost'));
@@ -220,9 +223,9 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     }
   }
 
-  function renderPage(page: Card | 'index', inPilot: boolean) {
+  function renderPage(page: Card | 'index') {
     if (page === 'index') return renderIndex(cards, mode);
-    return renderReader(page, mode, { index: cards.length > 1, pilot: inPilot });
+    return renderReader(page, mode, { index: cards.length > 1, pilot: Boolean(pilot) });
   }
 
   async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
@@ -286,7 +289,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     function readerSession() {
       if (session) return session;
       const id = randomUUID();
-      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (gate || fixturePreviewHost ? '; Secure' : ''));
+      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (site ? '; Secure' : ''));
       return id;
     }
     const started = performance.now();
@@ -342,7 +345,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           if (operation) return reply(401, { mode, error: 'access' });
           if (pilot) {
             const page = pageFor(path);
-            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? `/cards/${encodeURIComponent(page.id)}` : '/');
+            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? cardPath(page) : '/');
           }
           return html(res, 401, accessPage);
         }
@@ -356,7 +359,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         const page = pageFor(path);
         if (page) {
           readerSession();
-          return html(res, 200, renderPage(page, Boolean(pilot)));
+          return html(res, 200, renderPage(page));
         }
         const asset = assets.get(path);
         if (asset) {
@@ -369,11 +372,14 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         return;
       }
 
-      const expectedOrigin = gate?.origin ?? (fixturePreviewHost ? 'https://' + fixturePreviewHost : 'http://' + req.headers.host);
+      const expectedOrigin = site?.origin ?? 'http://' + req.headers.host;
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
       if (pilot && grant) {
         const retryAfterSeconds = delayForWrite(grant, now());
-        if (retryAfterSeconds !== undefined) throw new DealsError(429, 'too_many_requests', retryAfterSeconds);
+        if (retryAfterSeconds !== undefined) {
+          res.setHeader('Retry-After', retryAfterSeconds);
+          return reply(429, { mode, error: 'too_many_requests', retryAfterSeconds });
+        }
       }
       const input = await readInput(req);
       if (path === '/api/offers/check') return await checkOffers(input, readerSession, reply);
