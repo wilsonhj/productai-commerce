@@ -83,7 +83,7 @@ Not recorded here: which key those checks used. The rehearsal below is the check
 
    The terminal prints `Listening on http://127.0.0.1:43174 (live)`.
 2. Open [`examples/example-guide-live.html`](../examples/example-guide-live.html) from disk and follow its card link, or open http://127.0.0.1:43174/cards/scarlett-2i2 directly.
-3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds, including a line that starts "Store check by SimplyCodes:". A valid empty answer also counts.
+3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds, with a “Store check by SimplyCodes” line when store evidence is available. A valid empty answer also counts.
 4. Check the four signs that the call was live:
    - the page has no **Example data** label;
    - the result says **Savings provider: SimplyCodes**;
@@ -111,27 +111,24 @@ Not recorded here: which key those checks used. The rehearsal below is the check
    It starts with an empty session, on the new day's caps.
 2. About five minutes before your slot, click **Check store savings** once. This opens the provider session, so the stage click answers in one or two seconds instead of five to seven. Skip this step if you would rather show the first call cold.
 3. Reload the card so the page is clean. Arrange the screen: the live card (port 43174) in front, the server terminal one switch away.
-4. On stage, follow the script. The click at 0:20 is the live MCP call.
+4. On stage, follow the script. Click by 0:20 to start the live lookup.
 
 Never present example data or a reused answer as live. The card labels both ("Example data", "Previous answer reused."), and the judges can read the label.
 
-### 2.5-minute script
+### Track 2 · Deal BS Detector · 2.5-minute pitch
 
-The base script runs 2:15. The optional beat adds 15 seconds, to 2:30. If you are running long, cut beat 7 to its first sentence.
+Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off. Rehearse the **Say** column aloud. Leave time for the audience to read the result. Use the finding and dates from the stage click, even if they differ from rehearsal.
 
-| Time | With the optional beat | Do and say | Rubric |
-|---|---|---|---|
-| 0:00–0:10 | 0:00–0:10 | Card already on screen. Say exactly: "This is for someone buying a Focusrite Scarlett 2i2 as a Christmas gift for a musician: they are reading a buying guide, and before they pay, they want to know whether any code actually works at Guitar Center, without trying fake codes from the internet." | Real Holiday Shopper Utility |
-| 0:10–0:20 | 0:10–0:20 | Point at the recommendation, its source link and **Visit retailer** ("this link always works"). Click **Check store savings** by 0:20. | Live MCP & Technical Craft |
-| 0:20–0:35 | 0:20–0:35 | The answer appears. Read **Savings provider: SimplyCodes** and the sentence "Savings checks cover the store. Confirm whether this product qualifies at checkout." Say it is a store-level answer, not a promise about this product. | Trust, Honesty & Evidence |
-| — | 0:35–0:50 | **[Shipped; cut this beat first if running long.]** Point at the line under the scope sentence, for example "Store check by SimplyCodes: 1 code listed as working · Last tested Dec 5, 2026", and read it. Say it is a SimplyCodes store check for Guitar Center from `get_merchant_verification`, a second live tool call: step 5, "Where to buy", which feeds step 7, checkout. | Live MCP & Technical Craft; Real Holiday Shopper Utility |
-| 0:35–0:55 | 0:50–1:10 | Point at the first offer: its badge ("Last test worked" or "Mixed or uncertain test results") and its test date. Point at **Get code at SimplyCodes**: the code is revealed at SimplyCodes, never on the card, and there is no price. Read "SimplyCodes may earn a commission." This is the handoff from deals (step 6) to checkout (step 7). | Trust, Honesty & Evidence; Real Holiday Shopper Utility |
-| 0:55–1:20 | 1:10–1:35 | Open **About this check**. Show the store, the source (SimplyCodes), the evidence date, the "Checked" time (now) and the provider's proof capsule text. | Trust, Honesty & Evidence |
-| 1:20–1:40 | 1:35–1:55 | Switch to the terminal. Point at the newest `lookup` line: its duration and `"status":200`. Say answer reuse is off, so this line is the call that just happened. | Live MCP & Technical Craft |
-| 1:40–2:05 | 1:55–2:20 | Honest fallback. Say: when SimplyCodes cannot answer, the card says so: "Store could not be matched.", "SimplyCodes is limiting store checks." or "The store check is unavailable. You can still visit the retailer." It never invents a saving and never shows a price, and **Visit retailer** still works. | Trust, Honesty & Evidence |
-| 2:05–2:15 | 2:20–2:30 | Say exactly: "Next, we want to test this card with real gift shoppers and publishers, because today we have shown that it works against the live service, not yet that shoppers rely on it." | Polish & Demo Clarity |
+| Time | On screen | Say |
+|---|---|---|
+| 0:00–0:20 | Point to the Focusrite source link. Click **Check store savings** by 0:20. | “I'm buying a Christmas gift for someone who records vocals and acoustic guitar. This guide recommends the Scarlett 2i2 and links to Focusrite's specs. I've picked the gift. Before I pay at Guitar Center, is a coupon worth my time? Let's check.” |
+| 0:20–0:40 | As the request runs, keep the card visible. When the answer appears, read its headline aloud. | “That click asks SimplyCodes two questions about Guitar Center. What does its store record say about working codes? And which offers can I actually follow to checkout? Here's what came back.” |
+| 0:40–1:05 | Point to **Store check by SimplyCodes**, if present. Read the finding and test date exactly as displayed. Then point to the first offer's badge, if present. | “The store line gives me the broad picture. This badge tells me what happened when SimplyCodes last tested this particular offer. I'm buying one specific interface. I'll still need to check whether it qualifies.” |
+| 1:05–1:35 | Open **About this check**. Point to **Store**, **Source**, **Last verified**, and **Checked**. Read one short piece of the provider's evidence if available. | “These dates answer different questions. ‘Checked’ is when I asked for this answer. ‘Last verified’ is the date on the evidence SimplyCodes supplied. Fetching it today doesn't turn an older test into a new one. I can see how much weight to give it.” |
+| 1:35–2:05 | Point to **Get code at SimplyCodes** if offered, the commission disclosure, and **Visit retailer**. Keep the card on screen. | “Now I can decide. If an offer looks worth trying, I can reveal the code at SimplyCodes, and Guitar Center will tell me at checkout whether it applies. SimplyCodes may earn a commission. If the evidence is weak, I can go straight to the retailer and skip the coupon hunt.” |
+| 2:05–2:30 | Leave the evidence and retailer link visible. Keep the terminal's latest lookup line for Q&A. | “That's our Deal BS Detector. From the same gift guide, I can see who tested an offer, when they tested it, and where to try it. Next we'd put this in a publisher's guide and watch gift buyers decide whether to try an offer or move on.” |
 
-If the stage click itself is refused, read the card's message aloud at 0:20, use it as the honest-fallback beat, and see the table below.
+**If the answer changes, change the words.** If the store line is missing, skip it and read the checkout result. If no code offer appears, replace the badge and reveal-link narration with the actual finding: “Here's what SimplyCodes found for Guitar Center.” Show any code-free deal with its checkout-testing caveat, or move directly to **Visit retailer**. A missing test date is worth reading aloud. If the request fails, read the error as shown and point to the retailer link. The **Example data** tab can illustrate the flow, but only a working live call satisfies the judging gate. See the recovery table below.
 
 ## Q&A prep (1.5 minutes)
 
@@ -142,8 +139,9 @@ If the stage click itself is refused, read the card's message aloud at 0:20, use
 | Does the code work on this product? | We do not know, and the card says so: the check covers the store, and the shopper confirms at checkout whether the product qualifies. |
 | What happens when the provider refuses, or the store isn't found? | The card shows the provider's state as itself: "Store could not be matched.", "SimplyCodes is limiting store checks." or "Store checks require SimplyCodes access." Any other failure shows "The store check is unavailable. You can still visit the retailer." It does not retry a rate-limited call automatically. |
 | Why is this a real December problem? | Gift buyers reading a guide meet coupon codes that fail at checkout. We have not run user research; testing with real shoppers is the next step. |
-| What did you build today, and what existed before? | The card was imported today from our earlier `productai-commerce` prototype; the organizers allowed pre-event code. Today we imported it, wrote its guides, and checked it live against the deals server. |
-| What would you build with three weeks? | Test the card with real gift shoppers and publishers, and add a SimplyCodes store check (`get_merchant_verification`) so the card can also say whether the store is a safe place to buy. |
+| What did you build today, and what existed before? | The card was imported today from our earlier `productai-commerce` prototype; the organizers allowed pre-event code. Today we imported it, wrote the guides, and added and exercised the live SimplyCodes store check. |
+| Is the store check live too? | Yes. On a fresh lookup, the server calls `get_merchant_verification` alongside `axioms_resolve_checkout` for the same merchant. The first supplies the store-level code finding and test date when available. The second supplies the checkout result. If the store record is unavailable, the card can still show the checkout result. |
+| What would you do with three weeks? | Put the card in a publisher's gift guide and observe shoppers using it. Can they tell when a code was last tested? Does that evidence help them decide whether to try the offer or continue straight to the retailer? Use what we learn to revise the card. |
 | How is the key kept safe? | It lives only in `AXIOMS_API_KEY` on the server, from a git-ignored `.env` or the shell. The browser sends only the card ID, and the server never logs or returns the key. |
 
 ## If something goes wrong
