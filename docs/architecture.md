@@ -1,26 +1,40 @@
 # Architecture
 
-This guide describes how the publisher card is built: the modules, the order of checks on every request, the Deals adapter, answer reuse, feedback tokens, the access profiles, what is held in memory, what is logged and how each security property is enforced.
+The publisher card serves a sourced recommendation, a store-savings check and a buying-options worksheet. One Node process serves HTML and browser scripts, applies the access profile and handles provider calls. Node 24 runs the TypeScript directly, and server state lives in memory until restart.
 
-For routes, bodies and status codes see the [API reference](api.md). For settings see [configuration](configuration.md). For how to run each profile see [deployment](deployment.md). For the promises this design enforces see [product rules](product-rules.md).
+Read the [API reference](api.md) for routes and responses, the [configuration guide](configuration.md) for settings, the [deployment guide](deployment.md) for setup and the [product rules](product-rules.md) for shopper-facing guarantees.
 
-## Purpose and scope
+## Shopper flows
 
-The publisher card is a small web server that shows a sourced product recommendation and, when the shopper asks, one store-level savings answer from SimplyCodes. A page view never contacts the provider. The lookup runs only when the shopper selects "Check store savings", and it covers the store, not the product.
+Opening either page serves HTML and browser assets without contacting the provider. **Check store savings** sends the card ID to the server, which resolves the merchant and returns a store-level answer. **Compare buying options** opens a worksheet that calculates totals entirely in the browser.
 
-The server is one Node process with no build step and no database. Node runs the TypeScript in `src/` directly (`package.json` asks for Node 24 or later). Everything the server remembers is held in memory and is lost on restart.
+```mermaid
+flowchart LR
+    card["Recommendation"]
+    card -->|"Check store savings"| check["POST /api/offers/check"]
+    check --> adapter["Deals adapter"]
+    adapter --> fixture["Example answer"]
+    adapter --> live["SimplyCodes over MCP"]
+    card -->|"Compare buying options"| compare["GET /cards/:id/compare"]
+    compare --> worksheet["Browser quote ranking"]
+```
 
-Two settings shape a running server:
+| Follow the flow | Source |
+|---|---|
+| Serve the recommendation and worksheet through shared route and access handling | [HTTP app](../src/app.ts), [page templates](../src/reader/page.ts) |
+| Check savings using the fixture adapter or the live adapter, with answer reuse when enabled | [Server wiring](../src/server.ts), [cache](../src/deals/cache.ts), [live MCP adapter](../src/deals/live.ts) |
+| Rank confirmed checkout quotes for the selected coverage | [Worksheet script](../src/reader/compare.js), [comparison tests](../test/compare.test.ts) |
 
-- **Mode** (`DEALS_MODE`): `fixture` serves labelled example data and never contacts the provider. `live` calls SimplyCodes.
-- **Access profile**: local, hosted, pilot or fixture preview. See [Access profiles](#access-profiles).
+The flow diagram and source map follow the [DeepWiki-Open codemap prompts](https://github.com/wilsonhj/deepwiki-open/blob/main/api/prompts.py#L194-L264).
+
+The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS_MODE=live` to use SimplyCodes. The [access profile](#access-profiles) controls who can open the pages and call their routes.
 
 ## Module map
 
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp`: the HTTP server. Host check, method check, access gate, routing, body parsing, the three POST handlers, error mapping and the request log line. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `reader/page.ts`. Reads `reader/style.css` and `reader/client.js` once at load. |
+| [`../src/app.ts`](../src/app.ts) | `createApp`: the HTTP server. Host check, method check, access gate, routing, body parsing, the three POST handlers, error mapping and the request log line. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
 | [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Two cards ship, both for the same store. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
@@ -31,9 +45,10 @@ Two settings shape a running server:
 | [`../src/deals/result.ts`](../src/deals/result.ts) | Decodes and validates provider results. Maps the checkout envelope to a lookup, maps refusals to errors, validates link destinations, projects links per card, verifies report receipts. | `contract.ts`, SDK types only |
 | [`../src/deals/cache.ts`](../src/deals/cache.ts) | `cachedDeals`: wraps an adapter. Reuses the last answer per store, shares in-flight calls, stamps `checkedAt`, marks `reused`. | `deals/result.ts`, `contract.ts` (types) |
 | [`../src/deals/budget.ts`](../src/deals/budget.ts) | `PilotBudget`: counts outbound provider requests and feedback reports against fixed limits. | `contract.ts` |
-| [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page and the card index. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
+| [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the check, renders the answer, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
-| [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card page and the index, with light and dark themes. | Nothing |
+| [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
+| [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -53,7 +68,7 @@ Every request passes the same checks in the same order. The order below is the o
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
 | 7 | **Gate.** First the access link exchange (hosted only), then the grant cookie check. | Hosted and pilot | `303` with a new grant, or `401`. See [Access profiles](#access-profiles). |
 | 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. `404` with an empty body in the Vercel preview. |
-| 9 | **Page or asset.** A card page or the index sets the reader cookie if the request has none, then returns HTML. `/style.css` and `/client.js` return the file. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
+| 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
 | 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across all three POST routes. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
 | 12 | **Body.** `Content-Type` must be `application/json`. The body must be at most 4096 bytes and parse as a JSON object. | `POST` | `415`, `413` or `400` JSON `invalid_request`. |
@@ -79,6 +94,14 @@ Notes on the order:
 7. In the browser, `client.js` enables the "Check store savings" button. The button is rendered `disabled`, and a `<noscript>` note covers browsers without JavaScript.
 
 No provider call is made. The page shows the recommendation, the source link and the retailer link without one.
+
+### A buying-options comparison
+
+1. **Compare buying options** opens `/cards/<id>/compare`. The app resolves the same catalog entry and renders the worksheet with the product name and retailer link. [Routing](../src/app.ts), [worksheet template](../src/reader/page.ts)
+2. The browser starts with two quote rows. The shopper enters the seller, checkout total in USD and their assessment of the offer. **Include extra protection** reveals a plan-quote field and makes that amount part of the comparison. [Worksheet script](../src/reader/compare.js)
+3. **Compare quotes** runs locally and ranks confirmed, complete entries in integer cents. It reports the lowest total, a tie or a single confirmed total, and explains why other entries could not be ranked. Quotes stay on the current page. Following the retailer link sends only the card ID and `retailer_click` event. [Worksheet script](../src/reader/compare.js), [click handling](../src/reader/client.js)
+
+The worksheet and the Codex skill have separate calculators. Use the browser walkthrough for the worksheet and the purchase-decision guide for the skill's research and quote workflow. [Browser walkthrough](testing-and-validation.md#46-buying-options-worksheet), [purchase-decision guide](purchase-decisions.md)
 
 ### A store check
 

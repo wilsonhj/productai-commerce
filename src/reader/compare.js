@@ -76,17 +76,23 @@ function initComparison(form) {
   addRow();
   addRow();
   form.querySelector('.add-quote').addEventListener('click', () => addRow().querySelector('input').focus());
-  form.addEventListener('input', () => { result.textContent = ''; });
   coverage.addEventListener('change', () => {
     for (const row of grid.children) setProtectionField(row);
   });
-  form.addEventListener('submit', event => {
-    event.preventDefault();
+  function updateResult() {
     const quotes = Array.from(grid.children, row => {
       const fields = row.elements;
       return { seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value, eligibility: fields.eligibility.value };
     });
-    result.textContent = compareQuotes(quotes, coverage.checked);
+    const decision = compareQuotes(quotes, coverage.checked);
+    if (result.textContent !== decision) result.textContent = decision;
+  }
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    updateResult();
+  });
+  form.addEventListener('input', () => {
+    if (result.textContent) updateResult();
   });
   form.hidden = false;
 }

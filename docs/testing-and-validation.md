@@ -43,7 +43,7 @@ npm test
 |---|---|---|---|
 | `npm ci` | The exact dependency versions in `package-lock.json` install. There is no build step. | `added 98 packages, and audited 99 packages`, exit status 0 | 2 s with a warm npm cache |
 | `npm run check` | `tsc --noEmit` finds no type error in `src/`, and `node --check` finds no syntax error in the browser script `src/reader/client.js`. | Only the two script header lines, exit status 0 | 2 s |
-| `npm test` | All behavior tests pass, offline. | `tests 197`, `pass 197`, `fail 0` | 3.7 to 4.5 s over six runs |
+| `npm test` | All behavior tests pass, offline. | Passed count equals test count, with zero failures and skips. | About five seconds on the reference machine |
 
 `npm run check` type-checks `src/` only (`tsconfig.json` includes `src`). Test files are not type-checked. Node removes their type annotations when it runs them, so a type mistake in a test shows up only if it changes what the test does.
 
@@ -65,9 +65,9 @@ Expected output of `npm test`, shortened:
 {"operation":"lookup","durationMs":2,"state":"offers","status":200}
 ...
 ✔ an abandoned discovery can still terminate its negotiated remote session (100.992699ms)
-ℹ tests 197
+ℹ tests 207
 ℹ suites 0
-ℹ pass 197
+ℹ pass 207
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -75,7 +75,7 @@ Expected output of `npm test`, shortened:
 ℹ duration_ms 4019.142418
 ```
 
-The count is 159 top-level tests plus 25 subtests. The JSON lines mixed into the output (102 of them) are the application's own request log, written by the servers the tests start. They are expected.
+Node's total includes subtests. The JSON lines mixed into the output are request logs from the local test servers.
 
 ### What CI runs
 
@@ -110,7 +110,7 @@ Counts come from running each file with `node --test` and reading its `tests` li
 
 ### The ID prefixes
 
-50 of the 159 top-level test names start with an ID such as `A3`, `B6` or `C1`. One name carries two: `A3/A7`. The code does not define these IDs. The [design record](design-record/README.md) does: the A cases are the acceptance cases of milestone one ([delivery](design-record/milestone-one/delivery.md)), the B cases are the features of milestone two ([plan](design-record/milestone-two/plan.md)) and the C cases are the workstreams of milestone three ([plan](design-record/milestone-three/plan.md)). The design record is dated history, so treat the summaries below as a pointer and read the test for the current rule.
+Some top-level test names start with an ID such as `A3`, `B6` or `C1`. The [design record](design-record/README.md) maps A cases to the [milestone one acceptance cases](design-record/milestone-one/delivery.md), B cases to [milestone two](design-record/milestone-two/plan.md) and C cases to [milestone three](design-record/milestone-three/plan.md). The tests describe the current behavior.
 
 | ID | Subject in the design record | Test files that use it |
 |---|---|---|
@@ -624,15 +624,22 @@ Not run by the author of this guide:
 
 ### 4.6 Buying-options worksheet
 
-The worksheet works the same in fixture and live mode and contacts no provider. Its totals are the shopper's own entries, so it is the one page that shows prices.
+An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.
 
-1. On a recommendation, follow **Compare buying options**. Check the product name and the **Back to recommendation** link.
-2. Enter two confirmed checkout quotes and choose **Compare quotes**. The cheaper one is named, with the difference to the runner-up.
-3. Type one total as `$2,799.99`. It is accepted and ranked like `2799.99`.
-4. Mark the cheaper quote **Unavailable by my deadline**, and type `N/A` as its total. Only the available seller qualifies, and the form is not blocked.
-5. Turn on **Include extra protection** with one plan price missing. That row asks for the protection quote.
-6. Type a plan price in an empty third row, turn protection off and compare. The empty row adds no note.
-7. In the browser's network panel, comparing sends nothing. Following **Check price at …** sends one `POST /api/events` with `retailer_click`.
+Use these invented USD amounts for the exercise. Both quotes represent the same item and condition. Mark both **Exact item, available at this price**.
+
+| Seller | Checkout total including tax and fees | Extra protection including tax |
+|---|---:|---:|
+| Pickup | $219.00 | $35.00 |
+| Delivery | $229.00 | $10.00 |
+
+1. Enter the seller names, totals and offer statuses. Before the first **Compare quotes**, the result should be empty. Press it once. Pickup should win at **$219.00**, with Delivery **$10.00 more**.
+2. Turn on **Include extra protection**. Both sellers should ask for a protection quote. Enter the plan amounts above. The winner should switch to Delivery at **$239.00**. Pickup costs **$254.00**, or **$15.00 more**. All remaining steps update the result without another submit.
+3. Mark Delivery **Unavailable by my deadline**. Pickup should be the only confirmed seller at **$254.00**. Type `N/A` for Delivery's total. The result should continue to give the deadline as the reason for exclusion.
+4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price, then turn protection off. The empty row should disappear from the result.
+5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
+
+For the judged demo, the presenter must separately [show a fresh live tool response](demo-runbook.md#rehearse-live-about-330-pm) using their own key.
 
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
@@ -1313,7 +1320,7 @@ Every release:
 - [ ] `git status` shows no uncommitted change, and `git check-ignore .env` prints `.env`.
 - [ ] `npm ci` succeeds.
 - [ ] `npm run check` prints no error.
-- [ ] `npm test` reports `pass 197`, `fail 0`. If the count changed, the change that added or removed tests explains it.
+- [ ] `npm test` exits successfully. All tests pass with zero skips.
 - [ ] Fixture server started; `scripts/validate-fixture.sh` reports `25 passed, 0 failed`.
 - [ ] Browser walkthrough (4.5) rows 1 to 22 pass in the browser that will be used. Rows 23 to 29 done or consciously skipped.
 - [ ] The **Example data** label is on every fixture page, and on no live page.
