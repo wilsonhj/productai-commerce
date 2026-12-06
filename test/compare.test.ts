@@ -39,7 +39,10 @@ test('unknown amounts and ineligible quotes cannot become the cheapest confirmed
   }
   assert.match(compareQuotes([pickup, delivery], true), /Pickup is the only confirmed.*\$3,268\.91\.[\s\S]*Delivery: enter the protection quote/);
   assert.match(compareQuotes([{ ...pickup, base: '' }], false), /enter the checkout total/);
-  assert.match(compareQuotes([{ ...pickup, base: '0', plan: '0' }], true), /at \$0\.00/);
+  // A zero checkout total is a slip, not a quote, and may not win. A zero plan is a real answer.
+  assert.match(compareQuotes([{ ...pickup, base: '0', plan: '0' }, delivery], false), /^Delivery is the only confirmed total[\s\S]*Pickup: enter the checkout total/);
+  assert.match(compareQuotes([{ ...pickup, base: '0.00' }], false), /Pickup: enter the checkout total/);
+  assert.match(compareQuotes([{ ...pickup, plan: '0' }], true), /at \$3,052\.00/);
 });
 
 test('totals written the way checkouts print them are ranked, and malformed ones are unknown, never zero', () => {
@@ -123,4 +126,15 @@ test('the worksheet and the skill calculator agree on the same quote', () => {
   const row = { seller: 'Pickup', base: '3052.00', plan: '216.91', eligibility: 'confirmed' };
   assert.ok(compareQuotes([row], false).includes(`at ${usd(baseCents)}.`));
   assert.ok(compareQuotes([row], true).includes(`at ${usd(protectedCents)}.`));
+});
+
+test('every seller tied for second place is named', () => {
+  const mail = { ...delivery, seller: 'Mail' };
+  assert.match(compareQuotes([delivery, pickup, mail], false), /Pickup has the lowest confirmed total at \$3,052\.00\. Delivery and Mail are \$3,105\.00 \(\$53\.00 more\)\./);
+});
+
+test('a row holding only spaces is still an empty row', () => {
+  const spaces = { seller: '', base: '  ', plan: ' ', eligibility: 'pending' };
+  assert.doesNotMatch(compareQuotes([pickup, delivery, spaces], false), /Option 3/);
+  assert.doesNotMatch(compareQuotes([pickup, delivery, spaces], true), /Option 3/);
 });

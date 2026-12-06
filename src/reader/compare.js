@@ -12,6 +12,8 @@ function cents(input) {
   return Number(dollars) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
+const blank = value => !String(value ?? '').trim();
+
 // Only shopper-confirmed quotes with all amounts for the selected coverage enter the ranking.
 export function compareQuotes(quotes, withProtection) {
   const sellerCounts = new Map();
@@ -24,12 +26,13 @@ export function compareQuotes(quotes, withProtection) {
   const notes = [];
   for (const [index, quote] of quotes.entries()) {
     // A plan typed before protection was switched off is hidden and does not count.
-    const planEntered = withProtection && quote.plan;
-    if (!quote.seller && !quote.base && !planEntered && quote.eligibility === 'pending') continue;
+    const planEntered = withProtection && !blank(quote.plan);
+    if (!quote.seller && blank(quote.base) && !planEntered && quote.eligibility === 'pending') continue;
     const option = `Option ${index + 1}`;
     const repeatedSeller = quote.seller && sellerCounts.get(quote.seller.toLowerCase()) > 1;
     const name = repeatedSeller ? `${quote.seller} (${option})` : quote.seller || option;
-    const base = cents(quote.base);
+    // A zero checkout total is a slip, not a quote, and may not win. A zero plan is a real answer.
+    const base = cents(quote.base) || null;
     const plan = withProtection ? cents(quote.plan) : 0;
     if (quote.eligibility !== 'confirmed') {
       const reasons = { pending: 'confirm the item, availability and price', unavailable: 'unavailable by your deadline',
@@ -53,7 +56,8 @@ export function compareQuotes(quotes, withProtection) {
     const tied = eligible.filter(item => item.total === first.total);
     decision = `${tied.map(item => item.name).join(' and ')} tie at ${money(first.total)}${withProtection ? ' with extra protection' : ''}.`;
   } else {
-    decision = `${first.name} has the lowest ${total} at ${money(first.total)}. ${next.name} is ${money(next.total)} (${money(next.total - first.total)} more).`;
+    const second = eligible.filter(item => item.total === next.total).map(item => item.name);
+    decision = `${first.name} has the lowest ${total} at ${money(first.total)}. ${second.join(' and ')} ${second.length > 1 ? 'are' : 'is'} ${money(next.total)} (${money(next.total - first.total)} more).`;
   }
   return [decision, ...notes].join('\n');
 }
