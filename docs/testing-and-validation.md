@@ -622,6 +622,18 @@ Not run by the author of this guide:
 | 28 | Middle-click an offer link. | It opens in a new tab and is counted once. |
 | 29 | Open `examples/example-guide.html` from disk and follow its card link. | The card opens. The example guide links to port 43173, so start the fixture server with `PORT=43173` first. |
 
+### 4.6 Buying-options worksheet
+
+The worksheet works the same in fixture and live mode and contacts no provider. Its totals are the shopper's own entries, so it is the one page that shows prices.
+
+1. On a recommendation, follow **Compare buying options**. Check the product name and the **Back to recommendation** link.
+2. Enter two confirmed checkout quotes and choose **Compare quotes**. The cheaper one is named, with the difference to the runner-up.
+3. Type one total as `$2,799.99`. It is accepted and ranked like `2799.99`.
+4. Mark the cheaper quote **Unavailable by my deadline**, and type `N/A` as its total. Only the available seller qualifies, and the form is not blocked.
+5. Turn on **Include extra protection** with one plan price missing. That row asks for the protection quote.
+6. Type a plan price in an empty third row, turn protection off and compare. The empty row adds no note.
+7. In the browser's network panel, comparing sends nothing. Following **Check price at …** sends one `POST /api/events` with `retailer_click`.
+
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
 The hosted profile turns on when `PUBLIC_HOST` and `ACCESS_TOKEN` are both set. The pilot profile adds `PILOT_MODE=1` and `PILOT_OPERATOR_TOKEN`. Both are meant to run behind a TLS-terminating proxy; see [deployment](deployment.md).
@@ -1053,8 +1065,6 @@ Live mode spends the account's daily allowance. Never run it from a test, a scri
 Do not send feedback as a test. "Send feedback" writes a report about a real offer to the provider. The [product rules](product-rules.md) allow it only for an outcome the shopper actually saw at a checkout.
 
 ### 6.3 Reader state table: what a valid result looks like
-
-On a recommendation, follow **Compare buying options** and verify the product and return link. Enter two confirmed checkout quotes, compare them, then mark the cheaper quote unavailable. Only the available seller should qualify. Turn on extra protection with one plan price missing and verify that row requests a quote. These edits should generate no network traffic.
 
 Every result, in every state, shows these lines first:
 

@@ -1,9 +1,14 @@
+import { onFollow, sendClick } from './client.js';
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = cents => usd.format(cents / 100);
 
+// Accepts amounts written the way checkouts and this page print them: "2799.99",
+// "2,799.99" or "$2,799.99". Anything else is unknown, never zero.
 function cents(input) {
-  if (!/^[0-9]{1,9}(\.[0-9]{1,2})?$/.test(input)) return null;
-  const [dollars, fraction = ''] = input.split('.');
+  const amount = String(input ?? '').trim().replace(/^\$\s*/, '');
+  if (!/^([0-9]{1,9}|[0-9]{1,3}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/.test(amount)) return null;
+  const [dollars, fraction = ''] = amount.replaceAll(',', '').split('.');
   return Number(dollars) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
@@ -12,7 +17,9 @@ export function compareQuotes(quotes, withProtection) {
   const eligible = [];
   const notes = [];
   for (const [index, quote] of quotes.entries()) {
-    if (!quote.seller && !quote.base && !quote.plan && quote.eligibility === 'pending') continue;
+    // A plan typed before protection was switched off is hidden and does not count.
+    const planEntered = withProtection && quote.plan;
+    if (!quote.seller && !quote.base && !planEntered && quote.eligibility === 'pending') continue;
     const name = quote.seller || `Option ${index + 1}`;
     const base = cents(quote.base);
     const plan = withProtection ? cents(quote.plan) : 0;
@@ -41,7 +48,16 @@ export function compareQuotes(quotes, withProtection) {
   return [decision, ...notes].join('\n');
 }
 
+// Retailer links on this page count as retailer clicks, as they do on the card.
+export function bindRetailerClicks(root, cardId, agent) {
+  onFollow(root, (event) => {
+    const link = event.target?.closest?.('a[data-event]');
+    if (link) sendClick(cardId, link.dataset.event, agent);
+  });
+}
+
 function initComparison(form) {
+  bindRetailerClicks(form.closest('main') ?? document, form.dataset.cardId);
   const grid = form.querySelector('.quote-grid');
   const template = document.querySelector('#quote-row');
   const coverage = form.elements.protected;

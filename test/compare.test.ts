@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareQuotes } from '../src/reader/compare.js';
+import { bindRetailerClicks, compareQuotes } from '../src/reader/compare.js';
+import { renderComparison } from '../src/reader/page.ts';
+import { cards } from '../src/cards.ts';
 
 const pickup = { seller: 'Pickup', base: '3052.00', plan: '216.91', eligibility: 'confirmed' };
 const delivery = { seller: 'Delivery', base: '3105.00', plan: '', eligibility: 'confirmed' };
@@ -18,4 +20,45 @@ test('unknown amounts and ineligible quotes cannot become the cheapest confirmed
   assert.match(compareQuotes([pickup, delivery], true), /Pickup is the only confirmed.*\$3,268\.91\.[\s\S]*Delivery: enter the protection quote/);
   assert.match(compareQuotes([{ ...pickup, base: '' }], false), /enter the checkout total/);
   assert.match(compareQuotes([{ ...pickup, base: '0', plan: '0' }], true), /at \$0\.00/);
+});
+
+test('totals written the way checkouts print them are ranked, and malformed ones are unknown, never zero', () => {
+  for (const base of ['$3,052.00', '3,052.00', '$ 3052', ' 3052.00 ']) {
+    assert.match(compareQuotes([{ ...pickup, base }, delivery], false), /Pickup has the lowest confirmed total at \$3,052\.00/, base);
+  }
+  for (const base of ['3,05.00', '$', '30,52', '1,234,567,890.00', '-3052', '3052.001', 'N/A']) {
+    assert.match(compareQuotes([{ ...pickup, base }, delivery], false), /Pickup: enter the checkout total/, base);
+  }
+});
+
+test('a quote that is not confirmed is reported by its status whatever its total says', () => {
+  const result = compareQuotes([{ ...pickup, base: 'N/A', eligibility: 'unavailable' }, delivery], false);
+  assert.match(result, /^Delivery is the only confirmed total/);
+  assert.match(result, /Pickup: unavailable by your deadline\./);
+});
+
+test('a plan typed before protection was switched off does not turn an empty row into a note', () => {
+  const leftover = { seller: '', base: '', plan: '100', eligibility: 'pending' };
+  assert.doesNotMatch(compareQuotes([pickup, delivery, leftover], false), /Option 3/);
+  assert.match(compareQuotes([pickup, delivery, leftover], true), /Option 3: confirm the item/);
+});
+
+test('the worksheet counts a retailer click for its card and sends no quote', async () => {
+  const listeners = {};
+  const root = { addEventListener: (type, listener) => { listeners[type] = listener; } };
+  const beacons = [];
+  const agent = { sendBeacon: (url, body) => { beacons.push([url, body]); return true; } };
+  bindRetailerClicks(root, 'scarlett-2i2', agent);
+  const link = { dataset: { event: 'retailer_click' } };
+  listeners.click({ target: { closest: () => link } });
+  listeners.auxclick({ button: 1, target: { closest: () => link } });
+  listeners.click({ target: { closest: () => null } });
+  assert.equal(beacons.length, 2);
+  assert.equal(beacons[0][0], '/api/events');
+  assert.deepEqual(JSON.parse(await beacons[0][1].text()), { cardId: 'scarlett-2i2', event: 'retailer_click' });
+
+  const html = renderComparison({ ...cards[0], id: 'interface/test' }, 'live');
+  assert.match(html, /<a class="source" href="[^"]+"[^>]*data-event="retailer_click">Check price at/);
+  assert.match(html, /<form id="quote-comparison" data-card-id="interface\/test" hidden>/);
+  assert.doesNotMatch(html, /pattern=/);
 });
