@@ -1,6 +1,6 @@
 # Contributor guide
 
-For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md).
+For the December 6 hackathon, start with the [Milestone 3 pilot spec](docs/milestone-three/plan.md) and [field runbook](docs/milestone-three/pilot-runbook.md). The [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md) cover the December 2 build.
 
 Start with the [critical review](docs/critical-review.md) and [engineering handoff](docs/platform/delivery-handoff.md). The [hackathon research](docs/research/hackathon_research.md) includes a tool inventory, source index and proposed test matrix. Use Node 24 and the development commands in the [README](README.md).
 
