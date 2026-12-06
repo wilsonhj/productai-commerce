@@ -33,11 +33,13 @@ The tests run offline. With a fixture server running, `scripts/validate-fixture.
 
 | If you want to… | Start here |
 |---|---|
-| Follow the 2.5-minute hackathon demo | [Demo script](docs/demo-runbook.md#25-minute-script) |
+| Follow the 2.5-minute hackathon demo | [Demo script](docs/demo-runbook.md#track-2--deal-bs-detector--25-minute-pitch) |
 | Review the worksheet, including eligibility and protection | [Browser walkthrough](docs/testing-and-validation.md#46-buying-options-worksheet), [comparison tests](test/compare.test.ts) |
 | Run a guided purchase comparison in Codex | [Purchase-decision guide](docs/purchase-decisions.md), [quote calculator tests](test/purchase-quote-totals.test.ts) |
 | Trace a shopper action through the code | [Architecture and shopper flows](docs/architecture.md#shopper-flows) |
 | Change a product rule, route or deployment setting | [Contributor guide](AGENTS.md), [documentation index](docs/README.md) |
+
+The offline demo uses example data. [Video](docs/media/publisher-card-demo.mp4) · [Recommendation screenshot](docs/media/recommendation.png) · [Savings evidence screenshot](docs/media/savings-evidence.png) · [Quote comparison screenshot](docs/media/compare-quotes.png)
 
 ## Ways to run it
 
