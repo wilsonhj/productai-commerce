@@ -27,7 +27,7 @@ Read [provider access](docs/provider-access.md) first. The key is personal, and 
 
 ```sh
 npm run check   # type check, and a syntax check of the browser script
-npm test        # 184 tests, offline, about five seconds
+npm test        # 197 tests, offline, about five seconds
 ```
 
 With a fixture server running, `scripts/validate-fixture.sh` exercises the HTTP routes with curl. The [testing and validation guide](docs/testing-and-validation.md) has the full procedures, including the hosted, pilot and live profiles.

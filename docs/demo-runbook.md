@@ -23,9 +23,11 @@ Scoring (100 points): Real Holiday Shopper Utility 30; Live MCP & Technical Craf
 
 The daily call cap and the promo cap both reset at 4:00 pm Pacific (00:00 UTC). Each store check calls `axioms_resolve_checkout`, a checkout call, so it counts toward the promo cap. Rehearsals before 4:00 pm spend the old day's caps. The stage run after 4:15 pm starts on fresh ones.
 
-A stage run costs about seven requests: about five for the first check after the server starts, one for each further check, one when the server stops. The provider gives no reading of calls remaining. See [provider access](provider-access.md) for the counting rule.
+A stage run costs about nine requests: about six for the first check after the server starts (session setup plus two tool calls), two for each further check, one when the server stops. The store check (`get_merchant_verification`) does not count toward the promo cap, according to the organizers. The provider gives no reading of calls remaining. See [provider access](provider-access.md) for the counting rule.
 
 ## What was verified, and when
+
+At 1:25 pm, after the store check line was added, with the stage configuration: one cold check answered in 7.2 seconds with "1 store offer found." and the line "Store check by SimplyCodes: 1 code listed as working · Last tested Dec 5, 2026". The provider's deadline is 10 seconds, so make the warm-up click before your slot; a warm check is much faster.
 
 On December 6 at 12:14 pm, on the imported revision, with the stage configuration below:
 
@@ -51,7 +53,7 @@ Not recorded here: which key those checks used. The rehearsal below is the check
    npm test
    ```
 
-   Expect 184 tests to pass.
+   Expect 197 tests to pass.
 3. Create your own Event key. In a browser, sign in at console.axioms.ai/account/keys with the email you registered on Luma, and create an Event key. It starts `ax_live_event_`, is shown only once, works on both servers, and stops working on Monday, December 7 at 11:59 pm PT. Keys are per developer: do not share yours or borrow one.
 
    Put it in `.env` in the project folder. The file is ignored by git.
@@ -81,7 +83,7 @@ Not recorded here: which key those checks used. The rehearsal below is the check
 
    The terminal prints `Listening on http://127.0.0.1:43174 (live)`.
 2. Open [`examples/example-guide-live.html`](../examples/example-guide-live.html) from disk and follow its card link, or open http://127.0.0.1:43174/cards/scarlett-2i2 directly.
-3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds. A valid empty answer also counts.
+3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds, including a line that starts "Store check by SimplyCodes:". A valid empty answer also counts.
 4. Check the four signs that the call was live:
    - the page has no **Example data** label;
    - the result says **Savings provider: SimplyCodes**;
@@ -122,7 +124,7 @@ The base script runs 2:15. The optional beat adds 15 seconds, to 2:30. If you ar
 | 0:00–0:10 | 0:00–0:10 | Card already on screen. Say exactly: "This is for someone buying a Focusrite Scarlett 2i2 as a Christmas gift for a musician: they are reading a buying guide, and before they pay, they want to know whether any code actually works at Guitar Center, without trying fake codes from the internet." | Real Holiday Shopper Utility |
 | 0:10–0:20 | 0:10–0:20 | Point at the recommendation, its source link and **Visit retailer** ("this link always works"). Click **Check store savings** by 0:20. | Live MCP & Technical Craft |
 | 0:20–0:35 | 0:20–0:35 | The answer appears. Read **Savings provider: SimplyCodes** and the sentence "Savings checks cover the store. Confirm whether this product qualifies at checkout." Say it is a store-level answer, not a promise about this product. | Trust, Honesty & Evidence |
-| — | 0:35–0:50 | **[only if the store-trust line ships]** Point at the store check line and read it. Say it is a SimplyCodes store check for Guitar Center from `get_merchant_verification`, a second live tool call: step 5, "Where to buy", which feeds step 7, checkout. | Live MCP & Technical Craft; Real Holiday Shopper Utility |
+| — | 0:35–0:50 | **[Shipped; cut this beat first if running long.]** Point at the line under the scope sentence, for example "Store check by SimplyCodes: 1 code listed as working · Last tested Dec 5, 2026", and read it. Say it is a SimplyCodes store check for Guitar Center from `get_merchant_verification`, a second live tool call: step 5, "Where to buy", which feeds step 7, checkout. | Live MCP & Technical Craft; Real Holiday Shopper Utility |
 | 0:35–0:55 | 0:50–1:10 | Point at the first offer: its badge ("Last test worked" or "Mixed or uncertain test results") and its test date. Point at **Get code at SimplyCodes**: the code is revealed at SimplyCodes, never on the card, and there is no price. Read "SimplyCodes may earn a commission." This is the handoff from deals (step 6) to checkout (step 7). | Trust, Honesty & Evidence; Real Holiday Shopper Utility |
 | 0:55–1:20 | 1:10–1:35 | Open **About this check**. Show the store, the source (SimplyCodes), the evidence date, the "Checked" time (now) and the provider's proof capsule text. | Trust, Honesty & Evidence |
 | 1:20–1:40 | 1:35–1:55 | Switch to the terminal. Point at the newest `lookup` line: its duration and `"status":200`. Say answer reuse is off, so this line is the call that just happened. | Live MCP & Technical Craft |

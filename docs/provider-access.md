@@ -9,6 +9,7 @@ Live mode calls SimplyCodes through the Axioms.ai MCP service. This page covers 
 | Endpoint | `https://mcp.axioms.ai/mcp/deals` (SimplyCodes verified deals) | `src/deals/live.ts` |
 | Transport | MCP over Streamable HTTP, using the official TypeScript SDK | `package.json` |
 | Lookup tool | `axioms_resolve_checkout`, called with the card's store domain and `limit: 3` | `src/deals/live.ts` |
+| Store check tool (optional) | `get_merchant_verification`, called with the card's store domain, alongside every lookup when the provider lists it | `src/deals/live.ts` |
 | Feedback tool | `report_code_outcome`, called only for a shopper-stated outcome | `src/deals/live.ts` |
 | Credential | `Authorization: Bearer <key>` from `AXIOMS_API_KEY` | server environment only |
 
@@ -64,13 +65,13 @@ Counted as outbound HTTP requests, from `src/deals/live.ts` and observed runs:
 
 | Action | Requests |
 |---|---|
-| First check after the server starts (opens a session: initialize, initialized, the standing stream, tool discovery, then the lookup) | about 5 |
-| A further check while the session is open, with no reusable answer | 1 |
+| First check after the server starts (opens a session: initialize, initialized, the standing stream, tool discovery, then the lookup and the store check) | about 6 |
+| A further check while the session is open, with no reusable answer | 2 |
 | A check that reuses a stored answer | 0 |
 | A feedback report | 1 |
 | Stopping the server (ends the session) | 1 |
 
-So a rehearsal of one cold check, one warm check and a shutdown is about seven requests.
+So a rehearsal of one cold check, one warm check and a shutdown is about nine requests. The store check calls `get_merchant_verification`; the organizers say it does not count toward the promo cap, which has not been verified. If the provider does not list that tool, it is skipped and a check costs one request fewer.
 
 Answer reuse is controlled by `LOOKUP_CACHE_SECONDS` (default 900, and 0 turns it off). Two cards for the same store share one stored answer. See [configuration](configuration.md).
 

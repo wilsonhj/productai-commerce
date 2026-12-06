@@ -385,6 +385,7 @@ curl -s -H 'Content-Type: application/json' -d '{"cardId":"scarlett-2i2"}' \
 | `deals` | `Deal[]` | Store offers that need no code, such as a sale page. At most five. In live mode they appear only when `state` is `offers`, `empty` or `untested`. |
 | `checkedAt` | string | When the provider gave this answer, as an ISO 8601 UTC timestamp. For a reused answer this is earlier than the request. |
 | `reused` | `true`, optional | Present only when the answer was reused. Absent on a fresh answer. |
+| `store` | `StoreCheck` or `null` | SimplyCodes' store verification record from `get_merchant_verification`: `{ verdict: "VERIFIED_OK" \| "CONFIDENT_NO" \| "UNTESTED", workingCount: integer or null, lastTestedAt: ISO timestamp or null, stale: boolean }`. Live answers always carry the key. It is `null` when the tool is not listed or its answer is refused, throttled, over the pilot budget, timed out, malformed, `WITHHELD` or about another merchant; that never changes the status or the rest of the answer. Fixture answers carry an illustrative example. A reused answer carries the original record. The reader shows it as one line after the scope sentence. |
 
 **`Offer`**
 

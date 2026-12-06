@@ -175,8 +175,9 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 | 3 | `GET` standing stream | Opened by the SDK once the provider accepts request 2 with `202`. A `405` answer is accepted. |
 | 4 | `POST` `tools/list` | A cursor on later pages |
 | 5 | `POST` `tools/call` | `name: axioms_resolve_checkout`, `arguments: { merchant, limit: 3 }` |
+| 6 | `POST` `tools/call` | `name: get_merchant_verification`, `arguments: { merchant }`. Sent only when discovery listed the tool, and always after request 5. |
 
-A warm lookup sends only request 5. Shutdown adds one `DELETE`. The merchant is the card's `merchant` field from the catalog. The lookup sends nothing about the shopper, the card or the product.
+A warm lookup sends requests 5 and 6. Shutdown adds one `DELETE`. The merchant is the card's `merchant` field from the catalog. The lookup sends nothing about the shopper, the card or the product.
 
 The SDK starts request 3 without waiting for it, so it can overlap request 4. The tests do not assert their relative order. The request list rests on tests that run SDK version 1.32.2 against a stub. It has not been confirmed against the live provider in this guide. See [provider access](provider-access.md) for observed costs.
 
@@ -208,6 +209,14 @@ The SDK starts request 3 without waiting for it, so it can overlap request 4. Th
 
 **Reports.** `report` calls `report_code_outcome` with `{ merchant, code_ref, outcome }`. The receipt must echo the same merchant, code reference and outcome with `recorded: true`, a valid `received_at` and a `standing_note`. Anything else is `502 unavailable`.
 
+### The store check
+
+`lookupMerchant` starts `axioms_resolve_checkout` and then `get_merchant_verification` on the same session, each under its own deadline started at the same moment. Discovery still requires only the lookup and report tools; the store check tool is called only if discovery saw it. The store check never opens a session and never keeps an opening session alive.
+
+It fails soft. `mapVerification` in [`../src/deals/result.ts`](../src/deals/result.ts) returns `store: null` for a refusal, a rate or pilot budget refusal, a timeout, a malformed record, a `WITHHELD` verdict, a record for another merchant, a caveat saying nothing is asserted, or a `meta.source` other than `simplycodes_scssl`. A checkout failure is reported at once and mapped as before. A successful answer waits for the store check at most until that call's deadline, which ends with the checkout's.
+
+Only three fields are shown: the verdict, `working_count` and `last_verified_at` (plus a "May be out of date" note when the record says it is stale). `working_rate`, `tested_count`, coverage and the capsule are left out, because the tool's own schema says the rate is not a redemption rate and the count's unit is ambiguous. The store check travels with the stored answer, so a reused answer keeps its date. Cache lifetime still comes only from the checkout answer.
+
 ### Layer 3: the cache wrapper
 
 `cachedDeals` wraps either adapter. It is described under [Answer reuse](#answer-reuse). It passes `report` and `close` straight through. A report does not clear a stored answer.
@@ -216,7 +225,7 @@ The SDK starts request 3 without waiting for it, so it can overlap request 4. Th
 
 A live pilot gives the live adapter a `PilotBudget(limit, feedbackLimit)` built from `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT`. Fixture pilots and non-pilot servers have no budget.
 
-- **What is counted.** Every outbound HTTP request to the provider, counted just before it is sent: `initialize`, the initialized notification, the standing `GET`, `tools/list`, each `tools/call`, the closing `DELETE` and any other request the SDK makes. A cold lookup therefore costs five and a warm one costs one, as the tests record.
+- **What is counted.** Every outbound HTTP request to the provider, counted just before it is sent: `initialize`, the initialized notification, the standing `GET`, `tools/list`, each `tools/call`, the closing `DELETE` and any other request the SDK makes. A cold lookup therefore costs six and a warm one two, or one fewer each when the provider does not list the store check tool. The checkout request is always dispatched first, so with one request left the checkout gets it and the store check becomes `store: null`.
 - **When it is exhausted.** The request is not sent and the call fails with `429 pilot_budget_exhausted`. A limit of zero prevents even initialization.
 - **A failed request still counts.** A request the provider throttles has been sent, so it is spent.
 - **A reused answer costs nothing.** It never reaches the live adapter.
