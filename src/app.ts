@@ -173,7 +173,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, fixturePreviewHost }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -183,7 +183,11 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
   pilot?: Pilot;
+  fixturePreviewHost?: string;
 }) {
+  if (fixturePreviewHost !== undefined && (mode !== 'fixture' || hosted || !hostName.test(fixturePreviewHost))) {
+    throw new Error('A fixture preview requires an isolated HTTPS fixture host');
+  }
   const catalog = catalogOf(cards);
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
@@ -200,6 +204,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   function allowedHost(req: IncomingMessage) {
     const host = req.headers.host;
     if (gate) return host?.toLowerCase() === gate.host;
+    if (fixturePreviewHost) return host?.toLowerCase() === fixturePreviewHost;
     const port = req.socket.localPort;
     return host === '127.0.0.1:' + port || host === 'localhost:' + port ||
       (port === 80 && (host === '127.0.0.1' || host === 'localhost'));
@@ -281,7 +286,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     function readerSession() {
       if (session) return session;
       const id = randomUUID();
-      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (gate ? '; Secure' : ''));
+      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (gate || fixturePreviewHost ? '; Secure' : ''));
       return id;
     }
     const started = performance.now();
@@ -343,7 +348,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         }
       }
 
-      if (path === '/api/metrics') return reply(200, metrics.snapshot(), 'ok');
+      if (path === '/api/metrics') {
+        if (fixturePreviewHost) return reply(404, null);
+        return reply(200, metrics.snapshot(), 'ok');
+      }
       if (!posting) {
         const page = pageFor(path);
         if (page) {
@@ -361,7 +369,8 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         return;
       }
 
-      if (req.headers.origin !== (gate ? gate.origin : 'http://' + req.headers.host)) throw new InputError(403);
+      const expectedOrigin = gate?.origin ?? (fixturePreviewHost ? 'https://' + fixturePreviewHost : 'http://' + req.headers.host);
+      if (req.headers.origin !== expectedOrigin) throw new InputError(403);
       if (pilot && grant) {
         const retryAfterSeconds = delayForWrite(grant, now());
         if (retryAfterSeconds !== undefined) throw new DealsError(429, 'too_many_requests', retryAfterSeconds);

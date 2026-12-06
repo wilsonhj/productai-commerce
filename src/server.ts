@@ -31,8 +31,15 @@ const metrics = new Metrics();
 const { pilot, budget } = pilotSettings(process.env, mode, hosted);
 const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY, { budget });
 const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => metrics.count(cardId, 'cache_reuse') });
-const server = createApp({ mode, deals, metrics, hosted, pilot });
-const address = hosted ? '0.0.0.0' : '127.0.0.1';
+// Vercel container instances have independent in-memory budgets and grants.
+if (process.env.VERCEL === '1' && (mode !== 'fixture' || hosted)) {
+  throw new Error('Use the Vercel deployment for the fixture preview only');
+}
+const fixturePreviewHost = process.env.VERCEL === '1' ? process.env.VERCEL_URL : undefined;
+const server = createApp({ mode, deals, metrics, hosted, pilot, fixturePreviewHost });
+// A container preview publishes its port on the host's loopback interface.
+const containerFixture = mode === 'fixture' && process.env.FIXTURE_LISTEN_ALL === '1';
+const address = hosted || containerFixture ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);
 });

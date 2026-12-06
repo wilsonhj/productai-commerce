@@ -474,3 +474,20 @@ test('C2 a locally exhausted feedback receipt returns 429, suppresses replay, an
   const metrics = await get('/api/metrics', { Authorization: `Bearer ${operatorToken}` });
   assert.deepEqual(JSON.parse(metrics.body).cards, { [scarlett]: { check: 1 } });
 });
+
+test('HTTPS example preview accepts only its assigned host and origin and hides metrics', async t => {
+  const { deals } = recordCalls('fixture');
+  const options = { mode: 'fixture' as const, deals, fixturePreviewHost: host };
+  assert.throws(() => createApp({ ...options, mode: 'live' }));
+  assert.throws(() => createApp({ ...options, hosted: { host, token } }));
+  const app = await startApp(t, options);
+  assert.equal((await app.raw('/health', { headers: { Host: 'other.example' } })).status, 403);
+  assert.equal((await app.raw('/api/metrics', { headers: { Host: host } })).status, 404);
+  const body = JSON.stringify({ cardId: scarlett });
+  for (const [source, status] of [[origin, 200], ['https://other.example', 403]] as const) {
+    const res = await app.raw('/api/offers/check', {
+      method: 'POST', headers: { Host: host, Origin: source, 'Content-Type': 'application/json' }, body,
+    });
+    assert.equal(res.status, status);
+  }
+});
