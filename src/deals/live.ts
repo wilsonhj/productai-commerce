@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema, ErrorCode, ListToolsResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
+import type { PilotBudget } from './budget.ts';
 import { decodeResult, mapCheckout, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
 import type { MerchantDeals } from './result.ts';
 
@@ -13,10 +14,12 @@ type Session = { client: Client; transport: StreamableHTTPClientTransport };
 
 export function createLiveDeals(
   apiKey: string | undefined,
-  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
+  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000, budget }:
+    { fetch?: typeof fetch; timeoutMs?: number; budget?: PilotBudget } = {},
 ): MerchantDeals {
   const credential = apiKey?.trim();
   const deadlines = new AsyncLocalStorage<AbortSignal>();
+  const feedbackDispatch = new AsyncLocalStorage<() => void>();
   let connection: Promise<Session> | undefined;
   let closed = false;
 
@@ -62,6 +65,13 @@ export function createLiveDeals(
         const signals = [deadline, init?.signal].filter(s => s != null);
         const requestSignal = AbortSignal.any(signals);
         requestSignal.throwIfAborted();
+        // Attribute the outcome POST to its reservation. Other SDK requests
+        // in this context, such as cancellation, use only the general limit.
+        const markDispatched = feedbackDispatch.getStore();
+        const message = markDispatched && init?.method === 'POST' && typeof init.body === 'string'
+          ? JSON.parse(init.body) : undefined;
+        budget?.dispatch();
+        if (message?.method === 'tools/call' && message.params?.name === reportTool) markDispatched?.();
         const response = await fetchProvider(url, { ...init, signal: requestSignal, redirect: 'error' });
         if (response.ok || (response.status === 405 && init?.method !== 'POST')) return response;
         void response.body?.cancel().catch(() => {});
@@ -135,7 +145,7 @@ export function createLiveDeals(
     }
   }
 
-  async function call(name: string, args: Record<string, unknown>) {
+  async function call(name: string, args: Record<string, unknown>, markFeedbackDispatched?: () => void) {
     if (!credential) throw new DealsError(403, 'access');
     return withDeadline(timeoutMs, async signal => {
       if (closed) throw new DealsError(502, 'unavailable');
@@ -146,8 +156,9 @@ export function createLiveDeals(
         if (closed) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
         // JSON-text fallback when structuredContent is absent.
-        const result = await client.request({ method: 'tools/call', params: { name, arguments: args } },
+        const request = () => client.request({ method: 'tools/call', params: { name, arguments: args } },
           CallToolResultSchema, { signal });
+        const result = await (markFeedbackDispatched ? feedbackDispatch.run(markFeedbackDispatched, request) : request());
         return { payload: decodeResult(result), isError: result.isError === true };
       } catch (error) {
         if (signal.aborted) {
@@ -184,9 +195,12 @@ export function createLiveDeals(
     lookupMerchant,
     async lookup(card) { return projectCheckout(card, await lookupMerchant(card.merchant)); },
     async report(merchant, codeRef, outcome) {
-      const { payload: receipt, isError } = await call(reportTool, { merchant, code_ref: codeRef, outcome });
-      if (isError) throw refusalError(refusal(receipt));
-      verifyReceipt(receipt, merchant, codeRef, outcome);
+      async function submit(markDispatched?: () => void) {
+        const { payload: receipt, isError } = await call(reportTool, { merchant, code_ref: codeRef, outcome }, markDispatched);
+        if (isError) throw refusalError(refusal(receipt));
+        verifyReceipt(receipt, merchant, codeRef, outcome);
+      }
+      return budget ? budget.withFeedback(submit) : submit();
     },
     async close() {
       closed = true;

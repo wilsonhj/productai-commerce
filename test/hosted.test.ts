@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createApp } from '../src/app.ts';
-import type { Deals } from '../src/contract.ts';
+import { DealsError, type Deals } from '../src/contract.ts';
 import { expectedCheckout } from './fixtures/checkout.ts';
 import { scarlett, startApp } from './fixtures/http.ts';
 
@@ -13,24 +13,24 @@ const origin = `https://${host}`;
 const start = Date.parse('2026-12-05T09:00:00Z');
 const hours = 60 * 60_000;
 
-function recordCalls() {
+function recordCalls(mode: 'fixture' | 'live' = 'fixture') {
   const lookups: string[] = [];
   const deals: Deals = {
     async lookup(card) {
       lookups.push(card.merchant);
-      return { ...expectedCheckout, mode: 'fixture' };
+      return { ...expectedCheckout, mode };
     },
     async report() {},
   };
   return { deals, lookups };
 }
 
-async function startHosted(t: TestContext) {
-  const calls = recordCalls();
+async function startHosted(t: TestContext, options: Partial<Parameters<typeof createApp>[0]> = {}) {
+  const calls = recordCalls(options.mode);
   const clock = { time: start };
   const lines: string[] = [];
   t.mock.method(console, 'info', (line: string) => { lines.push(line); });
-  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => clock.time, hosted: { host, token } });
+  const app = await startApp(t, { mode: 'fixture', deals: calls.deals, now: () => clock.time, hosted: { host, token }, ...options });
   const get = (path: string, headers: Record<string, string> = {}) => app.raw(path, { headers: { Host: host, ...headers } });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => app.raw(path, {
     method: 'POST', body: JSON.stringify(body),
@@ -282,4 +282,195 @@ test('B6 the access page stays 401, styles itself inline and tells the visitor w
     assert(!response.body.includes(token.slice(0, 12)), 'the token never appears in the page');
     assert.doesNotMatch(response.body, /scarlett|\?access|cards\//i, 'the requested address is not echoed');
   }
+});
+
+const cardPath = `/cards/${scarlett}`;
+const operatorToken = 'synthetic-operator-token-0123456789';
+const pilotBudget = { limit: 10, dispatched: 2, remaining: 8, feedbackLimit: 3, feedbackDispatched: 1 };
+
+async function startPilot(t: TestContext, options: Partial<Parameters<typeof createApp>[0]> = {}) {
+  const hosted = await startHosted(t, {
+    pilot: { operatorToken, grantLimit: 2, feedbackEnabled: true, budgetSnapshot: () => pilotBudget },
+    ...options,
+  });
+  function enter(passphrase = token, returnTo = cardPath, headers: Record<string, string> = {}) {
+    return hosted.app.raw('/pilot/access', {
+      method: 'POST', body: new URLSearchParams({ passphrase, returnTo }).toString(),
+      headers: { Host: host, Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+    });
+  }
+  async function admit() {
+    const response = await enter();
+    assert.equal(response.status, 303);
+    return response.headers['set-cookie']![0].split(';', 1)[0];
+  }
+  return { ...hosted, enter, admit };
+}
+
+test('C1 a clean pilot card visit shows a private passphrase form and ignores query access', async (t) => {
+  const { get, lines } = await startPilot(t);
+  for (const path of [cardPath, `${cardPath}?access=${token}`]) {
+    const page = await get(path);
+    assert.equal(page.status, 401);
+    assert.equal(page.headers['referrer-policy'], 'same-origin');
+    assert.equal(page.headers['cache-control'], 'no-store');
+    assert.equal(page.headers['set-cookie'], undefined);
+    assert.equal(page.headers.location, undefined);
+    assert.match(page.body, /<form method="post" action="\/pilot\/access">/);
+    assert.match(page.body, /<label for="passphrase">(?:Pilot )?Passphrase<\/label>/i);
+    assert.match(page.body, /name="returnTo" value="\/cards\/scarlett-2i2"/);
+    const field = /<input [^>]*name="passphrase"[^>]*>/.exec(page.body)?.[0] ?? '';
+    for (const attribute of ['autocapitalize="off"', 'autocorrect="off"', 'spellcheck="false"']) {
+      assert(field.includes(attribute), attribute);
+    }
+    assert.doesNotMatch(page.body, /<script\b/);
+    assert(!page.body.includes(token));
+    assert(!page.body.includes(operatorToken));
+  }
+  assert(!lines.join('\n').includes(token));
+});
+
+test('C1 pilot entry rejects invalid submissions without spending a grant', async (t) => {
+  const { enter, post, admit } = await startPilot(t, {
+    pilot: { operatorToken, grantLimit: 1, feedbackEnabled: true },
+  });
+  const invalid = await enter('incorrect passphrase');
+  assert.equal(invalid.status, 401);
+  assert.match(invalid.body, /passphrase/i);
+  assert.equal(invalid.headers['referrer-policy'], 'same-origin');
+  assert(!invalid.body.includes('incorrect passphrase'));
+  assert.equal(invalid.headers['set-cookie'], undefined);
+  for (const origin of ['null', 'https://other.example']) {
+    const response = await enter(token, cardPath, { Origin: origin });
+    assert.equal(response.status, 403);
+    assert.equal(response.headers['set-cookie'], undefined);
+  }
+  assert.equal((await enter(token, cardPath, { Host: 'other.example' })).status, 403);
+  for (const path of ['https://other.example', '//other.example', '/\\other.example', '/%2fother.example', '/cards/missing', `${cardPath}?access=${token}`]) {
+    const response = await enter(token, path);
+    assert.equal(response.status, 400, path);
+    assert.equal(response.headers.location, undefined);
+    assert.equal(response.headers['set-cookie'], undefined);
+    assert(!response.body.includes(path));
+  }
+  assert.equal((await post('/pilot/access', { passphrase: token, returnTo: cardPath })).status, 415);
+  assert.equal((await enter('x'.repeat(4096))).status, 413);
+  await admit();
+});
+
+test('C1 pilot grants are secure and Lax, expire, and count toward a process-wide issuance cap', async (t) => {
+  const { clock, enter, get, post, lines } = await startPilot(t);
+  const entry = await enter(`  ${token}  `);
+  assert.equal(entry.status, 303);
+  assert.equal(entry.headers.location, cardPath);
+  assert.equal(entry.body, '');
+  const cookies = entry.headers['set-cookie'];
+  assert(cookies && cookies.length === 1);
+  assert.match(cookies[0], /^access=[0-9a-f]{64}; Path=\/; Max-Age=43200; HttpOnly; Secure; SameSite=Lax$/);
+  const grant = cookies[0].split(';', 1)[0];
+  const page = await get(cardPath, { Cookie: grant });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /Scarlett 2i2/);
+  const reader = page.headers['set-cookie']![0];
+  assert.match(reader, /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
+  for (const path of ['/style.css', '/client.js']) assert.equal((await get(path, { Cookie: grant })).status, 200);
+  assert.equal((await post('/api/events', { cardId: scarlett, event: 'retailer_click' }, { Cookie: grant, Origin: 'https://other.example' })).status, 403);
+  assert.equal((await enter('wrong')).status, 401);
+  const second = await enter(token, '/');
+  assert.equal(second.status, 303);
+  assert.equal(second.headers.location, '/');
+  assert.notEqual(second.headers['set-cookie']![0], cookies[0]);
+  clock.time = start + 12 * hours - 1;
+  assert.equal((await get(cardPath, { Cookie: grant })).status, 200);
+  clock.time++;
+  const expired = await get(cardPath, { Cookie: grant });
+  assert.equal(expired.status, 401);
+  assert.match(expired.body, /<form\b/);
+  assert.deepEqual(JSON.parse((await post('/api/offers/check', { cardId: scarlett }, { Cookie: grant })).body), { mode: 'fixture', error: 'access' });
+  const full = await enter();
+  assert.equal(full.status, 503);
+  assert.match(full.body, /session is full/i);
+  assert.equal(full.headers['set-cookie'], undefined);
+  assert.equal((await enter('wrong')).status, 401);
+  for (const secret of [token, grant.split('=')[1], reader.match(/^reader=([^;]+)/)![1]]) {
+    assert(!lines.join('\n').includes(secret));
+  }
+});
+
+test('C1 pilot metrics accept only the operator bearer and leave health public', async (t) => {
+  const { get, post, admit, lines, lookups } = await startPilot(t);
+  const cookie = await admit();
+  assert.equal((await post('/api/events', { cardId: scarlett, event: 'retailer_click' }, { Cookie: cookie })).status, 204);
+  for (const headers of [{ Cookie: cookie }, { Authorization: `Bearer ${token}` }, { Authorization: operatorToken }]) {
+    assert.equal((await get('/api/metrics', headers)).status, 401);
+  }
+  const metrics = await get('/api/metrics', { Authorization: `Bearer ${operatorToken}` });
+  assert.equal(metrics.status, 200);
+  assert.equal(metrics.headers['set-cookie'], undefined);
+  assert.deepEqual(JSON.parse(metrics.body), { since: new Date(start).toISOString(), cards: { [scarlett]: { retailer_click: 1 } }, pilotBudget });
+  assert.equal((await get('/api/metrics', { Host: 'other.example', Authorization: `Bearer ${operatorToken}` })).status, 403);
+  const health = await get('/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(JSON.parse(health.body), { status: 'ok' });
+  assert.equal(health.headers['set-cookie'], undefined);
+  assert.deepEqual(lookups, []);
+  assert(!lines.join('\n').includes(operatorToken));
+});
+
+test('C1 pilot write limits follow each grant across routes and reset after one minute', async (t) => {
+  const { post, admit, clock, lookups } = await startPilot(t);
+  const first = { Cookie: await admit() };
+  const second = { Cookie: await admit() };
+  const event = { cardId: scarlett, event: 'retailer_click' };
+  const writes = await Promise.all(Array.from({ length: 30 }, () => post('/api/events', event, first)));
+  assert(writes.every((response) => response.status === 204));
+  clock.time += 15_001;
+  const limited = await post('/api/offers/check', { cardId: scarlett }, first);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers['retry-after'], '45');
+  assert.deepEqual(JSON.parse(limited.body), { mode: 'fixture', error: 'too_many_requests', retryAfterSeconds: 45 });
+  assert.deepEqual(lookups, []);
+  assert.equal((await post('/api/events', event, second)).status, 204);
+  clock.time = start + 60_000;
+  assert.equal((await post('/api/events', event, first)).status, 204);
+});
+
+test('C2 a zero pilot feedback ceiling issues no feedback tokens for a live offer', async (t) => {
+  const { admit, post } = await startPilot(t, {
+    mode: 'live', pilot: { operatorToken, grantLimit: 1, feedbackEnabled: false },
+  });
+  const check = await post('/api/offers/check', { cardId: scarlett }, { Cookie: await admit() });
+  assert.equal(check.status, 200);
+  const offers = JSON.parse(check.body).offers;
+  assert.equal(offers[0].title, expectedCheckout.offers[0].title);
+  assert.deepEqual(offers.map((offer: { feedbackToken: unknown }) => offer.feedbackToken), [null, null]);
+});
+
+test('C2 a locally exhausted feedback receipt returns 429, suppresses replay, and leaves confirmed counts unchanged', async (t) => {
+  let reports = 0;
+  const deals: Deals = {
+    async lookup() { return expectedCheckout; },
+    async report() {
+      reports++;
+      throw new DealsError(429, 'pilot_budget_exhausted');
+    },
+  };
+  const { admit, get, post } = await startPilot(t, { mode: 'live', deals });
+  const access = await admit();
+  const page = await get(cardPath, { Cookie: access });
+  const reader = page.headers['set-cookie']![0].split(';', 1)[0];
+  const headers = { Cookie: `${access}; ${reader}` };
+  const lookup = await post('/api/offers/check', { cardId: scarlett }, headers);
+  assert.equal(lookup.status, 200);
+  const { feedbackToken } = JSON.parse(lookup.body).offers[0];
+  assert.equal(typeof feedbackToken, 'string');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const receipt = await post('/api/outcomes', { feedbackToken, outcome: 'worked' }, headers);
+    assert.equal(receipt.status, 429);
+    assert.equal(receipt.headers['retry-after'], undefined);
+    assert.deepEqual(JSON.parse(receipt.body), { status: 'not_sent' });
+  }
+  assert.equal(reports, 1);
+  const metrics = await get('/api/metrics', { Authorization: `Bearer ${operatorToken}` });
+  assert.deepEqual(JSON.parse(metrics.body).cards, { [scarlett]: { check: 1 } });
 });

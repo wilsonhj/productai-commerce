@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
+import { PilotBudget } from '../src/deals/budget.ts';
 import { cachedDeals } from '../src/deals/cache.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
+import { Feedback } from '../src/feedback.ts';
 import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl } from './fixtures/checkout.ts';
 
 const card: Card = {
@@ -28,12 +30,16 @@ function transportStub(
 ) {
   const methods: string[] = [];
   const calls: ToolCall[] = [];
+  const stream = Promise.withResolvers<void>();
   const fetch: typeof globalThis.fetch = async (url, init = {}) => {
     assert.equal(String(url), endpoint);
     const headers = new Headers(init?.headers);
     assert.equal(headers.get('authorization'), 'Bearer example-only');
     assert.equal(init?.redirect, 'error');
-    if (init.method === 'GET') return new Response(null, { status: 405 });
+    if (init.method === 'GET') {
+      stream.resolve();
+      return new Response(null, { status: 405 });
+    }
     if (init.method === 'DELETE') {
       assert.equal(headers.get('mcp-session-id'), 'example-session');
       methods.push('DELETE');
@@ -67,7 +73,7 @@ function transportStub(
     const response = await reply(request.params, init?.signal);
     return response instanceof Response ? response : send(response);
   };
-  return { fetch, calls, methods };
+  return { fetch, calls, methods, streamStarted: stream.promise };
 }
 
 function structured(payload: Record<string, unknown>, isError = false): ToolResponse {
@@ -114,7 +120,7 @@ test('uses the earlier of the provider generation-based deadline and the local r
       assert.deepEqual(first, { ...expectedCheckout, checkedAt: new Date(start).toISOString() });
       if (lifetime > 0) {
         now += lifetime - 1;
-        assert.deepEqual(await deals.lookup(card), first);
+        assert.deepEqual(await deals.lookup(card), { ...first, reused: true });
         assert.equal(stub.calls.length, 1);
         now++;
       }
@@ -146,6 +152,8 @@ test('shares one merchant read and projects checkout, offer and deal links separ
 
   const [a, b] = await Promise.all([deals.lookup(first), deals.lookup(second)]);
   assert.equal(stub.calls.length, 1);
+  assert.equal(a.reused, undefined);
+  assert.equal(b.reused, true);
   assert.equal(a.checkoutLink, null);
   assert.equal(b.checkoutLink, outlet);
   assert.deepEqual(a.offers.map(offer => [offer.destination, offer.linkKind, offer.codeRef]), [
@@ -403,6 +411,172 @@ test('times out an operation with a single deadline and aborts its HTTP request'
   assert.equal(providerAborted, true);
   assert.equal(stub.calls.length, 1);
   await deals.close?.();
+});
+
+test('a zero pilot request allowance prevents even initialization', async () => {
+  const stub = transportStub(() => structured(checkout()));
+  const budget = new PilotBudget(0, 0);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  await assert.rejects(deals.lookup(card), failure(429, 'pilot_budget_exhausted'));
+  await deals.close?.();
+  assert.deepEqual(stub.methods, []);
+  assert.deepEqual(budget.snapshot(), { limit: 0, dispatched: 0, remaining: 0, feedbackLimit: 0, feedbackDispatched: 0 });
+});
+
+test('a pilot charges for setup, discovery, lookup, standing GET, and DELETE', async () => {
+  const stub = transportStub(() => structured(checkout()));
+  const budget = new PilotBudget(6, 2);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  await deals.lookup(card);
+  await stub.streamStarted;
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  assert.deepEqual(budget.snapshot(), { limit: 6, dispatched: 5, remaining: 1, feedbackLimit: 2, feedbackDispatched: 0 });
+  await deals.close?.();
+  assert.equal(stub.methods.at(-1), 'DELETE');
+  assert.equal(budget.snapshot().dispatched, 6);
+});
+
+test('concurrent lookups cannot overspend the last slot and a cached answer still works', async t => {
+  const stub = transportStub(() => structured(checkout()));
+  const budget = new PilotBudget(6, 1);
+  const live = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  const now = Date.parse('2026-11-30T18:16:00Z');
+  const deals = cachedDeals(live, { seconds: 60, now: () => now });
+  t.after(() => deals.close?.());
+  const fresh = await deals.lookup(card);
+  await stub.streamStarted;
+
+  const results = await Promise.allSettled([live.lookup(card), live.lookup(card)]);
+  const [success] = results.filter(result => result.status === 'fulfilled');
+  const [denial] = results.filter(result => result.status === 'rejected');
+  assert.equal(success?.value.state, 'offers');
+  assert.ok(failure(429, 'pilot_budget_exhausted')(denial?.reason));
+  assert.equal(stub.calls.length, 2);
+  assert.deepEqual(await deals.lookup(card), { ...fresh, reused: true });
+  await deals.close?.();
+  assert.equal(stub.methods.includes('DELETE'), false);
+  assert.equal(budget.snapshot().dispatched, 6);
+});
+
+test('provider throttling still returns its own retry delay and spends the attempt', async () => {
+  const stub = transportStub(() => new Response(null, { status: 429, headers: { 'Retry-After': '41' } }));
+  const budget = new PilotBudget(5, 1);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 41));
+  await stub.streamStarted;
+  await deals.close?.();
+  assert.equal(stub.calls.length, 1);
+  assert.equal(budget.snapshot().dispatched, 5);
+});
+
+test('a zero feedback ceiling rejects before opening a provider session', async () => {
+  const stub = transportStub(() => structured(recorded));
+  const budget = new PilotBudget(7, 0);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  await assert.rejects(deals.report(card.merchant, offerRef, 'worked'), failure(429, 'pilot_budget_exhausted'));
+  assert.deepEqual(stub.methods, []);
+  assert.equal(budget.snapshot().dispatched, 0);
+});
+
+test('feedback receipts stay not_sent when setup or the outcome request hits the request limit', async t => {
+  for (const [limit, discoverySent] of [[2, false], [4, true]] as const) {
+    await t.test(`allowance ${limit}`, async () => {
+      const stub = transportStub(() => structured(recorded));
+      const budget = new PilotBudget(limit, 1);
+      const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+      const feedback = new Feedback(Date.now);
+      const token = feedback.issue('reader', card.id, card.merchant, offerRef);
+      const notSent = { status: 'not_sent', recordedFor: null };
+      assert.deepEqual(await feedback.submit('reader', token, 'worked', deals), notSent);
+      assert.deepEqual(await feedback.submit('reader', token, 'worked', deals), notSent);
+      assert.deepEqual(await feedback.submit('reader', token, 'failed', deals), { status: 'conflict', recordedFor: null });
+      await deals.close?.();
+      assert.equal(stub.methods.includes('tools/list'), discoverySent);
+      assert.deepEqual(stub.calls, []);
+      assert.deepEqual(budget.snapshot(), { limit, dispatched: limit, remaining: 0, feedbackLimit: 1, feedbackDispatched: 0 });
+    });
+  }
+});
+
+test('concurrent feedback reserves the last feedback slot and a lost acknowledgment stays unknown', async () => {
+  const entered = Promise.withResolvers<void>();
+  const stub = transportStub((_, signal) => new Promise<Response>((_, reject) => {
+    entered.resolve();
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const budget = new PilotBudget(5, 1);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, timeoutMs: 100 });
+  const feedback = new Feedback(Date.now);
+  const firstToken = feedback.issue('reader', card.id, card.merchant, offerRef);
+  const secondToken = feedback.issue('reader', card.id, card.merchant, offerRef);
+  const first = feedback.submit('reader', firstToken, 'worked', deals);
+  const second = feedback.submit('reader', secondToken, 'worked', deals);
+  await entered.promise;
+  await stub.streamStarted;
+  assert.deepEqual(await second, { status: 'not_sent', recordedFor: null });
+  assert.deepEqual(await first, { status: 'unknown', recordedFor: null });
+  assert.deepEqual(await feedback.submit('reader', firstToken, 'worked', deals), { status: 'unknown', recordedFor: null });
+  await deals.close?.();
+  assert.equal(stub.calls.length, 1);
+  assert.deepEqual(budget.snapshot(), { limit: 5, dispatched: 5, remaining: 0, feedbackLimit: 1, feedbackDispatched: 1 });
+});
+
+test('an initialization timeout releases the feedback reservation for a different report', async () => {
+  const stub = transportStub(() => structured(recorded));
+  let stalled = false;
+  const fetch: typeof globalThis.fetch = (url, init) => {
+    if (!stalled) {
+      assert.equal(JSON.parse(String(init?.body)).method, 'initialize');
+      stalled = true;
+      const signal = init?.signal;
+      return new Promise<Response>((_, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }
+    return stub.fetch(url, init);
+  };
+  const budget = new PilotBudget(7, 1);
+  const deals = createLiveDeals('example-only', { fetch, budget, timeoutMs: 100 });
+  const feedback = new Feedback(Date.now);
+  const first = feedback.issue('reader', card.id, card.merchant, offerRef);
+  const second = feedback.issue('reader', card.id, card.merchant, offerRef);
+  assert.deepEqual(await feedback.submit('reader', first, 'worked', deals), { status: 'unknown', recordedFor: null });
+  assert.equal(budget.snapshot().dispatched, 1);
+  assert.equal(budget.snapshot().feedbackDispatched, 0);
+  assert.deepEqual(await feedback.submit('reader', first, 'worked', deals), { status: 'unknown', recordedFor: null });
+  assert.deepEqual(await feedback.submit('reader', second, 'worked', deals), { status: 'recorded', recordedFor: card.id });
+  await stub.streamStarted;
+  await deals.close?.();
+  assert.equal(stub.calls.length, 1);
+  assert.equal(budget.snapshot().dispatched, 7);
+  assert.equal(budget.snapshot().feedbackDispatched, 1);
+});
+
+test('a provider session lost after an outcome dispatch opens afresh only for the next report', async () => {
+  let outcomeAttempts = 0;
+  const stub = transportStub(() => ++outcomeAttempts === 1 ? new Response(null, { status: 404 }) : structured(recorded));
+  const secondStream = Promise.withResolvers<void>();
+  let streams = 0;
+  const fetch: typeof globalThis.fetch = (url, init) => {
+    if (init?.method === 'GET' && ++streams === 2) secondStream.resolve();
+    return stub.fetch(url, init);
+  };
+  const budget = new PilotBudget(10, 2);
+  const deals = createLiveDeals('example-only', { fetch, budget });
+  const feedback = new Feedback(Date.now);
+  const first = feedback.issue('reader', card.id, card.merchant, offerRef);
+  const second = feedback.issue('reader', card.id, card.merchant, offerRef);
+  const unknown = { status: 'unknown', recordedFor: null };
+  assert.deepEqual(await feedback.submit('reader', first, 'worked', deals), unknown);
+  await stub.streamStarted;
+  assert.deepEqual(await feedback.submit('reader', first, 'worked', deals), unknown);
+  assert.deepEqual(budget.snapshot(), { limit: 10, dispatched: 5, remaining: 5, feedbackLimit: 2, feedbackDispatched: 1 });
+  assert.deepEqual(await feedback.submit('reader', second, 'worked', deals), { status: 'recorded', recordedFor: card.id });
+  await secondStream.promise;
+  await deals.close?.();
+  assert.equal(stub.methods.filter(method => method === 'initialize').length, 2);
+  assert.equal(stub.calls.length, 2);
+  assert.deepEqual(budget.snapshot(), { limit: 10, dispatched: 10, remaining: 0, feedbackLimit: 2, feedbackDispatched: 2 });
 });
 
 async function lookupOf(body: Record<string, unknown>) {

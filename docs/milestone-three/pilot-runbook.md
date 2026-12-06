@@ -6,10 +6,29 @@ Use this with the [Milestone 3 release criteria](plan.md). The operator controls
 
 1. Pin the revision. Set up a single HTTPS origin, forwarding the original host to a private app port. In hosted mode the app listens on all interfaces, so firewall its port or expose only the proxy. Make the proxy serve nothing over plain HTTP except a redirect to HTTPS. Disable automatic restarts and replicas for the event. Put server credentials in the host's secret store. Check the deployed proxy's logging and rate-limit settings. Open the clean card URL in a new browser, confirm the access gate and confirm that a guest cannot read metrics. From a phone off the venue network, confirm that the app port and plain HTTP do not serve the card. Test closing the route and reopening it before inviting anyone.
 2. Keep a short allowance ledger. Record the operator, UTC time, confirmed remaining account allowance, amount reserved for the stage, other uses of this account, and the organizer's or provider's answer on guest use of the credential. The provider gives no reading of remaining calls, and it is not known whether handshakes and discovery count. So "confirmed" means calculated conservatively: 50 minus every outbound request this account has made since 00:00 UTC, each counted as one call. If that number of requests is not known, headroom is unknown. The day rolls over at 00:00 UTC, which is 4:00 pm PT, 15 minutes after the demos start. Usage since 4:00 pm PT on December 5 counts against the event's day, and a stage run after 4:00 pm PT starts a new day's ledger. For example, with 30 calls confirmed remaining, keep 10 for the stage run and at most 20 for the guest session. These are ceilings on outbound requests, set as `PILOT_REQUEST_LIMIT` for each run. One cold lookup can consume several during discovery. Freeze other uses of the account during the session. Set no guest live allowance when headroom is unknown. The guest session and the stage demo are two runs of the one process, in that order ([Close and decide](#close-and-decide)). Before the relaunch, charge the guest session’s entire allocation against the ledger unless the operator can reconcile final usage, including shutdown traffic. A pre-shutdown snapshot alone can undercount.
-3. Prepare the existing 2i2 product link in the article preview. Give guests a QR and, for typing, the same card URL on the same origin (C1 defines no shorter route); share the passphrase separately. Check that the article doesn't imply a discount for this exact item. Show any applicable commercial relationship near the affected action.
+3. Prepare the existing 2i2 card link in the article preview. For rehearsal, copy the [example buying guide](example-guide.html) to the preview origin and replace its reserved example hostname with the configured pilot host. Generate the QR from the clean HTTPS card URL with the browser’s share menu. Scan it once and compare the address with the printed URL. Give guests a QR and, for typing, the same card URL on the same origin (C1 defines no shorter route); share the passphrase separately. Check that the article doesn't imply a discount for this exact item. Show any applicable commercial relationship near the affected action.
 4. This is the live lookup in step 3 of the plan's order of work. Use an independently connected phone in a clean browser. Open the article, follow its card link, enter the passphrase, read the product source and request one store check. Begin with a cold merchant cache and keep other guests out during this check. Compare operator snapshots immediately before and after the action. Require a valid live merchant result, a positive outbound request delta and zero cache reuse delta for the card. Record the returned state and timestamps. A cache hit verifies the guest path only. Wait for expiry and repeat within the remaining allowance if fresh evidence is missing. Two existing cards use Guitar Center, so repeat visits may legitimately show the first retrieval time. Cover empty offers, failures and exhausted allowance using offline stubs during rehearsal.
 5. Record the preflight as **external live**, **hosted fixture**, or **operator-only**. For external live, retain the revision, redacted host, device/network, UTC time, merchant, response state and access decision. A genuine empty live answer counts as a successful provider interaction. An outage displayed correctly counts as a successful recovery check. Put fixture rehearsal on a distinct origin or local process with a visible example label, no provider key and zero provider writes.
 6. Save the operator metrics snapshot after rehearsal and before the first observed reader. Note its `since` value. If the process restarts, mark a break in the record and start a new baseline. Never subtract counters across different start times.
+
+### Configure the entry limit
+
+Apply the source-address limit on the TLS proxy that sees the guest connection. For an existing NGINX deployment, define the zone in the `http` block, then add the exact entry location to the pilot’s HTTPS server. Set the upstream address to the private app listener. Keep the same host forwarding on the other application routes. If another service terminates TLS, configure the equivalent limit there. [NGINX request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) · [NGINX proxy headers](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+
+```nginx
+# In http
+limit_req_zone $binary_remote_addr zone=pilot_entry:1m rate=60r/m;
+
+# In the existing TLS server
+location = /pilot/access {
+    limit_req zone=pilot_entry burst=30 nodelay;
+    limit_req_status 429;
+    proxy_set_header Host $host;
+    proxy_pass http://127.0.0.1:3000;
+}
+```
+
+Validate the configuration on the selected host before reload. Test two simultaneous admissions behind one shared address on the fixture deployment, then confirm a sustained excess receives 429. None of these checks needs a provider credential.
 
 ## Three-minute judge demonstration
 

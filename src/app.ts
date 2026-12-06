@@ -17,11 +17,12 @@ const clicks = new Set<string>(clickEvents);
 const postRoutes = new Map([['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event']]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
+const writeWindow = 60_000;
+const writeLimit = 30;
 const hostName = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 // A redirect after the access link stays on a plain path of this site.
 const plainPath = /^(?:\/[A-Za-z0-9._~-]+)+$/;
 // /style.css sits behind the same gate, so this page carries its own small stylesheet.
-// It names neither the token nor the requested address. "Try again" reloads the current address.
 const accessStyle = ':root{color-scheme:light dark;--canvas:#eef2f6;--paper:#fff;--ink:#182239;--muted:#4e5c70;' +
   '--line:#c8d1df;--blue:#27365e;--mark:#425a91;--focus:#374fc3;font:100%/1.55 system-ui,sans-serif;color:var(--ink);' +
   'background:var(--canvas)}*{box-sizing:border-box}@media (prefers-color-scheme:dark){:root{--canvas:#10151e;--paper:#18202c;--ink:#e7ecf4;' +
@@ -33,22 +34,47 @@ const accessStyle = ':root{color-scheme:light dark;--canvas:#eef2f6;--paper:#fff
   'section{width:100%;max-width:28rem;padding:clamp(1.5rem,5vw,2.25rem);border:1px solid var(--line);' +
   'border-radius:.85rem;background:var(--paper)}' +
   'h1{margin:0 0 .6rem;font:400 clamp(1.9rem,6vw,2.4rem)/1.1 Georgia,serif;letter-spacing:-.02em}' +
-  'p{margin:0;color:var(--muted)}a{display:inline-flex;align-items:center;justify-content:center;min-height:3rem;' +
+  'p{margin:0;color:var(--muted)}a,button{display:inline-flex;align-items:center;justify-content:center;min-height:3rem;' +
   'margin-top:1.4rem;padding:.5rem 1.1rem;border-radius:.35rem;background:var(--blue);color:var(--paper);' +
-  'font-weight:650;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.2em}' +
+  'font-weight:650;text-decoration:none}a:hover,button:hover{text-decoration:underline;text-underline-offset:.2em}' +
+  'form{margin-top:1rem}label{display:block;font-weight:650}input{width:100%;padding:.65rem;border:1px solid var(--line);' +
+  'border-radius:.35rem;background:var(--paper);color:var(--ink);font:inherit}button{border:0;font:inherit;font-weight:650;cursor:pointer}' +
   ':focus-visible{outline:3px solid var(--focus);outline-offset:4px}';
-const accessPage = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-  '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-  '<meta name="robots" content="noindex">' +
-  '<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">' +
-  '<meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">' +
-  '<title>Access required | Product.ai</title><style>' + accessStyle + '</style></head><body>' +
-  '<header><span class="wordmark">Product<span>.ai</span></span></header>' +
-  '<main><section aria-labelledby="access-heading"><h1 id="access-heading">Access required</h1>' +
-  '<p>Open the access link you were sent. If you just did, choose Try again.</p>' +
-  '<a href="">Try again</a></section></main></body></html>';
+
+function accessDocument(heading: string, content: string) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="robots" content="noindex">' +
+    '<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">' +
+    '<meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">' +
+    `<title>${heading} | Product.ai</title><style>${accessStyle}</style></head><body>` +
+    '<header><span class="wordmark">Product<span>.ai</span></span></header>' +
+    `<main><section aria-labelledby="access-heading"><h1 id="access-heading">${heading}</h1>` +
+    `${content}</section></main></body></html>`;
+}
+
+const accessPage = accessDocument('Access required',
+  '<p>Open the access link you were sent. If you just did, choose Try again.</p><a href="">Try again</a>');
+const pilotFullPage = accessDocument('Pilot session is full', '<p>Ask the organizer when you can try again.</p>');
+
+function showPilotAccess(res: ServerResponse, returnTo: string, incorrect = false) {
+  res.setHeader('Referrer-Policy', 'same-origin');
+  // The return path was built from the catalog, with its card ID URL-encoded.
+  return html(res, 401, accessDocument('Access required',
+    `<p>${incorrect ? 'That passphrase did not match. Try again.' : 'Enter the passphrase the organizer shared with you.'}</p>` +
+    '<form method="post" action="/pilot/access"><label for="passphrase">Passphrase</label>' +
+    '<input id="passphrase" name="passphrase" type="password" required autocapitalize="off" autocorrect="off" spellcheck="false">' +
+    `<input type="hidden" name="returnTo" value="${returnTo}"><button type="submit">Continue</button></form>`));
+}
 
 export type Hosted = { host: string; token: string };
+export type Pilot = {
+  operatorToken: string;
+  grantLimit: number;
+  feedbackEnabled: boolean;
+  budgetSnapshot?: () => { limit: number; dispatched: number; remaining: number; feedbackLimit: number; feedbackDispatched: number };
+};
+type Grant = { expires: number; writes?: number[] };
 type Input = Record<string, unknown>;
 type Reply = (status: number, data: Record<string, unknown> | null, state?: unknown) => void;
 
@@ -70,8 +96,8 @@ function html(res: ServerResponse, status: number, page: string) {
   res.end(page);
 }
 
-async function readInput(req: IncomingMessage): Promise<Input> {
-  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new InputError(415);
+async function readBody(req: IncomingMessage, contentType: string) {
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== contentType) throw new InputError(415);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -82,8 +108,13 @@ async function readInput(req: IncomingMessage): Promise<Input> {
     }
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readInput(req: IncomingMessage): Promise<Input> {
+  const body = await readBody(req, 'application/json');
   try {
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const value = JSON.parse(body);
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch {}
   throw new InputError(400);
@@ -100,14 +131,26 @@ function catalogOf(cards: Card[]) {
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
+function redirectWithGrant(res: ServerResponse, location: string, cookie: string) {
+  res.writeHead(303, { 'Set-Cookie': cookie, Location: location, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
+function delayForWrite(grant: Grant, time: number) {
+  const writes = grant.writes ??= [];
+  while (writes.length && writes[0] + writeWindow <= time) writes.shift();
+  if (writes.length >= writeLimit) return Math.ceil((writes[0] + writeWindow - time) / 1000);
+  writes.push(time);
+}
+
 // The access gate for hosted mode: one shared token, exchanged for a per-browser grant.
 // The messages name the settings and never the token.
-function createGate({ host: configured, token }: Hosted, now: () => number) {
+function createGate({ host: configured, token }: Hosted, now: () => number, sameSite: 'Strict' | 'Lax') {
   const host = configured.toLowerCase();
   if (!hostName.test(host)) throw new Error('PUBLIC_HOST must be a host name alone, with no scheme, port or path');
   if (token.length < 24) throw new Error('ACCESS_TOKEN must be at least 24 characters');
   const expected = digest(token);
-  const grants = new Map<string, number>();
+  const grants = new Map<string, Grant>();
   return {
     host,
     origin: 'https://' + host,
@@ -115,20 +158,22 @@ function createGate({ host: configured, token }: Hosted, now: () => number) {
     matches: (candidate: string) => timingSafeEqual(digest(candidate), expected),
     issue() {
       const id = randomBytes(32).toString('hex');
-      grants.set(id, now() + grantLifetime);
-      return 'access=' + id + '; Path=/; Max-Age=' + grantLifetime / 1000 + '; HttpOnly; Secure; SameSite=Strict';
+      grants.set(id, { expires: now() + grantLifetime });
+      return `access=${id}; Path=/; Max-Age=${grantLifetime / 1000}; HttpOnly; Secure; SameSite=${sameSite}`;
     },
-    admits(cookie: string | undefined) {
+    admittedGrant(cookie: string | undefined) {
       const id = cookie?.match(/(?:^|;\s*)access=([0-9a-f]{64})(?:;|$)/)?.[1];
-      return id !== undefined && (grants.get(id) ?? 0) > now();
+      const grant = id && grants.get(id);
+      return grant && grant.expires > now() ? grant : undefined;
     },
     purge() {
-      for (const [id, expires] of grants) if (expires <= now()) grants.delete(id);
+      const time = now();
+      for (const [id, grant] of grants) if (grant.expires <= time) grants.delete(id);
     },
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -137,9 +182,15 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   metrics?: Metrics;
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
+  pilot?: Pilot;
 }) {
   const catalog = catalogOf(cards);
-  const gate = hosted && createGate(hosted, now);
+  const sameSite = pilot ? 'Lax' : 'Strict';
+  const gate = hosted && createGate(hosted, now, sameSite);
+  if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
+  const pilotOperator = pilot && digest('Bearer ' + pilot.operatorToken);
+  const pilotPaths = new Set(pilot ? ['/', ...cards.map((card) => `/cards/${encodeURIComponent(card.id)}`)] : []);
+  let pilotGrantsIssued = 0;
   const feedback = new Feedback(now);
   const cleanup = setInterval(() => {
     feedback.purge();
@@ -164,9 +215,9 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     }
   }
 
-  function renderPage(page: Card | 'index') {
+  function renderPage(page: Card | 'index', inPilot: boolean) {
     if (page === 'index') return renderIndex(cards, mode);
-    return renderReader(page, mode, { index: cards.length > 1 });
+    return renderReader(page, mode, { index: cards.length > 1, pilot: inPilot });
   }
 
   async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
@@ -179,7 +230,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     if (result.mode !== mode) throw new DealsError(502, 'unavailable');
     const offers = result.offers.map(({ codeRef, ...offer }) => ({
       ...offer,
-      feedbackToken: mode === 'live' && result.state === 'offers' && codeRef
+      feedbackToken: mode === 'live' && pilot?.feedbackEnabled !== false && result.state === 'offers' && codeRef
         ? feedback.issue(session, card.id, card.merchant, codeRef) : null,
     }));
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
@@ -202,6 +253,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       case 'unknown': return 502;
       case 'unavailable': return 404;
       case 'conflict': return 409;
+      case 'not_sent': return 429;
       default: {
         const unmapped: never = status;
         throw new Error(`feedback receipt without an HTTP status: ${unmapped}`);
@@ -222,13 +274,14 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   const server = createServer(async (req, res) => {
     const [path = '', query = ''] = req.url?.split('?', 2) ?? [];
     const readable = req.method === 'GET' || req.method === 'HEAD';
-    const posting = postRoutes.has(path);
+    const pilotEntry = pilot && path === '/pilot/access';
+    const posting = pilotEntry || postRoutes.has(path);
     const operation = operations.get(path);
     const session = req.headers.cookie?.match(/(?:^|;\s*)reader=([0-9a-f-]{36})(?:;|$)/)?.[1];
     function readerSession() {
       if (session) return session;
       const id = randomUUID();
-      res.appendHeader('Set-Cookie', 'reader=' + id + '; Path=/; HttpOnly; SameSite=Strict' + (gate ? '; Secure' : ''));
+      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (gate ? '; Secure' : ''));
       return id;
     }
     const started = performance.now();
@@ -254,15 +307,38 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       }
       if (path === '/health') return reply(200, { status: 'ok' });
 
+      if (pilotEntry && gate) {
+        if (req.headers.origin !== gate.origin) throw new InputError(403);
+        const form = new URLSearchParams(await readBody(req, 'application/x-www-form-urlencoded'));
+        const passphrase = form.get('passphrase');
+        const returnTo = form.get('returnTo');
+        if (form.size !== 2 || passphrase === null || returnTo === null || !pilotPaths.has(returnTo)) throw new InputError(400);
+        if (!gate.matches(passphrase.trim())) return showPilotAccess(res, returnTo, true);
+        if (pilotGrantsIssued >= pilot.grantLimit) return html(res, 503, pilotFullPage);
+        const cookie = gate.issue();
+        pilotGrantsIssued++;
+        return redirectWithGrant(res, returnTo, cookie);
+      }
+
+      if (path === '/api/metrics' && pilotOperator) {
+        const authorization = req.headers.authorization?.replace(/^Bearer /i, 'Bearer ') ?? '';
+        if (!timingSafeEqual(digest(authorization), pilotOperator)) return reply(401, { mode, error: 'access' });
+        const pilotBudget = pilot?.budgetSnapshot?.();
+        return reply(200, { ...metrics.snapshot(), pilotBudget }, 'ok');
+      }
+
+      const grant = gate?.admittedGrant(req.headers.cookie);
       if (gate) {
-        const offered = operation ? null : new URLSearchParams(query).get('access');
+        const offered = operation || pilot ? null : new URLSearchParams(query).get('access');
         if (offered !== null && gate.matches(offered)) {
-          res.writeHead(303, { 'Set-Cookie': gate.issue(), Location: plainPath.test(path) ? path : '/', 'Cache-Control': 'no-store' });
-          res.end();
-          return;
+          return redirectWithGrant(res, plainPath.test(path) ? path : '/', gate.issue());
         }
-        if (!gate.admits(req.headers.cookie)) {
+        if (!grant) {
           if (operation) return reply(401, { mode, error: 'access' });
+          if (pilot) {
+            const page = pageFor(path);
+            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? `/cards/${encodeURIComponent(page.id)}` : '/');
+          }
           return html(res, 401, accessPage);
         }
       }
@@ -272,7 +348,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         const page = pageFor(path);
         if (page) {
           readerSession();
-          return html(res, 200, renderPage(page));
+          return html(res, 200, renderPage(page, Boolean(pilot)));
         }
         const asset = assets.get(path);
         if (asset) {
@@ -286,6 +362,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       }
 
       if (req.headers.origin !== (gate ? gate.origin : 'http://' + req.headers.host)) throw new InputError(403);
+      if (pilot && grant) {
+        const retryAfterSeconds = delayForWrite(grant, now());
+        if (retryAfterSeconds !== undefined) throw new DealsError(429, 'too_many_requests', retryAfterSeconds);
+      }
       const input = await readInput(req);
       if (path === '/api/offers/check') return await checkOffers(input, readerSession, reply);
       if (path === '/api/outcomes') return await recordOutcome(input, session, reply);

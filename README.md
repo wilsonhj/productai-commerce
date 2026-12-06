@@ -52,6 +52,14 @@ In hosted mode the server:
 
 Paste the access link into the address bar. A browser that follows it from another website withholds the new cookie on the redirect and shows "Access required"; choose **Try again** on that page. Access ends after 12 hours or when the server restarts. The server never logs the token, but the proxy in front may log request URLs, so turn off query logging there or treat its logs as secret.
 
+### Hackathon pilot
+
+Set `PILOT_MODE=1` alongside `PUBLIC_HOST` and `ACCESS_TOKEN` to use passphrase entry at the clean card URL. Give guests the passphrase separately. Configure a distinct `PILOT_OPERATOR_TOKEN` of at least 24 characters. In pilot mode only an operator bearer token can read the metrics. The optional `PILOT_GRANT_LIMIT` defaults to 25 admissions per process.
+
+Start rehearsal with `DEALS_MODE=fixture`. For an approved live run, set `DEALS_MODE=live`, the operator’s server-side `AXIOMS_API_KEY` and `PILOT_REQUEST_LIMIT` from the event allowance ledger. The request limit includes discovery, streams and shutdown traffic. Set `PILOT_FEEDBACK_LIMIT=0` to disable guest outcome reporting. Its default is the smaller of five or the request limit. The operator can read `pilotBudget` on the metrics endpoint in live mode.
+
+The proxy must keep the app port private, terminate TLS, preserve the host, and limit `/pilot/access` requests per source. The [field runbook](docs/milestone-three/pilot-runbook.md) covers the cold-cache phone preflight, separate stage allowance, evidence and shutdown. Use an [example buying guide](docs/milestone-three/example-guide.html) if an editor has yet to supply a placement.
+
 ## Verify
 
 ```sh

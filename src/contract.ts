@@ -23,6 +23,7 @@ export type Lookup = {
   deals: Deal[];
   // When the provider gave this answer. Older than the request when the answer was reused.
   checkedAt: string;
+  reused?: boolean;
 };
 export type ProviderLookup = Omit<Lookup, 'offers' | 'checkedAt'> & {
   checkedAt?: string;
@@ -35,7 +36,7 @@ export interface Deals {
 }
 export class DealsError extends Error {
   status: number;
-  code: 'access' | 'rate_limited' | 'unavailable';
+  code: 'access' | 'rate_limited' | 'unavailable' | 'pilot_budget_exhausted' | 'too_many_requests';
   retryAfterSeconds?: number;
   constructor(status: number, code: DealsError['code'], retryAfterSeconds?: number) {
     super(code);

@@ -19,11 +19,14 @@ const stateLabels = {
 };
 const freshnessLabels = { stale: 'May be out of date', unmeasured: 'Freshness not reported' };
 const channelLabels = { shopper_extension: 'Browser extension', expert_verification: 'Expert review' };
+const caveatLabels = { unverified_codes: 'These codes have not been verified.' };
 const lookupErrors = {
   invalid_request: 'This savings check could not start. Reload the page to try again.',
   access: 'Store checks require SimplyCodes access.',
   grant: 'Your access to this page has ended. Open your access link again.',
   rate_limited: 'SimplyCodes is limiting store checks.',
+  too_many_requests: 'Too many requests from this page. Try again shortly.',
+  pilot_budget_exhausted: 'This pilot has used its store checks for now. You can still visit the retailer.',
   unavailable: 'The store check is unavailable. You can still visit the retailer.',
 };
 
@@ -173,9 +176,9 @@ function offerRow(offer, index, mode, clock) {
         </fieldset>
         <p class="feedback-confirmation" id="feedback-confirmation-${index}"></p>
         <button class="action action-retailer" type="submit" aria-describedby="feedback-confirmation-${index}">Send feedback</button>
-        <p class="feedback-status" role="status"></p>
       </form>
-    </details>` : '';
+    </details>
+    <p class="feedback-status" role="status" tabindex="-1"></p>` : '';
 
   const simplyCodes = offer.destination && onSimplyCodes(offer.destination);
   const viewLabel = offer.linkKind === 'store_page' ? 'View store offers' : 'View offer';
@@ -250,6 +253,26 @@ function testSummary(offers, now) {
   return ended ? `${line} ${ended === 1 ? '1 offer has' : `${ended} offers have`} ended.` : line;
 }
 
+function renderScope(mode) {
+  const source = mode === 'fixture' ? 'SimplyCodes demonstration with example data' : 'Savings provider: SimplyCodes';
+  return `<p class="scope"><strong>${source}</strong><br>Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>`;
+}
+
+function retryDelay(seconds) {
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
+}
+
+export function renderLookupError(mode, code, { pilot = false, retryAfterSeconds } = {}) {
+  let status = Object.hasOwn(lookupErrors, code) ? lookupErrors[code] : lookupErrors.unavailable;
+  const delay = code === 'rate_limited' || code === 'too_many_requests' ? retryDelay(retryAfterSeconds) : 0;
+  if (code === 'grant' && pilot) {
+    status = 'Your access to this page has ended. Reload this page and enter the passphrase again.';
+  } else if (code === 'rate_limited' && delay) {
+    status += ` Try again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.`;
+  }
+  return { status, delay, html: `<div class="lookup">${renderScope(mode)}</div>` };
+}
+
 export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const clock = clockFor(now, timeZone);
@@ -268,34 +291,38 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
   const found = counts.length ? `${counts.join(' and ')} found` : '';
   // With deals to show, an untested store still says that its codes are untested.
-  const status = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
+  const result = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
+  const reused = lookup.reused === true;
+  const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
+    ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];
 
   return {
-    status,
+    status: reused && result ? `Previous answer reused. ${result}` : result,
     html: `<div class="lookup">
+      ${renderScope(mode)}
+      ${reused && checked ? `<p class="checked-at">${checked}</p>` : ''}
       ${hasOffers && offers.length ? `<p class="summary">${testSummary(offers, now)}</p>` : ''}
-      ${hasOffers || hasDeals ? '<p class="scope">These are store-level offers. Confirm whether this product qualifies at checkout.</p>' : ''}
       ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
       ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
       ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
       ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode, clock)).join('')}</ol>` : ''}
       ${hasDeals ? `<section class="deals" aria-labelledby="deals-heading">
         <h3 id="deals-heading">${hasOffers ? 'Other store offers' : 'Code-free store offers'}</h3>
-        <p class="muted">These offers are listed by SimplyCodes and have not been tested at checkout.</p>
+        <p class="muted">${mode === 'fixture' ? 'These example offers have not been tested at checkout.' : 'These offers are listed by SimplyCodes and have not been tested at checkout.'}</p>
         <ul class="deal-list">${deals.map((deal) => dealRow(deal, clock)).join('')}</ul>
       </section>` : ''}
       <details class="about"${hasOffers ? '' : ' open'}>
         <summary>About this check</summary>
         <dl class="evidence">
           <div><dt>Store</dt><dd>${escapeHtml(merchant)}</dd></div>
-          <div><dt>Source</dt><dd>SimplyCodes</dd></div>
+          <div><dt>Source</dt><dd>${mode === 'fixture' ? 'Local example data for a SimplyCodes check' : 'SimplyCodes'}</dd></div>
           <div><dt>Last verified</dt><dd>${evidence}
             ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
         </dl>
-        ${checked ? `<p class="checked-at">${checked}</p>` : ''}
+        ${!reused && checked ? `<p class="checked-at">${checked}</p>` : ''}
         ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
         ${channels.length ? `<p><strong>Checked through</strong> ${channels.map(channelLabel).join(', ')}</p>` : ''}
-        ${caveats.length ? `<ul class="caveats">${caveats.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+        ${caveatNotes.length ? `<ul class="caveats">${caveatNotes.map((note) => `<li>${note}</li>`).join('')}</ul>` : ''}
       </details>
     </div>`,
   };
@@ -321,11 +348,12 @@ async function post(path, body) {
   return { response, payload: await response.json() };
 }
 
-function bindFeedback(form, offer, onSending) {
+export function bindFeedback(form, offer, onSending, pilot = false) {
   const choices = form.querySelector('fieldset');
   const confirmation = form.querySelector('.feedback-confirmation');
   const button = form.querySelector('button');
-  const status = form.querySelector('[role="status"]');
+  const details = form.parentElement;
+  const status = details.nextElementSibling;
 
   const confirmOutcome = (outcome) => `Report “${outcomeLabels[outcome]}” for “${offer.title}”.`;
   choices.addEventListener('change', (event) => {
@@ -342,17 +370,29 @@ function bindFeedback(form, offer, onSending) {
     confirmation.textContent = '';
     status.textContent = 'Sending feedback…';
     onSending(1);
+    function allowRetry() {
+      confirmation.textContent = confirmOutcome(outcome);
+      choices.disabled = false;
+      button.removeAttribute('aria-disabled');
+    }
     try {
       const { response, payload } = await post('/api/outcomes', { feedbackToken: offer.feedbackToken, outcome });
-      if (response.ok && payload.status === 'recorded') {
+      if (response.ok && payload?.status === 'recorded') {
         status.textContent = `Feedback recorded for ${offer.title} (${outcomeLabels[outcome]}).`;
       } else if (response.status === 401 && payload?.error === 'access') {
         // The hosted gate rejects the request before it reaches the feedback handler.
-        status.textContent = 'Your access to this page has ended. Open your original access link in a new tab, then return here and select Send feedback again.';
-        confirmation.textContent = confirmOutcome(outcome);
-        choices.disabled = false;
-        button.removeAttribute('aria-disabled');
-      } else if (response.status === 403) {
+        status.textContent = pilot
+          ? 'Your access to this page has ended. Open this site in a new tab and enter the passphrase again, then return here and select Send feedback again.'
+          : 'Your access to this page has ended. Open your original access link in a new tab, then return here and select Send feedback again.';
+        allowRetry();
+      } else if (response.status === 429 && payload?.error === 'too_many_requests') {
+        status.textContent = lookupErrors.too_many_requests;
+        unlockAfter(retryDelay(payload.retryAfterSeconds), allowRetry);
+      } else if (response.status === 429 && payload?.status === 'not_sent') {
+        status.textContent = 'Your report was not sent. This pilot has used its allowance.';
+        if (details.contains(form.ownerDocument.activeElement)) status.focus();
+        details.remove();
+      } else if (response.status === 403 && payload?.status === 'access') {
         status.textContent = 'Sending feedback requires SimplyCodes access.';
       } else if (response.status === 404 || response.status === 409) {
         status.textContent = 'Feedback is no longer available for this offer.';
@@ -442,6 +482,7 @@ function initReader(reader) {
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');
+  const { mode, cardId, pilot } = reader.dataset;
   let feedbackPending = 0;
 
   // Both labels share one grid cell, so the button keeps the width of the longer one.
@@ -481,21 +522,22 @@ function initReader(reader) {
     setCheckEnabled(false);
     setCheckBusy(true);
     results.setAttribute('aria-busy', 'true');
-    results.innerHTML = renderPlaceholders();
+    results.innerHTML = `<div class="lookup">${renderScope(mode)}${renderPlaceholders()}</div>`;
     status.textContent = 'Checking store savings…';
     let delay = 0;
 
+    function showLookupError(code, retryAfterSeconds) {
+      const error = renderLookupError(mode, code, { pilot: pilot === 'true', retryAfterSeconds });
+      results.innerHTML = error.html;
+      status.textContent = error.status;
+      delay = error.delay;
+    }
     try {
-      const { response, payload } = await post('/api/offers/check', { cardId: reader.dataset.cardId });
-      if (payload.mode !== reader.dataset.mode) throw new Error('Response mode mismatch');
+      const { response, payload } = await post('/api/offers/check', { cardId });
+      if (payload?.mode !== mode) throw new Error('Response mode mismatch');
       if (!response.ok) {
-        if (payload.error === 'rate_limited' && Number.isSafeInteger(payload.retryAfterSeconds) && payload.retryAfterSeconds > 0) {
-          delay = payload.retryAfterSeconds;
-        }
         // 401 comes only from the hosted-mode gate; the provider's own refusal is 403.
-        const code = response.status === 401 ? 'grant' : payload.error;
-        const error = Object.hasOwn(lookupErrors, code) ? lookupErrors[code] : lookupErrors.unavailable;
-        status.textContent = delay ? `${error} Try again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.` : error;
+        showLookupError(response.status === 401 ? 'grant' : payload.error, payload.retryAfterSeconds);
         return;
       }
 
@@ -508,14 +550,11 @@ function initReader(reader) {
         bindFeedback(form, payload.offers[Number(form.dataset.offerIndex)], (change) => {
           feedbackPending += change;
           setCheckEnabled(feedbackPending === 0);
-        });
+        }, pilot === 'true');
       });
     } catch {
-      results.replaceChildren();
-      status.textContent = lookupErrors.unavailable;
+      showLookupError('unavailable');
     } finally {
-      // Every outcome that did not render results leaves the area empty.
-      results.querySelector('.placeholder-list')?.remove();
       results.setAttribute('aria-busy', 'false');
       setCheckBusy(false);
       if (delay) {

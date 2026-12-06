@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
-import { bindReturnPrompt, renderLookup, renderPlaceholders, sendClick } from '../src/reader/client.js';
+import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -23,6 +23,7 @@ const offerRows = (html: string) => listRows(html, '<ol class="offer-list">', '<
 const dealRows = (html: string) => listRows(html, '<ul class="deal-list">', '</section>', '<li class="deal');
 // The provenance section, from its opening tag to its end.
 const about = (html: string) => html.slice(html.indexOf('<details class="about'), html.indexOf('</details>', html.indexOf('<details class="about')));
+const storeScope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
 
 test('the initial recommendation and original links are available without JavaScript', () => {
   const page = renderReader(card, 'fixture');
@@ -74,10 +75,48 @@ test('non-offer results explain their own scope and omit handoff actions', () =>
     const result = renderLookup(lookup);
 
     assert.equal(result.status, message, state);
+    assert.match(result.html, /SimplyCodes/, state);
+    assert.match(result.html, storeScope, state);
     assert.doesNotMatch(result.html, /<a\b|Send feedback/, state);
     assert.match(result.html, /Evidence date unavailable/, state);
     if (state === 'scoped_negative') assert.match(result.html, /Public store promotions/);
   }
+});
+
+test('check failures retain scope and distinguish the pilot allowance, local throttling and provider errors', () => {
+  const cases = [
+    ['pilot_budget_exhausted', 'This pilot has used its store checks for now. You can still visit the retailer.', 0],
+    ['rate_limited', 'SimplyCodes is limiting store checks. Try again in 3 seconds.', 3],
+    ['too_many_requests', 'Too many requests from this page. Try again shortly.', 3],
+    ['unavailable', 'The store check is unavailable. You can still visit the retailer.', 0],
+    ['access', 'Store checks require SimplyCodes access.', 0],
+    ['invalid_request', 'This savings check could not start. Reload the page to try again.', 0],
+    ['grant', 'Your access to this page has ended. Reload this page and enter the passphrase again.', 0],
+  ] as const;
+
+  for (const [code, status, delay] of cases) {
+    const error = renderLookupError('live', code, { pilot: true, retryAfterSeconds: 3 });
+    assert.equal(error.status, status, code);
+    assert.equal(error.delay, delay, code);
+    assert.match(error.html, /SimplyCodes/, code);
+    assert.match(error.html, storeScope, code);
+    assert.doesNotMatch(error.html, /<time|Last verified|<form/);
+  }
+
+  const hosted = renderLookupError('fixture', 'grant');
+  assert.match(hosted.status, /Open your access link again/);
+  assert.match(hosted.html, /SimplyCodes demonstration with example data/);
+  assert.match(hosted.html, storeScope);
+});
+
+test('a reused result identifies reuse and preserves its original check time', () => {
+  const reused = renderLookup({ ...exampleLookup, reused: true });
+
+  assert.match(reused.status, /Previous answer reused/);
+  assert.match(reused.html, /SimplyCodes/);
+  assert.match(reused.html, storeScope);
+  assert.match(reused.html, /Checked <time datetime="2026-12-02T18:00:00\.000Z">/);
+  assert.doesNotMatch(renderLookup(exampleLookup).status, /reused/i);
 });
 
 test('date-only evidence keeps its original precision', () => {
@@ -114,6 +153,71 @@ test('only eligible live offers render an explicit unselected feedback form', ()
   assert.doesNotMatch(html, /\bchecked\s*=/);
   assert.match(html, /SimplyCodes may earn a commission/);
   assert.doesNotMatch(html, /opaque-token/);
+});
+
+test('the pilot feedback form can recover from grant expiry and the page limit, then disappears on a not-sent receipt', async (t) => {
+  const responses = [
+    Response.json({ mode: 'live', error: 'access' }, { status: 401 }),
+    Response.json({ mode: 'live', error: 'too_many_requests', retryAfterSeconds: 1 }, { status: 429 }),
+    Response.json({ status: 'not_sent' }, { status: 429 }),
+  ];
+  const posts: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/outcomes');
+    posts.push(JSON.parse(String(init.body)));
+    return responses.shift();
+  });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+
+  const choices = Object.assign(new EventTarget(), { disabled: false, querySelector: () => ({ value: 'worked' }) });
+  const confirmation = { textContent: '' };
+  const attributes = new Set<string>();
+  const button = {
+    setAttribute: (name: string) => attributes.add(name),
+    hasAttribute: (name: string) => attributes.has(name),
+    removeAttribute: (name: string) => attributes.delete(name),
+  };
+  const status = { textContent: '', focused: false, focus() { this.focused = true; } };
+  const details = {
+    isConnected: true,
+    contains: (node: unknown) => node === button,
+    nextElementSibling: status,
+    remove() { this.isConnected = false; },
+  };
+  const elements = { fieldset: choices, '.feedback-confirmation': confirmation, button };
+  const form = Object.assign(new EventTarget(), {
+    parentElement: details,
+    querySelector: (selector: keyof typeof elements) => elements[selector],
+    ownerDocument: { activeElement: button },
+  });
+
+  let finished: () => void;
+  bindFeedback(form, { ...exampleLookup.offers[0], feedbackToken: 'issued-offer-token' }, (change) => {
+    if (change === -1) finished();
+  }, true);
+  const submit = () => new Promise<void>((resolve) => {
+    finished = resolve;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+
+  await submit();
+  assert.match(status.textContent, /enter the passphrase again/);
+  assert.doesNotMatch(status.textContent, /original access link/);
+  assert.equal(choices.disabled, false);
+
+  await submit();
+  assert.equal(status.textContent, 'Too many requests from this page. Try again shortly.');
+  assert.equal(choices.disabled, true);
+  t.mock.timers.tick(1000);
+  assert.equal(choices.disabled, false);
+
+  await submit();
+  assert.equal(status.textContent, 'Your report was not sent. This pilot has used its allowance.');
+  assert.equal(details.isConnected, false);
+  assert.equal(status.focused, true);
+  assert.equal(choices.disabled, true);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.deepEqual(posts, Array.from({ length: 3 }, () => ({ feedbackToken: 'issued-offer-token', outcome: 'worked' })));
 });
 
 const deal: Deal = {
@@ -243,6 +347,8 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
   assert.match(empty.html, /id="offer-link-note"/);
   assert.match(empty.html, /aria-describedby="offer-link-note"[^>]*>View offer/);
   assert.match(empty.html, /Confirm whether this product qualifies at checkout/);
+  assert.match(empty.html, /SimplyCodes demonstration with example data/);
+  assert.doesNotMatch(empty.html, /offers are listed by SimplyCodes/);
   assert.doesNotMatch(empty.html, /class="offer-list"|Other store offers/);
 
   const plural = renderLookup({ ...base, state: 'empty', deals: [deal, { ...deal, destination: null }] });
@@ -261,7 +367,8 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
 
   for (const state of ['scoped_negative', 'withheld', 'unresolved'] as const) {
     const { html } = renderLookup({ ...base, state });
-    assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|qualifies at checkout|<a\b/, state);
+    assert.match(html, storeScope, state);
+    assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|<a\b/, state);
   }
 });
 
@@ -362,13 +469,19 @@ test('a card links back to the index only when there are several cards', () => {
   assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
 });
 
+test('only a pilot card tells the script to use passphrase instructions', () => {
+  assert.match(renderReader(card, 'fixture', { pilot: true }), /\bdata-pilot="true"/);
+  assert.doesNotMatch(renderReader(card, 'fixture'), /\bdata-pilot=/);
+});
+
 test('the offers come first and the provenance of the check follows in a closed section', () => {
   const { html } = renderLookup({
     ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
-    channels: ['web'], caveats: ['Store-level only.'], freshness: 'stale',
+    channels: ['web'], caveats: ['unverified_codes'], freshness: 'stale',
   });
   const order = [
-    'These are store-level offers. Confirm whether this product qualifies at checkout.',
+    'SimplyCodes demonstration with example data',
+    'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
     '<p class="stale-warning">Offer evidence may be out of date.</p>',
     'id="offer-link-note"', 'View store offers', 'class="offer-list"', 'Other store offers', 'About this check',
   ].map((marker) => html.indexOf(marker));
@@ -380,7 +493,7 @@ test('the offers come first and the provenance of the check follows in a closed 
   const section = about(html);
   for (const text of [
     'example.com', 'SimplyCodes', 'Last verified', 'datetime="2026-11-30T18:00:00Z"', 'May be out of date',
-    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'Store-level only.',
+    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'These codes have not been verified.',
   ]) assert(section.includes(text), text);
   assert.doesNotMatch(html.slice(0, html.indexOf('<details class="about')), /Last verified|Illustrative store-level/);
 });
@@ -391,7 +504,7 @@ test('a result without offers shows the provenance of the check open', () => {
     assert.match(html, /<details class="about" open>\s*<summary>About this check<\/summary>/, state);
     assert.match(about(html), /SimplyCodes/, state);
     assert.match(about(html), /Illustrative store-level evidence\./, state);
-    assert.doesNotMatch(html, /qualifies at checkout/, state);
+    assert.match(html, storeScope, state);
   }
 });
 
@@ -510,6 +623,10 @@ test('provider wording is replaced with plain labels', () => {
   const channels = render({ channels: ['shopper_extension', 'expert_verification', 'public_store_<b>promos'] });
   assert.match(channels, /<strong>Checked through<\/strong> Browser extension, Expert review, Public store &lt;b&gt;promos/);
   assert.doesNotMatch(channels, /shopper_extension|Store evidence|Checked channels|Unmeasured|Stale evidence|<b>/);
+  const caveats = render({ caveats: ['unverified_codes', 'private_caveat', '<b>another caveat</b>'] });
+  assert.match(caveats, /These codes have not been verified\./);
+  assert.match(caveats, /Additional evidence details are unavailable\./);
+  assert.doesNotMatch(caveats, /unverified_codes|private_caveat|another caveat/);
 });
 
 test('times show in the shopper time zone, while whole days and the machine value stay exact', () => {

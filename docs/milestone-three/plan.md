@@ -1,6 +1,6 @@
 # Milestone 3 · External publisher-card pilot
 
-**Proposed for December 6, 2026.** Deliver one buying-guide link that an invited shopper can open on their own phone. Watch them decide whether to visit the retailer, then ask an editor for a dated placement. A working live demo, a usable card and a publisher commitment answer three different questions. Record all three outcomes.
+**December 6, 2026 pilot candidate. External live validation pending.** Deliver one buying-guide link that an invited shopper can open on their own phone. Watch them decide whether to visit the retailer, then ask an editor for a dated placement. A working live demo, a usable card and a publisher commitment answer three different questions. Record all three outcomes.
 
 ## Starting point and research
 
@@ -57,6 +57,15 @@ This table is the single authority for the status, code and message of these sta
 4. **Final hour before the 3:15 pm build stop.** Freeze the revision, run the observed reader sessions, take the ending snapshot and rehearse the three-minute demo on the fixture. Editor interviews can continue after the stage slot. The host closes after the demo, so a reader who could not be seen before it is scheduled later under the fewer-than-five rule in Milestone 4. A solo builder should time-box deployment first. If the access and quota tests cannot be completed before the freeze, fall back to the hosted fixture or operator-only mode defined in the runbook.
 
 A live release requires passing C1–C3, an operator and a tested shutdown path. Mark M3 delivered after C4 records a successful external live phone check, the field observations and verified shutdown. Record the result in a Results section added to this plan and update the status line at the top. A failed exercise still gets a closeout record with an owner and a retest date. If only a local operator check or hosted fixture succeeds, report that result and leave external live validation open. Postpone a CMS plug-in, self-serve card creation, tracking pixels, new merchants and revenue reporting until a partner needs them.
+
+## Results
+
+| Check | Evidence on the implementation branch |
+|---|---|
+| C1 · Guest access | In a local Chrome rehearsal at 390px, a visitor followed the example guide from a separate HTTPS origin, entered the passphrase with the keyboard, and returned from the guide with the original guest and reader cookies. The form worked with JavaScript on and off. |
+| C2 · Allowance | A rehearsal through the actual server entry point with a synthetic key and zero allowance returned the pilot-specific 429. The operator snapshot showed zero dispatched requests. The guest could not read it. Transport-stub tests cover positive allowances, concurrency, cache hits and uncertain feedback acknowledgments. |
+| C3 · Reader | The same browser rehearsal exercised an explicit fixture check and its cached repeat. The product source and ordinary retailer links were visible with JavaScript off. Reader tests cover the provider and pilot error wording. |
+| C4 · External field exercise | Pending. Record the operator-controlled origin, organizer answers, reconciled allowance, independent phone preflight, reader and editor evidence, and verified shutdown using the runbook. The local rehearsals used no real provider credential or external participants. |
 
 ## Milestone 4 · Conditional production release
 

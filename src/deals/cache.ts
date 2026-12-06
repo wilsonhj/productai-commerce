@@ -37,7 +37,7 @@ export function cachedDeals(
       if (entry) {
         if (!expired(entry, now())) {
           options.onReuse?.(card.id);
-          return projectCheckout(card, structuredClone(entry.answer));
+          return projectCheckout(card, structuredClone({ ...entry.answer, reused: true }));
         }
         stored.delete(key);
       }
@@ -60,7 +60,7 @@ export function cachedDeals(
       // An answer from a call another lookup started spent no provider call, so it counts as reuse.
       if (joined) options.onReuse?.(card.id);
       // Every caller, the first included, gets its own copy of the shared answer.
-      return projectCheckout(card, structuredClone(answer));
+      return projectCheckout(card, structuredClone(joined ? { ...answer, reused: true } : answer));
     },
     report: (merchant, codeRef, outcome) => deals.report(merchant, codeRef, outcome),
   };

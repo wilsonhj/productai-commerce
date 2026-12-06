@@ -2,6 +2,7 @@ import { createApp, type Hosted } from './app.ts';
 import { cachedDeals } from './deals/cache.ts';
 import { fixtureDeals } from './deals/fixture.ts';
 import { createLiveDeals } from './deals/live.ts';
+import { pilotSettings } from './pilot.ts';
 import { Metrics } from './metrics.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -27,9 +28,10 @@ if ((publicHost === undefined) !== (accessToken === undefined)) {
 const hosted: Hosted | undefined = publicHost && accessToken ? { host: publicHost, token: accessToken } : undefined;
 
 const metrics = new Metrics();
-const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY);
+const { pilot, budget } = pilotSettings(process.env, mode, hosted);
+const adapter = mode === 'fixture' ? fixtureDeals : createLiveDeals(process.env.AXIOMS_API_KEY, { budget });
 const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => metrics.count(cardId, 'cache_reuse') });
-const server = createApp({ mode, deals, metrics, hosted });
+const server = createApp({ mode, deals, metrics, hosted, pilot });
 const address = hosted ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);

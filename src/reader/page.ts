@@ -41,7 +41,7 @@ const interfaceDrawing = `<svg class="interface-drawing" viewBox="0 64 520 200" 
 </svg>`;
 
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
-export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean } = {}): string {
+export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean; pilot?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -56,7 +56,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
   <script type="module" src="/client.js"></script>
 </head>
 <body>
-  <div class="layout" data-reader data-card-id="${escapeHtml(id)}" data-mode="${mode}">
+  <div class="layout" data-reader data-card-id="${escapeHtml(id)}" data-mode="${mode}"${options.pilot ? ' data-pilot="true"' : ''}>
     <header class="masthead">
       ${wordmark}
       ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
