@@ -33,6 +33,9 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`DEALS_MODE`](#deals_mode) | Example data or the live provider | `fixture` | no |
 | [`LOOKUP_CACHE_SECONDS`](#lookup_cache_seconds) | How long a store's answer is reused | `900` | no |
 | [`AXIOMS_API_KEY`](#axioms_api_key) | Provider credential for live mode | none | **yes** |
+| [`COMPARISON_MODE`](#comparison_mode) | Local automatic buying-options research | `fixture` on local fixture, `off` otherwise | no |
+| [`SERPER_API_KEY`](#comparison_mode) | Serper credential for live comparison | none | **yes** |
+| [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
 | [`PILOT_MODE`](#pilot_mode) | Turns pilot mode on | off | no |
@@ -103,6 +106,15 @@ A provider-stated lifetime can end an answer sooner. Errors are never stored. An
 | Needed by | Local live, hosted live and pilot live. |
 
 See [provider access](provider-access.md) for how to get and protect a key.
+
+### `COMPARISON_MODE`
+
+- `off` keeps the browser-only manual quote worksheet available.
+- `fixture` enables labelled examples on a loopback server using `DEALS_MODE=fixture`. No provider or model is contacted.
+- `live` requires a loopback server, `DEALS_MODE=live` and the operator's own `SERPER_API_KEY`. The server admits one live comparison at a time and 20 per process start.
+- `COMPARISON_AI=claude` optionally uses the operator's authenticated Claude CLI in live mode. The CLI receives the entered priorities and a shortlist. Keep personal details out of the prompt. `off` is the default.
+
+Hosted, pilot, container, and Vercel preview settings keep automatic research off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
 
 ### `PUBLIC_HOST`
 

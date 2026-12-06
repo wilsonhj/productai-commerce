@@ -14,6 +14,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The response typ
 | [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant | Open |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant | Open |
+| [`/api/comparison`](#post-apicomparison) | `POST` | Research buying options | When enabled on loopback | Disabled | Disabled | Disabled |
 | [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant | Open |
 | [`/api/events`](#post-apievents) | `POST` | Count a link click | Open | Grant | Grant | Open |
 | [`/api/metrics`](#get-apimetrics) | `GET`, `HEAD` | Read the counts | Open | Grant | Operator bearer | `404` |
@@ -193,7 +194,26 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 
 ### Buying options for a card
 
-`GET /cards/<id>/compare` opens a separate comparison worksheet and supports the same host, access, HEAD and unknown-card behavior as the recommendation. A pilot passphrase submission returns the visitor to the requested comparison. Seller names, prices and offer status are entered and compared in the browser. This page calls no provider or quote API.
+`GET /cards/<id>/compare` opens the comparison page with the same host, access, HEAD and unknown-card behavior as the recommendation. The shopper-confirmed worksheet compares quotes in the browser. When local research is enabled, the page also shows a research form. Loading either section contacts no provider.
+
+### `POST /api/comparison`
+
+The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2","prompt":"Prioritize open-box and returns","zip":"00000"}`. The prompt accepts up to 600 characters and needs at least one non-whitespace character. The ZIP is optional and must have five digits when supplied. Extra fields are rejected. The server resolves the card from the catalog and controls the provider endpoints.
+
+A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
+
+| Status | Meaning |
+|---|---|
+| `400` | Invalid JSON object or fields |
+| `403` | Wrong Host or Origin |
+| `404` | Unknown card or research disabled for this profile |
+| `405` | Method other than POST |
+| `413` | Body exceeds 4096 bytes |
+| `415` | Content type other than JSON |
+| `429` | A live comparison is in progress or the server used its 20 live actions |
+| `502` | Provider failure or incompatible response mode |
+
+Hosted and pilot access checks still run before this handler.
 
 ### Static assets
 

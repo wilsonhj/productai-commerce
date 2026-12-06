@@ -105,4 +105,175 @@ function initComparison(form) {
   form.hidden = false;
 }
 
-if (typeof document !== 'undefined') initComparison(document.querySelector('#quote-comparison'));
+const researchDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const researchFields = {
+  availability: 'Availability',
+  online_availability: 'Online availability',
+  pickup: 'Pickup and store stock',
+  delivery: 'Delivery',
+  condition: 'Condition',
+  returns: 'Returns',
+  warranty: 'Warranty',
+  deals: 'Deals',
+  tax: 'Tax',
+};
+const listingConditions = { new: 'New', open_box: 'Open box', used: 'Used', refurbished: 'Refurbished' };
+
+function researchElement(document, tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
+}
+
+function researchLink(document, value, label) {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /[\s\\\u0000-\u001f\u007f]/u.test(value)) return null;
+  try {
+    const url = new URL(value);
+    const publicName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+    if (url.username || url.password || url.port || !publicName.test(url.hostname)
+        || /(?:^|\.)(?:local|internal|localhost|invalid)$/i.test(url.hostname)) return null;
+    const shopping = url.hostname === 'google.com' || url.hostname === 'www.google.com';
+    const anchor = researchElement(document, 'a', 'source', label || (shopping ? 'Open Google Shopping result' : 'Open retailer listing'));
+    anchor.setAttribute('href', value);
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    return anchor;
+  } catch {
+    return null;
+  }
+}
+
+function researchDateText(date) {
+  return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? 'Observed ' + researchDate.format(new Date(date)) : '';
+}
+
+function listingGroup(document, title, rows, mode) {
+  const section = researchElement(document, 'section', 'research-group');
+  section.append(researchElement(document, 'h3', '', title));
+  if (!rows.length) {
+    section.append(researchElement(document, 'p', 'muted', 'No listings found in this group.'));
+    return section;
+  }
+  const list = researchElement(document, 'ul', 'research-list');
+  for (const row of rows) {
+    const item = researchElement(document, 'li', 'research-listing');
+    const price = row.currency === 'USD' && Number.isSafeInteger(row.priceCents) && row.priceCents > 0
+      ? money(row.priceCents) + ' listed'
+      : 'Listed price unavailable';
+    const condition = Object.hasOwn(listingConditions, row.condition) ? listingConditions[row.condition] : 'Condition unconfirmed';
+    const details = [row.merchant, price, condition];
+    item.append(researchElement(document, 'h4', '', row.title),
+      researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
+    if (row.observedAt) item.append(researchElement(document, 'p', 'muted', researchDateText(row.observedAt)));
+    const anchor = researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
+    if (anchor) item.append(anchor);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function evidenceGroup(document, evidence, mode) {
+  const section = researchElement(document, 'section', 'research-group');
+  section.append(researchElement(document, 'h3', '', 'Retailer evidence'));
+  if (!evidence.length) {
+    section.append(researchElement(document, 'p', 'muted', 'Retailer-specific details need confirmation.'));
+    return section;
+  }
+  const list = researchElement(document, 'ul', 'research-list');
+  for (const fact of evidence) {
+    const item = researchElement(document, 'li', 'research-listing');
+    const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
+    item.append(researchElement(document, 'h4', '', [fact.merchant, field].filter(Boolean).join(' · ')),
+      researchElement(document, 'p', 'muted', fact.status === 'published' ? 'Published by retailer' : 'Needs confirmation'),
+      researchElement(document, 'p', '', fact.text));
+    const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
+    if (anchor) item.append(anchor);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function renderResearch(results, answer) {
+  const document = results.ownerDocument;
+  const rows = answer.options;
+  if (answer.notice) results.append(researchElement(document, 'p', 'research-notice muted', answer.notice));
+  if (answer.decision?.summary) {
+    const decision = researchElement(document, 'section', 'research-decision');
+    decision.append(researchElement(document, 'h3', '', 'AI recommendation'),
+      researchElement(document, 'p', '', answer.decision.summary));
+    if (answer.decision.model) decision.append(researchElement(document, 'p', 'muted', answer.decision.model));
+    const picks = researchElement(document, 'ol', 'research-picks');
+    for (const pick of Array.isArray(answer.decision.picks) ? answer.decision.picks : []) {
+      const row = rows.find(option => option.id === pick.id);
+      if (!row || !pick.reason) continue;
+      const item = researchElement(document, 'li');
+      item.append(researchElement(document, 'strong', '', row.title), researchElement(document, 'p', '', pick.reason));
+      picks.append(item);
+    }
+    if (picks.childElementCount) decision.append(picks);
+    results.append(decision);
+  }
+  results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
+    listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode),
+    evidenceGroup(document, answer.evidence, answer.mode));
+}
+
+export function initAutomaticComparison(form, request = globalThis.fetch) {
+  const status = form.querySelector('.research-status');
+  const results = form.querySelector('.research-results');
+  const button = form.querySelector('button[type="submit"]');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const prompt = form.elements.prompt.value.trim();
+    const zip = form.elements.zip.value.trim();
+    if (!prompt || prompt.length > 600 || (zip && !/^[0-9]{5}$/.test(zip))) {
+      status.textContent = 'Enter a research request and, if helpful, a five-digit US ZIP.';
+      return;
+    }
+    const input = { cardId: form.dataset.cardId, prompt };
+    if (zip) input.zip = zip;
+    button.disabled = true;
+    results.replaceChildren();
+    results.setAttribute('aria-busy', 'true');
+    status.textContent = 'Looking up listings and retailer information…';
+    try {
+      const response = await request('/api/comparison', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!response.ok) {
+        status.textContent = response.status === 429
+          ? 'The research limit was reached. Try again later.'
+          : 'Research is unavailable. You can still compare your checkout quotes below.';
+        return;
+      }
+      const answer = await response.json();
+      if (answer?.mode !== form.dataset.mode || !Array.isArray(answer.options) || !Array.isArray(answer.evidence)) {
+        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.';
+        return;
+      }
+      renderResearch(results, answer);
+      status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
+    } catch {
+      results.replaceChildren();
+      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.';
+    } finally {
+      button.disabled = false;
+      results.setAttribute('aria-busy', 'false');
+    }
+  });
+  form.hidden = false;
+}
+
+if (typeof document !== 'undefined') {
+  const worksheet = document.querySelector('#quote-comparison');
+  const research = document.querySelector('#automatic-comparison');
+  if (worksheet) initComparison(worksheet);
+  if (research) initAutomaticComparison(research);
+}
