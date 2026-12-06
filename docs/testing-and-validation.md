@@ -1,6 +1,8 @@
 # Testing and validation
 
-This guide covers the automated tests, the manual checks for each way of running the card, and the checklist to complete before a demo or pilot. For what the routes return field by field, see the [API reference](api.md). For the settings used below, see [configuration](configuration.md).
+This guide covers the automated tests, the manual checks for each way of running the card, and the checklist to complete before a demo or pilot.
+
+To just run the card, see the [README](../README.md). The rules these checks protect are the [product rules](product-rules.md), and [architecture](architecture.md) says where each rule is enforced. For what the routes return field by field, see the [API reference](api.md). For the settings used below, see [configuration](configuration.md).
 
 Conventions used in every procedure:
 
@@ -23,7 +25,7 @@ The procedures were run on December 6, 2026, on Linux with Node 24.23.0, npm 11.
 | Hosted profile with curl (section 5) | Run, in fixture mode. |
 | Pilot profile with curl (section 5) | Run, in fixture mode. |
 | Hosted and pilot profiles in a browser through a TLS proxy | Not run. |
-| Live store check against the provider (section 6) | Not run. The author made no provider call. |
+| Live store check against the provider (section 6) | Not run by the author of this guide. The importer ran two live checks the same day on the same code; the results are recorded at the start of section 6. The steps in 6.2 to 6.5 were not replayed word for word. |
 | Live-mode drill: missing key (section 6) | Run. The code path makes no outbound request; a guard that records any outbound request recorded none. |
 | Live-mode drill: pilot allowance of zero (section 6) | Run, with a placeholder key. Same guard, no outbound request. |
 | Docker image (section 7) | Not run on the authoring machine (no Docker daemon). The image's settings were run without a container. |
@@ -572,9 +574,9 @@ At 1440x900, JavaScript on:
 |---|---|---|---|
 | 1 | Open `/`. | Title "Recommendations \| Product.ai". The **Example data** label in the masthead. Two cards: Focusrite Scarlett 2i2 (4th Generation) and Focusrite Scarlett Solo (4th Generation). | Pass |
 | 2 | Choose the Scarlett 2i2 card. | Its page at `/cards/scarlett-2i2`: the product name as the heading, "Why we picked it" with the claim, a **Manufacturer specifications** link, **Visit retailer**, and an enabled **Check store savings** button. Under "Store savings": "Preview a store-level offer check." The status line is empty. The **Example data** label is still shown. | Pass |
-| 3 | Choose **Check store savings**. | While waiting: the button reads "Checking…" and cannot be used, the status reads "Checking store savings…", and three grey placeholder rows show. | Pass (response delayed by 600 ms to observe it) |
+| 3 | Choose **Check store savings**. | While waiting: the button reads "Checking…" and cannot be used, the status reads "Checking store savings…", and three placeholder rows show. | Pass (response delayed by 600 ms to observe it) |
 | 4 | Read the result. | Status: "2 code offers and 1 code-free store offer found." Then "SimplyCodes demonstration with example data" and "Savings checks cover the store. Confirm whether this product qualifies at checkout." Then "1 of 2 offers passed their last checkout test." and "Offer links open in a new tab." | Pass |
-| 5 | Read the offers. | In order: (1) "Last test worked", "Tested Nov 29, 2026, 12:00 PM UTC" in your time zone, **Example offer A**, "15% off", "Minimum order $199.00", link **View offer**. (2) "Mixed or uncertain test results", "Test date unavailable", **Example offer B**, "Ends Dec 31, 2026", link **View store offers**. | Pass |
+| 5 | Read the offers. | In order: (1) "Last test worked", "Tested Nov 29, 2026, 12:00 PM UTC" (times use the browser's time zone; the test browser was on UTC), **Example offer A**, "15% off", "Minimum order $199.00", link **View offer**. (2) "Mixed or uncertain test results", "Test date unavailable", **Example offer B**, "Ends Dec 31, 2026", link **View store offers**. | Pass |
 | 6 | Read "Other store offers". | "These example offers have not been tested at checkout." One row: "Not tested", **Example clearance page**, link **View offer**. | Pass |
 | 7 | Look for a code, a price or a feedback form. | None. Fixture mode never shows "Share checkout outcome". | Pass (no feedback form in the page) |
 | 8 | Open **About this check**. | It starts closed. Inside: Store "example.com", Source "Local example data for a SimplyCodes check", Last verified "Nov 30, 2026, 6:00 PM UTC", a "Checked" time of now, and "Illustrative store-level evidence." | Pass |
@@ -987,14 +989,23 @@ In a pilot, a guest enters a passphrase in a form instead of following an access
 
 ## 6. Manual validation, live mode
 
-**The author of this guide did not run a live check.** This section is a procedure for an operator with their own provider key. Only the two drills in 6.6 were run, and they contact nothing.
+**The author of this guide did not run a live check.** This section is a procedure for an operator with their own provider key. Of its steps, only the two drills in 6.6 were run for the guide, and they contact nothing.
+
+Two live checks were run separately on December 6, 2026, on the same code, through a browser, for the card `scarlett-2i2` (store `guitarcenter.com`):
+
+| Time (Pacific) | Settings | First check after start | Second check | Result |
+|---|---|---|---|---|
+| 11:40 am | defaults (reuse on) | 7.0 s | 1 ms, reused | State `offers`, one store offer, "Savings provider: SimplyCodes" |
+| 12:14 pm | `LOOKUP_CACHE_SECONDS=0` | 4.7 s | 1.4 s, a second provider call | State `offers`, one store offer; `cache_reuse` stayed at zero |
+
+Timings include an outbound proxy on the test machine. For a demo that must show a fresh provider call on every click, use the second configuration; the [demo runbook](demo-runbook.md) has the full procedure.
 
 Live mode spends the account's daily allowance. Never run it from a test, a script or an unattended agent. Read [provider access](provider-access.md) first.
 
 ### 6.1 Before you start
 
 1. You have your own key. Do not use someone else's.
-2. The key is in `.env` in the repository root, as a line `AXIOMS_API_KEY=<your key>`. Confirm that git ignores the file:
+2. The key is in `.env` in the repository root, as a line `AXIOMS_API_KEY=<your key>`. `.env.example` is a commented template you can copy. Confirm that git ignores the file:
 
    ```sh
    git check-ignore -v .env
@@ -1033,13 +1044,13 @@ Live mode spends the account's daily allowance. Never run it from a test, a scri
    {"operation":"lookup","durationMs":<milliseconds>,"state":"<state>","status":200}
    ```
 
-   `state` is one of the six lookup states in 6.3. For a refused check it is the error code from 6.4 and `status` is the error status. A first check opens the provider session and typically takes seconds, not milliseconds.
+   `state` is one of the six lookup states in 6.3. For a refused check it is the error code from 6.4 and `status` is the error status. A first check also opens the provider session; the [demo runbook](demo-runbook.md) records 4.7 seconds for one.
 
 5. Compare the page with 6.3.
 
 6. Stop the server with Ctrl-C when finished. Stopping ends the provider session, which is one more provider request.
 
-Do not send feedback as a test. "Send feedback" writes a report about a real offer to the provider. Use it only after you actually tried that offer at a checkout.
+Do not send feedback as a test. "Send feedback" writes a report about a real offer to the provider. The [product rules](product-rules.md) allow it only for an outcome the shopper actually saw at a checkout.
 
 ### 6.3 Reader state table: what a valid result looks like
 
@@ -1048,13 +1059,13 @@ Every result, in every state, shows these lines first:
 > **Savings provider: SimplyCodes**
 > Savings checks cover the store. Confirm whether this product qualifies at checkout.
 
-Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes", Last verified (a time, or "Evidence date unavailable"), and a "Checked" time. No state shows a coupon code or a price.
+Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes" and Last verified (a time, or "Evidence date unavailable"). Every result shows a "Checked" time: inside that section for a fresh answer, above the offers for a reused one. No state shows a coupon code or a price.
 
 The state comes from the provider's verdict, mapped in `src/deals/result.ts`. The wording comes from `src/reader/client.js`. The wording below was confirmed by rendering each state offline with synthetic data, not against the provider.
 
 | State | When | Status line | What else to expect |
 |---|---|---|---|
-| `offers` | Verdict `VERIFIED_OK` with at least one offer | "1 store offer found." or "N store offers found." With code-free offers as well: "N code offers and M code-free store offers found." | A summary line about checkout tests, for example "2 of 3 offers passed their last checkout test." "Offer links open in a new tab. SimplyCodes may earn a commission." The offers as a numbered list in the provider's order. **About this check** starts closed. |
+| `offers` | Verdict `VERIFIED_OK` with at least one offer | "1 store offer found." or "N store offers found." With code-free offers as well: "N code offers and M code-free store offers found." | A summary line about checkout tests, for example "2 of 3 offers passed their last checkout test." When any offer has a link: "Offer links open in a new tab. SimplyCodes may earn a commission." A separate **View store offers** link when the provider's checkout link differs from the first offer's link. The offers as a numbered list in the provider's order. **About this check** starts closed. |
 | `empty` | Verdict `VERIFIED_OK` with no offers | "No offers returned." With code-free offers: "M code-free store offers found." | No offer list. A "Code-free store offers" list if the provider sent any. **About this check** starts open. |
 | `scoped_negative` | Verdict `CONFIDENT_NO` with at least one checked channel | "No offers found in checked channels." | **About this check** starts open and says "Checked through" with the channels, for example "Browser extension, Expert review". |
 | `untested` | Verdict `UNTESTED` | "Store offers are untested." With code-free offers: "Store codes are untested; M code-free store offers found." | No offer list. **About this check** starts open. |
@@ -1109,7 +1120,7 @@ A second check of the same store within the reuse lifetime makes no provider cal
 | Status line | Starts with the result, for example "3 store offers found." | Starts with "Previous answer reused." |
 | "Checked" time | Inside **About this check**; it is the time of this check | Shown above the offers; it is the time of the earlier check |
 | Response body | No `reused` field | `"reused":true`, and `checkedAt` unchanged |
-| Server log `durationMs` | Network time: typically hundreds of milliseconds or more | About 0 |
+| Server log `durationMs` | The provider's response time. The [demo runbook](demo-runbook.md) records 1.4 and 4.7 seconds. | About 0 |
 | `cache_reuse` in `/api/metrics` | Unchanged | One higher for the card that asked |
 | `pilotBudget.dispatched` (live pilot only) | Higher | Unchanged |
 
@@ -1329,7 +1340,7 @@ If live mode is used, by the operator with their own key:
 | A `POST` answers 400. | The body is not valid JSON, or does not have exactly the expected keys. A check takes `cardId` alone. | Send `{"cardId":"<id>"}` and nothing else. | Run |
 | A `POST` answers 413. | The body is larger than 4096 bytes. | Send a smaller body. | Run |
 | A request answers 405 with `Allow: POST`. | A `GET` was sent to a `POST` route. | Use `POST`. | Run |
-| curl to `127.0.0.1` returns an answer that is not from the card, such as a proxy's error page. | `http_proxy` is set and loopback is not excluded, so curl sent the request to the proxy. | `export NO_PROXY=127.0.0.1,localhost`, or add `--noproxy '*'` to the curl command. `scripts/validate-fixture.sh` honors `NO_PROXY`. | Run |
+| curl to `127.0.0.1` returns an answer that is not from the card, such as a proxy's error page. | `http_proxy` is set and loopback is not excluded, so curl sent the request to the proxy. | `export NO_PROXY=127.0.0.1,localhost`, or add `--noproxy '*'` to the curl command. The curl inside `scripts/validate-fixture.sh` honors `NO_PROXY` too. | Run |
 | `npm ci` prints `npm warn EBADENGINE … required: { node: '>=24' }`. | The Node in use is older than 24. | Switch to Node 24 (`.nvmrc`). On Node 22.23.5 the suite and the server still ran here, but 24 is what CI and the Docker image use. | Run |
 | `node src/server.ts` fails with `ERR_UNKNOWN_FILE_EXTENSION … ".ts"`. | The Node in use cannot run TypeScript files directly. | Switch to Node 24. | Run, by turning the feature off with `--no-experimental-strip-types`; no older Node was available |
 | The server exits at start with `PUBLIC_HOST and ACCESS_TOKEN must be set together, or both left unset`. | Only one of the two is set. | Set both or neither. | Run |
