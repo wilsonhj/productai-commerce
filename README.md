@@ -1,6 +1,6 @@
 # Product.ai commerce prototype
 
-For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](docs/milestone-one/README.md).
+For the December 6 hackathon, start with the [Milestone 3 external pilot spec](docs/milestone-three/plan.md) and [field runbook](docs/milestone-three/pilot-runbook.md). Earlier work is documented in the [Milestone 1 scope](docs/milestone-one/README.md) and [Milestone 2 results](docs/milestone-two/plan.md).
 
 The publisher savings card pairs a sourced product recommendation with a shopper-initiated SimplyCodes store lookup. The local preview uses two clearly labeled example offers. Live mode uses the operator’s approved credential.
 
