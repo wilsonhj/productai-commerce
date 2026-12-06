@@ -72,7 +72,6 @@ Not recorded here: which key those checks used. The rehearsal below is the check
 
    Without Docker, the same fallback is `PORT=43173 DEALS_MODE=fixture npm start` in its own terminal.
 5. Open [`examples/example-guide.html`](../examples/example-guide.html) from disk, follow its card link and choose **Check store savings**. The card says **Example data** and shows two example code offers and one code-free store offer. Keep this tab open.
-6. Prepare checkout quotes for a gift buyer who wants a new Focusrite Scarlett 2i2 (4th Generation) by a specific date. Use the same destination and deadline for both sellers. Record the seller, when you checked and the total including tax, shipping and required fees. Use **Exact item, available at this price** only after confirming the configuration, condition, availability and total. Leave unchecked rows at **Needs confirmation**. Label rehearsal amounts as examples and keep them out of the live ranking.
 
 ## Rehearse live (about 3:30 pm)
 
@@ -84,7 +83,7 @@ Not recorded here: which key those checks used. The rehearsal below is the check
 
    The terminal prints `Listening on http://127.0.0.1:43174 (live)`.
 2. Open [`examples/example-guide-live.html`](../examples/example-guide-live.html) from disk and follow its card link, or open http://127.0.0.1:43174/cards/scarlett-2i2 directly.
-3. Choose **Check store savings** once. Look for a fresh SimplyCodes answer for Guitar Center. A successful response with zero offers also counts. When merchant verification is available, the result includes a line beginning “Store check by SimplyCodes”. That line is optional.
+3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds, with a “Store check by SimplyCodes” line when store evidence is available. A valid empty answer also counts.
 4. Check the four signs that the call was live:
    - the page has no **Example data** label;
    - the result says **Savings provider: SimplyCodes**;
@@ -111,23 +110,25 @@ Not recorded here: which key those checks used. The rehearsal below is the check
 
    It starts with an empty session, on the new day's caps.
 2. About five minutes before your slot, click **Check store savings** once. This opens the provider session, so the stage click answers in one or two seconds instead of five to seven. Skip this step if you would rather show the first call cold.
-3. Reload the live card (port 43174) to clear the warm-up result. Keep it in front, with the server terminal and a separate **Compare buying options** tab one switch away. Enter the quotes in that worksheet tab before presenting.
-4. On stage, follow the script. The click at 0:20 is the live MCP call.
+3. Reload the card so the page is clean. Arrange the screen: the live card (port 43174) in front, the server terminal one switch away.
+4. On stage, follow the script. Click by 0:20 to start the live lookup.
 
 Never present example data or a reused answer as live. The card labels both ("Example data", "Previous answer reused."), and the judges can read the label.
 
-### 2.5-minute script
+### Track 2 · Deal BS Detector · 2.5-minute pitch
 
-| Time | Do and say | Rubric |
+Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off. Rehearse the **Say** column aloud. Leave time for the audience to read the result. Use the finding and dates from the stage click, even if they differ from rehearsal.
+
+| Time | On screen | Say |
 |---|---|---|
-| 0:00–0:20 | Start on the recommendation. “I’m buying a Focusrite Scarlett 2i2 (4th Generation) as a gift for a musician who records vocals and acoustic guitar with separate microphones. I need a new unit before Christmas.” Point to the two preamps, the manufacturer source and **Visit retailer**. | Real Holiday Shopper Utility |
-| 0:20–0:45 | Choose **Check store savings** on screen. When the answer appears, read **Savings provider: SimplyCodes** and “Savings checks cover the store. Confirm whether this product qualifies at checkout.” A successful empty answer still shows what was checked. | Live MCP & Technical Craft |
-| 0:45–1:10 | Open **About this check**. Show `guitarcenter.com`, the current **Checked** time and the separate evidence date or freshness warning. If there is an offer, point to its test status and SimplyCodes reveal link. If the **Store check by SimplyCodes** line appears, mention the second tool, `get_merchant_verification`. | Trust, Honesty & Evidence |
-| 1:10–1:25 | Point to the newest terminal `lookup` line with `"status":200`. The click just called `axioms_resolve_checkout` on `/mcp/deals` with answer reuse off. | Live MCP & Technical Craft |
-| 1:25–2:10 | Return to the card, point at **Compare buying options**, then switch to the prepared worksheet tab. Choose **Compare quotes** and show the lowest confirmed total. With two confirmed quotes, show the price difference. Ask “What if the cheaper seller misses my deadline?” Mark that row **Unavailable by my deadline**, show the updated ranking and restore its original status. If a quote is still unconfirmed, show what evidence is missing. | Real Holiday Shopper Utility, Trust, Honesty & Evidence |
-| 2:10–2:30 | Give the buyer’s next action. Use the best confirmed quote, or verify the missing one. If there is a store offer, check whether this exact cart qualifies at Guitar Center. Update the quote only when checkout confirms a new total. | Polish & Demo Clarity |
+| 0:00–0:20 | Point to the Focusrite source link. Click **Check store savings** by 0:20. | “I'm buying a Christmas gift for someone who records vocals and acoustic guitar. This guide recommends the Scarlett 2i2 and links to Focusrite's specs. I've picked the gift. Before I pay at Guitar Center, is a coupon worth my time? Let's check.” |
+| 0:20–0:40 | As the request runs, keep the card visible. When the answer appears, read its headline aloud. | “That click asks SimplyCodes two questions about Guitar Center. What does its store record say about working codes? And which offers can I actually follow to checkout? Here's what came back.” |
+| 0:40–1:05 | Point to **Store check by SimplyCodes**, if present. Read the finding and test date exactly as displayed. Then point to the first offer's badge, if present. | “The store line gives me the broad picture. This badge tells me what happened when SimplyCodes last tested this particular offer. I'm buying one specific interface. I'll still need to check whether it qualifies.” |
+| 1:05–1:35 | Open **About this check**. Point to **Store**, **Source**, **Last verified**, and **Checked**. Read one short piece of the provider's evidence if available. | “These dates answer different questions. ‘Checked’ is when I asked for this answer. ‘Last verified’ is the date on the evidence SimplyCodes supplied. Fetching it today doesn't turn an older test into a new one. I can see how much weight to give it.” |
+| 1:35–2:05 | Point to **Get code at SimplyCodes** if offered, the commission disclosure, and **Visit retailer**. Keep the card on screen. | “Now I can decide. If an offer looks worth trying, I can reveal the code at SimplyCodes, and Guitar Center will tell me at checkout whether it applies. SimplyCodes may earn a commission. If the evidence is weak, I can go straight to the retailer and skip the coupon hunt.” |
+| 2:05–2:30 | Leave the evidence and retailer link visible. Keep the terminal's latest lookup line for Q&A. | “That's our Deal BS Detector. From the same gift guide, I can see who tested an offer, when they tested it, and where to try it. Next we'd put this in a publisher's guide and watch gift buyers decide whether to try an offer or move on.” |
 
-If the stage click itself is refused, read the card's message aloud at 0:20, use it as the honest-fallback beat, and see the table below.
+**If the answer changes, change the words.** If the store line is missing, skip it and read the checkout result. If no code offer appears, replace the badge and reveal-link narration with the actual finding: “Here's what SimplyCodes found for Guitar Center.” Show any code-free deal with its checkout-testing caveat, or move directly to **Visit retailer**. A missing test date is worth reading aloud. If the request fails, read the error as shown and point to the retailer link. The **Example data** tab can illustrate the flow, but only a working live call satisfies the judging gate. See the recovery table below.
 
 ## Q&A prep (1.5 minutes)
 
@@ -136,11 +137,11 @@ If the stage click itself is refused, read the card's message aloud at 0:20, use
 | How do you know that call was live? | Answer reuse is off (`LOOKUP_CACHE_SECONDS=0`), so every click calls `axioms_resolve_checkout` on `https://mcp.axioms.ai/mcp/deals`. The card has no **Example data** label, the "Checked" time is now, and the server logged the `lookup` line as it happened. |
 | Why no price, and no code? | SimplyCodes deals are reveal-only on our key, so the shopper reveals the code at SimplyCodes. The card makes no claim about what the product costs, so it shows no price and no savings total. |
 | Does the code work on this product? | We do not know, and the card says so: the check covers the store, and the shopper confirms at checkout whether the product qualifies. |
-| Where do the worksheet totals come from? | The shopper enters each seller’s checkout total for the exact model and condition. The worksheet ranks the available, confirmed quotes in the browser. SimplyCodes supplies a store-level lead to check against the actual cart. |
 | What happens when the provider refuses, or the store isn't found? | The card shows the provider's state as itself: "Store could not be matched.", "SimplyCodes is limiting store checks." or "Store checks require SimplyCodes access." Any other failure shows "The store check is unavailable. You can still visit the retailer." It does not retry a rate-limited call automatically. |
 | Why is this a real December problem? | Gift buyers reading a guide meet coupon codes that fail at checkout. We have not run user research; testing with real shoppers is the next step. |
-| What did you build today, and what existed before? | The card was imported today from our earlier `productai-commerce` prototype; the organizers allowed pre-event code. Today we imported it, wrote its guides, and checked it live against the deals server. |
-| What would you build with three weeks? | Test the card with real gift shoppers and publishers. Watch whether shoppers can use the worksheet to choose a seller and verify store savings against their checkout total. |
+| What did you build today, and what existed before? | The card was imported today from our earlier `productai-commerce` prototype; the organizers allowed pre-event code. Today we imported it, wrote the guides, and added and exercised the live SimplyCodes store check. |
+| Is the store check live too? | Yes. On a fresh lookup, the server calls `get_merchant_verification` alongside `axioms_resolve_checkout` for the same merchant. The first supplies the store-level code finding and test date when available. The second supplies the checkout result. If the store record is unavailable, the card can still show the checkout result. |
+| What would you do with three weeks? | Put the card in a publisher's gift guide and observe shoppers using it. Can they tell when a code was last tested? Does that evidence help them decide whether to try the offer or continue straight to the retailer? Use what we learn to revise the card. |
 | How is the key kept safe? | It lives only in `AXIOMS_API_KEY` on the server, from a git-ignored `.env` or the shell. The browser sends only the card ID, and the server never logs or returns the key. |
 
 ## If something goes wrong
@@ -157,6 +158,15 @@ If the stage click itself is refused, read the card's message aloud at 0:20, use
 | The page says **Example data** | You are on the fallback tab or port 43173. Switch to the live tab on port 43174. | Not until you do. |
 
 Never describe a reused or example answer as live.
+
+## Optional worksheet walkthrough
+
+Use this segment in a separate review or after the judged pitch and Q&A. The worksheet ranks retailer checkout quotes in the browser using the amounts and availability the shopper enters.
+
+1. Prepare two checkout quotes for a new Focusrite Scarlett 2i2 (4th Generation), using the same destination and delivery deadline. Record the seller, check time and total including tax, shipping and required fees. For an offline walkthrough, use the labelled example amounts in the [browser walkthrough](testing-and-validation.md#46-buying-options-worksheet).
+2. From the recommendation, choose **Compare buying options**. Enter both quotes. Use **Exact item, available at this price** after confirming the configuration, condition, availability and total. Leave unchecked rows at **Needs confirmation**.
+3. Choose **Compare quotes**. Show the lowest confirmed total and, if both quotes qualify, the price difference. If a quote is unconfirmed, point out what evidence is missing.
+4. Mark the cheaper seller **Unavailable by my deadline** and point out how the result updates. Restore the original status. If SimplyCodes surfaced a store offer, check the exact cart at checkout and update the quote only after checkout confirms a new total.
 
 ## After the demo
 
