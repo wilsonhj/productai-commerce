@@ -82,7 +82,7 @@ In pilot mode the server enforces its own ceiling, `PILOT_REQUEST_LIMIT`, on out
 
 ## Behind an outbound proxy
 
-Node's built-in `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set. Without it, a live check behind a corporate or sandbox proxy fails and the card reports an access or availability error. Set the variable for the server process only.
+Node's built-in `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set. Without it, a live check behind a corporate or sandbox proxy fails and the card reports an access or availability error. Set it in the shell that starts the server, for example `NODE_USE_ENV_PROXY=1 DEALS_MODE=live npm start`. It has no effect in `.env`: Node reads it before it loads that file (observed on Node 24.23).
 
 ## When a live check fails
 
