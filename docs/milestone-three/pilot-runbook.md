@@ -4,6 +4,8 @@ Use this with the [Milestone 3 release criteria](plan.md). The operator controls
 
 ## Sunday stage checklist · December 6, 4:00 pm Pacific
 
+**Correction from the organizer's room screen (12:10 pm):** code freeze is 4:00 pm and live demos start at 4:15 pm. Every demo must include one live MCP call, so an example-data tab or a reused answer does not pass. Start the live server for the stage with `LOOKUP_CACHE_SECONDS=0` so each click is a provider call, and start it after 4:00 pm so it runs on the new UTC day's allowance. Measured at 12:14 pm with that setting: 4.7 seconds for the first check after start and 1.4 seconds for the next. Where the table below says to prefer a previously fetched result at 4:00 pm, make a new live check instead.
+
 One presenter, one desktop browser, one card and one store check. Guest recruitment, QR distribution and editor interviews can follow the presentation.
 
 | Time (PT) | Presenter action | Ready when |
