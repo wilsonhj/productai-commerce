@@ -1,6 +1,6 @@
 # Design record
 
-These files are the dated planning and decision record for the publisher card. They were copied from the original prototype repository, `productai-commerce`, at revision `d02c0c4` on December 6, 2026, and are kept unedited apart from repaired links.
+These files are the dated planning and decision record for the publisher card. They were copied from the original prototype repository, `productai-commerce`, at revision `d02c0c4` on December 6, 2026, and are kept unedited apart from repaired links and one removed personal name.
 
 Read them for why the application is shaped the way it is. For how it works today, use the current documentation in the [docs index](../README.md). Where the two disagree, the current documentation and the code are right.
 
