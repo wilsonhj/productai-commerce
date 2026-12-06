@@ -290,7 +290,8 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
   return {
     mode: 'live', merchant, state, capsule: data.capsule, channels, caveats, evidenceAt, freshness,
     checkoutLink: state === 'offers' ? safeHttps(payload.checkout_link) : null, offers,
-    deals: state === 'offers' || state === 'empty' ? mapDeals(data.deals) : [],
+    // Code-free deals were never checkout-tested, so a store whose codes are untested may still list them.
+    deals: state === 'offers' || state === 'empty' || state === 'untested' ? mapDeals(data.deals) : [],
     providerExpiry: typeof ttl_seconds === 'number' ? Date.parse(generatedAt) + ttl_seconds * 1000 : undefined,
   };
 }
