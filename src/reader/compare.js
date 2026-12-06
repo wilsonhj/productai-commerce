@@ -44,14 +44,16 @@ export function compareQuotes(quotes, withProtection) {
   }
   eligible.sort((a, b) => a.total - b.total);
   const [first, next] = eligible;
+  // A total that includes a plan matches no retailer's checkout total, so the result says so.
+  const total = withProtection ? 'confirmed total with extra protection' : 'confirmed total';
   let decision;
   if (!first) decision = 'Add a confirmed checkout quote to compare.';
-  else if (!next) decision = `${first.name} is the only confirmed total at ${money(first.total)}.`;
+  else if (!next) decision = `${first.name} is the only ${total} at ${money(first.total)}.`;
   else if (first.total === next.total) {
     const tied = eligible.filter(item => item.total === first.total);
-    decision = `${tied.map(item => item.name).join(' and ')} tie at ${money(first.total)}.`;
+    decision = `${tied.map(item => item.name).join(' and ')} tie at ${money(first.total)}${withProtection ? ' with extra protection' : ''}.`;
   } else {
-    decision = `${first.name} has the lowest confirmed total at ${money(first.total)}. ${next.name} is ${money(next.total)} (${money(next.total - first.total)} more).`;
+    decision = `${first.name} has the lowest ${total} at ${money(first.total)}. ${next.name} is ${money(next.total)} (${money(next.total - first.total)} more).`;
   }
   return [decision, ...notes].join('\n');
 }
@@ -61,6 +63,19 @@ export function bindRetailerClicks(root, cardId, agent) {
   onFollow(root, (event) => {
     const link = event.target?.closest?.('a[data-event]');
     if (link) sendClick(cardId, link.dataset.event, agent);
+  });
+}
+
+// Once a result is showing it follows each committed change: a field the shopper has left, a new
+// status, the protection choice. It does not follow keystrokes, so a half-typed amount such as the
+// "2" of "2,799.99" is never ranked or announced.
+export function bindResultUpdates(form, result, update) {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    update();
+  });
+  form.addEventListener('change', () => {
+    if (result.textContent) update();
   });
 }
 
@@ -95,13 +110,7 @@ function initComparison(form) {
     const decision = compareQuotes(quotes, coverage.checked);
     if (result.textContent !== decision) result.textContent = decision;
   }
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    updateResult();
-  });
-  form.addEventListener('input', () => {
-    if (result.textContent) updateResult();
-  });
+  bindResultUpdates(form, result, updateResult);
   form.hidden = false;
 }
 

@@ -25,8 +25,6 @@ flowchart LR
 | Check savings using the fixture adapter or the live adapter, with answer reuse when enabled | [Server wiring](../src/server.ts), [cache](../src/deals/cache.ts), [live MCP adapter](../src/deals/live.ts) |
 | Rank confirmed checkout quotes for the selected coverage | [Worksheet script](../src/reader/compare.js), [comparison tests](../test/compare.test.ts) |
 
-The flow diagram and source map follow the [DeepWiki-Open codemap prompts](https://github.com/wilsonhj/deepwiki-open/blob/main/api/prompts.py#L194-L264).
-
 The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS_MODE=live` to use SimplyCodes. The [access profile](#access-profiles) controls who can open the pages and call their routes.
 
 ## Module map

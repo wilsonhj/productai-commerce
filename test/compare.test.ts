@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { bindRetailerClicks, compareQuotes } from '../src/reader/compare.js';
+import { fileURLToPath } from 'node:url';
+import { bindResultUpdates, bindRetailerClicks, compareQuotes } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
 
@@ -79,4 +81,46 @@ test('the worksheet counts a retailer click for its card and sends no quote', as
   assert.match(html, /<a class="source" href="[^"]+"[^>]*data-event="retailer_click">Check price at/);
   assert.match(html, /<form id="quote-comparison" data-card-id="interface\/test" hidden>/);
   assert.doesNotMatch(html, /pattern=/);
+});
+
+test('after the first comparison the result follows committed changes, never keystrokes', () => {
+  const form = new EventTarget();
+  const result = { textContent: '' };
+  let updates = 0;
+  bindResultUpdates(form, result, () => { updates += 1; result.textContent = 'Pickup is the only confirmed total at $3,052.00.'; });
+
+  form.dispatchEvent(new Event('change'));
+  assert.equal(updates, 0, 'nothing is compared before the shopper asks');
+
+  const submit = new Event('submit', { cancelable: true });
+  form.dispatchEvent(submit);
+  assert.equal(submit.defaultPrevented, true);
+  assert.equal(updates, 1);
+
+  // Typing "2,799.99" passes through "2" and "2,": neither may be ranked or announced.
+  form.dispatchEvent(new Event('input'));
+  assert.equal(updates, 1);
+  form.dispatchEvent(new Event('change'));
+  assert.equal(updates, 2);
+});
+
+test('a ranking that includes extra protection says so', () => {
+  const insured = { ...delivery, plan: '163.90' };
+  assert.match(compareQuotes([pickup, insured], true), /^Delivery has the lowest confirmed total with extra protection at \$3,268\.90\./);
+  assert.match(compareQuotes([pickup, delivery], true), /^Pickup is the only confirmed total with extra protection at \$3,268\.91\./);
+  assert.match(compareQuotes([pickup, { ...pickup, seller: 'Other' }], true), /^Pickup and Other tie at \$3,268\.91 with extra protection\./);
+  assert.doesNotMatch(compareQuotes([pickup, insured], false), /extra protection/);
+});
+
+test('the worksheet and the skill calculator agree on the same quote', () => {
+  const helper = fileURLToPath(new URL('../.agents/skills/compare-purchase-options/scripts/quote-totals.mjs', import.meta.url));
+  const quote = { name: 'Pickup', itemCents: 280000, taxCents: 25200, shippingCents: 0, feesCents: 0, planIncrementCents: 21691 };
+  const run = spawnSync(process.execPath, [helper], { input: JSON.stringify([quote]), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const [{ baseCents, protectedCents }] = JSON.parse(run.stdout);
+  const usd = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+
+  const row = { seller: 'Pickup', base: '3052.00', plan: '216.91', eligibility: 'confirmed' };
+  assert.ok(compareQuotes([row], false).includes(`at ${usd(baseCents)}.`));
+  assert.ok(compareQuotes([row], true).includes(`at ${usd(protectedCents)}.`));
 });

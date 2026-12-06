@@ -11,6 +11,7 @@ Start with the guide that matches what you are doing.
 | [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
 | [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, as a pilot or as a container preview. |
 | [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
+| [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
 | [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
 | [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
 
