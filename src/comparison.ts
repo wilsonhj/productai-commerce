@@ -119,7 +119,7 @@ function related(title: string, productName: string): boolean {
   if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
   if (/audio interface/i.test(category(productName))) {
     const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
-    return !/\bcables?\b/.test(mainItem)
+    return !/\b(?:cables?|power suppl(?:y|ies)|manuals?)\b/.test(mainItem)
       && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
@@ -129,7 +129,7 @@ function related(title: string, productName: string): boolean {
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
 const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:max(?:imum)?|or less)\b/giu;
-const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
+const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.

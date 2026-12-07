@@ -99,6 +99,8 @@ test('interface alternatives distinguish accessories for an interface from the i
     listing('USB-C cable compatible with Focusrite Scarlett 2i2 audio interface', '$12', 'cable'),
     listing('Focusrite Scarlett 2i2 audio interface USB cable', '$14', 'also-cable'),
     listing('Power supply for Focusrite Scarlett 2i2 USB Audio Interface', '$20', 'power-supply'),
+    listing('Focusrite Scarlett 2i2 USB Audio Interface Power Supply', '$19', 'power'),
+    listing('Focusrite Scarlett 2i2 User Manual', '$8', 'manual'),
     listing('Focusrite Scarlett Solo audio interface with USB cable', '$99', 'interface'),
     listing('USB audio interface for Mac', '$95', 'mac-interface'),
   ];
@@ -360,6 +362,7 @@ test('a budget written without a dollar sign or after the amount is applied', as
     ['max 150', 15000], ['maximum of 150', 15000], ['budget 150', 15000], ['budget of $150', 15000],
     ['budget is $150', 15000], ['$150 max', 15000], ['$150 or less', 15000], ['Under $99.50', 9950],
     ['budget is $1,200 max', 120000], ['under $150 in total', 15000],
+    ['under 100 in total', 10000], ['budget 100 in total', 10000],
   ];
   for (const [prompt, cents] of accepted) {
     const queries: string[] = [];
