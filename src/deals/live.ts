@@ -28,6 +28,7 @@ export function createLiveDeals(
   let lookupsHeldUntil = 0;
   const deadlines = new AsyncLocalStorage<AbortSignal>();
   const feedbackDispatch = new AsyncLocalStorage<() => void>();
+  const activeCalls = new WeakMap<Promise<Session>, Set<Promise<void>>>();
   let connection: Promise<Session> | undefined;
   let closed = false;
 
@@ -173,8 +174,12 @@ export function createLiveDeals(
       // An optional call rides on the session a required call already opened or is opening.
       // It neither opens one nor keeps an open alive: when the required call gives up, so does it.
       const session = optional ? connection : connection ??= startOpen();
+      if (!session) throw new DealsError(502, 'unavailable');
+      let active = activeCalls.get(session);
+      if (!active) activeCalls.set(session, active = new Set());
+      const finished = Promise.withResolvers<void>();
+      active.add(finished.promise);
       try {
-        if (!session) throw new DealsError(502, 'unavailable');
         const { client, tools } = await waitForSession(session, signal, !optional);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
@@ -202,11 +207,17 @@ export function createLiveDeals(
           }
         }
         if (error instanceof StreamableHTTPError && error.code === 404 && connection === session) {
+          // Future calls need a fresh session, but calls already using this one can still answer.
           connection = undefined;
-          const expired = await session!.catch(() => undefined);
-          await expired?.client.close().catch(() => {});
+          void Promise.all(active).then(async () => {
+            const expired = await session;
+            await expired.client.close();
+          }).catch(() => {});
         }
         throw new DealsError(502, 'unavailable');
+      } finally {
+        active.delete(finished.promise);
+        finished.resolve();
       }
     };
     return deadline ? attempt(deadline) : withDeadline(timeoutMs, attempt);

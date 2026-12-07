@@ -15,21 +15,19 @@ From the organizers' sheets:
 | House rule: no hallucinated savings | The card never shows a code, and the provider's answer never becomes a price or a savings total. The only amounts on the site are checkout totals the shopper types into the worksheet. Every answer names SimplyCodes and keeps its dates. |
 | Keys are per developer | Each presenter uses their own Event key. Do not share one. |
 
-Start the stage server with `LOOKUP_CACHE_SECONDS=0` so the on-screen click fetches a fresh answer. A rehearsal result, reused answer or example cannot satisfy the live requirement.
+Use the [hosted stage checklist](milestone-three/pilot-runbook.md#sunday-stage-checklist--december-6-pacific-time) for the live presentation. Rehearse the pitch locally with the labeled fixture.
 
 Scoring (100 points): Real Holiday Shopper Utility 30; Live MCP & Technical Craft 30; Trust, Honesty & Evidence 25; Polish & Demo Clarity 15.
 
 ## Why the timing works
 
-The daily call cap and the promo cap both reset at 4:00 pm Pacific (00:00 UTC). Each store check calls `axioms_resolve_checkout`, a checkout call, so it counts toward the promo cap. Rehearsals before 4:00 pm spend the old day's caps. The stage run after 4:15 pm starts on fresh ones.
-
-A stage run costs about nine requests: about six for the first check after the server starts (session setup plus two tool calls), two for each further check, one when the server stops. The store check (`get_merchant_verification`) does not count toward the promo cap, according to the organizers. The provider gives no reading of calls remaining. See [provider access](provider-access.md) for the counting rule.
+The event reset at 4:00 pm Pacific opens a new UTC ledger. Deduct all account traffic since the reset, including any late guest shutdown. Allocate only the confirmed remaining requests. For one page of discovery, a cold lookup with both tools costs six outbound requests and shutdown costs one more. Keep the first stage lookup for the audience. [Provider access](provider-access.md)
 
 ## What was verified, and when
 
-At 1:25 pm, after the store check line was added, with the stage configuration: one cold check answered in 7.2 seconds with "1 store offer found." and the line "Store check by SimplyCodes: 1 code listed as working · Last tested Dec 5, 2026". The provider's deadline is 10 seconds, so make the warm-up click before your slot; a warm check is much faster.
+At 1:25 pm, after the store check line was added, the rehearsal recorded the following result: one cold check answered in 7.2 seconds with "1 store offer found." and the line "Store check by SimplyCodes: 1 code listed as working · Last tested Dec 5, 2026". Allow for the 10-second deadline in the script.
 
-On December 6 at 12:14 pm, on the imported revision, with the stage configuration below:
+On December 6 at 12:14 pm, on the imported revision, in a local live rehearsal:
 
 | Check | Result |
 |---|---|
@@ -38,9 +36,9 @@ On December 6 at 12:14 pm, on the imported revision, with the stage configuratio
 | Both answers | "Savings provider: SimplyCodes", one Guitar Center store offer, no **Example data** label |
 | Reuse | None: the `cache_reuse` counter stayed at zero |
 
-An earlier run at 11:40 am with reuse on took 7.0 seconds for the first click. The provider deadline is 10 seconds, so a first click on a slow network can fail. Warming the session before going on stage avoids that.
+An earlier run at 11:40 am with reuse on took 7.0 seconds for the first click. The provider deadline is 10 seconds, so a first click on a slow network can fail.
 
-Not recorded here: which key those checks used. The rehearsal below is the check with your own Event key.
+Not recorded here: which key those checks used. These timings are historical rehearsal results.
 
 ## Set up the presenting machine (by 3:00 pm)
 
@@ -54,16 +52,7 @@ Not recorded here: which key those checks used. The rehearsal below is the check
    ```
 
    Confirm both checks pass before rehearsal.
-3. Create your own Event key. In a browser, sign in at console.axioms.ai/account/keys with the email you registered on Luma, and create an Event key. It starts `ax_live_event_`, is shown only once, works on both servers, and stops working on Monday, December 7 at 11:59 pm PT. Keys are per developer: do not share yours or borrow one.
-
-   Put it in `.env` in the project folder. The file is ignored by git.
-
-   ```
-   AXIOMS_API_KEY=<your event key>
-   ```
-
-   Or `export AXIOMS_API_KEY=<your event key>` in the shell that starts the live server. Never paste the key into chat, an issue or a commit.
-4. Start the example-data fallback in Docker and leave it running:
+3. Start the example-data fallback in Docker and leave it running:
 
    ```sh
    docker build -t productai-publisher-card:fixture .
@@ -71,53 +60,28 @@ Not recorded here: which key those checks used. The rehearsal below is the check
    ```
 
    Without Docker, the same fallback is `PORT=43173 DEALS_MODE=fixture npm start` in its own terminal.
-5. Open [`examples/example-guide.html`](../examples/example-guide.html) from disk, follow its card link and choose **Check store savings**. The card says **Example data** and shows two example code offers and one code-free store offer. Keep this tab open.
+4. Open [`examples/example-guide.html`](../examples/example-guide.html) from disk, follow its card link and choose **Check store savings**. The card says **Example data** and shows two example code offers and one code-free store offer. Keep this tab open.
 
-## Rehearse live (about 3:30 pm)
+## Rehearse locally (about 3:30 pm)
 
-1. In a second terminal:
-
-   ```sh
-   LOOKUP_CACHE_SECONDS=0 PORT=43174 DEALS_MODE=live npm start
-   ```
-
-   The terminal prints `Listening on http://127.0.0.1:43174 (live)`.
-2. Open [`examples/example-guide-live.html`](../examples/example-guide-live.html) from disk and follow its card link, or open http://127.0.0.1:43174/cards/scarlett-2i2 directly.
-3. Choose **Check store savings** once. Expect a SimplyCodes answer for Guitar Center within about seven seconds, with a “Store check by SimplyCodes” line when store evidence is available. A valid empty answer also counts.
-4. Check the four signs that the call was live:
-   - the page has no **Example data** label;
-   - the result says **Savings provider: SimplyCodes**;
-   - under **About this check**, the "Checked" time is now;
-   - the terminal shows a line like `{"operation":"lookup","durationMs":4657,"state":"offers","status":200}`.
-5. Rehearse the 2.5-minute script below on the projector, with a timer. Check the text is readable from the back of the room.
-6. Stop the server with Ctrl-C.
+Use the fixture tab on port 43173 to rehearse the 2.5-minute script with a timer. Check that the example label and evidence are readable from the back of the room. For an authorized live preflight, follow the hosted pilot's [independent browser check](milestone-three/pilot-runbook.md#before-opening-the-room) and record the requests against its allocation.
 
 ## Freeze and submit (before 4:00 pm)
 
 1. Commit and push. Write down the commit hash.
 2. Confirm that no `.env` file or key is in the repository.
-3. Open the exact URL you plan to submit in a signed-out private window, preferably on another device. Confirm a reviewer can reach the frozen commit and its README. If the repository landing page opens another revision, use a commit permalink if the organizers accept it. If the repository requires sign-in, verify judges have access or use another organizer-accepted link to the demonstrated revision.
-4. Submit the verified link to the shared queue by 4:00 pm and confirm the entry points to the frozen revision.
-5. Make no further change to code, settings or the image.
+3. Open the clean HTTPS pilot card URL in a signed-out private window on another network. Confirm it reaches the access gate and the admitted presenter can reach the intended card.
+4. Submit that URL to the shared queue by 4:00 pm. Freeze the tested revision and stage configuration.
 
 ## Go on stage (after 4:00 pm)
 
-1. After 4:00 pm, start the live server again with the same command as the rehearsal:
-
-   ```sh
-   LOOKUP_CACHE_SECONDS=0 PORT=43174 DEALS_MODE=live npm start
-   ```
-
-   It starts with an empty session, on the new day's caps.
-2. About five minutes before your slot, click **Check store savings** once. This opens the provider session, so the stage click answers in one or two seconds instead of five to seven. Skip this step if you would rather show the first call cold.
-3. Reload the card so the page is clean. Arrange the screen: the live card (port 43174) in front, the server terminal one switch away.
-4. On stage, follow the script. Click by 0:20 to start the live lookup.
-
-Never present example data or a reused answer as live. The card labels both ("Example data", "Previous answer reused."), and the judges can read the label.
+1. Follow the [hosted stage checklist](milestone-three/pilot-runbook.md#sunday-stage-checklist--december-6-pacific-time). On the same controlled HTTPS origin, use `PILOT_MODE=1`, `DEALS_MODE=live`, a ledger-backed `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT=0`, `LOOKUP_CACHE_SECONDS=0` and a fresh stage passphrase. Unknown or insufficient headroom means using the labeled fixture and recording the live requirement as unmet.
+2. Open `https://<PUBLIC_HOST>/cards/scarlett-2i2` and admit the presenter privately. Capture a private operator snapshot before projecting. Save the first lookup for the audience.
+3. Click **Check store savings** by 0:20. Show the result and checked time. Verify a successful live response, an increase in `pilotBudget.dispatched` and no change to the card's `cache_reuse` counter on the same process.
 
 ### Track 2 · Deal BS Detector · 2.5-minute pitch
 
-Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off. Rehearse the **Say** column aloud. Leave time for the audience to read the result. Use the finding and dates from the stage click, even if they differ from rehearsal.
+Start with the Scarlett 2i2 card on screen, on the admitted HTTPS pilot origin with answer reuse off. Rehearse the **Say** column aloud. Leave time for the audience to read the result. Use the finding and dates from the stage click, even if they differ from rehearsal.
 
 | Time | On screen | Say |
 |---|---|---|
@@ -134,7 +98,7 @@ Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off.
 
 | Likely question | Answer |
 |---|---|
-| How do you know that call was live? | Answer reuse is off (`LOOKUP_CACHE_SECONDS=0`), so every click calls `axioms_resolve_checkout` on `https://mcp.axioms.ai/mcp/deals`. The card has no **Example data** label, the "Checked" time is now, and the server logged the `lookup` line as it happened. |
+| How do you know that call was live? | Answer reuse is off (`LOOKUP_CACHE_SECONDS=0`), so every click calls `axioms_resolve_checkout` on `https://mcp.axioms.ai/mcp/deals`. The card has no **Example data** label, the "Checked" time is now, and the operator metrics show new outbound traffic with no increase in cache reuse. |
 | Why no price, and no code? | SimplyCodes deals are reveal-only on our key, so the shopper reveals the code at SimplyCodes. The card makes no claim about what the product costs, so the SimplyCodes answer never becomes a price or a savings total. The only amounts shown anywhere are checkout totals the shopper typed into the buying-options worksheet. |
 | Does the code work on this product? | We do not know, and the card says so: the check covers the store, and the shopper confirms at checkout whether the product qualifies. |
 | What happens when the provider refuses, or the store isn't found? | The card shows the provider's state as itself: "Store could not be matched.", "SimplyCodes is limiting store checks." or "Store checks require SimplyCodes access." Any other failure shows "The store check is unavailable. You can still visit the retailer." It does not retry a rate-limited call automatically. |
@@ -142,20 +106,20 @@ Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off.
 | What did you build today, and what existed before? | The card was imported today from our earlier `productai-commerce` prototype; the organizers allowed pre-event code. Today we imported it, wrote the guides, and added and exercised the live SimplyCodes store check. |
 | Is the store check live too? | Yes. On a fresh lookup, the server calls `get_merchant_verification` alongside `axioms_resolve_checkout` for the same merchant. The first supplies the store-level code finding and test date when available. The second supplies the checkout result. If the store record is unavailable, the card can still show the checkout result. |
 | What would you do with three weeks? | Put the card in a publisher's gift guide and observe shoppers using it. Can they tell when a code was last tested? Does that evidence help them decide whether to try the offer or continue straight to the retailer? Use what we learn to revise the card. |
-| How is the key kept safe? | It lives only in `AXIOMS_API_KEY` on the server, from a git-ignored `.env` or the shell. The browser sends only the card ID, and the server never logs or returns the key. |
+| How is the key kept safe? | It lives only in `AXIOMS_API_KEY` on the server, from the pilot host’s secret store. The browser sends only the card ID, and the server never logs or returns the key. |
 
 ## If something goes wrong
 
 | What you see | Do this | Does the hard gate still pass? |
 |---|---|---|
-| "The store check is unavailable. You can still visit the retailer." | Click once more. An expired provider session is reopened on the next check. | Yes, when the second click answers. |
+| "The store check is unavailable. You can still visit the retailer." | If the reconciled allocation covers another cold lookup and shutdown, click once more. An expired provider session is reopened on the next check. | Yes, when the second click answers. |
 | The first click is slow | Wait. The deadline is 10 seconds. | Only after a successful answer. |
-| "SimplyCodes is limiting store checks." with "Try again in N seconds." | A burst limit (`rate_limited`). Wait the stated seconds, then click again. | Yes, when the next click answers. |
+| "SimplyCodes is limiting store checks." with "Try again in N seconds." | A burst limit (`rate_limited`). Wait the stated seconds and verify budget for another check and shutdown before retrying. | Yes, when the next click answers. |
 | "SimplyCodes is limiting store checks." with no wait shown | The daily or promo cap may be exhausted (`rate_capped`). Both reset at 4:00 pm PT. Tell the judges the provider declined the call. | No. |
-| "Store could not be matched." | The provider answered `merchant_not_found` for `guitarcenter.com`. Say so: it is an honest state, not a crash. Do not change code after the freeze. | The call reached SimplyCodes, but with no offers to show. Tell the judges plainly. |
-| "Store checks require SimplyCodes access." | `developer_access_required` or another access error: the key is missing or rejected. Check that `AXIOMS_API_KEY` is your Event key (it starts `ax_live_event_`), set in `.env` or exported in the server's shell, then restart the server. Behind a proxy, see [provider access](provider-access.md). | Only after a successful check. |
+| "Store could not be matched." | The provider answered `merchant_not_found` for `guitarcenter.com`. Say so: it is an honest state, not a crash. Do not change code after the freeze. | No. The call reached SimplyCodes, but the merchant was unresolved. |
+| "Store checks require SimplyCodes access." | `developer_access_required` or another access error: the key is missing or rejected. Check that `AXIOMS_API_KEY` is your Event key (it starts `ax_live_event_`), set in the host secret store. Reconcile usage and allocate a new ceiling before any restart. Behind a proxy, see [provider access](provider-access.md). | Only after a successful check. |
 | No network | Move to the example-data tab and say that it is example data. | No. Do not present example data as a live call. |
-| The page says **Example data** | You are on the fallback tab or port 43173. Switch to the live tab on port 43174. | Not until you do. |
+| The page says **Example data** | You are on the fallback tab or port 43173. Switch to the live tab on the admitted HTTPS origin. | Not until you do. |
 
 Never describe a reused or example answer as live.
 
@@ -170,7 +134,7 @@ Use this segment in a separate review or after the judged pitch and Q&A. The wor
 
 ## After the demo
 
-1. Stop the live server with Ctrl-C. This ends the provider session.
+1. Follow the [pilot shutdown procedure](milestone-three/pilot-runbook.md#close-and-decide). Close ingress, stop the server and reconcile final usage including shutdown.
 2. Stop the fallback: `docker stop publisher-card-fixture`.
 3. If the presenting machine is shared, delete `.env`.
 
@@ -178,4 +142,4 @@ Use this segment in a separate review or after the judged pitch and Q&A. The wor
 
 Screen sharing from the presenting machine needs no public host. Links to `127.0.0.1` open each guest's own machine, so do not hand them out.
 
-To let guests open the card themselves, run the pilot profile behind a TLS proxy, with a passphrase and a request allowance. From a fresh browser on another network, check that a reviewer can reach the recommendation and **Compare buying options** and return to the card. Check the worksheet with labelled test inputs and reserve live calls for the agreed allowance. See [deployment](deployment.md) and the [pilot field runbook](design-record/milestone-three/pilot-runbook.md). Do not publish example data on a public address.
+To let guests open the card themselves, run the pilot profile behind a TLS proxy, with a passphrase and a request allowance. From a fresh browser on another network, check that a reviewer can reach the recommendation and **Compare buying options** and return to the card. Check the worksheet with labelled test inputs and reserve live calls for the agreed allowance. See [deployment](deployment.md) and the [pilot field runbook](milestone-three/pilot-runbook.md). Do not publish example data on a public address.
