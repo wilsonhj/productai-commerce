@@ -211,11 +211,13 @@ export function createLiveDeals(
       answer = mapCheckout(merchant, result.payload, result.isError);
     } catch (error) {
       if (error instanceof DealsError && error.code === 'rate_limited') {
-        lookupsHeldUntil = now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds);
+        // Lookups for other stores can be in flight together and answer in any order. The hold
+        // keeps the longest delay the provider asked for and ends by time alone: neither a later
+        // success nor a later, shorter delay may end it early.
+        lookupsHeldUntil = Math.max(lookupsHeldUntil, now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds));
       }
       throw error;
     }
-    lookupsHeldUntil = 0;
     return answer;
   }
 
