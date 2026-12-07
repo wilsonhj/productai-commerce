@@ -8,9 +8,9 @@ Use one presenter, one browser and the Scarlett 2i2 card. Keep the live server o
 
 | Time | Presenter action |
 |---|---|
-| By 3:30 pm | Follow the [example guide](example-guide.html) to the local fixture, verify the **Example data** label and rehearse the 150-second script. Finish any pre-freeze guest session and account for its shutdown requests in that day's ledger. |
-| By 4:00 pm | Freeze the tested revision. Verify the demo link opens for the judges and submit it to the shared queue. |
-| After 4:00 pm | Reconcile the new UTC day's account usage. If the remaining allowance is known and sufficient for a cold lookup, set `PILOT_REQUEST_LIMIT` to the stage allocation in the server environment. Start the frozen revision with the command below. Admit the presenter on the pilot host before projecting. |
+| By 3:30 pm | Follow the [example guide](example-guide.html) to the local fixture, verify the **Example data** label and rehearse the 150-second script. Before stopping the guest process, open the clean demo URL as an invited judge would and confirm it reaches the intended card or admission form. Finish the guest session and account for its shutdown requests in that day's ledger. |
+| By 4:00 pm | Freeze the tested revision and submit the verified demo link to the shared queue. |
+| After 4:00 pm | Reconcile the new UTC day's account usage. If the remaining allowance is known and sufficient for a cold lookup, set `PILOT_REQUEST_LIMIT` to the stage allocation in the server environment. Start the frozen revision with the command below. Reopen the submitted URL on the stage process and admit the presenter privately before projecting. |
 | From 4:15 pm | During the 2½-minute slot, choose **Check store savings** on the live card. Show the fresh SimplyCodes result and checked time. An empty successful result counts. Allow 1½ minutes for Q&A. |
 
 Use the pilot host's existing TLS proxy and `PUBLIC_HOST`. Load a new stage passphrase in `ACCESS_TOKEN`, the separate `PILOT_OPERATOR_TOKEN`, and the operator's approved `AXIOMS_API_KEY` from the host secret store. Export the reconciled request limit in the launch environment. On the pilot host run:
