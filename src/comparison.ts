@@ -126,7 +126,7 @@ function related(title: string, productName: string): boolean {
 }
 
 function preferences(input: ComparisonRequest) {
-  const prompt = text(input.prompt, 300);
+  const prompt = text(input.prompt, 600);
   const budget = /\b(?:under|below|up to|no more than)\s*(\$\s*[\d,]+(?:\.\d{1,2})?)/i.exec(prompt)?.[1];
   const condition = /\bopen[- ]box\b/i.test(prompt) ? 'open box' : /\b(?:used|refurbished)\b/i.exec(prompt)?.[0] ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'

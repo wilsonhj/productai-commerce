@@ -199,7 +199,9 @@ function evidenceGroup(document, evidence, mode) {
     const item = researchElement(document, 'li', 'research-listing');
     const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
     item.append(researchElement(document, 'h4', '', [fact.merchant, field].filter(Boolean).join(' · ')),
-      researchElement(document, 'p', 'muted', fact.status === 'published' ? 'Published by retailer' : 'Needs confirmation'),
+      // No retailer published the example text, so example data may not carry that heading.
+      researchElement(document, 'p', 'muted', fact.status !== 'published' ? 'Needs confirmation'
+        : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
       researchElement(document, 'p', '', fact.text));
     const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
     if (anchor) item.append(anchor);
@@ -260,13 +262,15 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
         body: JSON.stringify(input),
         signal: AbortSignal.timeout(60_000),
       });
+      // A body that is not JSON is an unreadable answer, not an unreachable server.
+      const answer = await response.json().catch(() => null);
       if (!response.ok) {
-        status.textContent = response.status === 429
-          ? 'The research limit was reached. Try again later.'
-          : 'Research is unavailable. You can still compare your checkout quotes below.';
+        status.textContent = (response.status !== 429 ? 'Research is unavailable.'
+          : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
+          : 'Another research request is running or the page is sending too many. Try again in a moment.')
+          + ' You can still compare your checkout quotes below.';
         return;
       }
-      const answer = await response.json();
       if (answer?.mode !== form.dataset.mode || !Array.isArray(answer.options) || !Array.isArray(answer.evidence)) {
         status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.';
         return;

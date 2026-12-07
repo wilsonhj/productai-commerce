@@ -210,7 +210,7 @@ A successful response contains `mode`, `options`, `evidence` and `notice`. Listi
 | `405` | Method other than POST |
 | `413` | Body exceeds 4096 bytes |
 | `415` | Content type other than JSON |
-| `429` | A live comparison is in progress or the server used its 20 live actions |
+| `429` | Error `busy`: a live comparison is in progress. Error `allowance_used`: the server has used its 20 live actions, which lasts until it restarts. Neither carries `Retry-After`. |
 | `502` | Provider failure or incompatible response mode |
 
 Hosted and pilot access checks still run before this handler.

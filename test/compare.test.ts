@@ -241,7 +241,7 @@ test('research leaves the quote worksheet usable on rate limit, offline failure,
     }], evidence: [] });
   });
   await harness.submit();
-  assert.match(harness.status.textContent, /limit was reached/);
+  assert.match(harness.status.textContent, /Try again in a moment\. You can still compare your checkout quotes below\.$/);
   await harness.submit();
   assert.match(harness.status.textContent, /could not be reached/);
   await harness.submit();

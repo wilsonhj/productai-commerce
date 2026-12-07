@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createApp } from '../src/app.ts';
 import { createComparisonAdvisor } from '../src/comparison-ai.ts';
 import { comparisonSettings } from '../src/comparison-settings.ts';
 import type { ComparisonResult } from '../src/comparison.ts';
@@ -84,13 +85,41 @@ test('local live comparison bounds concurrency and total actions and keeps resul
   });
   const pending = app.post('/api/comparison', request);
   await entered.promise;
-  await readJson(await app.post('/api/comparison', request), 429);
+  // A run in progress clears on its own; the used-up allowance below lasts until restart. The reader words them differently.
+  assert.deepEqual(await readJson(await app.post('/api/comparison', request), 429), { mode: 'live', error: 'busy' });
   first.resolve(empty('live'));
   const initial = await readJson(await pending, 200);
   assert(!('decision' in initial));
   for (let i = 1; i < 20; i++) await readJson(await app.post('/api/comparison', request), 200);
-  await readJson(await app.post('/api/comparison', request), 429);
+  assert.deepEqual(await readJson(await app.post('/api/comparison', request), 429), { mode: 'live', error: 'allowance_used' });
   assert.equal(calls, 20);
+});
+
+test('research is refused when it is off, for a non-JSON or oversized body, and on any public profile', async t => {
+  t.mock.method(console, 'info', () => {});
+  let calls = 0;
+  const comparison = { mode: 'fixture' as const, lookup: async () => { calls += 1; return empty('fixture'); } };
+
+  const off = await startApp(t, { mode: 'fixture', deals: fixtureDeals });
+  await readJson(await off.post('/api/comparison', request), 404);
+  assert.doesNotMatch(await (await off.request(`/cards/${cardId}/compare`)).text(), /Research buying options/i);
+
+  const on = await startApp(t, { mode: 'fixture', deals: fixtureDeals, comparison });
+  const send = (contentType: string, body: string) => on.request('/api/comparison', {
+    method: 'POST', headers: { Origin: on.origin, 'Content-Type': contentType }, body,
+  });
+  await readJson(await send('text/plain', JSON.stringify(request)), 415);
+  await readJson(await send('application/json', JSON.stringify({ ...request, prompt: 'x'.repeat(5000) })), 413);
+  await readJson(await on.post('/api/comparison', { ...request, prompt: 'x'.repeat(601) }), 400);
+  assert.equal(calls, 0);
+
+  // Research spends the operator's own search allowance, so it may not be combined with any profile others can reach.
+  const base = { mode: 'fixture' as const, deals: fixtureDeals, comparison };
+  const hosted = { host: 'cards.example.com', token: 'a'.repeat(32) };
+  assert.throws(() => createApp({ ...base, hosted }), /Buying-options research/);
+  assert.throws(() => createApp({ ...base, fixturePreviewHost: 'preview.example.com' }), /Buying-options research/);
+  assert.throws(() => createApp({ ...base, mode: 'live' }), /Buying-options research/);
+  assert.throws(() => createApp({ ...base, comparison: { ...comparison, recommend: async () => undefined } }), /Buying-options research/);
 });
 
 test('Claude can select only provided listings and reason codes, and fixtures invoke no model', async () => {

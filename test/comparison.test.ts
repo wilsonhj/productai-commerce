@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createComparisonAdvisor, readDecisionReply } from '../src/comparison-ai.ts';
 import { createLiveComparison, fixtureComparison } from '../src/comparison.ts';
+import type { ComparisonResult } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
 
 // All returned merchant links in the test transport are reserved example domains.
@@ -141,4 +143,69 @@ test('missing credentials and oversized provider bodies are handled without retr
   await assert.rejects(createLiveComparison('test-only', { fetch, now: () => time })(card, { prompt: '' }),
     { message: 'Comparison provider unavailable' });
   assert.equal(count, 3);
+});
+
+// Filler that the preference patterns do not recognise, used to push constraints past character 300.
+const filler = (length: number) => 'I mostly record vocals and acoustic guitar at home. '.repeat(20).slice(0, length);
+
+test('a budget after character 300 of an accepted prompt still filters the fixture', async () => {
+  const prompt = `${filler(345)} Under $100`;
+  assert.ok(prompt.length > 300 && prompt.length <= 600);
+  const result = await fixtureComparison(card, { prompt });
+  assert.deepEqual(result.options.map(option => option.priceCents), [9900]);
+});
+
+test('a budget beyond the 600 character prompt limit is not parsed', async () => {
+  const result = await fixtureComparison(card, { prompt: `${filler(600)} Under $100` });
+  assert.deepEqual(result.options.map(option => option.priceCents), [14900, 9900]);
+});
+
+test('a condition preference after character 300 shapes the live searches', async () => {
+  const queries: string[] = [];
+  const compare = createLiveComparison('test-only', {
+    now: () => time,
+    fetch: async (destination, init) => {
+      queries.push(JSON.parse(String(init?.body)).q);
+      return Response.json(new URL(String(destination)).pathname === '/shopping' ? { shopping: [] } : { organic: [] });
+    },
+  });
+  const prompt = `${filler(345)} Prefer open-box.`;
+  assert.ok(prompt.length > 300 && prompt.length <= 600);
+  await compare(card, { prompt });
+  assert.ok(queries.length >= 2);
+  assert.ok(queries.slice(0, 2).every(query => query.includes('open box')));
+});
+
+const decision = '{"picks":[{"id":"observed","reason":"matching_title"}]}';
+
+test('the Claude reply reader accepts a bare, fenced, or prose-wrapped JSON object', () => {
+  const expected = { picks: [{ id: 'observed', reason: 'matching_title' }] };
+  assert.deepEqual(readDecisionReply(decision), expected);
+  assert.deepEqual(readDecisionReply(`\n${decision}\n`), expected);
+  assert.deepEqual(readDecisionReply(`\`\`\`json\n${decision}\n\`\`\``), expected);
+  assert.deepEqual(readDecisionReply(`Here is the shortlist:\n${decision}\nLet me know if you need more.`), expected);
+});
+
+test('the Claude reply reader yields nothing for no object, two objects, or a truncated object', () => {
+  assert.equal(readDecisionReply('I could not pick any listings.'), undefined);
+  assert.equal(readDecisionReply(''), undefined);
+  assert.equal(readDecisionReply(`${decision}\n${decision}`), undefined);
+  assert.equal(readDecisionReply(decision.slice(0, -2)), undefined);
+  assert.equal(readDecisionReply(`Picks: ${decision.slice(0, 30)}`), undefined);
+});
+
+test('a fenced Claude reply still passes through ID and reason validation', async () => {
+  const option: ComparisonResult['options'][number] = {
+    id: 'observed', title: card.productName, priceCents: 10000, currency: 'USD', condition: 'unspecified',
+    merchant: 'example.com', relation: 'matching_title', url: 'https://example.com/listing', observedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const live: ComparisonResult = { mode: 'live', options: [option], evidence: [], notice: '' };
+  const reply = (picks: unknown) => readDecisionReply(`Sure.\n\`\`\`json\n${JSON.stringify({ picks })}\n\`\`\``);
+  const accepted = await createComparisonAdvisor(async () => reply([{ id: 'observed', reason: 'compare_price' }]))(
+    card, { prompt: 'cheap' }, live);
+  assert.deepEqual(accepted?.picks.map(pick => pick.id), ['observed']);
+  const rejected = await createComparisonAdvisor(async () => reply([
+    { id: 'not-supplied', reason: 'compare_price' }, { id: 'observed', reason: 'free shipping' },
+  ]))(card, { prompt: 'cheap' }, live);
+  assert.equal(rejected, undefined);
 });

@@ -270,9 +270,9 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     const card = catalog.get(cardId);
     if (!card) throw new InputError(404);
     const live = comparison.mode === 'live';
-    if (live && (researchActive || liveResearchRuns >= 20)) {
-      return reply(429, { mode, error: 'too_many_requests' });
-    }
+    // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
+    if (live && liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+    if (live && researchActive) return reply(429, { mode, error: 'busy' });
     const request = { prompt: prompt.trim(), ...(zip !== undefined ? { zip } : {}) };
     if (live) {
       researchActive = true;

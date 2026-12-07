@@ -19,6 +19,29 @@ const reasons = {
   condition: 'Check the listed condition and confirm the warranty and return eligibility with the seller.',
 } as const;
 
+// The model may wrap its JSON in a code fence or a sentence. Read the one top-level object in the reply,
+// and treat anything else (no object, a second object, an unbalanced one) as no decision.
+export function readDecisionReply(text: string): unknown {
+  try { return JSON.parse(text); } catch { /* fall through to extraction */ }
+  const start = text.indexOf('{');
+  if (start < 0) return undefined;
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '\\') i++;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) {
+      if (text.includes('{', i + 1)) return undefined;
+      try { return JSON.parse(text.slice(start, i + 1)); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
 async function askClaude(prompt: string): Promise<unknown> {
   const cwd = await mkdtemp(join(tmpdir(), 'publisher-compare-'));
   const env = Object.fromEntries(
@@ -45,7 +68,7 @@ async function askClaude(prompt: string): Promise<unknown> {
       process.on('error', () => resolve(undefined));
       process.on('close', code => {
         if (code !== 0) return resolve(undefined);
-        try { resolve(JSON.parse(output)); } catch { resolve(undefined); }
+        resolve(readDecisionReply(output));
       });
       process.stdin.end(prompt);
     });
