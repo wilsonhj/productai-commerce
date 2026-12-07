@@ -44,13 +44,16 @@ The manual says the same in its own words: laws hold no live data, and volatile 
 One record holds the whole decision. Every surface reads and writes it.
 
 ```ts
+type Variant = { region?: string; voltage?: string; configuration?: string; condition: 'new' | 'open_box' | 'refurbished' | 'used' };
 type Item = {
   name: string; mpn?: string; gtin?: string;
   shelf: string;                       // Truth Graph category slug, e.g. "laptops"
-  variant: { region?: string; voltage?: string; condition: 'new' | 'open_box' | 'refurbished' | 'used' };
+  variant: Variant;                    // what the shopper wants
 };
 type Path = {
   id: string; seller: string; domain: string;
+  offered: { mpn?: string; gtin?: string; variant: Variant; evidence: string };  // what this seller's listing actually is
+  relation: 'match' | 'alternative' | 'unresolved';   // set by the engine from `offered` against the case item
   kind: 'direct' | 'education' | 'open_box' | 'refurbished' | 'price_match' | 'import';
   matches?: string;                    // for price_match: the path being matched
   eligibility: { state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: string; effectiveOn: string };
@@ -73,7 +76,7 @@ Rules the engine enforces:
 - A missing line never counts as zero. A path with an unknown required line has no total.
 - Only eligible paths with confirmed totals are ranked. Estimated and pending paths are shown with what would confirm them.
 - A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
-- A path whose item variant differs from the case item (a 230 V unit, a different panel) is an alternative, not a match.
+- Each path records the identity and variant its seller actually offers. A path whose offered variant differs from the case item (a 230 V unit, a different panel or configuration) is an alternative, not a match. A path with no part number or GTIN and no confirmed variant is unresolved and is not ranked as a match.
 - Every figure shown to the shopper carries its evidence source and observation time.
 
 The repository already has the start of this: the option and evidence types in `src/comparison.ts`, the research route `POST /api/comparison`, the worksheet at `/cards/<id>/compare`, and the offline totals helper in `.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`.
@@ -123,7 +126,8 @@ These are proposals for the platform team. Each needs a decision before any data
 - The engine computes totals and ranks paths under the rules above.
   - [ ] Given a path with an unknown tax line, when the case is compared, then that path has no total and names the missing line.
   - [ ] Given a `price_match` path whose rule excludes the purchase date, when the case is compared, then the path is `excluded` and is not ranked.
-  - [ ] Given a path whose variant differs from the case item, when the case is compared, then it appears under alternatives.
+  - [ ] Given a path whose offered variant differs from the case item, when the case is compared, then it appears under alternatives.
+  - [ ] Given a path with no offered part number, GTIN or confirmed variant, when the case is compared, then it is unresolved and is not ranked as a match.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
 - A store check runs for every seller before any promo-capped call.
   - [ ] Given a seller whose store check shows zero working codes, when the shopper reaches checkout, then no promo-capped call is made and the page says none work as of the check date.
