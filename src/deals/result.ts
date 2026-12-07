@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { Card, Deal, Deals, Outcome, ProviderLookup } from '../contract.ts';
+import type { Card, Deal, Deals, Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 
 const accessReasons = new Set(['developer_access_required', 'access_pending', 'insufficient_scope', 'keyed_only', 'principal_suspended']);
 const rateReasons = new Set(['rate_capped', 'rate_limited']);
@@ -293,6 +293,31 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
     // Code-free deals were never checkout-tested, so a store whose codes are untested may still list them.
     deals: state === 'offers' || state === 'empty' || state === 'untested' ? mapDeals(data.deals) : [],
     providerExpiry: typeof ttl_seconds === 'number' ? Date.parse(generatedAt) + ttl_seconds * 1000 : undefined,
+  };
+}
+
+const storeVerdicts = new Set<unknown>(['VERIFIED_OK', 'CONFIDENT_NO', 'UNTESTED']);
+// Caveats under which the provider asserts nothing usable about this store.
+const voidingCaveats = new Set(['merchant_mismatch', 'not_yet_materialized', 'merchant_identity_unverified', 'projection_mismatch']);
+
+// get_merchant_verification is supplementary: it fails soft. Anything refused, malformed,
+// withheld or about another merchant becomes null and never affects the checkout answer.
+export function mapVerification(merchant: string, payload: unknown, isError: boolean): StoreCheck | null {
+  if (isError || !isRecord(payload) || hasRefusal(payload) || !isRecord(payload.merchant) || !isRecord(payload.meta)) return null;
+  const { verdict, working_count: workingCount, last_verified_at: lastTestedAt, freshness, caveats, meta } = payload;
+  const domain = payload.merchant.domain;
+  if (typeof domain !== 'string' || !sameMerchantDomain(domain, merchant)) return null;
+  if (!storeVerdicts.has(verdict) || meta.source !== 'simplycodes_scssl') return null;
+  if (workingCount !== null && (typeof workingCount !== 'number' || !Number.isSafeInteger(workingCount) || workingCount < 0)) return null;
+  if (lastTestedAt !== null && (typeof lastTestedAt !== 'string' || !isTimestamp(lastTestedAt))) return null;
+  if (freshness !== 'measured' && freshness !== 'stale' && freshness !== 'unmeasured') return null;
+  if (!Array.isArray(caveats) || !caveats.every(item => typeof item === 'string')) return null;
+  if (caveats.some(item => voidingCaveats.has(item))) return null;
+  return {
+    verdict: verdict as StoreCheck['verdict'],
+    workingCount,
+    lastTestedAt,
+    stale: freshness === 'stale' || meta.freshness === 'stale' || caveats.includes('stale_upstream'),
   };
 }
 

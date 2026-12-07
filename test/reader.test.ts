@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
-import { bindReturnPrompt, renderLookup, renderPlaceholders, sendClick } from '../src/reader/client.js';
+import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
+import { researchForm } from './fixtures/research-form.ts';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -23,6 +24,18 @@ const offerRows = (html: string) => listRows(html, '<ol class="offer-list">', '<
 const dealRows = (html: string) => listRows(html, '<ul class="deal-list">', '</section>', '<li class="deal');
 // The provenance section, from its opening tag to its end.
 const about = (html: string) => html.slice(html.indexOf('<details class="about'), html.indexOf('</details>', html.indexOf('<details class="about')));
+const storeScope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
+const providerLabels = { live: 'Savings provider: SimplyCodes', fixture: 'SimplyCodes demonstration with example data' } as const;
+// The scope note the reader shows above the results, outside "About this check": the provider
+// label, then the store-scope sentence. The "Source" entry in the provenance section does not count.
+function assertScopeNote(html: string, mode: keyof typeof providerLabels, message?: string) {
+  const provenance = html.indexOf('<details class="about');
+  const shown = provenance < 0 ? html : html.slice(0, provenance);
+  const note = shown.match(/<p class="scope"><strong>([^<]*)<\/strong><br>([^<]*)<\/p>/);
+  assert(note, `scope note above the results${message ? `: ${message}` : ''}`);
+  assert.equal(note[1], providerLabels[mode], message);
+  assert.match(note[2], storeScope, message);
+}
 
 test('the initial recommendation and original links are available without JavaScript', () => {
   const page = renderReader(card, 'fixture');
@@ -57,6 +70,16 @@ test('offer results preserve provider order, exact decoded URLs and separate evi
   assert.deepEqual(hrefs, [revealUrl, 'https://example.com/store']);
 });
 
+test('a successful check names its provider above the results: SimplyCodes when live, example data in a fixture', () => {
+  const fixture = renderLookup(exampleLookup).html;
+  assertScopeNote(fixture, 'fixture');
+  assert.doesNotMatch(fixture.slice(0, fixture.indexOf('<details class="about')), /Savings provider: SimplyCodes/);
+
+  const live = renderLookup({ ...exampleLookup, mode: 'live' }).html;
+  assertScopeNote(live, 'live');
+  assert.doesNotMatch(live, /SimplyCodes demonstration with example data|example data/);
+});
+
 test('non-offer results explain their own scope and omit handoff actions', () => {
   const expectations = {
     empty: 'No offers returned',
@@ -74,10 +97,87 @@ test('non-offer results explain their own scope and omit handoff actions', () =>
     const result = renderLookup(lookup);
 
     assert.equal(result.status, message, state);
+    assert.match(result.html, /SimplyCodes/, state);
+    assert.match(result.html, storeScope, state);
     assert.doesNotMatch(result.html, /<a\b|Send feedback/, state);
     assert.match(result.html, /Evidence date unavailable/, state);
     if (state === 'scoped_negative') assert.match(result.html, /Public store promotions/);
+    assertScopeNote(result.html, 'fixture', state);
+    assertScopeNote(renderLookup({ ...lookup, mode: 'live' }).html, 'live', `live ${state}`);
   }
+});
+
+test('check failures retain scope and distinguish the pilot allowance, local throttling and provider errors', () => {
+  const cases = [
+    ['pilot_budget_exhausted', 'This pilot has used its store checks for now. You can still visit the retailer.', 0],
+    ['rate_limited', 'SimplyCodes is limiting store checks. Try again in 3 seconds.', 3],
+    ['too_many_requests', 'Too many requests from this page. Try again shortly.', 3],
+    ['unavailable', 'The store check is unavailable. You can still visit the retailer.', 0],
+    ['access', 'Store checks require SimplyCodes access.', 0],
+    ['invalid_request', 'This savings check could not start. Reload the page to try again.', 0],
+    ['grant', 'Your access to this page has ended. Reload this page and enter the passphrase again.', 0],
+  ] as const;
+
+  for (const [code, status, delay] of cases) {
+    const error = renderLookupError('live', code, { pilot: true, retryAfterSeconds: 3 });
+    assert.equal(error.status, status, code);
+    assert.equal(error.delay, delay, code);
+    assert.match(error.html, /SimplyCodes/, code);
+    assert.match(error.html, storeScope, code);
+    assert.doesNotMatch(error.html, /<time|Last verified|<form/);
+    assertScopeNote(error.html, 'live', code);
+    assertScopeNote(renderLookupError('fixture', code, { pilot: true, retryAfterSeconds: 3 }).html, 'fixture', `fixture ${code}`);
+  }
+
+  // Without a usable delay the throttling messages carry no countdown, and the scope note stays.
+  for (const retryAfterSeconds of [undefined, 0, -1, 1.5]) {
+    const limited = renderLookupError('live', 'rate_limited', { retryAfterSeconds });
+    assert.equal(limited.status, 'SimplyCodes is limiting store checks.', String(retryAfterSeconds));
+    assert.equal(limited.delay, 0, String(retryAfterSeconds));
+    assertScopeNote(limited.html, 'live', `rate_limited ${retryAfterSeconds}`);
+    const local = renderLookupError('live', 'too_many_requests', { retryAfterSeconds });
+    assert.equal(local.delay, 0, String(retryAfterSeconds));
+    assertScopeNote(local.html, 'live', `too_many_requests ${retryAfterSeconds}`);
+  }
+  // An unknown code reads as unavailable and keeps the scope note.
+  const unknown = renderLookupError('live', 'made_up');
+  assert.equal(unknown.status, 'The store check is unavailable. You can still visit the retailer.');
+  assertScopeNote(unknown.html, 'live', 'unknown code');
+
+  const hosted = renderLookupError('fixture', 'grant');
+  assert.match(hosted.status, /Open your access link again/);
+  assert.match(hosted.html, /SimplyCodes demonstration with example data/);
+  assert.match(hosted.html, storeScope);
+  assertScopeNote(hosted.html, 'fixture', 'hosted grant');
+});
+
+test('a reused result identifies reuse and preserves its original check time', () => {
+  const reused = renderLookup({ ...exampleLookup, reused: true });
+
+  assert.match(reused.status, /Previous answer reused/);
+  assert.match(reused.html, /SimplyCodes/);
+  assert.match(reused.html, storeScope);
+  assert.match(reused.html, /Checked <time datetime="2026-12-02T18:00:00\.000Z">/);
+  assert.doesNotMatch(renderLookup(exampleLookup).status, /reused/i);
+
+  // The status line opens with the reuse, then the answer itself.
+  assert.equal(reused.status, 'Previous answer reused. 2 store offers found');
+  assertScopeNote(reused.html, 'fixture', 'reused');
+  // The original check time is shown beside the scope note, ahead of the offers,
+  // not only inside "About this check".
+  const provenance = reused.html.indexOf('<details class="about');
+  const shown = reused.html.slice(0, provenance);
+  assert.match(shown, /<\/p>\s*<p class="checked-at">Checked <time datetime="2026-12-02T18:00:00\.000Z">[^<]+<\/time><\/p>\s*<p class="summary">/);
+  assert.doesNotMatch(about(reused.html), /Checked </);
+  const live = renderLookup({ ...exampleLookup, mode: 'live', reused: true });
+  assert.match(live.status, /^Previous answer reused\. /);
+  assertScopeNote(live.html, 'live', 'live reused');
+  assert.match(live.html.slice(0, live.html.indexOf('<details class="about')), /<p class="checked-at">Checked <time datetime="2026-12-02T18:00:00\.000Z">/);
+
+  // A fresh answer keeps its check time in the provenance section only.
+  const fresh = renderLookup(exampleLookup).html;
+  assert.doesNotMatch(fresh.slice(0, fresh.indexOf('<details class="about')), /Checked </);
+  assert.match(about(fresh), /<p class="checked-at">Checked <time datetime="2026-12-02T18:00:00\.000Z">/);
 });
 
 test('date-only evidence keeps its original precision', () => {
@@ -114,6 +214,71 @@ test('only eligible live offers render an explicit unselected feedback form', ()
   assert.doesNotMatch(html, /\bchecked\s*=/);
   assert.match(html, /SimplyCodes may earn a commission/);
   assert.doesNotMatch(html, /opaque-token/);
+});
+
+test('the pilot feedback form can recover from grant expiry and the page limit, then disappears on a not-sent receipt', async (t) => {
+  const responses = [
+    Response.json({ mode: 'live', error: 'access' }, { status: 401 }),
+    Response.json({ mode: 'live', error: 'too_many_requests', retryAfterSeconds: 1 }, { status: 429 }),
+    Response.json({ status: 'not_sent' }, { status: 429 }),
+  ];
+  const posts: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/outcomes');
+    posts.push(JSON.parse(String(init.body)));
+    return responses.shift();
+  });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+
+  const choices = Object.assign(new EventTarget(), { disabled: false, querySelector: () => ({ value: 'worked' }) });
+  const confirmation = { textContent: '' };
+  const attributes = new Set<string>();
+  const button = {
+    setAttribute: (name: string) => attributes.add(name),
+    hasAttribute: (name: string) => attributes.has(name),
+    removeAttribute: (name: string) => attributes.delete(name),
+  };
+  const status = { textContent: '', focused: false, focus() { this.focused = true; } };
+  const details = {
+    isConnected: true,
+    contains: (node: unknown) => node === button,
+    nextElementSibling: status,
+    remove() { this.isConnected = false; },
+  };
+  const elements = { fieldset: choices, '.feedback-confirmation': confirmation, button };
+  const form = Object.assign(new EventTarget(), {
+    parentElement: details,
+    querySelector: (selector: keyof typeof elements) => elements[selector],
+    ownerDocument: { activeElement: button },
+  });
+
+  let finished: () => void;
+  bindFeedback(form, { ...exampleLookup.offers[0], feedbackToken: 'issued-offer-token' }, (change) => {
+    if (change === -1) finished();
+  }, true);
+  const submit = () => new Promise<void>((resolve) => {
+    finished = resolve;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+
+  await submit();
+  assert.match(status.textContent, /enter the passphrase again/);
+  assert.doesNotMatch(status.textContent, /original access link/);
+  assert.equal(choices.disabled, false);
+
+  await submit();
+  assert.equal(status.textContent, 'Too many requests from this page. Try again shortly.');
+  assert.equal(choices.disabled, true);
+  t.mock.timers.tick(1000);
+  assert.equal(choices.disabled, false);
+
+  await submit();
+  assert.equal(status.textContent, 'Your report was not sent. This pilot has used its allowance.');
+  assert.equal(details.isConnected, false);
+  assert.equal(status.focused, true);
+  assert.equal(choices.disabled, true);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.deepEqual(posts, Array.from({ length: 3 }, () => ({ feedbackToken: 'issued-offer-token', outcome: 'worked' })));
 });
 
 const deal: Deal = {
@@ -243,6 +408,8 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
   assert.match(empty.html, /id="offer-link-note"/);
   assert.match(empty.html, /aria-describedby="offer-link-note"[^>]*>View offer/);
   assert.match(empty.html, /Confirm whether this product qualifies at checkout/);
+  assert.match(empty.html, /SimplyCodes demonstration with example data/);
+  assert.doesNotMatch(empty.html, /offers are listed by SimplyCodes/);
   assert.doesNotMatch(empty.html, /class="offer-list"|Other store offers/);
 
   const plural = renderLookup({ ...base, state: 'empty', deals: [deal, { ...deal, destination: null }] });
@@ -259,9 +426,15 @@ test('code-free store offers appear with an empty answer and stay hidden in othe
   assert.match(untested.html, /<details class="about" open>/);
   assert.equal(renderLookup({ ...base, state: 'untested', deals: [] }).status, 'Store offers are untested');
 
+  assertScopeNote(empty.html, 'fixture', 'empty with deals');
+  assertScopeNote(untested.html, 'fixture', 'untested with deals');
+  assertScopeNote(renderLookup({ ...base, state: 'empty', mode: 'live' }).html, 'live', 'live empty with deals');
+
   for (const state of ['scoped_negative', 'withheld', 'unresolved'] as const) {
     const { html } = renderLookup({ ...base, state });
-    assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|qualifies at checkout|<a\b/, state);
+    assert.match(html, storeScope, state);
+    assertScopeNote(html, 'fixture', state);
+    assert.doesNotMatch(html, /Other store offers|Code-free store offers|Example sale page|<a\b/, state);
   }
 });
 
@@ -362,13 +535,19 @@ test('a card links back to the index only when there are several cards', () => {
   assert.match(renderReader(card, 'fixture', { index: true }), /<a [^>]*href="\/"[^>]*>All recommendations<\/a>/);
 });
 
+test('only a pilot card tells the script to use passphrase instructions', () => {
+  assert.match(renderReader(card, 'fixture', { pilot: true }), /\bdata-pilot="true"/);
+  assert.doesNotMatch(renderReader(card, 'fixture'), /\bdata-pilot=/);
+});
+
 test('the offers come first and the provenance of the check follows in a closed section', () => {
   const { html } = renderLookup({
     ...exampleLookup, checkoutLink: 'https://example.com/checkout', deals: [deal],
-    channels: ['web'], caveats: ['Store-level only.'], freshness: 'stale',
+    channels: ['web'], caveats: ['unverified_codes'], freshness: 'stale',
   });
   const order = [
-    'These are store-level offers. Confirm whether this product qualifies at checkout.',
+    'SimplyCodes demonstration with example data',
+    'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
     '<p class="stale-warning">Offer evidence may be out of date.</p>',
     'id="offer-link-note"', 'View store offers', 'class="offer-list"', 'Other store offers', 'About this check',
   ].map((marker) => html.indexOf(marker));
@@ -380,7 +559,7 @@ test('the offers come first and the provenance of the check follows in a closed 
   const section = about(html);
   for (const text of [
     'example.com', 'SimplyCodes', 'Last verified', 'datetime="2026-11-30T18:00:00Z"', 'May be out of date',
-    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'Store-level only.',
+    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'These codes have not been verified.',
   ]) assert(section.includes(text), text);
   assert.doesNotMatch(html.slice(0, html.indexOf('<details class="about')), /Last verified|Illustrative store-level/);
 });
@@ -391,7 +570,7 @@ test('a result without offers shows the provenance of the check open', () => {
     assert.match(html, /<details class="about" open>\s*<summary>About this check<\/summary>/, state);
     assert.match(about(html), /SimplyCodes/, state);
     assert.match(about(html), /Illustrative store-level evidence\./, state);
-    assert.doesNotMatch(html, /qualifies at checkout/, state);
+    assert.match(html, storeScope, state);
   }
 });
 
@@ -510,6 +689,10 @@ test('provider wording is replaced with plain labels', () => {
   const channels = render({ channels: ['shopper_extension', 'expert_verification', 'public_store_<b>promos'] });
   assert.match(channels, /<strong>Checked through<\/strong> Browser extension, Expert review, Public store &lt;b&gt;promos/);
   assert.doesNotMatch(channels, /shopper_extension|Store evidence|Checked channels|Unmeasured|Stale evidence|<b>/);
+  const caveats = render({ caveats: ['unverified_codes', 'private_caveat', '<b>another caveat</b>'] });
+  assert.match(caveats, /These codes have not been verified\./);
+  assert.match(caveats, /Additional evidence details are unavailable\./);
+  assert.doesNotMatch(caveats, /unverified_codes|private_caveat|another caveat/);
 });
 
 test('times show in the shopper time zone, while whole days and the machine value stay exact', () => {
@@ -725,4 +908,188 @@ test('the return prompt follows the latest offer link', async (t) => {
       assert.equal(second.prompt.hidden, expected !== 'second');
     });
   }
+});
+
+test('each recommendation links to its own buying-options worksheet', () => {
+  const page = renderReader({ ...card, id: 'interface/test' }, 'live');
+  assert.match(page, /href="\/cards\/interface%2Ftest\/compare">Compare buying options<\/a>/);
+});
+
+test('a live store check names SimplyCodes, states its finding and date, and sits after the scope', () => {
+  const store = { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T15:00:20.790Z', stale: false } as const;
+  const { html } = renderLookup({ ...exampleLookup, mode: 'live', store });
+  assert.match(html, /<p class="store-check"><strong>Store check by SimplyCodes:<\/strong> 1 code listed as working · Last tested <time datetime="2026-12-05T15:00:20.790Z">Dec 5, 2026<\/time><\/p>/);
+  assert.ok(html.indexOf('class="scope"') < html.indexOf('class="store-check"'));
+  assert.ok(html.indexOf('class="store-check"') < html.indexOf('class="summary"'));
+  // No rate, price or saving: the working rate the provider also returns is never shown.
+  assert.doesNotMatch(html.match(/<p class="store-check">.*?<\/p>/)?.[0] ?? '', /%|\$|rate/);
+
+  const plural = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, workingCount: 3 } }).html;
+  assert.match(plural, /3 codes listed as working/);
+  const negative = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, verdict: 'CONFIDENT_NO', workingCount: 0 } }).html;
+  assert.match(negative, /Store check by SimplyCodes:<\/strong> Codes tested and not working · Last tested/);
+  const untested = renderLookup({ ...exampleLookup, mode: 'live', store: { verdict: 'UNTESTED', workingCount: null, lastTestedAt: null, stale: true } }).html;
+  assert.match(untested, /No passing checkout test on record · Test date unavailable · May be out of date<\/p>/);
+});
+
+test('a store check stays inert and is absent when there is none, after an error or with an unknown verdict', () => {
+  const hostile = renderLookup({
+    ...exampleLookup, mode: 'live',
+    store: { verdict: 'VERIFIED_OK', workingCount: '<b>9</b>', lastTestedAt: '2026-12-05"><script>x</script>', stale: false },
+  } as unknown as Lookup).html;
+  assert.match(hostile, /Store check by SimplyCodes:<\/strong> Codes listed as working · Test date unavailable/);
+  assert.doesNotMatch(hostile, /<b>|<script>/);
+
+  for (const store of [null, undefined, { verdict: 'WITHHELD', workingCount: null, lastTestedAt: null, stale: false }]) {
+    assert.doesNotMatch(renderLookup({ ...exampleLookup, mode: 'live', store } as Lookup).html, /store-check|Store check/);
+  }
+  for (const code of ['unavailable', 'rate_limited', 'access']) {
+    assert.doesNotMatch(renderLookupError('live', code).html, /store-check|Store check/);
+  }
+});
+
+test('the example store check is labelled as an example', () => {
+  const store = { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-11-29T12:00:00Z', stale: false } as const;
+  const { html } = renderLookup({ ...exampleLookup, store });
+  assert.match(html, /<strong>Example store check:<\/strong> 2 codes listed as working/);
+  assert.doesNotMatch(html, /Store check by SimplyCodes/);
+});
+
+const worksheetNote = 'You can still compare your checkout quotes below.';
+const researchStatus = {
+  invalid: 'Enter a research request and, if helpful, a five-digit US ZIP.',
+  loading: 'Looking up listings and retailer information…',
+  fixture: 'Example research results ready.',
+  live: 'Research results ready.',
+  busy: `Another research request is running or the page is sending too many. Try again in a moment. ${worksheetNote}`,
+  allowance: `This server has used its research runs until it restarts. ${worksheetNote}`,
+  unavailable: `Research is unavailable. ${worksheetNote}`,
+  unreadable: `The research response could not be read. ${worksheetNote}`,
+  unreached: `Research could not be reached. ${worksheetNote}`,
+};
+const researchAnswer = (mode: string) => ({ mode, options: [], evidence: [] });
+
+test('research sends no request for an empty or oversized prompt or a malformed ZIP', async () => {
+  let sent = 0;
+  const harness = researchForm(async () => { sent++; return Response.json(researchAnswer('fixture')); });
+  const attempts: Array<[string, string]> = [['', ''], ['   ', ''], ['x'.repeat(601), ''], ['Compare sound cards', '9021'], ['Compare sound cards', '9021a'], ['Compare sound cards', '902101']];
+  for (const [prompt, zip] of attempts) {
+    harness.form.elements.prompt.value = prompt;
+    harness.form.elements.zip.value = zip;
+    harness.status.textContent = '';
+    await harness.submit();
+    assert.equal(harness.status.textContent, researchStatus.invalid, `prompt ${prompt.length} chars, zip "${zip}"`);
+    assert.equal(harness.button.disabled, false);
+  }
+  assert.equal(sent, 0);
+  harness.form.elements.prompt.value = 'x'.repeat(600);
+  harness.form.elements.zip.value = '90210';
+  await harness.submit();
+  assert.equal(sent, 1, 'a 600 character prompt is the longest accepted');
+});
+
+test('research shows a loading state and ignores a second submit while a request is in flight', async () => {
+  let sent = 0;
+  let finish!: (response: Response) => void;
+  const harness = researchForm(() => { sent++; return new Promise<Response>(resolve => { finish = resolve; }); });
+  const first = harness.submit();
+  assert.equal(harness.status.textContent, researchStatus.loading);
+  assert.equal(harness.button.disabled, true);
+  assert.equal(harness.results.attrs['aria-busy'], 'true');
+  // Not awaited: without the guard this second request would never settle, and the test must fail, not hang.
+  void harness.submit();
+  assert.equal(sent, 1);
+  assert.equal(harness.status.textContent, researchStatus.loading);
+  finish(Response.json(researchAnswer('fixture')));
+  await first;
+  assert.equal(harness.status.textContent, researchStatus.fixture);
+  assert.equal(harness.button.disabled, false);
+  assert.equal(harness.results.attrs['aria-busy'], 'false');
+});
+
+test('research says whether results are example data or live', async () => {
+  const fixture = researchForm(async () => Response.json(researchAnswer('fixture')), 'fixture');
+  await fixture.submit();
+  assert.equal(fixture.status.textContent, researchStatus.fixture);
+  const live = researchForm(async () => Response.json(researchAnswer('live')), 'live');
+  await live.submit();
+  assert.equal(live.status.textContent, researchStatus.live);
+  for (const harness of [fixture, live]) {
+    assert.equal(harness.button.disabled, false);
+    assert.equal(harness.results.attrs['aria-busy'], 'false');
+  }
+});
+
+test('research failures show their own wording, keep the worksheet usable and re-enable the form', async () => {
+  const text = (body: string, status: number) => new Response(body, { status });
+  const cases: Array<[string, () => Promise<Response>, string]> = [
+    ['busy', async () => Response.json({ error: 'busy' }, { status: 429 }), researchStatus.busy],
+    ['too many requests', async () => Response.json({ error: 'too_many_requests' }, { status: 429 }), researchStatus.busy],
+    ['429 without JSON', async () => text('slow down', 429), researchStatus.busy],
+    ['allowance used', async () => Response.json({ error: 'allowance_used' }, { status: 429 }), researchStatus.allowance],
+    ['502', async () => Response.json({ error: 'unavailable' }, { status: 502 }), researchStatus.unavailable],
+    ['404', async () => text('missing', 404), researchStatus.unavailable],
+    ['200 without JSON', async () => text('<html>', 200), researchStatus.unreadable],
+    ['wrong mode', async () => Response.json(researchAnswer('live')), researchStatus.unreadable],
+    ['no options', async () => Response.json({ mode: 'fixture', evidence: [] }), researchStatus.unreadable],
+    ['no evidence', async () => Response.json({ mode: 'fixture', options: [] }), researchStatus.unreadable],
+    ['request throws', async () => { throw new TypeError('offline'); }, researchStatus.unreached],
+  ];
+  for (const [name, answer, expected] of cases) {
+    const harness = researchForm(answer);
+    await harness.submit();
+    assert.equal(harness.status.textContent, expected, name);
+    assert.equal(harness.button.disabled, false, `${name}: button enabled again`);
+    assert.equal(harness.results.attrs['aria-busy'], 'false', `${name}: not busy`);
+    assert.equal(harness.results.children.length, 0, `${name}: no results shown`);
+  }
+});
+
+test('a failed research retry preserves and labels results only for the same request', async () => {
+  let attempts = 0;
+  const harness = researchForm(async () => {
+    if (attempts++ > 0) return Response.json({ error: 'unavailable' }, { status: 502 });
+    return Response.json({ ...researchAnswer('live'), notice: 'First search completed.' });
+  }, 'live');
+  await harness.submit();
+  await harness.submit();
+  assert.ok(harness.results.descendants.some(node => node.textContent === 'First search completed.'));
+  assert.match(harness.status.textContent, /previous search/i);
+  harness.form.elements.zip.value = '02139';
+  await harness.submit();
+  assert.equal(harness.results.childElementCount, 0);
+  assert.doesNotMatch(harness.status.textContent, /previous search/i);
+});
+
+test('research headings call fixture policy text an example and keep live policy text as published by the retailer', async () => {
+  const evidence = [
+    { merchant: 'Example', field: 'pickup', status: 'published', text: 'Pickup in store.' },
+    { merchant: 'Example', field: 'delivery', status: 'needs_confirmation', text: 'Ask the store.' },
+  ];
+  const headings = async (mode: string) => {
+    const harness = researchForm(async () => Response.json({ mode, options: [], evidence }), mode);
+    await harness.submit();
+    return harness.results.descendants.map(node => node.textContent).filter(line => /^(Example policy text|Published by retailer|Needs confirmation)$/.test(line));
+  };
+  assert.deepEqual(await headings('fixture'), ['Example policy text', 'Needs confirmation']);
+  assert.deepEqual(await headings('live'), ['Published by retailer', 'Needs confirmation']);
+});
+
+test('a shortlist pick identifies the selected listing when retailers use the same title', async () => {
+  const common = { title: 'Scarlett 2i2', relation: 'matching_title', currency: 'USD' };
+  const options = [
+    { ...common, id: 'a', merchant: 'First seller', priceCents: 12000, url: 'https://example.com/first' },
+    { ...common, id: 'b', merchant: 'Second seller', priceCents: 15000, url: 'https://example.org/second' },
+  ];
+  const decision = { summary: 'Selected listing', picks: [{ id: 'b', reason: 'Check the listed price.' }] };
+  const harness = researchForm(async () => Response.json({ mode: 'live', options, evidence: [], decision }), 'live');
+  await harness.submit();
+  const shortlist = harness.results.descendants.find(node => node.className === 'research-picks');
+  assert.ok(shortlist);
+  const visible = shortlist.descendants.map(node => node.textContent).join(' ');
+  assert.match(visible, /Second seller/);
+  assert.match(visible, /\$150\.00 listed/);
+  assert.doesNotMatch(visible, /First seller/);
+  assert.deepEqual(shortlist.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href),
+    ['https://example.org/second']);
 });

@@ -2,17 +2,56 @@
 
 Use this with the [Milestone 3 release criteria](plan.md). The operator controls the host and allowance. The observer watches the reader and records observations. One person can do both jobs. The plan's Milestone 4 section is the decision rule; this runbook defines who is eligible and how answers are scored. Run this exercise on the candidate revision after C1–C3 have been implemented.
 
+## Sunday stage checklist · December 6, Pacific time
+
+Use one presenter, one browser and the Scarlett 2i2 card. Keep the live server on the controlled HTTPS pilot host described below. The local Docker fixture is available on the presenting Mac for rehearsal.
+
+| Time | Presenter action |
+|---|---|
+| By 3:30 pm | Follow the [example guide](example-guide.html) to the local fixture, verify the **Example data** label and rehearse the 150-second script. Before stopping the guest process, open the clean demo URL as an invited judge would and confirm it reaches the intended card or admission form. Finish the guest session and account for its shutdown requests in that day's ledger. |
+| By 4:00 pm | Freeze the tested revision and submit the verified demo link to the shared queue. |
+| After 4:00 pm | Reconcile the new UTC day's account usage. If the remaining allowance is known and sufficient for a cold lookup and shutdown, set `PILOT_REQUEST_LIMIT` to the stage allocation in the server environment. Start the frozen revision with the command below. Reopen the submitted URL on the stage process and admit the presenter privately before projecting. |
+| From 4:15 pm | During the 2½-minute slot, choose **Check store savings** on the live card. Show the fresh SimplyCodes result and checked time. An empty successful result counts. Allow 1½ minutes for Q&A. |
+
+Use the pilot host's existing TLS proxy and `PUBLIC_HOST`. Load a new stage passphrase in `ACCESS_TOKEN`, the separate `PILOT_OPERATOR_TOKEN`, and the operator's approved `AXIOMS_API_KEY` from the host secret store. Export the reconciled request limit in the launch environment. On the pilot host run:
+
+```sh
+PILOT_MODE=1 DEALS_MODE=live LOOKUP_CACHE_SECONDS=0 PILOT_FEEDBACK_LIMIT=0 \
+  PILOT_REQUEST_LIMIT="${PILOT_REQUEST_LIMIT:?set the reconciled stage allocation}" npm start
+```
+
+Compare the operator's `pilotBudget.dispatched` and the card's `cache_reuse` before and after the stage click. A successful live response, increased dispatch count and unchanged reuse count verify the call. If the account balance is unknown, skip the live launch. The presenter can show the labeled local example and record the live judging requirement as unmet. A loopback URL opens on the presenter's machine only.
+
 ## Before opening the room
 
 1. Pin the revision. Set up a single HTTPS origin, forwarding the original host to a private app port. In hosted mode the app listens on all interfaces, so firewall its port or expose only the proxy. Make the proxy serve nothing over plain HTTP except a redirect to HTTPS. Disable automatic restarts and replicas for the event. Put server credentials in the host's secret store. Check the deployed proxy's logging and rate-limit settings. Open the clean card URL in a new browser, confirm the access gate and confirm that a guest cannot read metrics. From a device off the venue network, confirm that the app port and plain HTTP do not serve the card. Test closing the route and reopening it before inviting anyone.
 2. Keep an allowance ledger by UTC day. Record the operator, UTC times, all uses of the account, each run's allocation and the organizer's or provider's answer on guest use. The daily cap is 50. The provider supplies no remaining balance, and how discovery and transport count is unconfirmed. Count every outbound request as one, including setup and shutdown, and freeze other account use during each run. Set `PILOT_REQUEST_LIMIT` no higher than the verified headroom. If usage for that day is unknown, run the labeled fixture.
    - **Guest session · December 6 UTC.** Deduct all account traffic since 4:00 pm PT on December 5. For example, 20 requests already used leave at most 30 for the preflight and guests together. Finish guest shutdown before the December 6 reset at 4:00 pm PT. Reconcile final usage including shutdown, or charge the entire allocation. A pre-shutdown snapshot alone can undercount.
-   - **Stage · December 7 UTC.** Open a separate ledger at 4:00 pm PT on December 6 (00:00 UTC on December 7). Start with 50 less all account traffic since the reset, including any late guest shutdown traffic. If that traffic is unknown, stage headroom is unknown. For example, two known post-reset requests leave at most 48. Choose a stage allowance within that balance with room for discovery and a cold lookup. Unused guest allowance expires with its UTC day.
-3. Prepare the existing 2i2 product link in the article preview. Give guests a QR and, for typing, the same card URL on the same origin (C1 defines no shorter route); share the passphrase separately. Check that the article doesn't imply a discount for this exact item. Show any applicable commercial relationship near the affected action.
-4. This is the live lookup in step 3 of the plan's order of work. Use a fresh browser on an independent network. A laptop or desktop works for this preflight. Use a phone on cellular to test QR entry, a mobile keyboard or cellular coverage. Open the article, follow its card link, enter the passphrase, read the product source and request one store check. Begin with a cold merchant cache and keep other guests out during this check. Compare operator snapshots immediately before and after the action. Require a valid live merchant result, a positive outbound request delta and zero cache reuse delta for the card. Record the returned state and timestamps. A cache hit verifies the guest path only. Wait for expiry and repeat within the remaining allowance if fresh evidence is missing. Two existing cards use Guitar Center, so repeat visits may legitimately show the first retrieval time. Cover empty offers, failures and exhausted allowance using offline stubs during rehearsal.
+   - **Stage · December 7 UTC.** Open a separate ledger at 4:00 pm PT on December 6 (00:00 UTC on December 7). Start with 50 less all account traffic since the reset, including any late guest shutdown traffic. If that traffic is unknown, stage headroom is unknown. For example, two known post-reset requests leave at most 48. Choose a stage allowance within that balance with room for discovery, the cold lookup and shutdown. With one discovery page and store verification advertised, these use seven requests in total. Each additional discovery page costs one more. Unused guest allowance expires with its UTC day.
+3. Prepare the existing 2i2 card link in the article preview. For rehearsal, copy the [example buying guide](example-guide.html) to the preview origin and replace the loopback card URL with the configured HTTPS pilot URL. Generate the QR from the clean HTTPS card URL with the browser’s share menu. Scan it once and compare the address with the printed URL. Give guests a QR and, for typing, the same card URL on the same origin (C1 defines no shorter route); share the passphrase separately. Check that the article doesn't imply a discount for this exact item. Show any applicable commercial relationship near the affected action.
+4. This is the live lookup in step 3 of the plan's order of work. Use a fresh browser on an independent network. A laptop or desktop works for the external check. Use a phone on cellular when rehearsing a QR scan, a mobile keyboard or the venue’s cellular coverage. Open the article, follow its card link, enter the passphrase, read the product source and request one store check. Begin with a cold merchant cache and keep other guests out during this check. Compare operator snapshots immediately before and after the action. Require a valid live merchant result, a positive outbound request delta and zero cache reuse delta for the card. Record the returned state and timestamps. A cache hit verifies the guest path only. Wait for expiry and repeat within the remaining allowance if fresh evidence is missing. Two existing cards use Guitar Center, so repeat visits may legitimately show the first retrieval time. Cover empty offers, failures and exhausted allowance using offline stubs during rehearsal.
 5. Record the mode attempted, the outcome and any missing evidence. Use **external live** as a successful preflight classification only under the conditions below. Record **hosted fixture** or **operator-only** when that is what ran. For external live, retain the revision, redacted host, device/network, UTC time, merchant, response state and access decision. A genuine empty live answer counts as a successful provider interaction. An outage displayed correctly passes the recovery check. A successful external live preflight needs all three conditions from step 4 (a valid live merchant result, a positive outbound request delta and zero cache reuse delta). A tool refusal reported as an unresolved merchant leaves that gate open. Put fixture rehearsal on a distinct origin or local process with a visible example label, no provider key and zero provider writes.
 6. Save the operator metrics snapshot after rehearsal and before the first observed reader. Note its `since` value. If the process restarts, mark a break in the record and start a new baseline. Never subtract counters across different start times. Every snapshot needs the operator token as an `Authorization: Bearer` header. Keep that header in a file only the operator can read, taken from the host's secret store, and pass the file to the client, for example `curl -sS -H @/path/to/operator-header https://<host>/api/metrics`. Never type the token on a command line, where it stays in the shell history and the process list, and never paste it into the ledger, a chat or a screenshot.
 7. Know when to stop early. Stop at once if the passphrase or any credential appears anywhere public, if the operator snapshot shows outbound requests rising with no reader action, or if the provider refuses access. Close ingress, stop the process, which ends every guest grant, and record the time. If the provider key or the operator token may have been exposed, revoke or replace it at its source before any relaunch; removing it from the host is not enough. Relaunch with a new passphrase.
+
+### Configure the entry limit
+
+Apply the source-address limit on the TLS proxy that sees the guest connection. For an existing NGINX deployment, define the zone in the `http` block, then add the exact entry location to the pilot’s HTTPS server. Set the upstream address to the private app listener. Keep the same host forwarding on the other application routes. If another service terminates TLS, configure the equivalent limit there. [NGINX request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) · [NGINX proxy headers](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+
+```nginx
+# In http
+limit_req_zone $binary_remote_addr zone=pilot_entry:1m rate=60r/m;
+
+# In the existing TLS server
+location = /pilot/access {
+    limit_req zone=pilot_entry burst=30 nodelay;
+    limit_req_status 429;
+    proxy_set_header Host $host;
+    proxy_pass http://127.0.0.1:3000;
+}
+```
+
+Validate the configuration on the selected host before reload. Test two simultaneous admissions behind one shared address on the fixture deployment, then confirm a sustained excess receives 429. None of these checks needs a provider credential.
 
 ## Judge demonstration
 
