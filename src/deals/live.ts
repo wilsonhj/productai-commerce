@@ -35,7 +35,8 @@ export function createLiveDeals(
   // transport's own signal also aborts all HTTP requests when its session closes.
   // The timer starts inside the deadline's context, so the cancellation notice
   // the SDK sends from its abort handler sees the expired deadline and is never
-  // dispatched: a timed-out call spends nothing further.
+  // dispatched: a timed-out tool call spends nothing further. An open abandoned after the
+  // session is negotiated still sends its one DELETE, under releaseSession's own deadline.
   async function withDeadline<T>(milliseconds: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -237,11 +238,13 @@ export function createLiveDeals(
       answer = mapCheckout(merchant, result.payload, result.isError);
     } catch (error) {
       if (error instanceof DealsError && error.code === 'rate_limited') {
-        lookupsHeldUntil = now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds);
+        // Lookups for other stores can be in flight together and answer in any order. The hold
+        // keeps the longest delay the provider asked for and ends by time alone: neither a later
+        // success nor a later, shorter delay may end it early.
+        lookupsHeldUntil = Math.max(lookupsHeldUntil, now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds));
       }
       throw error;
     }
-    lookupsHeldUntil = 0;
     return { ...answer, store: await store };
   }
 

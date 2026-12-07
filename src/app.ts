@@ -311,7 +311,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         return;
       }
       if (posting ? req.method !== 'POST' : !readable) {
-        res.setHeader('Allow', posting ? 'POST' : 'GET, HEAD');
+        res.setHeader('Allow', pilotEntry ? 'GET, HEAD, POST' : posting ? 'POST' : 'GET, HEAD');
         if (posting) throw new InputError(405);
         res.writeHead(405);
         res.end('Method not allowed');

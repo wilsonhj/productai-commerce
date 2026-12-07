@@ -25,7 +25,7 @@ type ToolCall = { name: string; arguments: Record<string, unknown> };
 type ToolResponse = { result: unknown; sse?: boolean } | { error: { code: number; message: string; data?: unknown } };
 
 function transportStub(
-  reply: (call: ToolCall, signal: AbortSignal | null | undefined) => ToolResponse | Response | Promise<Response>,
+  reply: (call: ToolCall, signal: AbortSignal | null | undefined) => ToolResponse | Response | Promise<ToolResponse | Response>,
   advertised = [lookupTool, reportTool],
 ) {
   const methods: string[] = [];
@@ -550,6 +550,53 @@ test('a provider rate limit without a delay holds lookups for a fixed 30 seconds
   assert.equal(stub.calls.length, 2);
   await deals.close?.();
 });
+
+// Two checkouts for different stores can be in flight together. Whatever order their answers
+// arrive in, the longest delay the provider asked for must keep holding lookups.
+for (const [later, title] of [
+  ['success', 'a later success from a lookup already in flight does not end a rate-limit hold'],
+  ['shorter', 'a later, shorter rate limit does not shorten a rate-limit hold'],
+] as const) {
+  test(title, async () => {
+    const limited = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
+    const replies = new Map([['first.example', Promise.withResolvers<ToolResponse | Response>()],
+      [card.merchant, Promise.withResolvers<ToolResponse | Response>()]]);
+    const stub = transportStub(({ arguments: args }) => replies.get(String(args.merchant))!.promise);
+    let now = Date.parse('2026-12-07T12:00:00Z');
+    const budget = new PilotBudget(20, 2);
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, now: () => now });
+    const first = deals.lookupMerchant('first.example');
+    const second = deals.lookupMerchant(card.merchant);
+    first.catch(() => {});
+    second.catch(() => {});
+    while (stub.calls.length < 2) await new Promise(resolve => setTimeout(resolve, 5));
+
+    replies.get('first.example')!.resolve(limited(60));
+    await assert.rejects(first, failure(429, 'rate_limited', 60));
+    if (later === 'success') {
+      replies.get(card.merchant)!.resolve(structured(checkout()));
+      assert.equal((await second).state, expectedCheckout.state);
+    } else {
+      replies.get(card.merchant)!.resolve(limited(2));
+      await assert.rejects(second, failure(429, 'rate_limited', 2));
+    }
+    const dispatched = budget.snapshot().dispatched;
+
+    now += 2_500;
+    await assert.rejects(deals.lookupMerchant(card.merchant), failure(429, 'rate_limited', 58));
+    assert.equal(stub.calls.length, 2);
+    assert.equal(budget.snapshot().dispatched, dispatched);
+
+    // The hold ends by time alone.
+    now += 57_500;
+    const fresh = Promise.withResolvers<ToolResponse | Response>();
+    fresh.resolve(structured(checkout()));
+    replies.set(card.merchant, fresh);
+    assert.equal((await deals.lookupMerchant(card.merchant)).state, expectedCheckout.state);
+    assert.equal(stub.calls.length, 3);
+    await deals.close?.();
+  });
+}
 
 test('a zero feedback ceiling rejects before opening a provider session', async () => {
   const stub = transportStub(() => structured(recorded));

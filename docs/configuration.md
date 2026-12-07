@@ -436,7 +436,7 @@ So:
 - Each **later** check that reaches the provider costs **1**.
 - A check served from a stored answer costs **0**. With reuse on, so does a second check for the same store that arrives while the first is still in flight.
 - A check made while the server holds lookups after a provider rate limit costs **0**. The server answers it with 429 `rate_limited` and sends nothing. See [provider access](provider-access.md#when-a-live-check-fails).
-- A call that passes its 10-second deadline costs only the requests already sent. No `notifications/cancelled` request follows.
+- A call that passes its 10-second deadline costs only the requests already sent. No `notifications/cancelled` request follows. The one exception is a session that is still being opened when the deadline passes: once the provider has issued a session id, the server ends that session with one `DELETE`, under its own one-second deadline, and in a pilot that `DELETE` counts against the allowance. The test is `an abandoned discovery can still terminate its negotiated remote session` in `test/session.test.ts`.
 - A **feedback report** costs **1**.
 - A clean **shutdown** costs **1**.
 

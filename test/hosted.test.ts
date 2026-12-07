@@ -454,7 +454,7 @@ test('C1 reopening the pilot entry address goes back through the gate instead of
   for (const method of ['PUT', 'DELETE']) {
     const response = await app.raw('/pilot/access', { method, headers: { Host: host } });
     assert.equal(response.status, 405, method);
-    assert.equal(response.headers.allow, 'POST');
+    assert.equal(response.headers.allow, 'GET, HEAD, POST');
   }
 });
 

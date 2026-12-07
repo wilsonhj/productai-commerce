@@ -293,7 +293,7 @@ The `reader` cookie is optional here. If the request has none, the response sets
 
 The server does not retry a failed check.
 
-After the provider rate-limits a lookup, as an HTTP `429` or as a `rate_limited` refusal inside the tool result, the server holds lookups. Until the provider's delay has passed, or for 30 seconds when the provider gave none, every check that needs the provider is answered `429 rate_limited` by the server itself, with `retryAfterSeconds` set to the remaining whole seconds. Neither the checkout call nor the store check is sent, and nothing is taken from the pilot allowance. A stored answer is still served. A successful lookup or the end of the window clears the hold. It is held in memory, per process. Other failures, such as `unavailable` or a timeout, start no hold.
+After the provider rate-limits a lookup, as an HTTP `429` or as a `rate_limited` refusal inside the tool result, the server holds lookups. Until the provider's delay has passed, or for 30 seconds when the provider gave none, every check that needs the provider is answered `429 rate_limited` by the server itself, with `retryAfterSeconds` set to the remaining whole seconds. Neither the checkout call nor the store check is sent, and nothing is taken from the pilot allowance. A stored answer is still served. The hold keeps the longest delay the provider asked for and ends by time alone: a lookup that was already in flight and then succeeds, or a later rate limit with a shorter delay, does not end it early. It is held in memory, per process. Other failures, such as `unavailable` or a timeout, start no hold.
 
 **Headers and cookies.** JSON headers as above. `Retry-After` on a `429` with a delay. Sets the `reader` cookie when the request has none.
 
@@ -743,7 +743,7 @@ The cookie is marked `Secure`, so a curl cookie jar will not send it over plain 
 
 | Requirement | Detail | Failure |
 |---|---|---|
-| Method | `POST`. A `GET` or `HEAD` is redirected to `/`, as described above. | `405`, `Allow: POST`, for any other method |
+| Method | `POST`. A `GET` or `HEAD` is redirected to `/`, as described above. | `405`, `Allow: GET, HEAD, POST`, for any other method |
 | `Origin` header | `https://<PUBLIC_HOST>` exactly | `403` |
 | `Content-Type` header | `application/x-www-form-urlencoded` | `415` |
 | Body size | At most 4096 bytes | `413` |
@@ -760,7 +760,7 @@ No grant is needed, and the request does not count against the write limit.
 | `400` | JSON `invalid_request` | A field is missing, an extra field is present, or `returnTo` is not an allowed path. |
 | `401` | The HTML form again, with "That passphrase did not match. Try again." | The passphrase is wrong. The typed value is not repeated in the page. |
 | `403` | JSON `invalid_request` | Wrong `Host`, or a missing or wrong `Origin`. |
-| `405` | JSON `invalid_request`, `Allow: POST` | The method is not `POST`, `GET` or `HEAD`. |
+| `405` | JSON `invalid_request`, `Allow: GET, HEAD, POST` | The method is not `POST`, `GET` or `HEAD`. |
 | `413` | JSON `invalid_request` | The body is larger than 4096 bytes. |
 | `415` | JSON `invalid_request` | The `Content-Type` is not `application/x-www-form-urlencoded`. |
 | `503` | HTML page "Pilot session is full" | The passphrase is right and the browser holds no valid grant, but the server has already issued `PILOT_GRANT_LIMIT` grants (default 25) since it started. |

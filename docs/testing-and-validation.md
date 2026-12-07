@@ -65,9 +65,9 @@ Expected output of `npm test`, shortened:
 {"operation":"lookup","durationMs":2,"state":"offers","status":200}
 ...
 ✔ an abandoned discovery can still terminate its negotiated remote session (100.992699ms)
-ℹ tests 233
+ℹ tests 235
 ℹ suites 0
-ℹ pass 233
+ℹ pass 235
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -898,7 +898,7 @@ In a pilot, a guest enters a passphrase in a form instead of following an access
    {"mode":"fixture","error":"invalid_request"}  -> 415
    ```
 
-   A `GET` of the entry address, as when a guest reopens or reloads it, is not refused. It leads back to `/`, which shows the form again. Any method other than `POST`, `GET` or `HEAD` gets 405.
+   A `GET` of the entry address, as when a guest reopens or reloads it, is not refused. It leads back to `/`, which shows the form again. Any method other than `POST`, `GET` or `HEAD` gets 405 with `Allow: GET, HEAD, POST`.
 
    ```sh
    curl -s -o /dev/null -D - -H "Host: $SITE" $BASE/pilot/access | grep -iE '^(HTTP|location|cache-control)'
@@ -1188,7 +1188,7 @@ How many provider requests a check sends, from `src/deals/live.ts` and the reque
 | A later fresh check while the session is open | 1 |
 | A reused check | 0 |
 | A check during the hold after a provider rate limit | 0 |
-| A check that times out | Only the requests already sent. No cancellation request follows. |
+| A check that times out | Only the requests already sent, with no cancellation request. If the session was still being opened and the provider had issued a session id, one more: the `DELETE` that ends that session. |
 | Stopping the server | 1, to end the session |
 
 So one cold lookup is several requests, not one. Count them all against the allowance.

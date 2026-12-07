@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
+import { PilotBudget } from '../src/deals/budget.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
 import { checkoutEnvelope, expectedCheckout } from './fixtures/checkout.ts';
 
@@ -247,11 +248,15 @@ test('an abandoned discovery can still terminate its negotiated remote session',
       return new Response(null, { status: 204 });
     },
   });
-  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 100 });
+  const budget = new PilotBudget(20, 2);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, timeoutMs: 100 });
   t.after(() => deals.close?.());
 
   assert.deepEqual(await settle(deals.lookup(card)), { error: '504 unavailable' });
   const signal = await deleteArrived.promise;
   assert.equal(signal.aborted, false);
   assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'DELETE']);
+  // The cleanup is the one request a timed-out call can still cause, and a pilot is charged for
+  // it: the three setup requests, the standing stream and the DELETE.
+  assert.equal(budget.snapshot().dispatched, 5);
 });
