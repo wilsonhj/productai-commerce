@@ -6,19 +6,19 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The response typ
 
 ## Route summary
 
-| Route | Method | Purpose | Local | Hosted | Pilot | Vercel fixture preview |
-|---|---|---|---|---|---|---|
-| [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant | Open |
-| [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant | Open |
-| `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant | Open |
-| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant | Open |
-| [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open | Open |
-| [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant | Open |
-| [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant | Open |
-| [`/api/events`](#post-apievents) | `POST` | Count a link click | Open | Grant | Grant | Open |
-| [`/api/metrics`](#get-apimetrics) | `GET`, `HEAD` | Read the counts | Open | Grant | Operator bearer | `404` |
-| [`/pilot/access`](#post-pilotaccess) | `POST`; `GET` and `HEAD` redirect to `/` | Exchange the passphrase for a grant | Not served | Not served | Open | Not served |
-| [`?access=<token>`](#the-access-exchange) | `GET`, `HEAD` | Exchange the access link for a grant | Ignored | Served | Ignored | Ignored |
+| Route | Method | Purpose | Local | Hosted | Pilot |
+|---|---|---|---|---|---|
+| [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
+| [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
+| `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
+| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
+| [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
+| [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
+| [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant |
+| [`/api/events`](#post-apievents) | `POST` | Count a link click | Open | Grant | Grant |
+| [`/api/metrics`](#get-apimetrics) | `GET`, `HEAD` | Read the counts | Open | Grant | Operator bearer |
+| [`/pilot/access`](#post-pilotaccess) | `POST`; `GET` and `HEAD` redirect to `/` | Exchange the passphrase for a grant | Not served | Not served | Open |
+| [`?access=<token>`](#the-access-exchange) | `GET`, `HEAD` | Exchange the access link for a grant | Ignored | Served | Ignored |
 
 "Open" means no credential is needed. "Grant" means the request must carry a valid `access` cookie. The container preview (`FIXTURE_LISTEN_ALL=1`) behaves like the local column.
 
@@ -44,7 +44,6 @@ Cache-Control: no-store
 |---|---|
 | Local, container preview | `127.0.0.1:<port>` or `localhost:<port>`. The port may be left out only when the server listens on port 80. |
 | Hosted, pilot | The value of `PUBLIC_HOST`, in any letter case, with no port |
-| Vercel fixture preview | The value of `VERCEL_URL`, with no port |
 
 ### Response headers
 
@@ -64,7 +63,7 @@ Headers that Node adds by default, such as `Date` and `Connection`, are not list
 
 | Cookie | Value | Attributes | Set when |
 |---|---|---|---|
-| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted, pilot and Vercel preview profiles. No `Max-Age`, so it lasts for the browser session. | A page view or a store check arrives without a valid `reader` cookie |
+| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A page view or a store check arrives without a valid `reader` cookie |
 | `access` | 64 hex characters | `Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`. `SameSite=Lax` in a pilot. | The access link or the passphrase form succeeds |
 
 The `reader` cookie identifies one browser session to the feedback logic. The server does not store it. The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
@@ -81,7 +80,7 @@ All three API POST routes share these rules.
 |---|---|---|
 | Method | `POST` only | `405`, `Allow: POST` |
 | Grant | Hosted and pilot: a valid `access` cookie | `401`, error `access` |
-| `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. Vercel preview: `https://<VERCEL_URL>`. A missing header fails. | `403` |
+| `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. A missing header fails. | `403` |
 | Write limit | Pilot only: 30 accepted POSTs per grant in any 60 seconds, counted across all three routes | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
 | Body size | At most 4096 bytes | `413` |
@@ -105,7 +104,7 @@ Request-level errors on every route use one JSON shape:
 
 `/api/outcomes` also has its own receipt body, `{"status": "..."}`, described under that route.
 
-Three error responses are not JSON: the text `Not found` with `404` for an unknown path, the text `Method not allowed` with `405` on a `GET` route, and the Vercel preview's empty `404` for metrics. The `401` pages are HTML.
+Two error responses are not JSON: the text `Not found` with `404` for an unknown path, and the text `Method not allowed` with `405` on a `GET` route. The `401` pages are HTML.
 
 ## Pages and assets
 
@@ -584,7 +583,6 @@ Cache-Control: no-store
 | Local, container preview | Anyone who can reach the server. No credential. |
 | Hosted | Any request with a valid `access` cookie |
 | Pilot | Only a request with `Authorization: Bearer <operator token>`, where the token is `PILOT_OPERATOR_TOKEN`. The word `Bearer` may be in any letter case. A grant cookie is not accepted and not needed. |
-| Vercel fixture preview | Nobody. The route answers `404`. |
 
 **Request.** No body. No `Origin` header is needed.
 
@@ -595,7 +593,6 @@ Cache-Control: no-store
 | `200` | The metrics object below | The caller may read the counts. |
 | `401` | `access` | Hosted: no valid grant. Pilot: the bearer is missing or wrong. |
 | `403` | `invalid_request` | Wrong `Host` |
-| `404` | Empty | Vercel fixture preview |
 | `405` | Text `Method not allowed`, `Allow: GET, HEAD` | Any other method |
 
 **The metrics object.**

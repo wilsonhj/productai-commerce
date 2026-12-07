@@ -50,14 +50,14 @@ npm test
 Expected output of `npm run check`:
 
 ```
-> productai-publisher-card@0.1.0 check
+> productai-commerce@0.1.0 check
 > tsc --noEmit && node --check src/reader/client.js
 ```
 
 Expected output of `npm test`, shortened:
 
 ```
-> productai-publisher-card@0.1.0 test
+> productai-commerce@0.1.0 test
 > node --test test/*.test.ts
 
 ✔ a second lookup within the lifetime makes no provider call and keeps the first fetch time (2.237408ms)
@@ -65,9 +65,9 @@ Expected output of `npm test`, shortened:
 {"operation":"lookup","durationMs":2,"state":"offers","status":200}
 ...
 ✔ an abandoned discovery can still terminate its negotiated remote session (100.992699ms)
-ℹ tests 236
+ℹ tests 237
 ℹ suites 0
-ℹ pass 236
+ℹ pass 237
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -91,17 +91,20 @@ CI needs no secret and makes no provider call. It does not build the Docker imag
 
 ## 2. Test suite map
 
-| File | Tests | ID prefixes | Behavior it guards |
+| File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
-| `test/cache.test.ts` | 22 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
-| `test/deals.test.ts` | 36 (43 with subtests) | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
+| `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
+| `test/deals.test.ts` | 66 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
-| `test/hosted.test.ts` | 19 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. One test without an ID covers the fixture preview host. |
+| `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
-| `test/milestone.test.ts` | 9 (20 with subtests) | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
-| `test/pilot-settings.test.ts` | 4 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 43 (50 with subtests) | none | The page HTML and the browser script's rendering functions, run in Node without a browser: wording for each state and error, escaping of provider text, links, offer terms, dates and time zones, the reuse line, the feedback form, click counting. |
+| `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
+| `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
+| `test/reader.test.ts` | 55 | none | The page HTML and the browser script's rendering functions, run in Node without a browser: wording for each state and error, escaping of provider text, links, offer terms, dates and time zones, the reuse line, the feedback form, click counting. |
+| `test/compare.test.ts` | 14 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
+| `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
+| `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 7 | none | The shared MCP session: calls that arrive while it is opening, per-call deadlines, an abandoned open, the standing event stream, bounded cleanup. Uses real timers and is the slowest file (about 2.3 s). |
 | `test/fixtures/http.ts` | helper | | Starts the application on a free loopback port and sends requests to it. See section 3. |
 | `test/fixtures/checkout.ts` | helper | | Synthetic provider answers and the results the application should map them to. See section 3. |
@@ -265,7 +268,7 @@ Fixture mode serves labelled example data and never contacts the provider. It is
    ```
 
    ```
-   > productai-publisher-card@0.1.0 start
+   > productai-commerce@0.1.0 start
    > node --env-file-if-exists=.env src/server.ts
 
    .env not found. Continuing without it.

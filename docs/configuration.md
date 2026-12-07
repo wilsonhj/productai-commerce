@@ -19,9 +19,8 @@ A profile is a combination of settings. The server has no profile switch; it wor
 | Fixture container (Docker) | `FIXTURE_LISTEN_ALL=1` in fixture mode | `0.0.0.0` | `127.0.0.1:<PORT>` and `localhost:<PORT>` | anyone on the Docker host |
 | Hosted link | `PUBLIC_HOST` and `ACCESS_TOKEN` | `0.0.0.0` | `PUBLIC_HOST`, with no port | a browser that opened the access link in the last 12 hours |
 | Pilot | `PILOT_MODE=1` on top of hosted | `0.0.0.0` | `PUBLIC_HOST`, with no port | a browser that entered the passphrase in the last 12 hours, up to `PILOT_GRANT_LIMIT` admissions |
-| Vercel fixture preview | `VERCEL=1` and `VERCEL_URL` | `127.0.0.1`, or `0.0.0.0` with `FIXTURE_LISTEN_ALL=1` | `VERCEL_URL` | anyone who can reach that host |
 
-Each profile runs with `DEALS_MODE=fixture` (labelled example data, no provider) or `DEALS_MODE=live` (the provider is called with `AXIOMS_API_KEY`). The two container previews are fixture only.
+Each profile runs with `DEALS_MODE=fixture` (labelled example data, no provider) or `DEALS_MODE=live` (the provider is called with `AXIOMS_API_KEY`). The fixture container is fixture only. There is no Vercel profile: with `VERCEL=1` the server refuses to start. See [`VERCEL`](#vercel).
 
 The server speaks plain HTTP in every profile. Hosted and pilot profiles expect a TLS proxy in front.
 
@@ -41,8 +40,7 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`PILOT_REQUEST_LIMIT`](#pilot_request_limit) | Provider requests allowed per process | none | no |
 | [`PILOT_FEEDBACK_LIMIT`](#pilot_feedback_limit) | Feedback reports allowed per process | smaller of `5` and the request limit | no |
 | [`FIXTURE_LISTEN_ALL`](#fixture_listen_all) | Listen on all interfaces in fixture mode | off | no |
-| [`VERCEL`](#vercel) | Marks a Vercel deployment | off | no |
-| [`VERCEL_URL`](#vercel_url) | Host name of the Vercel deployment | none | no |
+| [`VERCEL`](#vercel) | With `1`, stops the server at startup | off | no |
 | [`NODE_USE_ENV_PROXY`](#node_use_env_proxy) | Read by Node, not the application: send outbound requests through a proxy | off | no |
 
 Two rules cover empty values. The details are in each entry.
@@ -213,7 +211,7 @@ The largest value the three whole-number pilot settings accept is 90071992547409
 | Allowed | `1` turns it on. |
 | Default | Off. |
 | Empty or any other value | Off, with no error. `true` does not turn it on. |
-| Needed by | Docker fixture and Vercel fixture preview. The `Dockerfile` sets it. |
+| Needed by | Docker fixture. The `Dockerfile` sets it. |
 
 It has no effect in live mode. It does not change which hosts are answered: without hosted settings the server still answers only `127.0.0.1:<PORT>` and `localhost:<PORT>`.
 
@@ -221,23 +219,12 @@ It has no effect in live mode. It does not change which hosts are answered: with
 
 | | |
 |---|---|
-| Purpose | Marks a Vercel deployment. With `1`, the server allows the fixture preview only and takes its host name from `VERCEL_URL`. |
-| Allowed | `1` turns it on. |
+| Purpose | Refuses a Vercel deployment. With `1`, the server stops at startup, whatever else is set, before it reads any other setting or opens a port. |
+| Allowed | Leave it unset. |
 | Default | Off. |
 | Empty or any other value | Off, with no error. |
-| Invalid, `1` with `DEALS_MODE=live` or with hosted settings | `Use the Vercel deployment for the fixture preview only` |
-| Needed by | Vercel fixture preview. Whether the platform sets it for a container deployment is not verified here. |
-
-### `VERCEL_URL`
-
-| | |
-|---|---|
-| Purpose | The one host name the Vercel fixture preview answers. |
-| Allowed | A host name alone, in lower case: letters, digits, hyphens and dots. No scheme, port or path. |
-| Default | None. |
-| Unset, with `VERCEL=1` | **No startup error.** The server falls back to the local rule and answers only `127.0.0.1:<PORT>` and `localhost:<PORT>`. Every request for a public host name gets 403. |
-| Empty or wrong shape, with `VERCEL=1` | `A fixture preview requires an isolated HTTPS fixture host` |
-| Needed by | Vercel fixture preview. It is read only when `VERCEL=1`. |
+| `1` | `Vercel deployment is disabled. Rehearse fixtures locally and run live pilots on a single controlled instance.` |
+| Needed by | No profile. Fixture runs are local or on the Docker host's loopback address. |
 
 ### `NODE_USE_ENV_PROXY`
 
@@ -329,21 +316,11 @@ The run command adds one:
 PORT=43173
 ```
 
-### Vercel fixture preview
-
-```sh
-VERCEL=1
-VERCEL_URL=<deployment host name, expected from the platform>
-DEALS_MODE=fixture
-FIXTURE_LISTEN_ALL=1
-```
-
-`DEALS_MODE` and `FIXTURE_LISTEN_ALL` come from the `Dockerfile`. Do not set `PUBLIC_HOST`, `ACCESS_TOKEN`, `PILOT_MODE` or `AXIOMS_API_KEY`.
-
 ### Combinations the server refuses
 
 | Combination | Startup error |
 |---|---|
+| `VERCEL=1`, with any other settings or none | `Vercel deployment is disabled. Rehearse fixtures locally and run live pilots on a single controlled instance.` |
 | `PUBLIC_HOST` without `ACCESS_TOKEN`, or the reverse | `PUBLIC_HOST and ACCESS_TOKEN must be set together, or both left unset` |
 | `PILOT_MODE` unset, and `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT`, `PILOT_GRANT_LIMIT` or `PILOT_OPERATOR_TOKEN` set to a non-empty value | `<NAME> is set but PILOT_MODE is not. Set PILOT_MODE=1 for a pilot run, or PILOT_MODE=0 to run without it`, naming the first of the four that is set |
 | `PILOT_MODE=1` without `PUBLIC_HOST` and `ACCESS_TOKEN` | `Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN` |
@@ -352,11 +329,8 @@ FIXTURE_LISTEN_ALL=1
 | `PILOT_MODE=1`, `DEALS_MODE=live`, and `AXIOMS_API_KEY` missing, blank, or equal to `ACCESS_TOKEN` or `PILOT_OPERATOR_TOKEN` | `Live pilot requires a separate AXIOMS_API_KEY` |
 | `PILOT_MODE=1`, `DEALS_MODE=live`, and no `PILOT_REQUEST_LIMIT` | `PILOT_REQUEST_LIMIT must be a whole number of at least 0` |
 | `PILOT_FEEDBACK_LIMIT` greater than `PILOT_REQUEST_LIMIT` in live pilot mode | `PILOT_FEEDBACK_LIMIT must not exceed PILOT_REQUEST_LIMIT` |
-| `VERCEL=1` and `DEALS_MODE=live` | `Use the Vercel deployment for the fixture preview only` |
-| `VERCEL=1` and hosted settings, with or without `PILOT_MODE=1` | `Use the Vercel deployment for the fixture preview only` |
-| `VERCEL=1` and `VERCEL_URL` empty, or with a scheme, port, path or capital letter | `A fixture preview requires an isolated HTTPS fixture host` |
 
-The checks run in this order: `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, the `PUBLIC_HOST` and `ACCESS_TOKEN` pair, the pilot settings in the order of the table, the Vercel rule, and last the shape of `VERCEL_URL`, `PUBLIC_HOST` and `ACCESS_TOKEN`.
+The checks run in this order: `VERCEL`, `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, the `PUBLIC_HOST` and `ACCESS_TOKEN` pair, the pilot settings in the order of the table, and last the shape of `PUBLIC_HOST` and `ACCESS_TOKEN`.
 
 ### Combinations the server accepts but that do not do what you want
 
@@ -366,7 +340,6 @@ These start without an error.
 |---|---|
 | `DEALS_MODE=live` with no `AXIOMS_API_KEY`, outside pilot mode | Every store check answers 403 `access`. No provider request is made. |
 | `FIXTURE_LISTEN_ALL=1` with `DEALS_MODE=live` and no hosted settings | The setting is ignored. The server listens on `127.0.0.1` only, so a container's published port reaches nothing. |
-| `VERCEL=1` with no `VERCEL_URL` | The server answers loopback host names only. Public requests get 403. |
 | `PILOT_*` settings with `PILOT_MODE=0` | They are ignored and not validated. |
 | `PILOT_REQUEST_LIMIT` or `PILOT_FEEDBACK_LIMIT` in pilot fixture mode | They are ignored and not validated. |
 | `PILOT_REQUEST_LIMIT` from 1 to 4 | The allowance is spent on session setup and no guest gets an answer. See below. |
@@ -497,10 +470,10 @@ Checked against the code on 2026-12-06 with Node v24.23.0.
 
 | Statement | How |
 |---|---|
-| Error text for `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, `PUBLIC_HOST`, `ACCESS_TOKEN`, `PILOT_MODE`, `PILOT_OPERATOR_TOKEN`, `PILOT_GRANT_LIMIT`, `VERCEL` with hosted settings, and `VERCEL_URL` | Started `src/server.ts` in fixture mode with the bad value and read stderr. |
+| Error text for `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, `PUBLIC_HOST`, `ACCESS_TOKEN`, `PILOT_MODE`, `PILOT_OPERATOR_TOKEN` and `PILOT_GRANT_LIMIT` | Started `src/server.ts` in fixture mode with the bad value and read stderr. |
 | Error text for `AXIOMS_API_KEY`, `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT` | Called `pilotSettings` from `src/pilot.ts` directly. The server was not started in live mode. |
 | Listening address and host rule for each profile | Started each profile in fixture mode and sent requests on loopback. |
-| `VERCEL=1` with `DEALS_MODE=live`; live mode with no key | Code reading and the test suite. Not run. |
+| `VERCEL=1`; live mode with no key | Code reading and the test suite. Not run. |
 | What counts against the request limit | The tests named above, plus a local run of `src/deals/live.ts` against a stub in place of the provider. |
 | `.env` loading, shell precedence and `NODE_USE_ENV_PROXY` | Local runs of Node v24.23.0 against a loopback listener. |
 | Docker image contents | Reading `Dockerfile` and `.dockerignore`. No image was built. |

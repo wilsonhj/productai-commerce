@@ -65,7 +65,7 @@ Every request passes the same checks in the same order. The order below is the o
 | 5 | **Pilot entry.** `POST /pilot/access` is handled here. A correct passphrase from a browser that already holds a valid grant keeps that grant and uses no place under `PILOT_GRANT_LIMIT`. | Pilot only | See [API: `POST /pilot/access`](api.md#post-pilotaccess). |
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
 | 7 | **Gate.** First the access link exchange (hosted only), then the grant cookie check. | Hosted and pilot | `303` with a new grant, or `401`. See [Access profiles](#access-profiles). |
-| 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. `404` with an empty body in the Vercel preview. |
+| 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. |
 | 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
 | 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across all three POST routes. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
@@ -377,30 +377,30 @@ A profile is chosen by environment variables at startup. The gate itself is `cre
 
 | | Local | Hosted | Pilot | Fixture preview |
 |---|---|---|---|---|
-| Selected by | Default | `PUBLIC_HOST` and `ACCESS_TOKEN` | Hosted settings plus `PILOT_MODE=1` and `PILOT_OPERATOR_TOKEN` | Container: `FIXTURE_LISTEN_ALL=1`. Vercel: `VERCEL=1` and `VERCEL_URL`. |
+| Selected by | Default | `PUBLIC_HOST` and `ACCESS_TOKEN` | Hosted settings plus `PILOT_MODE=1` and `PILOT_OPERATOR_TOKEN` | `FIXTURE_LISTEN_ALL=1` in fixture mode |
 | Modes | `fixture` or `live` | `fixture` or `live` | `fixture` or `live` | `fixture` only |
 | Listen address | `127.0.0.1` | `0.0.0.0` | `0.0.0.0` | `0.0.0.0` when `FIXTURE_LISTEN_ALL=1` in fixture mode, which the `Dockerfile` sets. Otherwise `127.0.0.1`. |
-| Allowed `Host` | `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the server listens on. The port may be left out only on port 80. | `PUBLIC_HOST` exactly, in any letter case, with no port | Same as hosted | Container: same as local. Vercel: `VERCEL_URL` exactly, with no port. |
-| Expected `Origin` on POST | `http://` plus the request's `Host` header | `https://<PUBLIC_HOST>` | `https://<PUBLIC_HOST>` | Container: same as local. Vercel: `https://<VERCEL_URL>`. |
-| `reader` cookie | `HttpOnly; SameSite=Strict` | `HttpOnly; SameSite=Strict; Secure` | `HttpOnly; SameSite=Lax; Secure` | Container: same as local. Vercel: `HttpOnly; SameSite=Strict; Secure`. |
+| Allowed `Host` | `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the server listens on. The port may be left out only on port 80. | `PUBLIC_HOST` exactly, in any letter case, with no port | Same as hosted | Same as local |
+| Expected `Origin` on POST | `http://` plus the request's `Host` header | `https://<PUBLIC_HOST>` | `https://<PUBLIC_HOST>` | Same as local |
+| `reader` cookie | `HttpOnly; SameSite=Strict` | `HttpOnly; SameSite=Strict; Secure` | `HttpOnly; SameSite=Lax; Secure` | Same as local |
 | `access` cookie | None | `Max-Age=43200; HttpOnly; Secure; SameSite=Strict` | `Max-Age=43200; HttpOnly; Secure; SameSite=Lax` | None |
 | `Strict-Transport-Security` | No | Yes | Yes | No |
 | How a visitor gets in | Opens the URL | Opens any page address with `?access=<token>` once. The server sets a grant cookie and redirects to the same path without the query. | Enters the passphrase (the value of `ACCESS_TOKEN`) in the form the server shows. The form posts to `/pilot/access`. `?access=` is ignored. | Opens the URL |
 | Limit on visitors | None | None. Each access link visit issues a new grant. | `PILOT_GRANT_LIMIT` grants per process, default 25. A correct passphrase from a browser that already holds a valid grant uses none. After that the form answers `503` to a browser without a valid grant. | None |
-| Who reads metrics | Anyone who can reach the loopback address | Anyone holding a valid grant | Only a request with `Authorization: Bearer <operator token>`. A grant cookie is not accepted. | Container: same as local. Vercel: nobody, the route answers `404`. |
+| Who reads metrics | Anyone who can reach the loopback address | Anyone holding a valid grant | Only a request with `Authorization: Bearer <operator token>`. A grant cookie is not accepted. | Same as local |
 | Per-grant write limit | No | No | 30 POSTs per 60 seconds | No |
 | Provider request budget | No | No | Live pilot only | No |
 | Feedback tokens | Live mode | Live mode | Live mode with `PILOT_FEEDBACK_LIMIT` above zero | Never |
-| Refused at startup, beyond the common checks | Nothing | Half of the host and token pair, a malformed `PUBLIC_HOST`, a short `ACCESS_TOKEN`, `VERCEL=1` | The hosted refusals, plus bad pilot secrets or limits | `VERCEL=1` with live mode or hosted settings, a malformed `VERCEL_URL` |
+| Refused at startup, beyond the common checks | Nothing | Half of the host and token pair, a malformed `PUBLIC_HOST`, a short `ACCESS_TOKEN` | The hosted refusals, plus bad pilot secrets or limits | Nothing |
 
-The last row is spelled out below. All profiles refuse to start on a bad `PORT`, a `DEALS_MODE` other than `fixture` or `live`, a `LOOKUP_CACHE_SECONDS` that is not a whole number of zero or more, or a catalog with a repeated card id. When `PILOT_MODE` is unset, every profile also refuses to start if `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT`, `PILOT_GRANT_LIMIT` or `PILOT_OPERATOR_TOKEN` is set to a non-empty value. With `PILOT_MODE=0` they are ignored. Each profile adds its own refusals:
+The last row is spelled out below. All profiles refuse to start when `VERCEL=1`, whatever else is set: the server stops before it reads any other setting or opens a port, with `Vercel deployment is disabled. Rehearse fixtures locally and run live pilots on a single controlled instance.` All profiles also refuse to start on a bad `PORT`, a `DEALS_MODE` other than `fixture` or `live`, a `LOOKUP_CACHE_SECONDS` that is not a whole number of zero or more, or a catalog with a repeated card id. When `PILOT_MODE` is unset, every profile also refuses to start if `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT`, `PILOT_GRANT_LIMIT` or `PILOT_OPERATOR_TOKEN` is set to a non-empty value. With `PILOT_MODE=0` they are ignored. Each profile adds its own refusals:
 
 | Profile | Also refused at startup |
 |---|---|
 | Local | Nothing more. Live mode without `AXIOMS_API_KEY` starts, and every check then answers `403 access`. |
-| Hosted | Only one of `PUBLIC_HOST` and `ACCESS_TOKEN` set (an empty value counts as unset). A `PUBLIC_HOST` that is not a host name alone: a scheme, port, path, space or user part is refused. An `ACCESS_TOKEN` shorter than 24 characters. `VERCEL=1`. |
+| Hosted | Only one of `PUBLIC_HOST` and `ACCESS_TOKEN` set (an empty value counts as unset). A `PUBLIC_HOST` that is not a host name alone: a scheme, port, path, space or user part is refused. An `ACCESS_TOKEN` shorter than 24 characters. |
 | Pilot | Everything hosted refuses, plus: `PILOT_MODE` other than `0` or `1`. No hosted settings. An `ACCESS_TOKEN` with surrounding whitespace. A `PILOT_OPERATOR_TOKEN` that is missing, shorter than 24 characters, has surrounding whitespace or equals `ACCESS_TOKEN`. A `PILOT_GRANT_LIMIT` that is not a whole number of at least 1. In live mode also: an `AXIOMS_API_KEY` that is missing, blank or equal to either other secret, a missing or invalid `PILOT_REQUEST_LIMIT`, and a `PILOT_FEEDBACK_LIMIT` that is invalid or larger than `PILOT_REQUEST_LIMIT`. |
-| Fixture preview | `VERCEL=1` with live mode or with hosted settings. A `VERCEL_URL` that is not a bare host name. |
+| Fixture preview | Nothing more. |
 
 Startup error messages name the setting and never print its value.
 
@@ -410,9 +410,8 @@ Points that are easy to miss:
 - **The grant cap in a pilot counts grants issued, not people present.** It is never reduced. A visitor who enters the passphrase again in a browser that holds a valid grant keeps that grant and uses no more. A visitor who enters it on two devices, or after the grant has expired, uses two grants.
 - **A wrong passphrase is checked before the cap.** When the pilot is full, a wrong passphrase still answers `401`, whatever the cookie. A correct one answers `503`, unless the browser already holds a valid grant, which is redirected.
 - **The container preview keeps the loopback host rule.** The `Host` header must name the port the process listens on. Publishing the container port on a different host port makes every request fail the host check.
-- **`VERCEL=1` without `VERCEL_URL` falls back to the local host rule.** The code does not refuse this combination.
 - The reason the pilot uses `SameSite=Lax` and the other profiles use `Strict` is not stated in the code.
-- The repository held no Vercel configuration file when this guide was written. How the preview is deployed is covered in [deployment](deployment.md).
+- How the container preview is built and run is covered in [deployment](deployment.md#3-docker-fixture-preview).
 
 ### Grants
 
@@ -476,7 +475,7 @@ Two things are not server state:
 - **Reader session ids.** The server creates the id and sets the cookie but keeps no list of them. A `reader` cookie survives a restart. The feedback tokens bound to it do not.
 - **The catalog and the static assets.** They are read from source at startup. A change needs a restart.
 
-Because all of this is per process, two instances behind one address would each have their own grants, budgets, counts and stored answers. `server.ts` refuses hosted or live settings on Vercel for this reason.
+Because all of this is per process, two instances behind one address would each have their own grants, budgets, counts and stored answers. `server.ts` refuses to start on Vercel for this reason.
 
 ## Logging and privacy
 
@@ -496,7 +495,7 @@ Listening on http://<address>:<port> (<mode>[, hosted as https://<PUBLIC_HOST>])
 |---|---|
 | `operation` | `lookup` for `/api/offers/check`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
 | `durationMs` | Whole milliseconds from the start of the handler to the reply |
-| `state` | The lookup state, the receipt status or the error code. `counted` for an accepted click. `ok` for a metrics read. Absent on the Vercel preview's `404` for metrics. |
+| `state` | The lookup state, the receipt status or the error code. `counted` for an accepted click. `ok` for a metrics read. |
 | `status` | The HTTP status |
 
 Example lines:

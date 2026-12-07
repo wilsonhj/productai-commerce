@@ -9,7 +9,6 @@ This guide covers each way to run the publisher card, then day-to-day operations
 | 3 | [Docker fixture preview](#3-docker-fixture-preview) | fixture | the Docker host |
 | 4 | [Hosted behind a TLS proxy](#4-hosted-behind-a-tls-proxy) | fixture or live | holders of the access link |
 | 5 | [Pilot run](#5-pilot-run) | fixture or live | guests with the passphrase |
-| 6 | [Vercel container fixture preview](#6-vercel-container-fixture-preview) | fixture | anyone who can reach the deployment host |
 
 Facts that hold for all of them:
 
@@ -17,8 +16,9 @@ Facts that hold for all of them:
 - There is no build step. Node 24 runs the TypeScript in `src/` directly.
 - There is no database and no file storage. All state is in process memory and is lost on a restart.
 - The server checks the `Host` header of every request, including `/health`. A request for any other host gets 403.
+- The server does not run on Vercel. With `VERCEL=1` it stops at startup, whatever else is set, with `Vercel deployment is disabled. Rehearse fixtures locally and run live pilots on a single controlled instance.`
 
-Not everything here could be tried. Docker was not available where this guide was written, and no live, hosted or Vercel deployment was made. [What was and was not verified](#what-was-and-was-not-verified) lists each case.
+Not everything here could be tried. Docker was not available where this guide was written, and no live or hosted deployment was made. [What was and was not verified](#what-was-and-was-not-verified) lists each case.
 
 ## 1. Local development
 
@@ -463,64 +463,6 @@ Do these in order.
 
 See the [demo runbook](demo-runbook.md) for the presenter's schedule and script.
 
-## 6. Vercel container fixture preview
-
-**The code refuses live, hosted and pilot modes on Vercel.** With `VERCEL=1`, a server started with `DEALS_MODE=live`, or with `PUBLIC_HOST` and `ACCESS_TOKEN`, stops at startup with:
-
-```text
-Use the Vercel deployment for the fixture preview only
-```
-
-The comment in `src/server.ts` gives the reason: container instances there have independent in-memory budgets and grants.
-
-### What the code permits
-
-- **Fixture mode only.** The page says **Example data**. No provider is contacted and no key is needed.
-- **One host name.** The server answers only requests whose `Host` header equals `VERCEL_URL`. Any other host name gets 403, including on `/health`. API writes need `Origin: https://<VERCEL_URL>`.
-- **No metrics.** `GET /api/metrics` answers 404.
-- **Secure cookies.** The reader cookie is marked `Secure`.
-- **No access gate.** There is no access link and no passphrase. Anyone who can reach the host name can open the card.
-- **Privacy depends on Vercel Deployment Protection.** The preview answers only on the deployment's generated host name and has no gate of its own, so it stays private only while the project's Deployment Protection stays on. With protection off, anyone with the address can read the example offers, which breaks the rule that [illustrative examples stay offline](product-rules.md). The server cannot detect that setting: checking it is the operator's job.
-
-### What must be true for it to work
-
-| Condition | Source |
-|---|---|
-| `VERCEL=1` and `VERCEL_URL=<deployment host name>` are in the container's environment | Expected from the platform. Not verified. |
-| `VERCEL_URL` is a bare host name in lower case | The server refuses anything else with `A fixture preview requires an isolated HTTPS fixture host`. |
-| `FIXTURE_LISTEN_ALL=1`, so that the server listens on `0.0.0.0` | Set by the `Dockerfile`. Without it the server listens on `127.0.0.1` only. |
-| `DEALS_MODE` is `fixture` or unset | Set by the `Dockerfile`. |
-| `PUBLIC_HOST`, `ACCESS_TOKEN`, `PILOT_MODE` and the other `PILOT_*` settings are not set | Otherwise the server refuses to start. |
-| The platform sends requests to the port in `PORT`, default 3000 | Not verified. |
-| The platform passes the original `Host` header to the container | Not verified. |
-
-### Steps
-
-This repository holds no Vercel project configuration. Creating the deployment is done on the platform and is not described or verified here.
-
-1. Deploy the `Dockerfile` as a container on the platform.
-
-2. Do not add any secret or any of the hosted settings to the project's environment.
-
-   Keep Deployment Protection on. Do not attach a production or branch domain, do not create a shareable link or a protection bypass, and do not send the address to guests.
-
-3. Open the deployment-specific URL the platform reports, and check `/health` on the same host.
-
-   ```sh
-   curl -s https://<VERCEL_URL>/health
-   ```
-
-   It should print `{"status":"ok"}`.
-
-### Limits
-
-- **Only the deployment-specific host answers.** By the host rule, a custom domain or another alias of the same deployment gets 403, unless the platform rewrites `Host` to `VERCEL_URL`. That was not verified.
-- **If `VERCEL_URL` is missing, nothing public works.** The server starts without an error and falls back to answering `127.0.0.1` and `localhost` only. If every request gets 403, check this first.
-- **Each instance has its own memory.** In fixture mode that affects only stored example answers.
-- **It is public if protection is off.** Do not put anything on the preview that is not already public in the repository.
-
-The 403, the 404 on metrics, the refusal of hosted settings and the `VERCEL_URL` error were confirmed locally by starting the server in fixture mode with `VERCEL=1` and a placeholder `VERCEL_URL`. The refusal of `DEALS_MODE=live` is from reading the code; the server was not started in live mode. Nothing was deployed.
-
 ## Operations
 
 ### Health check
@@ -543,7 +485,6 @@ The host check applies to `/health` too. A health checker must send the host nam
 |---|---|
 | Local, Docker | `http://127.0.0.1:<PORT>/health` |
 | Hosted, pilot | `https://<PUBLIC_HOST>/health` through the proxy. Directly on the host: `curl -H 'Host: <PUBLIC_HOST>' http://127.0.0.1:<PORT>/health` |
-| Vercel preview | `https://<VERCEL_URL>/health` |
 
 A load balancer that probes by IP address gets 403 in hosted mode. Configure the probe's host header.
 
@@ -666,12 +607,11 @@ Checked on 2026-12-06 against the code, with Node v24.23.0.
 |---|---|
 | Startup lines, host check, `/health`, log lines and shutdown behaviour | Run locally in fixture mode on loopback. |
 | Hosted and pilot gates: 401 pages, passphrase entry, admission limit, operator metrics | Run locally in fixture mode with a `Host` header set by hand. No proxy and no TLS were involved. |
-| Vercel preview rules | Run locally with `VERCEL=1` and a placeholder host. Nothing was deployed. |
 | `.env` loading, shell precedence, `NODE_USE_ENV_PROXY` | Run locally against a loopback listener. |
 | `npm start` and `npm run dev` | The commands they run were executed with `node` directly. `npm ci` was not run: it needs the network. |
 | All Docker commands | **Not run.** Docker was not available. Image contents are from reading `Dockerfile` and `.dockerignore`. |
 | The NGINX example | **Not run.** |
+| The refusal to start with `VERCEL=1` | **Run** in fixture mode: the server exited with the message. Other combinations are covered by the test suite. |
 | Live mode, including provider request counts and the shutdown `DELETE` | **Not run.** From the code, the test suite and a local run against a stub in place of the provider. |
-| How Vercel sets `VERCEL` and `VERCEL_URL`, routes ports and passes `Host` | **Not verified.** |
 | How Docker and a process supervisor deliver signals and how long they wait | **Not verified.** |
 | Guest-facing wording in a real browser | **Not verified.** Read from the source. |
