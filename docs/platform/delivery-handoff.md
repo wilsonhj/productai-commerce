@@ -1,6 +1,6 @@
 # Implementation handoff
 
-For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md).
+For the December 6 hackathon, start with the [Milestone 3 pilot spec](../milestone-three/plan.md) and [field runbook](../milestone-three/pilot-runbook.md). The [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md) cover the December 2 build.
 
 ## First integration milestone
 

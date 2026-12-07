@@ -1,6 +1,6 @@
 # Product.ai commerce applications
 
-For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](milestone-one/README.md).
+The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milestone-three/pilot-runbook.md) cover the December 6 hackathon and the decision to start production work. The [Milestone 1 plan](milestone-one/README.md) and [Milestone 2 results](milestone-two/plan.md) document the earlier releases.
 
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
 
