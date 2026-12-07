@@ -1111,6 +1111,22 @@ A code-free store offer row says "Not tested" and never takes feedback.
 
 Freshness: when the provider marks evidence stale, "Offer evidence may be out of date." appears above the offers and "May be out of date" beside Last verified. When it reports no freshness, "Freshness not reported" appears beside Last verified.
 
+### Buying-options research
+
+The research form on the worksheet page (`/cards/<id>/compare`) has its own states. The wording comes from `src/reader/compare.js`, and `test/reader.test.ts` checks each state offline with a fake form. Every failure state ends with the button usable again and the results area not busy.
+
+| State | When | Status line | What else to expect |
+|---|---|---|---|
+| Invalid input | The prompt is empty or over 600 characters, or the ZIP is not five digits. | "Enter a research request and, if helpful, a five-digit US ZIP." | No request is sent. |
+| Loading | After submit, before the response. | "Looking up listings and retailer information…" | The button is disabled and the results area has `aria-busy="true"`. A second submit sends no second request. |
+| Results, example data | Status 200 with `mode: "fixture"`. | "Example research results ready." | Published retailer text is headed "Example policy text". Other evidence is headed "Needs confirmation". |
+| Results, live | Status 200 with `mode: "live"`. | "Research results ready." | Published retailer text is headed "Published by retailer". Other evidence is headed "Needs confirmation". |
+| Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another research request is running or the page is sending too many. Try again in a moment. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+| Allowance used | Status 429 with `{"error":"allowance_used"}`. | "This server has used its research runs until it restarts. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+| Unavailable | Any other non-2xx status, for example 502 or 404. | "Research is unavailable. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+| Unreadable response | Status 200 with a body that is not JSON, the wrong `mode`, or no `options` or `evidence` array. | "The research response could not be read. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+| Not reached | The request throws, for example offline or a timeout. | "Research could not be reached. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+
 ### 6.4 Check errors
 
 | Code in the response | HTTP status | Status line on the page | Button |
