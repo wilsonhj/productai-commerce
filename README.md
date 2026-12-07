@@ -61,7 +61,15 @@ docker build -t productai-commerce:pilot-preview .
 docker run -d --name productai-commerce-fixture -e PORT=43173 -p 127.0.0.1:43173:43173 productai-commerce:pilot-preview
 ```
 
-Open http://127.0.0.1:43173/cards/scarlett-2i2 on the Docker host. The image starts in fixture mode and contains no provider credential. In a Vercel Container preview, use the deployment-specific HTTPS hostname. Keep live pilot runs on a single controlled instance because each process has its own allowance, grants and metrics.
+Open http://127.0.0.1:43173/cards/scarlett-2i2 on the Docker host. The image starts in fixture mode and contains no provider credential. Keep live pilot runs on a single controlled instance because each process has its own allowance, grants and metrics.
+
+**Vercel container preview: team rehearsal only.** With `VERCEL=1` the server runs the same example data and answers only on the deployment's generated hostname (`VERCEL_URL`). It has no access link or passphrase of its own, so its privacy depends on Vercel's Deployment Protection, which puts generated hostnames behind a Vercel login and is on by default for new projects:
+
+- Keep Deployment Protection on. Check it in the project's settings before every deploy.
+- Do not attach a production or branch domain. The server refuses requests for any other hostname with 403, by design.
+- Do not create a shareable link or a protection bypass for it, and do not send the address to guests. Guests use the pilot host, behind the passphrase.
+
+With protection off, anyone with the address can read the example offers, which breaks the rule that illustrative examples stay offline. The server cannot detect that setting, so this is an operator check.
 
 ### Hackathon pilot
 
