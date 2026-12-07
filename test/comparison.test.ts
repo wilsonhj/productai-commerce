@@ -144,6 +144,13 @@ test('one scoped policy request attributes each source to its own validated reta
   ]);
   assert.ok(!JSON.stringify(result).includes('Another Town'));
   assert.equal(result.evidence.length, 24);
+
+  let advisorEvidence: unknown;
+  await createComparisonAdvisor(async prompt => {
+    advisorEvidence = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1)).evidence;
+    return { picks: [] };
+  })(card, { prompt: 'Prioritize pickup' }, result);
+  assert.deepEqual(advisorEvidence, result.evidence.map(({ merchant, field, status }) => ({ merchant, field, status })));
 });
 
 test('a promo code mentioned in refund terms does not establish a retailer deal', async () => {

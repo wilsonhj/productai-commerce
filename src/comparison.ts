@@ -129,48 +129,67 @@ function related(title: string, productName: string): boolean {
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
 const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:max(?:imum)?|or less)\b/giu;
-const measure = /^\s*(?:lbs?|pounds?|oz|kg|g|in|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|years?|months?)\b/i;
+const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.
 function budget(prompt: string): number | null {
-  const found = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
-    .filter(match => match[1] || (!/^\d{5,}$/.test(match[2]) && !measure.test(prompt.slice(match.index + match[0].length))))
-    .sort((a, b) => a.index - b.index)[0];
+  const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
+    .sort((a, b) => a.index - b.index);
+  const found = candidates.find(match => match[1])
+    ?? candidates.find(match => !/^\d{5,}$/.test(match[2]) && !measure.test(prompt.slice(match.index + match[0].length)));
   return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
+}
+
+const conditionTerm = String.raw`\b(?:open[- ]box|used|refurbished|brand[- ]new|new)\b`;
+const conditionTerms = new RegExp(conditionTerm, 'gi');
+const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
+const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
+const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
+const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
+const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
+
+function requestedCondition(term: string): ComparisonOption['condition'] {
+  return /^new$/i.test(term) ? 'new' : productCondition(term);
 }
 
 function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const newOnly = /\b(?:only (?:brand[- ]new|new)|new(?: items?| listings?)? only)\b/i.test(prompt);
+  const required = new Set(
+    [...prompt.matchAll(onlyConditions)].flatMap(match => (match[1] ?? match[2]).match(conditionTerms)!.map(requestedCondition)),
+  );
   const excluded = new Set<ComparisonOption['condition']>();
-  const conditionTerms = /\b(?:open[- ]box|used|refurbished)\b/gi;
-  let condition = '';
+  const preferred = new Map<ComparisonOption['condition'], string>();
   let excludedEnd = -1;
   for (const match of prompt.matchAll(conditionTerms)) {
-    const kind = productCondition(match[0]);
-    const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b/i).at(-1)!;
+    const kind = requestedCondition(match[0]);
+    const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
     const end = match.index + match[0].length;
     const separator = prompt.slice(excludedEnd, match.index).trim();
     const listContinues = excludedEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
-    // An affirmative predicate starts a separate request: "no used, refurbished or open-box units are fine".
+    // An affirmative predicate or an explicit requirement can start a new request after an exclusion.
     const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
-    const accepted = /^(?:(?:or|and)\s+)*(?:(?:units?|items?|listings?|options?)\s+)?(?:(?:is|are|would be)\s+)?(?:fine|ok(?:ay)?|acceptable|preferred|works?)\b/i.test(predicate);
+    const accepted = acceptedCondition.test(predicate);
     if (/\b(?:no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i.test(before)
       || (listContinues && !accepted)) {
       excluded.add(kind);
       excludedEnd = end;
-    } else if (!condition || kind === 'open_box') {
-      condition = kind === 'open_box' ? 'open box' : match[0];
+    } else if (kind !== 'new') {
+      preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
     }
   }
   function accepts(priceCents: number, kind: ComparisonOption['condition']): boolean {
-    return (budgetCents === null || priceCents <= budgetCents) && (!newOnly || kind === 'new') && !excluded.has(kind);
+    return (budgetCents === null || priceCents <= budgetCents) && (!required.size || required.has(kind)) && !excluded.has(kind);
   }
+  for (const kind of excluded) preferred.delete(kind);
+  const labels = [...required].filter(kind => !excluded.has(kind)).map(kind => kind.replace('_', ' '));
+  const condition = required.size
+    ? (labels.length > 1 ? `(${labels.join(' OR ')})` : labels[0] ?? '')
+    : preferred.get('open_box') ?? preferred.values().next().value ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents, condition: newOnly ? 'new' : condition, accepts, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents, condition, accepts, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
 function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: ReturnType<typeof preferences>['accepts'],
@@ -214,23 +233,37 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
   return result;
 }
 
-type MerchantScope = { domain: string; products: { title: string; url: string }[] };
+type MerchantScope = { domain: string; options: ComparisonOption[] };
 
 function merchantScopes(card: Card, options: ComparisonOption[], retailers: ReadonlyMap<string, string>): MerchantScope[] {
   const scopes = new Map<string, MerchantScope>();
   const primary = publicLink(card.retailerUrl);
   if (primary && officialHost(primary, card.merchant)) {
-    scopes.set(card.merchant, { domain: card.merchant, products: [{ title: card.productName, url: card.retailerUrl }] });
+    scopes.set(card.merchant, { domain: card.merchant, options: [] });
   }
   const limit = scopes.size + 2;
   for (const option of options) {
-    const domain = retailers.get(normalized(option.merchant));
+    const domain = retailers.get(normalized(option.merchant))
+      ?? (option.merchant.toLowerCase() === card.merchant ? card.merchant : undefined);
     if (!domain || publicLink(`https://${domain}/`)?.hostname !== domain || (!scopes.has(domain) && scopes.size >= limit)) continue;
-    const scope = scopes.get(domain) ?? { domain, products: [] };
-    scope.products.push({ title: option.title, url: option.url });
+    const scope = scopes.get(domain) ?? { domain, options: [] };
+    scope.options.push(option);
     scopes.set(domain, scope);
   }
   return [...scopes.values()];
+}
+
+const conditionLabel = /^(?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new) | (?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new)$/g;
+
+function itemTitle(value: string, condition: ComparisonOption['condition']): string {
+  const name = titleKey(value);
+  return condition === 'unspecified' ? name : name.replace(conditionLabel, '').trim();
+}
+
+function retailerPageTitle(value: string, domain: string): string {
+  const parts = value.split(/\s+[|–—-]\s+/);
+  const suffix = normalized(parts.at(-1)!).replaceAll(' ', '');
+  return parts.length > 1 && suffix === domain.split('.')[0] ? parts.slice(0, -1).join(' - ') : value;
 }
 
 function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[] {
@@ -238,21 +271,28 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
   for (const row of rows) {
     if (!object(row)) continue;
     const url = publicLink(row.link);
-    const title = text(row.title, 200);
+    const title = retailerPageTitle(text(row.title, 200), scope.domain);
     const excerpt = text(row.snippet, 500);
     if (!url || !officialHost(url, scope.domain) || !excerpt || !title) continue;
     const surface = normalized(`${url.pathname} ${title}`);
     if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const terms = normalized(excerpt);
-    const withoutCondition = (value: string) => titleKey(value)
-      .replace(/^(?:open box|used|refurbished|brand new) /, '')
-      .replace(/ (?:open box|used|refurbished|brand new)$/, '');
-    const isItem = scope.products.some(product => (
-      withoutCondition(title) === withoutCondition(product.title) || row.link === product.url
-    ));
-    const isPolicy = /\b(?:policy|returns?|refunds?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(surface);
-    const isPromotion = /\b(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)\b/.test(surface);
-    if (!isItem && !isPolicy && !isPromotion) continue;
+    const condition = productCondition(title);
+    const name = itemTitle(title, condition);
+    const isItem = name !== '' && scope.options.some(option => {
+      if (name !== itemTitle(option.title, option.condition)) return false;
+      const listingUrl = new URL(option.url);
+      // When Shopping points to the retailer, the URL can select a configuration even if the title does not.
+      if (officialHost(listingUrl, scope.domain)) {
+        return url.href === listingUrl.href
+          && (condition === option.condition || condition === 'unspecified' || option.condition === 'unspecified');
+      }
+      return condition === option.condition;
+    });
+    const heading = normalized(title);
+    const isPolicy = /^(?:(?:our|customer|store|in store|order|domestic|online|curbside|sales) )*(?:polic(?:y|ies)|returns?|refunds?|exchanges?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(heading);
+    const isPromotion = /^(?:(?:current|online|store|weekly|exclusive) )?(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)(?: (?:and|deals?|promotions?|coupons?|discounts?|offers?|terms|policy))*$/.test(heading);
+    if (!isItem && (condition !== 'unspecified' || (!isPolicy && !isPromotion))) continue;
     const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
     const returnsContext = returnWords.test(surface);
     function add(field: ComparisonEvidence['field'], available: boolean, copy: string): void {
@@ -268,13 +308,14 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
     const mentionsOffer = excerpt.split(/[.!?;]/).some(sentence => {
       const words = normalized(sentence);
-      return !returnWords.test(words) && /\b(?:coupon|promo code|discount|clearance|special offer)\b/.test(words);
+      return !returnWords.test(words) && /\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/.test(words)
+        && !/\b(?:no|not|never|without|cannot|can t|doesn t|isn t|aren t|won t|ineligible|unavailable|except|exclu(?:des?|ded|ding|sions?))\b/.test(words);
     });
     add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability. Confirm current online stock on that page.');
-    add('condition', isItem && productCondition(title) !== 'unspecified',
+    add('condition', isItem && condition !== 'unspecified',
       'The retailer item title specifies a condition. Confirm the variant and included items on the product page.');
     add('pickup', !returnsContext && /\b(?:store pickup|curbside pickup|pick up at)\b/.test(terms)
       && /\b(?:available|eligible|pick up at|ready|select|offered)\b/.test(terms),

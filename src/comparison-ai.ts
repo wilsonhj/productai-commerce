@@ -89,7 +89,7 @@ export function createComparisonAdvisor(ask: Ask = askClaude) {
         options: options.map(({ id, title, merchant, relation, condition, priceCents }) => ({
           id, title, merchant, relation, condition, priceCents,
         })),
-        evidence: result.evidence.slice(0, 16).map(({ merchant, field, status }) => ({ merchant, field, status })),
+        evidence: result.evidence.map(({ merchant, field, status }) => ({ merchant, field, status })),
       }),
     );
     if (!response || typeof response !== 'object' || !('picks' in response) || !Array.isArray(response.picks)) return undefined;

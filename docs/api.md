@@ -201,6 +201,12 @@ The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
+A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. A preference such as “prefer open-box” can also return other conditions.
+
+Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A discount exclusion alone leaves the deal status at `needs_confirmation`.
+
+The advisor receives each scoped retailer’s eight evidence statuses, up to 24 in total. Each entry names the merchant, field and status. The shopper can inspect the underlying evidence links in the comparison.
+
 | Status | Meaning |
 |---|---|
 | `400` | Invalid JSON object or fields |
