@@ -203,9 +203,12 @@ export function createLiveDeals(
   async function lookupMerchant(merchant: string) {
     const held = lookupsHeldUntil - now();
     if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
-    let result;
+    let answer;
     try {
-      result = await call(lookupTool, { merchant, limit: 3 });
+      // The provider reports a rate limit either as an HTTP 429 or as a refusal inside the tool
+      // result, which mapCheckout raises. Both start the hold.
+      const result = await call(lookupTool, { merchant, limit: 3 });
+      answer = mapCheckout(merchant, result.payload, result.isError);
     } catch (error) {
       if (error instanceof DealsError && error.code === 'rate_limited') {
         lookupsHeldUntil = now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds);
@@ -213,7 +216,7 @@ export function createLiveDeals(
       throw error;
     }
     lookupsHeldUntil = 0;
-    return mapCheckout(merchant, result.payload, result.isError);
+    return answer;
   }
 
   return {

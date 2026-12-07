@@ -530,6 +530,26 @@ test('after a provider rate limit, lookups inside its delay are answered locally
   await deals.close?.();
 });
 
+test('a rate limit reported inside the tool result holds lookups as an HTTP 429 does', async () => {
+  let throttle = true;
+  const stub = transportStub(() => throttle ? structured({ reason: 'rate_limited', retry_after_seconds: 7 }, true) : structured(checkout()));
+  let now = Date.parse('2026-12-07T12:00:00Z');
+  const budget = new PilotBudget(20, 2);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, now: () => now });
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 7));
+  await stub.streamStarted;
+  const dispatched = budget.snapshot().dispatched;
+
+  throttle = false;
+  now += 2_500;
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 5));
+  assert.equal(stub.calls.length, 1);
+  assert.equal(budget.snapshot().dispatched, dispatched);
+  now += 5_000;
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  await deals.close?.();
+});
+
 test('a provider rate limit without a delay holds lookups for a fixed 30 seconds', async () => {
   let throttle = true;
   const stub = transportStub(() => throttle ? new Response(null, { status: 429 }) : structured(checkout()));
