@@ -52,6 +52,12 @@ The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
 ## Request lifecycle
 
+### Local buying-options research
+
+The comparison page adds a separate explicit `POST /api/comparison` when enabled on a loopback listener. The route uses the same host, origin, method and JSON checks as the existing card actions. It resolves the product from the server catalog. The server-side research adapter uses fixed Serper endpoints and returns bounded listing and retailer-evidence fields. The optional local Claude advisor selects from those listing IDs and validated reasons. It can fail independently of the research response.
+
+The fixture mode calls neither Serper nor Claude. A live action runs up to two Shopping queries and one published-policy search across up to three eligible retailers. Live research is disabled in the hosted and preview profiles, limited to one concurrent action and 20 actions per server start. Neither the input nor provider payload is logged. The manual worksheet continues to compute shopper-entered checkout totals in the browser. [Comparison validation guide](comparison-validation.md)
+
 ### The pipeline
 
 Every request passes the same checks in the same order. The order below is the order in `createApp` in [`../src/app.ts`](../src/app.ts).
