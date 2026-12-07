@@ -6,6 +6,8 @@ import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
 import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
+import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './comparison.ts';
+import type { ComparisonDecision } from './comparison-ai.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
@@ -15,7 +17,10 @@ const assets = new Map([
 const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicable']);
 const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
-const postRoutes = new Map([['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event']]);
+const postRoutes = new Map([
+  ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
+  ['/api/comparison', 'comparison'],
+]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
 const writeWindow = 60_000;
@@ -69,6 +74,11 @@ function showPilotAccess(res: ServerResponse, returnTo: string, incorrect = fals
 }
 
 export type Hosted = { host: string; token: string };
+export type LocalComparison = {
+  mode: SourceMode;
+  lookup: ComparisonAdapter;
+  recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
+};
 export type Pilot = {
   operatorToken: string;
   grantLimit: number;
@@ -176,7 +186,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -186,8 +196,15 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
   pilot?: Pilot;
+  comparison?: LocalComparison;
 }) {
   const catalog = catalogOf(cards);
+  if (comparison && (hosted || pilot || comparison.mode !== mode ||
+      (comparison.mode === 'fixture' && comparison.recommend))) {
+    throw new Error('Buying-options research requires the matching local comparison and deals mode');
+  }
+  let researchActive = false;
+  let liveResearchRuns = 0;
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
   if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
@@ -234,6 +251,35 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         ? feedback.issue(session, card.id, card.merchant, codeRef) : null,
     }));
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
+  }
+
+  async function researchOptions(input: Input, reply: Reply) {
+    if (!comparison) throw new InputError(404);
+    const { cardId, prompt, zip } = input;
+    if (Object.keys(input).some(key => !['cardId', 'prompt', 'zip'].includes(key)) ||
+        typeof cardId !== 'string' || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 600 ||
+        (zip !== undefined && (typeof zip !== 'string' || !/^\d{5}$/.test(zip)))) {
+      throw new InputError(400);
+    }
+    const card = catalog.get(cardId);
+    if (!card) throw new InputError(404);
+    const live = comparison.mode === 'live';
+    // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
+    if (live && liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+    if (live && researchActive) return reply(429, { mode, error: 'busy' });
+    const request = { prompt: prompt.trim(), ...(zip !== undefined ? { zip } : {}) };
+    if (live) {
+      researchActive = true;
+      liveResearchRuns++;
+    }
+    try {
+      const result = await comparison.lookup(card, request);
+      if (result.mode !== comparison.mode) throw new Error('Comparison mode mismatch');
+      const decision = await comparison.recommend?.(card, request, result).catch(() => undefined);
+      return reply(200, { ...result, ...(decision ? { decision } : {}) }, 'ok');
+    } finally {
+      if (live) researchActive = false;
+    }
   }
 
   async function recordOutcome(input: Input, session: string | undefined, reply: Reply) {
@@ -361,7 +407,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         if (page) {
           readerSession();
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
-          if (page.comparison) return html(res, 200, renderComparison(page.card, mode));
+          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
           return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
         }
         const asset = assets.get(path);
@@ -386,6 +432,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       }
       const input = await readInput(req);
       if (path === '/api/offers/check') return await checkOffers(input, readerSession, reply);
+      if (path === '/api/comparison') return await researchOptions(input, reply);
       if (path === '/api/outcomes') return await recordOutcome(input, session, reply);
       return countClick(input, reply);
     } catch (error) {
