@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
 import { PilotBudget } from '../src/deals/budget.ts';
@@ -86,7 +86,6 @@ test('a call that joins an in-flight session open is not failed by the opener\'s
   // The two deadlines are driven by a mocked clock, so a slow machine cannot let the opener's
   // deadline pass before the second call has joined the open.
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   const initializeArrived = deferred();
   const releaseInitialize = deferred();
   let initializeAborted = false;
@@ -103,7 +102,7 @@ test('a call that joins an in-flight session open is not failed by the opener\'s
   await initializeArrived.promise;
   t.mock.timers.tick(150);
   const second = settle(deals.lookup(card));
-  await turn();
+  await nextTurn();
 
   // The opener's own deadline expires while the shared open is still in flight.
   t.mock.timers.tick(150);
@@ -117,7 +116,8 @@ test('a call that joins an in-flight session open is not failed by the opener\'s
   await deals.close?.();
 });
 
-test('each waiting call times out on its own deadline and the open is abandoned after the last one', async () => {
+test('each waiting call times out on its own deadline and the open is abandoned after the last one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const initializeArrived = deferred();
   let initializeAborted = false;
   const stub = providerStub({
@@ -131,14 +131,17 @@ test('each waiting call times out on its own deadline and the open is abandoned 
 
   const first = settle(deals.lookup(card));
   await initializeArrived.promise;
-  await delay(100);
-  const startedSecond = performance.now();
+  t.mock.timers.tick(100);
   const second = settle(deals.lookup(card));
 
+  t.mock.timers.tick(100);
   assert.deepEqual(await first, { error: '504 unavailable' });
   assert.equal(initializeAborted, false);
+  t.mock.timers.tick(99);
+  await nextTurn();
+  assert.equal(initializeAborted, false, 'the shared open must survive until the second call reaches its deadline');
+  t.mock.timers.tick(1);
   assert.deepEqual(await second, { error: '504 unavailable' });
-  assert.ok(performance.now() - startedSecond >= 190, 'the second call must run to its own deadline');
   assert.equal(initializeAborted, true, 'the open must be aborted once no call waits on it');
   assert.deepEqual(stub.methods, ['initialize']);
   await deals.close?.();

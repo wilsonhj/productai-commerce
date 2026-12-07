@@ -65,9 +65,9 @@ Expected output of `npm test`, shortened:
 {"operation":"lookup","durationMs":2,"state":"offers","status":200}
 ...
 ✔ an abandoned discovery can still terminate its negotiated remote session (100.992699ms)
-ℹ tests 235
+ℹ tests 236
 ℹ suites 0
-ℹ pass 235
+ℹ pass 236
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
