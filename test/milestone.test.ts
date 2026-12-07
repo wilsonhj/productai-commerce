@@ -58,6 +58,7 @@ test('A3/A7 fixture mode retains ordered actions and dates while suppressing all
     ...exampleLookup,
     offers: [{ ...exampleLookup.offers[0], linkKind: 'reveal_code' },
       { ...exampleLookup.offers[1], linkKind: 'store_page' }],
+    store: null,
   });
   assert.deepEqual(calls.lookups, ['guitarcenter.com']);
 
@@ -89,6 +90,7 @@ test('A3 live offers retain order, original URLs and per-offer evidence', async 
       { title: 'Example offer B', testStatus: 'yellow', testedAt: '2026-11-28T09:00:00Z', destination: 'https://example.com/reveal?offer=b', linkKind: 'reveal_code', feedbackToken: null, percentOff: null, minimumSpendCents: null, endsOn: null },
     ],
     deals: [],
+    store: null,
     checkedAt: '2026-12-02T18:00:00.000Z',
   });
   assert.deepEqual(calls.lookups, ['guitarcenter.com']);
@@ -114,7 +116,7 @@ test('A4 evidence state, scope and freshness remain explicit across the HTTP bou
       assert.match(html, retailerLink);
       assert.deepEqual(await readJson(await app.post(lookupPath, lookupBody, cookie), 200), {
         ...evidence, mode: 'live', merchant: 'guitarcenter.com', caveats: [], offers: [], checkoutLink: null,
-        deals: [], checkedAt: '2026-12-02T18:00:00.000Z',
+        deals: [], store: null, checkedAt: '2026-12-02T18:00:00.000Z',
       });
       assert.deepEqual(calls.lookups, ['guitarcenter.com']);
     });

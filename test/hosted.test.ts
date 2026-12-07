@@ -554,6 +554,23 @@ test('C2 a locally exhausted feedback receipt returns 429, suppresses replay, an
   assert.deepEqual(JSON.parse(metrics.body).cards, { [scarlett]: { check: 1 } });
 });
 
+test('pilot comparison keeps the requested card through admission and makes no provider calls', async t => {
+  const pilot = await startPilot(t);
+  const path = cardPath + '/compare';
+  const gate = await pilot.get(path);
+  assert.equal(gate.status, 401);
+  assert.ok(gate.body.includes(`value="${path}"`));
+  const grant = await pilot.enter(token, path);
+  assert.equal(grant.status, 303);
+  assert.equal(grant.headers.location, path);
+  const headers = { Cookie: grant.headers['set-cookie']![0].split(';')[0] };
+  const page = await pilot.get(path, headers);
+  assert.equal(page.status, 200);
+  assert.match(page.body, /Compare buying options for Focusrite Scarlett 2i2/);
+  assert.equal((await pilot.get('/cards/missing/compare', headers)).status, 404);
+  assert.deepEqual(pilot.lookups, []);
+});
+
 const pilotEnv = { PUBLIC_HOST: host, ACCESS_TOKEN: token, PILOT_MODE: '1', PILOT_OPERATOR_TOKEN: operatorToken };
 const providerKey = 'synthetic-provider-key-0123456789';
 

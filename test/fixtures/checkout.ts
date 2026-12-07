@@ -74,7 +74,8 @@ export const expectedCheckout: ProviderLookup = {
       destination: 'https://example.com/reveal?offer=b', linkKind: 'reveal_code', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: null,
     },
   ],
-  deals: [],
+  deals: [],  // The stubbed provider lists no verification tool, so no store check is made.
+  store: null,
 };
 
 export const exampleLookup: Lookup = {
@@ -245,5 +246,27 @@ export const expectedLiveShape: ProviderLookup = {
       title: 'Example $20 off orders over $100', percentOff: null, amountOffCents: 2000, minimumSpendCents: 10000,
       startsOn: null, endsOn: '2026-12-24', destination: 'https://example.com/store?ref=example',
     },
-  ],
+  ],  store: null,
+};
+
+// Modelled on the get_merchant_verification answer shape read from the live provider on
+// December 6, 2026. Every value is synthetic and names a reserved example domain.
+export const verificationRecord = {
+  merchant: { name: 'Example Store', slug: 'example.com', domain: 'https://www.example.com/', id: 1 },
+  tier: 'explorer',
+  verdict: 'VERIFIED_OK',
+  tested_count: 40,
+  working_count: 3,
+  working_rate: 0.075,
+  last_verified_at: '2026-12-05T15:00:20.790Z',
+  sensing_coverage_pct: 0.5,
+  freshness: 'unmeasured',
+  capsule: 'Illustrative verification sentence.',
+  caveats: [] as string[],
+  meta: {
+    verified_at: '2026-12-05T15:00:20.790Z', ttl_seconds: 'unmeasured', expected_decay_rate: 'unmeasured',
+    freshness: 'unmeasured', source: 'simplycodes_scssl', methodology_url: 'https://example.com/methodology',
+    attribution_guidance: 'Retain the verification date.', comparability: 'These observations apply to the store.',
+    generated_at: '2026-12-06T10:00:00Z',
+  },
 };

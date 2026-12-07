@@ -4,6 +4,31 @@ The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milest
 
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
 
+## Reference guides for the publisher card
+
+Start with the guide that matches what you are doing.
+
+| Guide | Use it to |
+|---|---|
+| [Demo runbook](demo-runbook.md) | Present the card at the December 6 hackathon, or any later demo. |
+| [Testing and validation](testing-and-validation.md) | Run the automated tests, validate a build by hand and sign off a release. |
+| [Architecture](architecture.md) | Learn the modules, the request lifecycle, the access profiles and the security properties. |
+| [API reference](api.md) | Look up a route, a request body, a response field or an error code. |
+| [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
+| [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, as a pilot or as a container preview. |
+| [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
+| [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
+| [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
+| [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
+
+### How the guides fit together
+
+- The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
+- The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
+- The **demo runbook** is the short path through all of it for a presenter.
+
+If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
+
 ## Investment decision
 
 **Build the publisher savings card first.** Put one card in a buying guide people already read. A reader can inspect the product source, check offers at the named store, and decide whether to continue. A publisher can update one card across every placement. This creates an attributable path from existing buying intent to a completed purchase and gives an editor a reason to keep using the product. The cheapest critical test is whether a real editor will keep the card on a real page when shown the attribution terms.
