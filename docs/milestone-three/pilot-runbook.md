@@ -2,18 +2,25 @@
 
 Use this with the [Milestone 3 release criteria](plan.md). The operator controls the host and allowance. The observer watches the reader and records observations. One person can do both jobs. The plan's Milestone 4 section is the decision rule; this runbook defines who is eligible and how answers are scored. Run this exercise on the candidate revision after C1–C3 have been implemented.
 
-## Sunday stage checklist · December 6, 4:00 pm Pacific
+## Sunday stage checklist · December 6, Pacific time
 
-One presenter, one desktop browser, one card and one store check. Guest recruitment, QR distribution and editor interviews can follow the presentation.
+Use one presenter, one browser and the Scarlett 2i2 card. Keep the live server on the controlled HTTPS pilot host described below. The local Docker fixture is available on the presenting Mac for rehearsal.
 
-| Time (PT) | Presenter action | Ready when |
-|---|---|---|
-| By 3:15 pm | Freeze the tested revision. Start Docker on the presenting Mac. If the container already exists, run `docker start productai-commerce-fixture`. Open the [example guide](example-guide.html) directly from disk, follow its card link and choose **Check store savings**. | The card says **Example data** and shows two example offers. Keep this tab open even if the live rehearsal succeeds. |
-| By 3:30 pm | For an operator-led live demo, use a second terminal on the presenting Mac with Node 24 and installed dependencies. With the approved key in the ignored project `.env` or operator environment, run `PORT=43174 DEALS_MODE=live npm start` in the local profile. Open http://127.0.0.1:43174/cards/scarlett-2i2. Check once only after reconciling the account allowance. | A fresh, uncached SimplyCodes result for Guitar Center, including a valid empty answer. Record the time and result state. Leave the live tab open. The local profile relies on the operator’s ledger. Use the capped hosted profile for invited traffic. |
-| By 3:45 pm | Rehearse the three-minute script on the projector. Show the source for the product claim, the result for the named store, and the ordinary retailer link. Decide which tab to present. | The text is readable from the room. If the key, allowance or network is unavailable, use the labeled example from the first row. |
-| At 4:00 pm | Show the rehearsed flow. Identify a previously fetched live result by its check time. Make a new live check only if the allowance for the new UTC day is confirmed. | The audience can tell which store was checked, who supplied the result and whether the result is live, reused or illustrative. |
+| Time | Presenter action |
+|---|---|
+| By 3:30 pm | Follow the [example guide](example-guide.html) to the local fixture, verify the **Example data** label and rehearse the 150-second script. Finish any pre-freeze guest session and account for its shutdown requests in that day's ledger. |
+| By 4:00 pm | Freeze the tested revision. Verify the demo link opens for the judges and submit it to the shared queue. |
+| After 4:00 pm | Reconcile the new UTC day's account usage. If the remaining allowance is known and sufficient for a cold lookup, set `PILOT_REQUEST_LIMIT` to the stage allocation in the server environment. Start the frozen revision with the command below. Admit the presenter on the pilot host before projecting. |
+| From 4:15 pm | During the 2½-minute slot, choose **Check store savings** on the live card. Show the fresh SimplyCodes result and checked time. An empty successful result counts. Allow 1½ minutes for Q&A. |
 
-Screen sharing from the presenting Mac needs no public host. For judges to try the card on their own devices, verify an HTTPS URL from a fresh browser on another network before announcing it. Localhost links refer to each guest’s own machine.
+Use the pilot host's existing TLS proxy and `PUBLIC_HOST`. Load a new stage passphrase in `ACCESS_TOKEN`, the separate `PILOT_OPERATOR_TOKEN`, and the operator's approved `AXIOMS_API_KEY` from the host secret store. Export the reconciled request limit in the launch environment. On the pilot host run:
+
+```sh
+PILOT_MODE=1 DEALS_MODE=live LOOKUP_CACHE_SECONDS=0 PILOT_FEEDBACK_LIMIT=0 \
+  PILOT_REQUEST_LIMIT="${PILOT_REQUEST_LIMIT:?set the reconciled stage allocation}" npm start
+```
+
+Compare the operator's `pilotBudget.dispatched` and the card's `cache_reuse` before and after the stage click. A successful live response, increased dispatch count and unchanged reuse count verify the call. If the account balance is unknown, skip the live launch. The presenter can show the labeled local example and record the live judging requirement as unmet. A loopback URL opens on the presenter's machine only.
 
 ## Before opening the room
 

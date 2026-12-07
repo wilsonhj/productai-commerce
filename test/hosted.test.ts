@@ -431,6 +431,10 @@ test('C1 an admitted guest who submits the passphrase again keeps their grant an
   const fresh = renewed.headers['set-cookie']![0].split(';', 1)[0];
   assert.notEqual(fresh, cookie);
   assert.equal((await get(cardPath, { Cookie: fresh })).status, 200);
+  const atCapacity = await enter(token, cardPath, { Cookie: fresh });
+  assert.equal(atCapacity.status, 303);
+  assert.equal(atCapacity.headers.location, cardPath);
+  assert.equal(atCapacity.headers['set-cookie'], undefined);
   for (const stale of [cookie, 'access=not-a-grant', '']) {
     assert.equal((await enter(token, cardPath, stale ? { Cookie: stale } : {})).status, 503, stale);
   }
@@ -550,23 +554,6 @@ test('C2 a locally exhausted feedback receipt returns 429, suppresses replay, an
   assert.deepEqual(JSON.parse(metrics.body).cards, { [scarlett]: { check: 1 } });
 });
 
-test('HTTPS example preview accepts only its assigned host and origin and hides metrics', async t => {
-  const { deals } = recordCalls('fixture');
-  const options = { mode: 'fixture' as const, deals, fixturePreviewHost: host };
-  assert.throws(() => createApp({ ...options, mode: 'live' }));
-  assert.throws(() => createApp({ ...options, hosted: { host, token } }));
-  const app = await startApp(t, options);
-  assert.equal((await app.raw('/health', { headers: { Host: 'other.example' } })).status, 403);
-  assert.equal((await app.raw('/api/metrics', { headers: { Host: host } })).status, 404);
-  const body = JSON.stringify({ cardId: scarlett });
-  for (const [source, status] of [[origin, 200], ['https://other.example', 403]] as const) {
-    const res = await app.raw('/api/offers/check', {
-      method: 'POST', headers: { Host: host, Origin: source, 'Content-Type': 'application/json' }, body,
-    });
-    assert.equal(res.status, status);
-  }
-});
-
 const pilotEnv = { PUBLIC_HOST: host, ACCESS_TOKEN: token, PILOT_MODE: '1', PILOT_OPERATOR_TOKEN: operatorToken };
 const providerKey = 'synthetic-provider-key-0123456789';
 
@@ -654,13 +641,15 @@ test('C1 the server refuses to start a pilot or Vercel run it cannot keep safe',
   const cases: [Record<string, string>, RegExp][] = [
     [{ PILOT_MODE: 'yes' }, /PILOT_MODE must be 0 or 1/],
     [{ PILOT_MODE: '1', PILOT_OPERATOR_TOKEN: operatorToken }, /Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN/],
+    [{ ...pilotEnv, PILOT_OPERATOR_TOKEN: '' }, /PILOT_OPERATOR_TOKEN must be distinct/],
     [{ ...pilotEnv, PILOT_OPERATOR_TOKEN: token }, /PILOT_OPERATOR_TOKEN must be distinct/],
     [{ ...pilotEnv, DEALS_MODE: 'live' }, /Live pilot requires a separate AXIOMS_API_KEY/],
     [{ ...pilotEnv, DEALS_MODE: 'live', AXIOMS_API_KEY: providerKey }, /PILOT_REQUEST_LIMIT/],
-    [{ ...preview, DEALS_MODE: 'live', AXIOMS_API_KEY: providerKey }, /fixture preview only/],
-    [{ ...preview, PUBLIC_HOST: host, ACCESS_TOKEN: token }, /fixture preview only/],
-    [{ ...preview, ...pilotEnv }, /fixture preview only/],
-    [{ VERCEL: '1', VERCEL_URL: 'https://preview.example' }, /isolated HTTPS fixture host/],
+    [{ ...preview, DEALS_MODE: 'fixture', FIXTURE_LISTEN_ALL: '1' }, /Vercel deployment is disabled/],
+    [{ VERCEL: '1' }, /Vercel deployment is disabled/],
+    [{ ...preview, DEALS_MODE: 'live', AXIOMS_API_KEY: providerKey }, /Vercel deployment is disabled/],
+    [{ ...preview, PUBLIC_HOST: host, ACCESS_TOKEN: token }, /Vercel deployment is disabled/],
+    [{ ...preview, ...pilotEnv }, /Vercel deployment is disabled/],
   ];
   await Promise.all(cases.map(([env, message]) => new Promise<void>((resolve, reject) => {
     execFile(process.execPath, ['src/server.ts'], { env: { PATH: process.env.PATH, PORT: '1', ...env }, timeout: 15_000 }, (error, stdout, stderr) => {
