@@ -1,8 +1,46 @@
 # Product.ai commerce applications
 
+## Post-hackathon revenue pilots
+
+These three implementation specs are ready for design review. Each pilot can run independently. Start with the paid shopping-assistant integration if an operator will fund a trial. The guide experiment becomes a viable first choice when Product.ai can supply traffic and reconcile settled commissions across both experiment arms.
+
+| Project | First external commitment | Revenue evidence |
+|---|---|---|
+| [Shopping-assistant verification](superpowers/specs/2026-12-06-shopping-assistant-verification-design.md) | One assistant operator funds a trial in a covered category and supplies evaluation questions. | A paid pilot followed by a production usage agreement with positive contribution. |
+| [Compare buying options](superpowers/specs/2026-12-06-guide-buying-options-design.md) | The guide owner approves a placement and the affiliate reporting owner can reconcile both arms. | Incremental settled commission per assigned eligible visitor, with positive contribution after costs. |
+| [Agency promotion disputes](superpowers/specs/2026-12-06-agency-promotion-disputes-design.md) | One agency pays for a real case and secures merchant participation. | Payment for repeat casework or monitoring at a price that covers delivery and support. |
+
+## Hackathon research and delivery
+
 The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milestone-three/pilot-runbook.md) cover the December 6 hackathon and the decision to start production work. The [Milestone 1 plan](milestone-one/README.md) and [Milestone 2 results](milestone-two/plan.md) document the earlier releases.
 
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
+
+## Reference guides for the publisher card
+
+Start with the guide that matches what you are doing.
+
+| Guide | Use it to |
+|---|---|
+| [Demo runbook](demo-runbook.md) | Present the card at the December 6 hackathon, or any later demo. |
+| [Testing and validation](testing-and-validation.md) | Run the automated tests, validate a build by hand and sign off a release. |
+| [Comparison validation](comparison-validation.md) | Independently test and adversarially review the automatic buying-options feature. |
+| [Architecture](architecture.md) | Learn the modules, the request lifecycle, the access profiles and the security properties. |
+| [API reference](api.md) | Look up a route, a request body, a response field or an error code. |
+| [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
+| [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, as a pilot or as a container preview. |
+| [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
+| [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
+| [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
+| [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
+
+### How the guides fit together
+
+- The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
+- The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
+- The **demo runbook** is the short path through all of it for a presenter.
+
+If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
 
 ## Investment decision
 

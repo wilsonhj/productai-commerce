@@ -5,16 +5,22 @@ import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
-import { renderIndex, renderReader } from './reader/page.ts';
+import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
+import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './comparison.ts';
+import type { ComparisonDecision } from './comparison-ai.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
+  ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
 const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicable']);
 const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
-const postRoutes = new Map([['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event']]);
+const postRoutes = new Map([
+  ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
+  ['/api/comparison', 'comparison'],
+]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
 const writeWindow = 60_000;
@@ -68,6 +74,11 @@ function showPilotAccess(res: ServerResponse, returnTo: string, incorrect = fals
 }
 
 export type Hosted = { host: string; token: string };
+export type LocalComparison = {
+  mode: SourceMode;
+  lookup: ComparisonAdapter;
+  recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
+};
 export type Pilot = {
   operatorToken: string;
   grantLimit: number;
@@ -175,7 +186,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, fixturePreviewHost }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -185,19 +196,20 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
   pilot?: Pilot;
-  fixturePreviewHost?: string;
+  comparison?: LocalComparison;
 }) {
-  if (fixturePreviewHost !== undefined && (mode !== 'fixture' || hosted || !hostName.test(fixturePreviewHost))) {
-    throw new Error('A fixture preview requires an isolated HTTPS fixture host');
-  }
   const catalog = catalogOf(cards);
+  if (comparison && (hosted || pilot || comparison.mode !== mode ||
+      (comparison.mode === 'fixture' && comparison.recommend))) {
+    throw new Error('Buying-options research requires the matching local comparison and deals mode');
+  }
+  let researchActive = false;
+  let liveResearchRuns = 0;
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
   if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
-  const site = gate ? { host: gate.host, origin: gate.origin }
-    : fixturePreviewHost ? { host: fixturePreviewHost, origin: 'https://' + fixturePreviewHost } : undefined;
   const pilotOperator = pilot && digest('Bearer ' + pilot.operatorToken);
-  const pilotPaths = new Set(pilot ? ['/', ...cards.map(cardPath)] : []);
+  const pilotPaths = new Set(pilot ? ['/', ...cards.flatMap(card => [cardPath(card), cardPath(card) + '/compare'])] : []);
   let pilotGrantsIssued = 0;
   const feedback = new Feedback(now);
   const cleanup = setInterval(() => {
@@ -207,25 +219,22 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
 
   function allowedHost(req: IncomingMessage) {
     const host = req.headers.host;
-    if (site) return host?.toLowerCase() === site.host;
+    if (gate) return host?.toLowerCase() === gate.host;
     const port = req.socket.localPort;
     return host === '127.0.0.1:' + port || host === 'localhost:' + port ||
       (port === 80 && (host === '127.0.0.1' || host === 'localhost'));
   }
 
   function pageFor(path: string) {
-    if (path === '/') return cards.length === 1 ? cards[0] : 'index';
-    const id = /^\/cards\/([^/]+)$/.exec(path)?.[1];
+    if (path === '/') return cards.length === 1 ? { card: cards[0], comparison: false } : 'index';
+    const match = /^\/cards\/([^/]+)(\/compare)?$/.exec(path);
+    if (!match) return undefined;
     try {
-      return id === undefined ? undefined : catalog.get(decodeURIComponent(id));
+      const card = catalog.get(decodeURIComponent(match[1]));
+      return card && { card, comparison: Boolean(match[2]) };
     } catch {
       return undefined;
     }
-  }
-
-  function renderPage(page: Card | 'index') {
-    if (page === 'index') return renderIndex(cards, mode);
-    return renderReader(page, mode, { index: cards.length > 1, pilot: Boolean(pilot) });
   }
 
   async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
@@ -242,6 +251,35 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         ? feedback.issue(session, card.id, card.merchant, codeRef) : null,
     }));
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
+  }
+
+  async function researchOptions(input: Input, reply: Reply) {
+    if (!comparison) throw new InputError(404);
+    const { cardId, prompt, zip } = input;
+    if (Object.keys(input).some(key => !['cardId', 'prompt', 'zip'].includes(key)) ||
+        typeof cardId !== 'string' || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 600 ||
+        (zip !== undefined && (typeof zip !== 'string' || !/^\d{5}$/.test(zip)))) {
+      throw new InputError(400);
+    }
+    const card = catalog.get(cardId);
+    if (!card) throw new InputError(404);
+    const live = comparison.mode === 'live';
+    // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
+    if (live && liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+    if (live && researchActive) return reply(429, { mode, error: 'busy' });
+    const request = { prompt: prompt.trim(), ...(zip !== undefined ? { zip } : {}) };
+    if (live) {
+      researchActive = true;
+      liveResearchRuns++;
+    }
+    try {
+      const result = await comparison.lookup(card, request);
+      if (result.mode !== comparison.mode) throw new Error('Comparison mode mismatch');
+      const decision = await comparison.recommend?.(card, request, result).catch(() => undefined);
+      return reply(200, { ...result, ...(decision ? { decision } : {}) }, 'ok');
+    } finally {
+      if (live) researchActive = false;
+    }
   }
 
   async function recordOutcome(input: Input, session: string | undefined, reply: Reply) {
@@ -289,7 +327,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     function readerSession() {
       if (session) return session;
       const id = randomUUID();
-      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (site ? '; Secure' : ''));
+      res.appendHeader('Set-Cookie', `reader=${id}; Path=/; HttpOnly; SameSite=${sameSite}` + (gate ? '; Secure' : ''));
       return id;
     }
     const started = performance.now();
@@ -306,8 +344,14 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'no-referrer');
       if (gate) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      // Reopening the entry address after a wrong passphrase returns to the gate.
+      if (pilotEntry && readable) {
+        res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
       if (posting ? req.method !== 'POST' : !readable) {
-        res.setHeader('Allow', posting ? 'POST' : 'GET, HEAD');
+        res.setHeader('Allow', pilotEntry ? 'GET, HEAD, POST' : posting ? 'POST' : 'GET, HEAD');
         if (posting) throw new InputError(405);
         res.writeHead(405);
         res.end('Method not allowed');
@@ -322,6 +366,12 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         const returnTo = form.get('returnTo');
         if (form.size !== 2 || passphrase === null || returnTo === null || !pilotPaths.has(returnTo)) throw new InputError(400);
         if (!gate.matches(passphrase.trim())) return showPilotAccess(res, returnTo, true);
+        // A repeated submission from an admitted browser keeps its grant and spends none of the cap.
+        if (gate.admittedGrant(req.headers.cookie)) {
+          res.writeHead(303, { Location: returnTo, 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
         if (pilotGrantsIssued >= pilot.grantLimit) return html(res, 503, pilotFullPage);
         const cookie = gate.issue();
         pilotGrantsIssued++;
@@ -345,21 +395,20 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           if (operation) return reply(401, { mode, error: 'access' });
           if (pilot) {
             const page = pageFor(path);
-            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? cardPath(page) : '/');
+            return showPilotAccess(res, path !== '/' && page && page !== 'index' ? cardPath(page.card) + (page.comparison ? '/compare' : '') : '/');
           }
           return html(res, 401, accessPage);
         }
       }
 
-      if (path === '/api/metrics') {
-        if (fixturePreviewHost) return reply(404, null);
-        return reply(200, metrics.snapshot(), 'ok');
-      }
+      if (path === '/api/metrics') return reply(200, metrics.snapshot(), 'ok');
       if (!posting) {
         const page = pageFor(path);
         if (page) {
           readerSession();
-          return html(res, 200, renderPage(page));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode));
+          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
+          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
         }
         const asset = assets.get(path);
         if (asset) {
@@ -372,7 +421,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         return;
       }
 
-      const expectedOrigin = site?.origin ?? 'http://' + req.headers.host;
+      const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
       if (pilot && grant) {
         const retryAfterSeconds = delayForWrite(grant, now());
@@ -383,6 +432,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       }
       const input = await readInput(req);
       if (path === '/api/offers/check') return await checkOffers(input, readerSession, reply);
+      if (path === '/api/comparison') return await researchOptions(input, reply);
       if (path === '/api/outcomes') return await recordOutcome(input, session, reply);
       return countClick(input, reply);
     } catch (error) {

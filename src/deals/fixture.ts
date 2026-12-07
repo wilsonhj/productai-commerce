@@ -11,6 +11,8 @@ export const fixtureDeals: Deals = {
         { title: 'Example offer A', testStatus: 'green', testedAt: '2026-11-29T12:00:00Z', destination: reveal, linkKind: 'reveal_code', codeRef: null, percentOff: 15, minimumSpendCents: 19900, endsOn: null },
         { title: 'Example offer B', testStatus: 'yellow', testedAt: null, destination: 'https://example.com/store', linkKind: 'store_page', codeRef: null, percentOff: null, minimumSpendCents: null, endsOn: '2026-12-31' },
       ],
+      // An illustrative store check, labelled as example data wherever it is shown.
+      store: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-11-29T12:00:00Z', stale: false },
       deals: [
         { title: 'Example clearance page', percentOff: null, amountOffCents: null, minimumSpendCents: null, startsOn: null, endsOn: null, destination: 'https://example.com/clearance' },
       ],
