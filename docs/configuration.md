@@ -397,20 +397,22 @@ To rotate a secret, change the value and restart. A restart also ends every admi
 | `POST` `notifications/initialized` | Same | 1 | test |
 | `GET` standing stream | Same | 1 | test |
 | `POST` `tools/list` | Same. One per page of the provider's tool list | 1 or more | test, for one page. More pages: code reading only |
-| `POST` `tools/call`, lookup | Each store check that is not served from a stored answer | 1 | test |
+| `POST` `tools/call`, checkout | Each fresh lookup dispatches `axioms_resolve_checkout` first | 1 | test |
+| `POST` `tools/call`, store verification | Each fresh lookup when the session advertises `get_merchant_verification` and the allowance covers it | 1 | test |
 | `POST` `tools/call`, report | Each guest feedback report. It also counts against `PILOT_FEEDBACK_LIMIT` | 1 | test |
 | `DELETE` | At shutdown, to end the session. Also after a session open fails part-way | 1 | test, for shutdown. Local run against a stub, for a failed open |
 
-The test is `a pilot charges for setup, discovery, lookup, standing GET, and DELETE` in `test/deals.test.ts`. It shows 5 requests after the first check and 6 after shutdown.
+With one page of discovery, setup costs four requests. The tests `a pilot counts the verification request, and a budget refusal for it becomes null` and `a pilot charges for setup, discovery, lookup, standing GET, and DELETE` in `test/deals.test.ts` cover the two tool lists.
 
-So:
+| Advertised lookup tools | First fresh lookup including setup | Later fresh lookup | Shutdown with an open session |
+|---|---:|---:|---:|
+| Checkout and store verification | 6 | 2 | 1 |
+| Checkout only | 5 | 1 | 1 |
 
-- The **first** check costs **5** requests: four to open the session and one for the lookup.
-- Each **later** check that reaches the provider costs **1**.
 - A check served from a stored answer costs **0**. With reuse on, so does a second check for the same store that arrives while the first is still in flight.
 - A check made while the server holds lookups after a provider rate limit costs **0**. The server answers it with 429 `rate_limited` and sends nothing. See [provider access](provider-access.md#when-a-live-check-fails).
 - A call that passes its 10-second deadline costs only the requests already sent. No `notifications/cancelled` request follows. The one exception is a session that is still being opened when the deadline passes: once the provider has issued a session id, the server ends that session with one `DELETE`, under its own one-second deadline, and in a pilot that `DELETE` counts against the allowance. The test is `an abandoned discovery can still terminate its negotiated remote session` in `test/session.test.ts`.
-- A **feedback report** costs **1**.
+- A **feedback report** costs **1** on an open session. A report that opens a session also pays setup.
 - A clean **shutdown** costs **1**.
 
 A request is charged when it is sent, whatever comes back. A provider error, a rate-limit answer or a timeout still spends it.
@@ -419,36 +421,37 @@ These cost more than one request:
 
 | Event | Cost | Confirmed by |
 |---|---|---|
-| The provider drops the session, then the next call | 5: four to reopen and the call. The lost session gets no `DELETE` | test |
-| The key lacks one of the two tools | 5 on **every** check: four to open, one `DELETE`, and the guest sees an access error | local run against a stub |
+| The provider drops the session, then the next call | Four to reopen plus the tool requests for the next action (six total for a fresh lookup with store verification). The lost session gets no `DELETE` | test |
+| Discovery omits a required checkout or reporting tool | 5 on **every** check: four to open, one `DELETE`, and the guest sees an access error | local run against a stub |
 
 The last row matters. With a key that is not entitled to the deals tools, each guest click spends five requests and returns nothing. Make one check yourself before you admit guests.
 
 ### Why 1 to 4 are wasteful
 
-The first lookup needs five requests. With a limit of 1, 2, 3 or 4, the server spends the whole allowance opening the session and is refused before it can send the lookup. Guests get "This pilot has used its store checks for now", and the provider account has still been charged for the setup requests. A test with limits of 2 and 4 confirms that no tool call is sent. A local run with a limit of 3 gave the same result.
+Sending the first checkout requires at least five requests with one discovery page. With a limit of 1, 2, 3 or 4, the server spends the whole allowance opening the session and is refused before it can send the lookup. Guests get "This pilot has used its store checks for now", and the provider account has still been charged for the setup requests. A test with limits of 2 and 4 confirms that no tool call is sent. A local run with a limit of 3 gave the same result.
 
 | Limit | Result |
 |---|---|
 | `0` | Nothing is sent to the provider. Every check answers 429 `pilot_budget_exhausted`. Use it to rehearse the exhausted state in live mode. |
 | `1` to `4` | Setup requests are sent and charged. No lookup completes. |
 | `5` | One lookup. The shutdown `DELETE` is refused locally, so the provider session is not ended cleanly. |
-| `6` | One lookup and a clean shutdown, or two lookups and no clean shutdown. |
+| `6` | With store verification advertised, the first lookup spends all six. Shutdown cannot send its `DELETE`. Checkout alone leaves one for shutdown. |
+| `7` | One lookup with store verification and one shutdown, if no further calls intervene. |
 
 ### Working out a value
 
 Add up:
 
 1. **4** for opening the session.
-2. **1 for each fresh lookup.** With the default `LOOKUP_CACHE_SECONDS=900` and one store, that is at most one every 15 minutes. A shorter provider lifetime, or errors, add more: errors are not stored, so each retry is a new request, except a retry during the hold after a provider rate limit, which sends nothing.
+2. **2 for each fresh lookup** when store verification is advertised, or **1** for checkout alone. With the default `LOOKUP_CACHE_SECONDS=900` and one store, that is at most one every 15 minutes. A shorter provider lifetime or a retry after an error can add another fresh lookup. Retries during a rate-limit hold cost zero.
 3. **1 for each feedback report** you allow, up to `PILOT_FEEDBACK_LIMIT`.
 4. **1** for the shutdown.
-5. **A reserve** for the costly events above: 5 for each session reopen.
+5. **A reserve** for recovery. Allow six for one additional cold lookup with both tools, including its four setup requests. An extra discovery page costs one more.
 
-An example, not a recommendation: a 90-minute session, one store, the default cache, five feedback reports, and a reserve for one reopen.
+An example, not a recommendation: a 90-minute session, one store, the default cache, five feedback reports, six fresh lookups with store verification, and room for one additional cold lookup after session loss.
 
 ```text
-4 setup + 6 lookups + 5 reports + 1 shutdown + 5 reopen = 21
+4 setup + (6 lookups × 2) + 5 reports + 1 shutdown + 6 recovery = 28 requests
 ```
 
 Then check that number against what the provider account can afford.

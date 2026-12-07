@@ -642,7 +642,7 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price and leave the field, then turn protection off. The empty row should disappear from the result.
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
 
-For the judged demo, the presenter must separately [show a fresh live tool response](demo-runbook.md#rehearse-live-about-330-pm) using their own key.
+For the judged demo, the presenter must separately [show a fresh live tool response](milestone-three/pilot-runbook.md#judge-demonstration) using their own key.
 
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
@@ -1187,8 +1187,8 @@ How many provider requests a check sends, from `src/deals/live.ts` and the reque
 
 | Action | Provider requests |
 |---|---|
-| First check after start | 5: `initialize`, `notifications/initialized`, the standing event stream, `tools/list`, then the lookup |
-| A later fresh check while the session is open | 1 |
+| First check after start | 6 with one discovery page: four setup requests, checkout and optional store verification. Checkout alone costs 5. |
+| A later fresh check while the session is open | 2 when store verification is advertised, otherwise 1 |
 | A reused check | 0 |
 | A check during the hold after a provider rate limit | 0 |
 | A check that times out | Only the requests already sent, with no cancellation request. If the session was still being opened and the provider had issued a session id, one more: the `DELETE` that ends that session. |

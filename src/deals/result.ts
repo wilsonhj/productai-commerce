@@ -303,7 +303,7 @@ const voidingCaveats = new Set(['merchant_mismatch', 'not_yet_materialized', 'me
 // get_merchant_verification is supplementary: it fails soft. Anything refused, malformed,
 // withheld or about another merchant becomes null and never affects the checkout answer.
 export function mapVerification(merchant: string, payload: unknown, isError: boolean): StoreCheck | null {
-  if (isError || !isRecord(payload) || !isRecord(payload.merchant) || !isRecord(payload.meta)) return null;
+  if (isError || !isRecord(payload) || hasRefusal(payload) || !isRecord(payload.merchant) || !isRecord(payload.meta)) return null;
   const { verdict, working_count: workingCount, last_verified_at: lastTestedAt, freshness, caveats, meta } = payload;
   const domain = payload.merchant.domain;
   if (typeof domain !== 'string' || !sameMerchantDomain(domain, merchant)) return null;

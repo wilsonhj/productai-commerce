@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
 import { PilotBudget } from '../src/deals/budget.ts';
@@ -1095,6 +1096,61 @@ test('a refused, throttled or failing verification call becomes null without a r
     assert.equal(stub.methods.filter(method => method === 'initialize').length, 1);
     await deals.close?.();
   }
+});
+
+test('a payload-level verification refusal becomes null even when the rest of the record is valid', async t => {
+  for (const [name, overrides] of [
+    ['refused status', { status: 'refused' }],
+    ['access refusal reason', { reason: 'access_pending' }],
+  ] as const) {
+    await t.test(name, async t => {
+      const stub = storeStub(() => structured(verification(overrides)));
+      const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+      t.after(() => deals.close?.());
+      assert.deepEqual(await deals.lookup(card), expectedCheckout);
+    });
+  }
+});
+
+test('a verification 404 lets an in-flight checkout finish and the next check opens a new session', async t => {
+  const releaseCheckout = Promise.withResolvers<void>();
+  const verificationMissing = Promise.withResolvers<void>();
+  let checkouts = 0;
+  let verifications = 0;
+  let firstCheckoutSignal: AbortSignal | null | undefined;
+  const stub = transportStub(async (call, signal) => {
+    if (call.name === lookupTool) {
+      if (++checkouts === 1) {
+        firstCheckoutSignal = signal;
+        await releaseCheckout.promise;
+      }
+      return structured(checkout());
+    }
+    if (++verifications === 1) {
+      verificationMissing.resolve();
+      return new Response(null, { status: 404 });
+    }
+    return structured(verification());
+  }, withVerification);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  t.after(() => {
+    releaseCheckout.resolve();
+    return deals.close?.();
+  });
+
+  const first = deals.lookup(card).catch((error: unknown) => error);
+  await verificationMissing.promise;
+  await nextTurn(); // Let the 404 reach the client while the checkout is still pending.
+  const second = await deals.lookup(card);
+  assert.equal(firstCheckoutSignal?.aborted, false);
+  releaseCheckout.resolve();
+
+  assert.deepEqual(await first, expectedCheckout);
+  await nextTurn();
+  assert.equal(firstCheckoutSignal?.aborted, true, 'the retired session closes once checkout has answered');
+  assert.deepEqual(second, { ...expectedCheckout, store: expectedStore });
+  assert.equal(stub.methods.filter(method => method === 'initialize').length, 2);
+  assert.deepEqual(stub.calls.map(call => call.name), [lookupTool, verificationTool, lookupTool, verificationTool]);
 });
 
 test('a verification call that hangs cannot fail the checkout or hold it past its deadline', async () => {
