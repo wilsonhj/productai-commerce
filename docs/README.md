@@ -1,5 +1,17 @@
 # Product.ai commerce applications
 
+## Post-hackathon revenue pilots
+
+These three implementation specs are ready for design review. Each pilot can run independently. Start with the paid shopping-assistant integration if an operator will fund a trial. The guide experiment becomes a viable first choice when Product.ai can supply traffic and reconcile settled commissions across both experiment arms.
+
+| Project | First external commitment | Revenue evidence |
+|---|---|---|
+| [Shopping-assistant verification](superpowers/specs/2026-12-06-shopping-assistant-verification-design.md) | One assistant operator funds a trial in a covered category and supplies evaluation questions. | A paid pilot followed by a production usage agreement with positive contribution. |
+| [Compare buying options](superpowers/specs/2026-12-06-guide-buying-options-design.md) | The guide owner approves a placement and the affiliate reporting owner can reconcile both arms. | Incremental settled commission per assigned eligible visitor, with positive contribution after costs. |
+| [Agency promotion disputes](superpowers/specs/2026-12-06-agency-promotion-disputes-design.md) | One agency pays for a real case and secures merchant participation. | Payment for repeat casework or monitoring at a price that covers delivery and support. |
+
+## Hackathon research and delivery
+
 For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](milestone-one/README.md).
 
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**

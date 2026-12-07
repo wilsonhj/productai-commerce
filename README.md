@@ -63,6 +63,7 @@ The test suite uses local HTTP and a stubbed MCP transport. See the [release ver
 
 ## Research and implementation specs
 
+- [Post-hackathon revenue pilot specifications](docs/README.md#post-hackathon-revenue-pilots)
 - [Product decision and comparison](docs/README.md)
 - [Truth Graph research and shared architecture](docs/platform/research-and-architecture.md)
 - [Publisher savings card](docs/applications/01-publisher-card.md)
