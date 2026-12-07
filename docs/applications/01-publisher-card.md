@@ -1,6 +1,6 @@
 # 1. Publisher savings card
 
-For the December 2 build, start with the [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md).
+For the December 6 hackathon, start with the [Milestone 3 pilot spec](../milestone-three/plan.md) and [field runbook](../milestone-three/pilot-runbook.md). The [milestone-one scope, agent assignments and release criteria](../milestone-one/README.md) cover the December 2 build.
 
 **Buyer:** An independent commerce editor or creator maintaining evergreen buying guides. **User:** A reader already considering a specific product. **Promise:** Keep the product recommendation and its evidence available at the point of purchase, and let the reader ask whether SimplyCodes has tested a public offer for the store.
 

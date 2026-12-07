@@ -70,12 +70,13 @@ test('a second lookup within the lifetime makes no provider call and keeps the f
 
   const first = await cached.lookup(cardFor('example.com'));
   assert.equal(first.checkedAt, '2026-12-05T10:00:00.000Z');
+  assert.equal(first.reused, undefined);
   assert.deepEqual(reused, []);
 
   time.advance(600_000);
   const second = await cached.lookup(cardFor('example.com'));
   assert.deepEqual(lookups, ['example.com']);
-  assert.deepEqual(second, first);
+  assert.deepEqual(second, { ...first, reused: true });
   assert.deepEqual(reused, ['card:example.com']);
 
   await cached.lookup(cardFor('example.com'));
@@ -101,8 +102,10 @@ test('a card-aware adapter gets a fresh read for another retailer host and canno
   const first = { ...cardFor('example.com'), retailerUrl: 'https://shop.example.com/product' };
   const second = { ...first, retailerUrl: 'https://outlet.example.com/product' };
   assert.equal((await cached.lookup(first)).checkoutLink, first.retailerUrl);
-  assert.equal((await cached.lookup(second)).checkoutLink, second.retailerUrl);
-  assert.equal((await cached.lookup(second)).checkoutLink, second.retailerUrl);
+  const fresh = await cached.lookup(second);
+  assert.equal(fresh.checkoutLink, second.retailerUrl);
+  assert.equal(fresh.reused, undefined);
+  assert.deepEqual(await cached.lookup(second), { ...fresh, reused: true });
   assert.deepEqual(provider.lookups, ['example.com', 'example.com']);
 
   const offCard = adapter(card => answer(card.merchant, { checkoutLink: first.retailerUrl }));
@@ -250,15 +253,43 @@ test('concurrent lookups for one merchant share a single provider call', async (
   const [a, b, c] = await Promise.all(all);
   assert.deepEqual(lookups, ['example.com']);
   assert.equal(a.checkedAt, '2026-12-05T10:00:02.000Z');
+  assert.equal(a.reused, undefined);
   assert.deepEqual(b, a);
   assert.deepEqual(c, a);
   assert.notEqual(b, a);
   assert.notEqual(b.offers, a.offers);
   // Each caller answered by a call it did not start counts as one reuse.
   assert.deepEqual(reused, ['card:Example.com', 'card:example.com']);
-  await cached.lookup(cardFor('example.com'));
+  assert.deepEqual(await cached.lookup(cardFor('example.com')), { ...a, reused: true });
   assert.deepEqual(lookups, ['example.com']);
   assert.deepEqual(reused, ['card:Example.com', 'card:example.com', 'card:example.com']);
+});
+
+test('a caller who joins an in-flight lookup gets the live answer, not one marked reused', async () => {
+  const time = clock();
+  const reused: string[] = [];
+  const held = pending();
+  const { deals, lookups } = adapter(() => held.promise);
+  const cached = cachedDeals(deals, { seconds: 900, now: time.now, onReuse: id => reused.push(id) });
+
+  const both = [cached.lookup(cardFor('example.com', 'first')), cached.lookup(cardFor('example.com', 'second'))];
+  await new Promise(resolve => setImmediate(resolve));
+  time.advance(2_000);
+  held.resolve(answer('example.com'));
+  const [a, b] = await Promise.all(both);
+  assert.deepEqual(lookups, ['example.com']);
+  assert.notEqual(a.reused, true);
+  assert.notEqual(b.reused, true);
+  assert.equal(a.checkedAt, '2026-12-05T10:00:02.000Z');
+  assert.equal(b.checkedAt, a.checkedAt);
+  // The joined call spent no provider request, so the reuse metric still counts it.
+  assert.deepEqual(reused, ['second']);
+
+  time.advance(60_000);
+  const later = await cached.lookup(cardFor('example.com', 'later'));
+  assert.equal(later.reused, true);
+  assert.equal(later.checkedAt, a.checkedAt);
+  assert.deepEqual(lookups, ['example.com']);
 });
 
 test('two cards that share a store share its answer, and each reuse names the card that asked', async () => {
@@ -347,6 +378,7 @@ test('changing a returned answer does not change what the next caller gets', asy
   const expected = { ...answer('example.com'), checkedAt: '2026-12-05T10:00:00.000Z' };
 
   const first = await cached.lookup(cardFor('example.com'));
+  assert.deepEqual(first, expected);
   first.state = 'empty';
   first.offers[0]!.title = 'changed';
   first.offers.push({ ...first.offers[0]!, codeRef: 'injected' });
@@ -356,9 +388,9 @@ test('changing a returned answer does not change what the next caller gets', asy
   first.caveats.push('changed');
 
   const second = await cached.lookup(cardFor('example.com'));
-  assert.deepEqual(second, expected);
+  assert.deepEqual(second, { ...expected, reused: true });
   second.offers.length = 0;
-  assert.deepEqual(await cached.lookup(cardFor('example.com')), expected);
+  assert.deepEqual(await cached.lookup(cardFor('example.com')), { ...expected, reused: true });
   assert.equal(lookups.length, 1);
 });
 

@@ -37,7 +37,7 @@ export function cachedDeals(
       if (entry) {
         if (!expired(entry, now())) {
           options.onReuse?.(card.id);
-          return projectCheckout(card, structuredClone(entry.answer));
+          return projectCheckout(card, structuredClone({ ...entry.answer, reused: true }));
         }
         stored.delete(key);
       }
@@ -57,7 +57,8 @@ export function cachedDeals(
         inFlight.set(key, call);
       }
       const answer = await call;
-      // An answer from a call another lookup started spent no provider call, so it counts as reuse.
+      // An answer from a call another lookup started spent no provider call, so the reuse metric
+      // counts it. The answer itself was fetched while this caller waited, so it is not marked reused.
       if (joined) options.onReuse?.(card.id);
       // Every caller, the first included, gets its own copy of the shared answer.
       return projectCheckout(card, structuredClone(answer));

@@ -7,13 +7,13 @@ type Entry = {
   merchant: string;
   codeRef: string;
   expires: number;
-  state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access';
+  state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access' | 'not_sent';
   outcome?: Outcome;
 };
 
 // What a feedback submission came to. The HTTP route maps it to a response status.
 export type FeedbackReceipt = {
-  status: 'recorded' | 'access' | 'unknown' | 'unavailable' | 'conflict';
+  status: 'recorded' | 'access' | 'unknown' | 'not_sent' | 'unavailable' | 'conflict';
   // The card whose outcome this call recorded. Null otherwise, including for a replayed receipt.
   recordedFor: string | null;
 };
@@ -55,7 +55,10 @@ export class Feedback {
         entry.state = 'recorded';
         recordedFor = entry.cardId;
       } catch (error) {
-        entry.state = error instanceof DealsError && error.code === 'access' ? 'access' : 'unknown';
+        const code = error instanceof DealsError ? error.code : undefined;
+        if (code === 'pilot_budget_exhausted') entry.state = 'not_sent';
+        else if (code === 'access') entry.state = 'access';
+        else entry.state = 'unknown';
       }
     }
     return { status: entry.state, recordedFor };
