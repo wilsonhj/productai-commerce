@@ -94,6 +94,21 @@ test('provider refusals and malformed bodies fail soft while retaining validated
   assert.ok(!JSON.stringify(answer).includes('provider detail'));
 });
 
+test('interface alternatives distinguish accessories for an interface from the interface itself', async () => {
+  const shopping = [
+    listing('USB-C cable compatible with Focusrite Scarlett 2i2 audio interface', '$12', 'cable'),
+    listing('Focusrite Scarlett 2i2 audio interface USB cable', '$14', 'also-cable'),
+    listing('Power supply for Focusrite Scarlett 2i2 USB Audio Interface', '$20', 'power-supply'),
+    listing('Focusrite Scarlett Solo audio interface with USB cable', '$99', 'interface'),
+    listing('USB audio interface for Mac', '$95', 'mac-interface'),
+  ];
+  const compare = createLiveComparison('test-only', {
+    fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
+  });
+  const result = await compare(card, { prompt: 'Compare interfaces' });
+  assert.deepEqual(result.options.map(option => option.url), ['https://example.com/interface', 'https://example.com/mac-interface']);
+});
+
 test('one scoped policy request attributes each source to its own validated retailer', async () => {
   const dispatches: Array<{ path: string; query: string }> = [];
   const compare = createLiveComparison('test-only', {
@@ -129,6 +144,24 @@ test('one scoped policy request attributes each source to its own validated reta
   ]);
   assert.ok(!JSON.stringify(result).includes('Another Town'));
   assert.equal(result.evidence.length, 24);
+});
+
+test('a promo code mentioned in refund terms does not establish a retailer deal', async () => {
+  const organic = [
+    { title: 'Returns and refunds', link: 'https://example.com/returns', snippet: 'Refunds exclude the value of any promo code.' },
+    { title: 'Order FAQ', link: 'https://example.com/help', snippet: 'Refunds exclude the value of any promo code.' },
+    { title: card.productName, link: card.retailerUrl, snippet: 'Refunds exclude the value of any promo code.' },
+  ];
+  const compare = createLiveComparison('test-only', {
+    fetch: async url => Response.json(String(url).endsWith('/search') ? { organic } : { shopping: [] }),
+  });
+  const policy = await compare(card, { prompt: 'Compare discounts and returns' });
+  assert.equal(policy.evidence.find(row => row.field === 'returns')?.status, 'published');
+  assert.equal(policy.evidence.find(row => row.field === 'deals')?.status, 'needs_confirmation');
+  organic.push({ title: 'Current promotions', link: 'https://example.com/promotions',
+    snippet: 'Use a promo code on eligible items. Refunds reflect the price paid.' });
+  const promotion = await compare(card, { prompt: 'Compare discounts and returns' });
+  assert.equal(promotion.evidence.find(row => row.field === 'deals')?.url, 'https://example.com/promotions');
 });
 
 test('missing credentials and oversized provider bodies are handled without retries', async () => {
@@ -243,6 +276,64 @@ test('a condition the shopper rules out is not searched for', async () => {
   const swapped: string[] = [];
   await recordingCompare(swapped)(card, { prompt: "I don't want used. Refurbished is fine." });
   assert.ok(swapped.slice(0, 2).every(query => query.includes('Refurbished') && !/\bused\b/.test(query)), swapped.join(' | '));
+});
+
+test('explicit condition restrictions filter returned listings before the per-seller limit', async () => {
+  const shopping = [
+    listing('Used Scarlett Solo audio interface', '$60', 'used'),
+    listing('Open-box Scarlett Solo audio interface', '$65', 'open-box'),
+    listing('Scarlett Solo audio interface - Like-New', '$68', 'like-new'),
+    listing('Brand-new Scarlett Solo audio interface', '$70', 'new'),
+    listing('Scarlett Solo audio interface - New', '$75', 'also-new'),
+    listing(card.productName, '$80', 'unknown'),
+  ];
+  const queries: string[] = [];
+  const compare = createLiveComparison('test-only', {
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/search')) return Response.json({ organic: [] });
+      queries.push(JSON.parse(String(init?.body)).q);
+      return Response.json({ shopping });
+    },
+  });
+  const newOnly = await compare(card, { prompt: 'New only, no used or open-box' });
+  assert.deepEqual(newOnly.options.map(option => option.url), ['https://example.com/new', 'https://example.com/also-new']);
+  assert.ok(queries.every(query => /\bnew\b/i.test(query)));
+  const excluded = await compare(card, { prompt: 'No used or open box please' });
+  assert.deepEqual(excluded.options.map(option => option.condition), ['unspecified', 'new', 'new']);
+});
+
+test('example listings respect explicit condition restrictions', async () => {
+  const excluded = await fixtureComparison(card, { prompt: 'No used or open-box please' });
+  assert.deepEqual(excluded.options.map(option => option.condition), ['unspecified']);
+  const newOnly = await fixtureComparison(card, { prompt: 'Only new listings please' });
+  assert.deepEqual(newOnly.options, []);
+});
+
+test('a comma-separated list of excluded conditions ends at a separate positive request', async () => {
+  const shopping = [
+    listing('Used Scarlett Solo', '$50', 'used'),
+    listing('Refurbished Scarlett Solo', '$60', 'refurbished'),
+    listing('Open-box Scarlett Solo', '$65', 'open-box'),
+    listing('Brand-new Scarlett Solo', '$70', 'new'),
+  ];
+  const queries: string[] = [];
+  const compare = createLiveComparison('test-only', {
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/search')) return Response.json({ organic: [] });
+      queries.push(JSON.parse(String(init?.body)).q);
+      return Response.json({ shopping });
+    },
+  });
+  const excluded = await compare(card, { prompt: 'No used, refurbished or open-box units' });
+  assert.deepEqual(excluded.options.map(option => option.condition), ['new']);
+  assert.ok(queries.every(query => !/used|refurbished|open box/i.test(query)));
+  queries.length = 0;
+  const accepted = await compare(card, { prompt: 'No used, refurbished is fine' });
+  assert.ok(accepted.options.some(option => option.condition === 'refurbished'));
+  assert.ok(accepted.options.every(option => option.condition !== 'used'));
+  assert.ok(queries.every(query => /refurbished/i.test(query)));
+  const acceptedList = await compare(card, { prompt: 'No used, refurbished or open-box units are fine' });
+  assert.deepEqual(acceptedList.options.map(option => option.condition), ['refurbished', 'open_box']);
 });
 
 test('a ZIP adds pickup terms to the policy search instead of replacing it', async () => {

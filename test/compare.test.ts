@@ -185,7 +185,8 @@ test('research starts only on submit, sends the expected fields, and renders saf
   assert.equal(requests[0].method, 'POST');
   assert.equal(harness.status.textContent, 'Example research results ready.');
   const rendered = harness.results.descendants;
-  assert.deepEqual(rendered.filter(node => node.tag === 'a').map(node => node.attrs.href), [permitted]);
+  // The shortlist and the listing both link to the selected source.
+  assert.deepEqual(rendered.filter(node => node.tag === 'a').map(node => node.attrs.href), [permitted, permitted]);
   assert.ok(rendered.some(node => node.textContent === 'Open example listing'));
   assert.deepEqual(rendered.filter(node => node.tag === 'img'), []);
   assert.ok(rendered.some(node => node.textContent === '<img src=x>'));

@@ -164,6 +164,12 @@ function researchDateText(date, mode) {
   return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? 'Searched ' + researchDate.format(new Date(date)) : '';
 }
 
+function listedPrice(row) {
+  return row.currency === 'USD' && Number.isSafeInteger(row.priceCents) && row.priceCents > 0
+    ? money(row.priceCents) + ' listed'
+    : 'Listed price unavailable';
+}
+
 function listingGroup(document, title, rows, mode) {
   const section = researchElement(document, 'section', 'research-group');
   section.append(researchElement(document, 'h3', '', title));
@@ -174,11 +180,8 @@ function listingGroup(document, title, rows, mode) {
   const list = researchElement(document, 'ul', 'research-list');
   for (const row of rows) {
     const item = researchElement(document, 'li', 'research-listing');
-    const price = row.currency === 'USD' && Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? money(row.priceCents) + ' listed'
-      : 'Listed price unavailable';
     const condition = Object.hasOwn(listingConditions, row.condition) ? listingConditions[row.condition] : 'Condition unconfirmed';
-    const details = [row.merchant, price, condition];
+    const details = [row.merchant, listedPrice(row), condition];
     item.append(researchElement(document, 'h4', '', row.title),
       researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
     const dated = researchDateText(row.observedAt, mode);
@@ -229,7 +232,11 @@ function renderResearch(results, answer) {
       const row = rows.find(option => option.id === pick.id);
       if (!row || !pick.reason) continue;
       const item = researchElement(document, 'li');
-      item.append(researchElement(document, 'strong', '', row.title), researchElement(document, 'p', '', pick.reason));
+      item.append(researchElement(document, 'strong', '', row.title),
+        researchElement(document, 'p', '', [row.merchant, listedPrice(row)].filter(Boolean).join(' · ')),
+        researchElement(document, 'p', '', pick.reason));
+      const anchor = researchLink(document, row.url, answer.mode === 'fixture' ? 'Open example listing' : undefined);
+      if (anchor) item.append(anchor);
       picks.append(item);
     }
     if (picks.childElementCount) decision.append(picks);
@@ -244,6 +251,7 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
   const status = form.querySelector('.research-status');
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
+  let displayedRequest;
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (button.disabled) return;
@@ -255,15 +263,20 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
     }
     const input = { cardId: form.dataset.cardId, prompt };
     if (zip) input.zip = zip;
+    const body = JSON.stringify(input);
+    const previousNote = displayedRequest === body ? ' Showing results from your previous search.' : '';
+    if (!previousNote) {
+      results.replaceChildren();
+      displayedRequest = undefined;
+    }
     button.disabled = true;
-    results.replaceChildren();
     results.setAttribute('aria-busy', 'true');
-    status.textContent = 'Looking up listings and retailer information…';
+    status.textContent = 'Looking up listings and retailer information…' + previousNote;
     try {
       const response = await request('/api/comparison', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+        body,
         signal: AbortSignal.timeout(60_000),
       });
       // A body that is not JSON is an unreadable answer, not an unreachable server.
@@ -272,19 +285,21 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
         status.textContent = (response.status !== 429 ? 'Research is unavailable.'
           : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
           : 'Another research request is running or the page is sending too many. Try again in a moment.')
-          + ' You can still compare your checkout quotes below.';
+          + ' You can still compare your checkout quotes below.' + previousNote;
         return;
       }
       const rows = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
       if (answer?.mode !== form.dataset.mode || !rows(answer.options) || !rows(answer.evidence)) {
-        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.';
+        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
         return;
       }
-      renderResearch(results, answer);
+      const nextResults = results.ownerDocument.createElement('div');
+      renderResearch(nextResults, answer);
+      results.replaceChildren(...nextResults.children);
+      displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
     } catch {
-      results.replaceChildren();
-      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.';
+      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
     } finally {
       button.disabled = false;
       results.setAttribute('aria-busy', 'false');

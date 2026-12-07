@@ -980,6 +980,22 @@ test('research failures show their own wording, keep the worksheet usable and re
   }
 });
 
+test('a failed research retry preserves and labels results only for the same request', async () => {
+  let attempts = 0;
+  const harness = researchForm(async () => {
+    if (attempts++ > 0) return Response.json({ error: 'unavailable' }, { status: 502 });
+    return Response.json({ ...researchAnswer('live'), notice: 'First search completed.' });
+  }, 'live');
+  await harness.submit();
+  await harness.submit();
+  assert.ok(harness.results.descendants.some(node => node.textContent === 'First search completed.'));
+  assert.match(harness.status.textContent, /previous search/i);
+  harness.form.elements.zip.value = '02139';
+  await harness.submit();
+  assert.equal(harness.results.childElementCount, 0);
+  assert.doesNotMatch(harness.status.textContent, /previous search/i);
+});
+
 test('research headings call fixture policy text an example and keep live policy text as published by the retailer', async () => {
   const evidence = [
     { merchant: 'Example', field: 'pickup', status: 'published', text: 'Pickup in store.' },
@@ -992,4 +1008,23 @@ test('research headings call fixture policy text an example and keep live policy
   };
   assert.deepEqual(await headings('fixture'), ['Example policy text', 'Needs confirmation']);
   assert.deepEqual(await headings('live'), ['Published by retailer', 'Needs confirmation']);
+});
+
+test('a shortlist pick identifies the selected listing when retailers use the same title', async () => {
+  const common = { title: 'Scarlett 2i2', relation: 'matching_title', currency: 'USD' };
+  const options = [
+    { ...common, id: 'a', merchant: 'First seller', priceCents: 12000, url: 'https://example.com/first' },
+    { ...common, id: 'b', merchant: 'Second seller', priceCents: 15000, url: 'https://example.org/second' },
+  ];
+  const decision = { summary: 'Selected listing', picks: [{ id: 'b', reason: 'Check the listed price.' }] };
+  const harness = researchForm(async () => Response.json({ mode: 'live', options, evidence: [], decision }), 'live');
+  await harness.submit();
+  const shortlist = harness.results.descendants.find(node => node.className === 'research-picks');
+  assert.ok(shortlist);
+  const visible = shortlist.descendants.map(node => node.textContent).join(' ');
+  assert.match(visible, /Second seller/);
+  assert.match(visible, /\$150\.00 listed/);
+  assert.doesNotMatch(visible, /First seller/);
+  assert.deepEqual(shortlist.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href),
+    ['https://example.org/second']);
 });

@@ -12,7 +12,7 @@ export class ResearchNode {
   ownerDocument = { createElement: (tag: string): ResearchNode => new ResearchNode(tag) };
   constructor(tag: string) { this.tag = tag; }
   append(...children: ResearchNode[]) { this.children.push(...children); }
-  replaceChildren() { this.children = []; }
+  replaceChildren(...children: ResearchNode[]) { this.children = children; }
   setAttribute(name: string, value: string) { this.attrs[name] = value; }
   get childElementCount() { return this.children.length; }
   get descendants(): ResearchNode[] { return this.children.flatMap(child => [child, ...child.descendants]); }

@@ -100,8 +100,8 @@ function dollars(value: unknown): number | null {
 function productCondition(value: string): ComparisonOption['condition'] {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand)\b/i.test(value)) return 'used';
-  if (/\b(?:brand new|new in box|new condition)\b/i.test(value)) return 'new';
+  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(value)) return 'used';
+  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
   return 'unspecified';
 }
 
@@ -118,7 +118,9 @@ function related(title: string, productName: string): boolean {
   const words = normalized(title);
   if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
   if (/audio interface/i.test(category(productName))) {
-    return /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(words);
+    const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
+    return !/\bcables?\b/.test(mainItem)
+      && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
   const overlap = new Set(words.split(' ').filter(word => anchor.has(word)));
@@ -138,21 +140,40 @@ function budget(prompt: string): number | null {
   return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
 }
 
-// A condition counts as wanted unless a negation comes shortly before it in the same clause.
-function wanted(prompt: string, pattern: RegExp): string | undefined {
-  return [...prompt.matchAll(pattern)].find(match => !/\b(?:no|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i
-    .test(prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b/i).at(-1)!))?.[0];
-}
-
 function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
-  const condition = wanted(prompt, /\bopen[- ]box\b/gi) ? 'open box' : wanted(prompt, /\b(?:used|refurbished)\b/gi) ?? '';
+  const budgetCents = budget(prompt);
+  const newOnly = /\b(?:only (?:brand[- ]new|new)|new(?: items?| listings?)? only)\b/i.test(prompt);
+  const excluded = new Set<ComparisonOption['condition']>();
+  const conditionTerms = /\b(?:open[- ]box|used|refurbished)\b/gi;
+  let condition = '';
+  let excludedEnd = -1;
+  for (const match of prompt.matchAll(conditionTerms)) {
+    const kind = productCondition(match[0]);
+    const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b/i).at(-1)!;
+    const end = match.index + match[0].length;
+    const separator = prompt.slice(excludedEnd, match.index).trim();
+    const listContinues = excludedEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
+    // An affirmative predicate starts a separate request: "no used, refurbished or open-box units are fine".
+    const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
+    const accepted = /^(?:(?:or|and)\s+)*(?:(?:units?|items?|listings?|options?)\s+)?(?:(?:is|are|would be)\s+)?(?:fine|ok(?:ay)?|acceptable|preferred|works?)\b/i.test(predicate);
+    if (/\b(?:no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i.test(before)
+      || (listContinues && !accepted)) {
+      excluded.add(kind);
+      excludedEnd = end;
+    } else if (!condition || kind === 'open_box') {
+      condition = kind === 'open_box' ? 'open box' : match[0];
+    }
+  }
+  function accepts(priceCents: number, kind: ComparisonOption['condition']): boolean {
+    return (budgetCents === null || priceCents <= budgetCents) && (!newOnly || kind === 'new') && !excluded.has(kind);
+  }
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents: budget(prompt), condition, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents, condition: newOnly ? 'new' : condition, accepts, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
-function optionsFrom(rows: unknown[], card: Card, observedAt: string, budget: number | null,
+function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: ReturnType<typeof preferences>['accepts'],
   retailers: ReadonlyMap<string, string>): ComparisonOption[] {
   const offers = new Map<string, ComparisonOption>();
   const anchor = titleKey(card.productName);
@@ -162,7 +183,8 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, budget: nu
     const merchant = text(row.source, 85);
     const priceCents = dollars(row.price);
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
-    if (!title || !merchant || !priceCents || !url || (budget !== null && priceCents > budget)) continue;
+    const condition = productCondition(title);
+    if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const name = titleKey(title);
     const relation = name === anchor && name ? 'matching_title' : 'alternative';
     if (relation === 'alternative' && !related(title, card.productName)) continue;
@@ -171,7 +193,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, budget: nu
     if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
     offers.set(fingerprint, {
       id: createHash('sha256').update(fingerprint).digest('hex').slice(0, 20),
-      title, merchant, priceCents, currency: 'USD', url, relation, condition: productCondition(title), observedAt,
+      title, merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
     });
   }
   const items = [...offers.values()];
@@ -228,21 +250,27 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
     const isItem = scope.products.some(product => (
       withoutCondition(title) === withoutCondition(product.title) || row.link === product.url
     ));
-    const isPolicy = /\b(?:policy|returns?|refunds?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax|deals?|promotions?)\b/.test(surface);
-    if (!isItem && !isPolicy) continue;
-    const returnsContext = /\b(?:returns?|refunds?|exchanges?)\b/.test(surface);
+    const isPolicy = /\b(?:policy|returns?|refunds?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(surface);
+    const isPromotion = /\b(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)\b/.test(surface);
+    if (!isItem && !isPolicy && !isPromotion) continue;
+    const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
+    const returnsContext = returnWords.test(surface);
     function add(field: ComparisonEvidence['field'], available: boolean, copy: string): void {
       if (available && !policy.has(field)) {
         policy.set(field, { merchant: scope.domain, field, status: 'published', text: copy, url: url!.href });
       }
     }
-    add('returns', returnsContext && /\b(?:return|refund|exchange)(?:s|ed)?\b/.test(terms),
+    add('returns', returnsContext && returnWords.test(terms),
       'The retailer publishes return terms. Check the item-specific window, fees, and exceptions.');
     add('warranty', /\bwarranty\b/.test(surface) && /\b(?:warranty|coverage|guarantee)\b/.test(terms),
       'The retailer publishes warranty information. Confirm product and seller eligibility.');
     add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
-    add('deals', /\b(?:coupon|promo code|discount|clearance|special offer)\b/.test(terms),
+    const mentionsOffer = excerpt.split(/[.!?;]/).some(sentence => {
+      const words = normalized(sentence);
+      return !returnWords.test(words) && /\b(?:coupon|promo code|discount|clearance|special offer)\b/.test(words);
+    });
+    add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability. Confirm current online stock on that page.');
@@ -293,7 +321,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       priceCents: 9900, currency: 'USD', url: 'https://example.org/sample-alternative', relation: 'alternative',
       condition: 'open_box', observedAt },
   ];
-  const { budgetCents } = preferences(input);
+  const { accepts } = preferences(input);
   const examples = {
     delivery: 'Example data. A sample shipping policy describes delivery options. Confirm a real price and date at checkout.',
     returns: 'Example data. A sample return policy shows where conditions and fees would appear.',
@@ -303,7 +331,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       ? { merchant: 'example.com', field, status: 'published', text: examples[field], url: `https://example.com/sample-${field}` }
       : { merchant: 'example.com', field, status: 'needs_confirmation', text: unknowns[field], url: null });
   return {
-    mode: 'fixture', options: options.filter(option => budgetCents === null || option.priceCents <= budgetCents), evidence,
+    mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence,
     notice: 'Example data. These sample listing prices illustrate comparison. Verify real checkout totals with the retailer.',
   };
 };
@@ -343,7 +371,7 @@ export function createLiveComparison(
       .map(q => query(SHOPPING, q, 'shopping', shoppingSignal));
     const shopping = await Promise.allSettled(searches);
     const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-    const options = optionsFrom(found, card, new Date(now()).toISOString(), intent.budgetCents, retailers);
+    const options = optionsFrom(found, card, new Date(now()).toISOString(), intent.accepts, retailers);
     const scopes = merchantScopes(card, options, retailers);
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
