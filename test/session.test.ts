@@ -82,7 +82,11 @@ async function settle<T>(promise: Promise<T>) {
   }));
 }
 
-test('a call that joins an in-flight session open is not failed by the opener\'s deadline', async () => {
+test('a call that joins an in-flight session open is not failed by the opener\'s deadline', async t => {
+  // The two deadlines are driven by a mocked clock, so a slow machine cannot let the opener's
+  // deadline pass before the second call has joined the open.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   const initializeArrived = deferred();
   const releaseInitialize = deferred();
   let initializeAborted = false;
@@ -97,10 +101,12 @@ test('a call that joins an in-flight session open is not failed by the opener\'s
 
   const first = settle(deals.lookup(card));
   await initializeArrived.promise;
-  await delay(150);
+  t.mock.timers.tick(150);
   const second = settle(deals.lookup(card));
+  await turn();
 
   // The opener's own deadline expires while the shared open is still in flight.
+  t.mock.timers.tick(150);
   assert.deepEqual(await first, { error: '504 unavailable' });
   assert.equal(initializeAborted, false, 'the shared open must outlive the deadline of the call that started it');
 
