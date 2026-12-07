@@ -1,6 +1,6 @@
 # Publisher savings card
 
-A publisher card pairs a sourced product recommendation with two shopper actions. **Check store savings** shows store-level SimplyCodes offers and available checkout evidence. **Compare buying options** opens automatic listing research on the local server and a worksheet for the shopper's own confirmed checkout quotes.
+A publisher card pairs a sourced product recommendation with two shopper actions. **Check store savings** shows store-level SimplyCodes offers and available checkout evidence. **Compare buying options** opens a worksheet for the shopper's own confirmed checkout quotes. On a local server it can also research listings: with example data by default in fixture mode, and with live searches only when `COMPARISON_MODE=live` is set.
 
 The savings panel shows evidence and links to SimplyCodes or the store. The worksheet shows checkout totals in USD and keeps quote inputs in the current page.
 

@@ -113,6 +113,7 @@ See [provider access](provider-access.md) for how to get and protect a key.
 - `fixture` enables labelled examples on a loopback server using `DEALS_MODE=fixture`. No provider or model is contacted.
 - `live` requires a loopback server, `DEALS_MODE=live` and the operator's own `SERPER_API_KEY`. The server admits one live comparison at a time and 20 per process start.
 - `COMPARISON_AI=claude` optionally uses the operator's authenticated Claude CLI in live mode. The CLI receives the entered priorities and a shortlist. Keep personal details out of the prompt. `off` is the default.
+  The step uses the Claude CLI's own login. No API key from the server's environment is passed to it, so an `ANTHROPIC_API_KEY` set for the server is not used or billed. The CLI receives only `HOME`, `PATH`, `USER` and `LANG`, and, when set, the proxy variables `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (in upper or lower case), the certificate variables `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, and the configuration variables `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `TMPDIR`.
 
 Hosted, pilot, container, and Vercel preview settings keep automatic research off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
 

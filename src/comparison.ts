@@ -125,13 +125,31 @@ function related(title: string, productName: string): boolean {
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
 }
 
+const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
+const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:max(?:imum)?|or less)\b/giu;
+const measure = /^\s*(?:lbs?|pounds?|oz|kg|g|in|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|years?|months?)\b/i;
+
+// A number without a dollar sign is read as money only when nothing after it names a unit,
+// and only up to four digits so that a ZIP code is not taken for a budget.
+function budget(prompt: string): number | null {
+  const found = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
+    .filter(match => match[1] || (!/^\d{5,}$/.test(match[2]) && !measure.test(prompt.slice(match.index + match[0].length))))
+    .sort((a, b) => a.index - b.index)[0];
+  return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
+}
+
+// A condition counts as wanted unless a negation comes shortly before it in the same clause.
+function wanted(prompt: string, pattern: RegExp): string | undefined {
+  return [...prompt.matchAll(pattern)].find(match => !/\b(?:no|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i
+    .test(prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b/i).at(-1)!))?.[0];
+}
+
 function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
-  const budget = /\b(?:under|below|up to|no more than)\s*(\$\s*[\d,]+(?:\.\d{1,2})?)/i.exec(prompt)?.[1];
-  const condition = /\bopen[- ]box\b/i.test(prompt) ? 'open box' : /\b(?:used|refurbished)\b/i.exec(prompt)?.[0] ?? '';
+  const condition = wanted(prompt, /\bopen[- ]box\b/gi) ? 'open box' : wanted(prompt, /\b(?:used|refurbished)\b/gi) ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents: dollars(budget), condition, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents: budget(prompt), condition, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
 function optionsFrom(rows: unknown[], card: Card, observedAt: string, budget: number | null,
@@ -306,7 +324,7 @@ export function createLiveComparison(
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const exact = [product, intent.condition].filter(Boolean).join(' ');
     const alternatives = `${category(card.productName)} ${intent.condition}${price}`.trim();
-    const policy = intent.zip ? `${product} store pickup ${intent.zip}` : intent.policy;
+    const policy = intent.zip ? `${intent.policy} store pickup ${intent.zip}` : intent.policy;
     const signal = AbortSignal.timeout(TIMEOUT_MS);
 
     async function query(endpoint: string, q: string, field: 'shopping' | 'organic', deadline: AbortSignal): Promise<unknown[]> {

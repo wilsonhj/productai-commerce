@@ -19,35 +19,32 @@ const reasons = {
   condition: 'Check the listed condition and confirm the warranty and return eligibility with the seller.',
 } as const;
 
-// The model may wrap its JSON in a code fence or a sentence. Read the one top-level object in the reply,
-// and treat anything else (no object, a second object, an unbalanced one) as no decision.
+// Accept a reply that is JSON as a whole, or one that holds exactly one code fence containing one JSON object.
+// An object written into prose without a fence may be an example rather than the answer, so it is not a decision.
 export function readDecisionReply(text: string): unknown {
-  try { return JSON.parse(text); } catch { /* fall through to extraction */ }
-  const start = text.indexOf('{');
-  if (start < 0) return undefined;
-  let depth = 0;
-  let quoted = false;
-  for (let i = start; i < text.length; i++) {
-    const char = text[i];
-    if (quoted) {
-      if (char === '\\') i++;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') quoted = true;
-    else if (char === '{') depth++;
-    else if (char === '}' && --depth === 0) {
-      if (text.includes('{', i + 1)) return undefined;
-      try { return JSON.parse(text.slice(start, i + 1)); } catch { return undefined; }
-    }
-  }
-  return undefined;
+  try { return JSON.parse(text); } catch { /* fall through to a fenced object */ }
+  const parts = text.split('```');
+  if (parts.length !== 3) return undefined;
+  try {
+    const value: unknown = JSON.parse(parts[1].replace(/^json\b/i, ''));
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+  } catch { return undefined; }
+}
+
+// The CLI runs on its own login, so no API key from the server's environment is passed to it.
+// Proxy, certificate and configuration variables are passed so that login and network access still work.
+const advisorVariables = [
+  'HOME', 'PATH', 'USER', 'LANG', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
+  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'TMPDIR',
+];
+
+export function advisorEnvironment(env: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(advisorVariables.flatMap(name => env[name] ? [[name, env[name]]] : []));
 }
 
 async function askClaude(prompt: string): Promise<unknown> {
   const cwd = await mkdtemp(join(tmpdir(), 'publisher-compare-'));
-  const env = Object.fromEntries(
-    ['HOME', 'PATH', 'USER', 'LANG', 'ANTHROPIC_API_KEY'].flatMap(name =>
-      process.env[name] ? [[name, process.env[name]]] : []),
-  );
+  const env = advisorEnvironment(process.env);
   try {
     return await new Promise<unknown>(resolve => {
       const process = spawn('claude', [

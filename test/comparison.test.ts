@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createComparisonAdvisor, readDecisionReply } from '../src/comparison-ai.ts';
+import { advisorEnvironment, createComparisonAdvisor, readDecisionReply } from '../src/comparison-ai.ts';
 import { createLiveComparison, fixtureComparison } from '../src/comparison.ts';
 import type { ComparisonResult } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
@@ -178,12 +178,13 @@ test('a condition preference after character 300 shapes the live searches', asyn
 
 const decision = '{"picks":[{"id":"observed","reason":"matching_title"}]}';
 
-test('the Claude reply reader accepts a bare, fenced, or prose-wrapped JSON object', () => {
+test('the Claude reply reader accepts a bare object, a lone fenced object, or a fenced object inside prose', () => {
   const expected = { picks: [{ id: 'observed', reason: 'matching_title' }] };
   assert.deepEqual(readDecisionReply(decision), expected);
   assert.deepEqual(readDecisionReply(`\n${decision}\n`), expected);
   assert.deepEqual(readDecisionReply(`\`\`\`json\n${decision}\n\`\`\``), expected);
-  assert.deepEqual(readDecisionReply(`Here is the shortlist:\n${decision}\nLet me know if you need more.`), expected);
+  assert.deepEqual(readDecisionReply(`\n  \`\`\`\n${decision}\n\`\`\`\n`), expected);
+  assert.deepEqual(readDecisionReply(`Here is the shortlist:\n\`\`\`json\n${decision}\n\`\`\`\nLet me know if you need more.`), expected);
 });
 
 test('the Claude reply reader yields nothing for no object, two objects, or a truncated object', () => {
@@ -192,6 +193,92 @@ test('the Claude reply reader yields nothing for no object, two objects, or a tr
   assert.equal(readDecisionReply(`${decision}\n${decision}`), undefined);
   assert.equal(readDecisionReply(decision.slice(0, -2)), undefined);
   assert.equal(readDecisionReply(`Picks: ${decision.slice(0, 30)}`), undefined);
+});
+
+test('the Claude reply reader does not guess at an object embedded in prose or one of several fences', () => {
+  assert.equal(readDecisionReply('e.g. {"picks":[{"id":"a","reason":"alternative"}]} but I would not pick any.'), undefined);
+  assert.equal(readDecisionReply(`Here is the shortlist:\n${decision}\nLet me know if you need more.`), undefined);
+  assert.equal(readDecisionReply(`\`\`\`json\n${decision}\n\`\`\`\nor\n\`\`\`json\n${decision}\n\`\`\``), undefined);
+  assert.equal(readDecisionReply(`\`\`\`json\n${decision} and more\n\`\`\``), undefined);
+});
+
+test('the Claude CLI environment keeps login, proxy and configuration variables and drops keys', () => {
+  const forwarded = {
+    HOME: '/home/op', PATH: '/usr/bin', USER: 'op', LANG: 'en_US.UTF-8',
+    HTTPS_PROXY: 'http://proxy:1', HTTP_PROXY: 'http://proxy:2', NO_PROXY: 'localhost',
+    https_proxy: 'http://proxy:3', http_proxy: 'http://proxy:4', no_proxy: '127.0.0.1',
+    NODE_EXTRA_CA_CERTS: '/ca.pem', SSL_CERT_FILE: '/cert.pem', CLAUDE_CONFIG_DIR: '/cfg',
+    XDG_CONFIG_HOME: '/xdg', TMPDIR: '/tmp/op',
+  };
+  const env = advisorEnvironment({
+    ...forwarded, ANTHROPIC_API_KEY: 'provider', SERPER_API_KEY: 'serper', AXIOMS_API_KEY: 'axioms',
+    ACCESS_TOKEN: 'access', SOMETHING_ELSE: 'other', TERM: '',
+  });
+  assert.deepEqual(env, forwarded);
+  assert.deepEqual(advisorEnvironment({ PATH: '/usr/bin', HOME: '' }), { PATH: '/usr/bin' });
+});
+
+function recordingCompare(queries: string[]) {
+  return createLiveComparison('test-only', {
+    now: () => time,
+    fetch: async (destination, init) => {
+      queries.push(JSON.parse(String(init?.body)).q);
+      return Response.json(new URL(String(destination)).pathname === '/shopping'
+        ? { shopping: [listing(card.productName, '$149.99', 'retailer')] } : { organic: [] });
+    },
+  });
+}
+
+test('a condition the shopper rules out is not searched for', async () => {
+  const ruledOut: string[] = [];
+  await recordingCompare(ruledOut)(card, { prompt: 'No used or open box please' });
+  assert.equal(ruledOut.length, 3);
+  assert.ok(ruledOut.every(query => !/open box|used/i.test(query)), ruledOut.join(' | '));
+  const preferred: string[] = [];
+  await recordingCompare(preferred)(card, { prompt: 'Prefer open-box' });
+  assert.ok(preferred.slice(0, 2).every(query => query.includes('open box')));
+  const newOnly: string[] = [];
+  await recordingCompare(newOnly)(card, { prompt: 'not used, new only' });
+  assert.ok(newOnly.every(query => !/used|open box|refurbished/i.test(query)), newOnly.join(' | '));
+  const swapped: string[] = [];
+  await recordingCompare(swapped)(card, { prompt: "I don't want used. Refurbished is fine." });
+  assert.ok(swapped.slice(0, 2).every(query => query.includes('Refurbished') && !/\bused\b/.test(query)), swapped.join(' | '));
+});
+
+test('a ZIP adds pickup terms to the policy search instead of replacing it', async () => {
+  const withZip: string[] = [];
+  await recordingCompare(withZip)(card, { prompt: 'Is there a warranty?', zip: '90401' });
+  assert.equal(withZip.length, 3);
+  assert.equal(withZip[2], 'site:example.com warranty returns shipping policy store pickup 90401');
+  const withoutZip: string[] = [];
+  await recordingCompare(withoutZip)(card, { prompt: 'Is there a warranty?' });
+  assert.equal(withoutZip.length, 3);
+  assert.equal(withoutZip[2], 'site:example.com warranty returns shipping policy');
+});
+
+test('a budget written without a dollar sign or after the amount is applied', async () => {
+  const accepted: Array<[string, number]> = [
+    ['under 150', 15000], ['below 200', 20000], ['up to 150', 15000], ['no more than 150', 15000],
+    ['max 150', 15000], ['maximum of 150', 15000], ['budget 150', 15000], ['budget of $150', 15000],
+    ['budget is $150', 15000], ['$150 max', 15000], ['$150 or less', 15000], ['Under $99.50', 9950],
+    ['budget is $1,200 max', 120000], ['under $150 in total', 15000],
+  ];
+  for (const [prompt, cents] of accepted) {
+    const queries: string[] = [];
+    await recordingCompare(queries)(card, { prompt });
+    assert.ok(queries[1].endsWith(` under $${(cents / 100).toFixed(2)}`), `${prompt}: ${queries[1]}`);
+  }
+  const rejected = ['under 150 lb', 'under 5 lbs', 'up to 24 in', 'up to 2 inch', 'under 512 gb', 'up to 2 tb',
+    'up to 8 ch', 'up to 4 channels', 'under 6 ft', 'up to 192 khz', 'under 48 hz', 'under 100 w', 'under 12 v',
+    'under 50 mm', 'under 30 cm', 'under 50%', 'under 2i2', 'below 4th', 'under 90401', 'budget friendly'];
+  for (const prompt of rejected) {
+    const queries: string[] = [];
+    await recordingCompare(queries)(card, { prompt });
+    assert.ok(!queries.some(query => query.includes(' under $')), `${prompt}: ${queries[1]}`);
+  }
+  assert.deepEqual((await fixtureComparison(card, { prompt: 'under 100' })).options.map(option => option.priceCents), [9900]);
+  assert.deepEqual((await fixtureComparison(card, { prompt: 'under 150 lb' })).options.map(option => option.priceCents),
+    [14900, 9900]);
 });
 
 test('a fenced Claude reply still passes through ID and reason validation', async () => {

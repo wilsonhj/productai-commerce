@@ -1117,14 +1117,14 @@ The research form on the worksheet page (`/cards/<id>/compare`) has its own stat
 
 | State | When | Status line | What else to expect |
 |---|---|---|---|
-| Invalid input | The prompt is empty or over 600 characters, or the ZIP is not five digits. | "Enter a research request and, if helpful, a five-digit US ZIP." | No request is sent. |
+| Invalid input | The prompt holds only spaces. The browser's own validation stops an empty prompt or a ZIP that is not five digits before this, with its own message, and the field accepts no more than 600 characters. | "Enter a research request and, if helpful, a five-digit US ZIP." | No request is sent. The script applies the same three checks itself, so they hold where native validation does not run. |
 | Loading | After submit, before the response. | "Looking up listings and retailer information…" | The button is disabled and the results area has `aria-busy="true"`. A second submit sends no second request. |
-| Results, example data | Status 200 with `mode: "fixture"`. | "Example research results ready." | Published retailer text is headed "Example policy text". Other evidence is headed "Needs confirmation". |
-| Results, live | Status 200 with `mode: "live"`. | "Research results ready." | Published retailer text is headed "Published by retailer". Other evidence is headed "Needs confirmation". |
+| Results, example data | Status 200 with `mode: "fixture"`. | "Example research results ready." | Published retailer text is headed "Example policy text". Other evidence is headed "Needs confirmation". Each listing says "Example listing" and carries no date. |
+| Results, live | Status 200 with `mode: "live"`. | "Research results ready." | Published retailer text is headed "Published by retailer". Other evidence is headed "Needs confirmation". Each listing says "Searched" with the date the server ran the search. A second run replaces the first results. |
 | Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another research request is running or the page is sending too many. Try again in a moment. You can still compare your checkout quotes below." | No results. The worksheet still works. |
 | Allowance used | Status 429 with `{"error":"allowance_used"}`. | "This server has used its research runs until it restarts. You can still compare your checkout quotes below." | No results. The worksheet still works. |
 | Unavailable | Any other non-2xx status, for example 502 or 404. | "Research is unavailable. You can still compare your checkout quotes below." | No results. The worksheet still works. |
-| Unreadable response | Status 200 with a body that is not JSON, the wrong `mode`, or no `options` or `evidence` array. | "The research response could not be read. You can still compare your checkout quotes below." | No results. The worksheet still works. |
+| Unreadable response | Status 200 with a body that is not JSON, the wrong `mode`, no `options` or `evidence` array, or an entry in either that is not an object. | "The research response could not be read. You can still compare your checkout quotes below." | No results. The worksheet still works. |
 | Not reached | The request throws, for example offline or a timeout. | "Research could not be reached. You can still compare your checkout quotes below." | No results. The worksheet still works. |
 
 ### 6.4 Check errors

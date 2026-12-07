@@ -157,8 +157,11 @@ function researchLink(document, value, label) {
   }
 }
 
-function researchDateText(date) {
-  return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? 'Observed ' + researchDate.format(new Date(date)) : '';
+// The date on a live listing is when the server ran the search, not when the retailer last set the
+// price. An example listing was never observed anywhere, so it carries a label and no date.
+function researchDateText(date, mode) {
+  if (mode === 'fixture') return 'Example listing';
+  return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? 'Searched ' + researchDate.format(new Date(date)) : '';
 }
 
 function listingGroup(document, title, rows, mode) {
@@ -178,7 +181,8 @@ function listingGroup(document, title, rows, mode) {
     const details = [row.merchant, price, condition];
     item.append(researchElement(document, 'h4', '', row.title),
       researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
-    if (row.observedAt) item.append(researchElement(document, 'p', 'muted', researchDateText(row.observedAt)));
+    const dated = researchDateText(row.observedAt, mode);
+    if (dated) item.append(researchElement(document, 'p', 'muted', dated));
     const anchor = researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
     if (anchor) item.append(anchor);
     list.append(item);
@@ -271,7 +275,8 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
           + ' You can still compare your checkout quotes below.';
         return;
       }
-      if (answer?.mode !== form.dataset.mode || !Array.isArray(answer.options) || !Array.isArray(answer.evidence)) {
+      const rows = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
+      if (answer?.mode !== form.dataset.mode || !rows(answer.options) || !rows(answer.evidence)) {
         status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.';
         return;
       }

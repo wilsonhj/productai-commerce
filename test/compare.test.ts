@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindResultUpdates, bindRetailerClicks, compareQuotes, initAutomaticComparison } from '../src/reader/compare.js';
+import { bindResultUpdates, bindRetailerClicks, compareQuotes } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
+import { researchForm } from './fixtures/research-form.ts';
 
 const pickup = { seller: 'Pickup', base: '3052.00', plan: '216.91', eligibility: 'confirmed' };
 const delivery = { seller: 'Delivery', base: '3105.00', plan: '', eligibility: 'confirmed' };
@@ -152,41 +153,6 @@ test('automatic research is opt-in, labels fixtures, and escapes the card-seeded
   assert.match(renderComparison(cards[0], 'live', { automatic: true }), /Claude receives the priorities you enter/);
 });
 
-class ResearchNode {
-  tag: string;
-  children: ResearchNode[] = [];
-  attrs: Record<string, string> = {};
-  textContent = '';
-  className = '';
-  target = '';
-  rel = '';
-  ownerDocument = { createElement: (tag: string): ResearchNode => new ResearchNode(tag) };
-  constructor(tag: string) { this.tag = tag; }
-  append(...children: ResearchNode[]) { this.children.push(...children); }
-  replaceChildren() { this.children = []; }
-  setAttribute(name: string, value: string) { this.attrs[name] = value; }
-  get childElementCount() { return this.children.length; }
-  get descendants(): ResearchNode[] { return this.children.flatMap(child => [child, ...child.descendants]); }
-}
-
-function researchForm(request: typeof fetch) {
-  const status = new ResearchNode('p');
-  const results = new ResearchNode('div');
-  const button = { disabled: false };
-  const listeners: Record<string, (event: { preventDefault(): void }) => Promise<void>> = {};
-  const form = {
-    hidden: true,
-    dataset: { cardId: 'scarlett-2i2', mode: 'fixture' },
-    elements: { prompt: { value: 'Compare sound cards' }, zip: { value: '' } },
-    querySelector(selector: string) {
-      return selector === '.research-status' ? status : selector === '.research-results' ? results : button;
-    },
-    addEventListener(type: string, listener: (event: { preventDefault(): void }) => Promise<void>) { listeners[type] = listener; },
-  };
-  initAutomaticComparison(form, request);
-  return { form, results, status, button, submit: () => listeners.submit({ preventDefault() {} }) };
-}
-
 test('research starts only on submit, sends the expected fields, and renders safe attributed listings', async () => {
   const permitted = 'https://shop.example.com/items/%2f';
   const body = {
@@ -224,7 +190,9 @@ test('research starts only on submit, sends the expected fields, and renders saf
   assert.deepEqual(rendered.filter(node => node.tag === 'img'), []);
   assert.ok(rendered.some(node => node.textContent === '<img src=x>'));
   assert.ok(rendered.some(node => node.textContent === 'Example · $129.00 listed · Open box'));
-  assert.ok(rendered.some(node => node.textContent === 'Observed Dec 6, 2026'));
+  // An example listing was never observed anywhere, so it carries no date.
+  assert.ok(rendered.some(node => node.textContent === 'Example listing'));
+  assert.ok(!rendered.some(node => /Dec 6, 2026/.test(node.textContent)));
   assert.ok(rendered.some(node => node.textContent === 'Needs confirmation'));
   assert.ok(!rendered.some(node => node.textContent === 'Unbound recommendation.'));
 });
@@ -252,4 +220,30 @@ test('research leaves the quote worksheet usable on rate limit, offline failure,
   harness.form.dataset.mode = 'live';
   await harness.submit();
   assert.equal(harness.results.descendants.find(node => node.tag === 'a')?.textContent, 'Open Google Shopping result');
+});
+
+test('a live listing is dated by when the search ran, and a second run replaces the first results', async () => {
+  const listing = (id: string, title: string) => ({ id, title, relation: 'matching_title', merchant: 'Example',
+    url: 'https://shop.example.com/' + id, priceCents: 12900, currency: 'USD', observedAt: '2026-12-06' });
+  let run = 0;
+  const harness = researchForm(async () => Response.json({
+    mode: 'live', options: [listing('a' + ++run, 'Listing from run ' + run)], evidence: [],
+  }), 'live');
+  await harness.submit();
+  const first = harness.results.descendants;
+  // The date is the server's clock when it searched, not when the retailer last set the price.
+  assert.ok(first.some(node => node.textContent === 'Searched Dec 6, 2026'));
+  assert.ok(!first.some(node => /^Observed/.test(node.textContent)));
+  await harness.submit();
+  const titles = harness.results.descendants.filter(node => node.tag === 'h4').map(node => node.textContent);
+  assert.deepEqual(titles, ['Listing from run 2']);
+});
+
+test('an answer whose listings or evidence are not objects is unreadable, not unreachable', async () => {
+  for (const body of [{ options: [null], evidence: [] }, { options: [], evidence: [null] }, { options: ['x'], evidence: [] }]) {
+    const harness = researchForm(async () => Response.json({ mode: 'fixture', ...body }));
+    await harness.submit();
+    assert.match(harness.status.textContent, /^The research response could not be read\./, JSON.stringify(body));
+    assert.equal(harness.results.children.length, 0);
+  }
 });

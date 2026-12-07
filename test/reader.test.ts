@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
-import { initAutomaticComparison } from '../src/reader/compare.js';
+import { researchForm } from './fixtures/research-form.ts';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -890,42 +890,6 @@ test('the example store check is labelled as an example', () => {
   assert.doesNotMatch(html, /Store check by SimplyCodes/);
 });
 
-// A fake worksheet research form: the smallest DOM that initAutomaticComparison touches.
-class ResearchNode {
-  tag: string;
-  children: ResearchNode[] = [];
-  attrs: Record<string, string> = {};
-  textContent = '';
-  className = '';
-  target = '';
-  rel = '';
-  ownerDocument = { createElement: (tag: string): ResearchNode => new ResearchNode(tag) };
-  constructor(tag: string) { this.tag = tag; }
-  append(...children: ResearchNode[]) { this.children.push(...children); }
-  replaceChildren() { this.children = []; }
-  setAttribute(name: string, value: string) { this.attrs[name] = value; }
-  get childElementCount() { return this.children.length; }
-  get descendants(): ResearchNode[] { return this.children.flatMap(child => [child, ...child.descendants]); }
-}
-
-function researchForm(request: typeof fetch, mode = 'fixture') {
-  const status = new ResearchNode('p');
-  const results = new ResearchNode('div');
-  const button = { disabled: false };
-  const listeners: Record<string, (event: { preventDefault(): void }) => Promise<void>> = {};
-  const form = {
-    hidden: true,
-    dataset: { cardId: 'scarlett-2i2', mode },
-    elements: { prompt: { value: 'Compare sound cards' }, zip: { value: '' } },
-    querySelector(selector: string) {
-      return selector === '.research-status' ? status : selector === '.research-results' ? results : button;
-    },
-    addEventListener(type: string, listener: (event: { preventDefault(): void }) => Promise<void>) { listeners[type] = listener; },
-  };
-  initAutomaticComparison(form, request);
-  return { form, results, status, button, submit: () => listeners.submit({ preventDefault() {} }) };
-}
-
 const worksheetNote = 'You can still compare your checkout quotes below.';
 const researchStatus = {
   invalid: 'Enter a research request and, if helpful, a five-digit US ZIP.',
@@ -967,7 +931,8 @@ test('research shows a loading state and ignores a second submit while a request
   assert.equal(harness.status.textContent, researchStatus.loading);
   assert.equal(harness.button.disabled, true);
   assert.equal(harness.results.attrs['aria-busy'], 'true');
-  await harness.submit();
+  // Not awaited: without the guard this second request would never settle, and the test must fail, not hang.
+  void harness.submit();
   assert.equal(sent, 1);
   assert.equal(harness.status.textContent, researchStatus.loading);
   finish(Response.json(researchAnswer('fixture')));
