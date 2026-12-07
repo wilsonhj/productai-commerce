@@ -4,7 +4,7 @@
 
 ## Starting point and research
 
-- The two Focusrite cards already point to source material and Guitar Center. They share a merchant cache, retain the provider's offer order, show checkout evidence and collect optional outcomes. A real merchant check and cache reuse have been observed. Hosted access was tested through a local TLS proxy. Its initial secret travels in the URL, admitted readers can read aggregate metrics, and counters reset on restart. The missing field test is a guest using the hosted card on an independent network. [M2 results and limits](../milestone-two/plan.md)
+- The two Focusrite cards already point to source material and Guitar Center. They share a merchant cache, retain the provider's offer order, show checkout evidence and collect optional outcomes. The Milestone 2 results of December 5 record one real merchant check and its cache reuse, and hosted access exercised only through a local TLS proxy. Its initial secret travels in the URL, admitted readers can read aggregate metrics, and counters reset on restart. The missing field test is a guest using the hosted card on an independent network. [M2 results and limits](../milestone-two/plan.md)
 - The organizer asks for a live SimplyCodes shopping client and schedules a four-hour build window from 11:15 am to 3:15 pm PT, ahead of 3:45 pm demos. Use the existing Scarlett 2i2 card for the stage. Keep the Solo card for a second reader or a cache test. The organizer's page leaves open whether code written before the event may be judged ([Milestone 1 scope](../milestone-one/README.md)). Step 1 of the order of work settles it. A CMS integration would consume that window without testing whether an editor wants the placement. [Organizer agenda](https://luma.com/j341kku3)
 - The provider requires developer attribution, one merchant per lookup, SimplyCodes credit with a date, and provider order. The invitation states 50 calls a day. How discovery and transport requests count is unconfirmed. Only use the operator's approved credential on their controlled server. Before enabling guest live traffic, the operator asks the organizer or the provider contact whether invited readers may use a card served from the operator's credential. Record who answered, when and what they said in the allowance ledger. Without a recorded yes, run the reader sessions on the hosted fixture and keep live checks operator-only. [Provider manual](https://developers.axioms.ai/) · [Account observations](../milestone-one/verification.md) · [Credential handling](../milestone-one/external-access.md)
 - A moderated task lets an observer see where a reader hesitates before prompting. The existing product decision identifies the buyer signal as a specific article under workable attribution terms. Run the reader exercise and editor interview separately. If a commission arrangement applies, explain it in plain language next to the affected link and have the editor review that wording. [GOV.UK usability research](https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing) · [Prior decision rule](../milestone-one/product-decision.md) · [FTC affiliate guidance](https://www.ftc.gov/business-guidance/resources/ftcs-endorsement-guides-what-people-are-asking)
@@ -26,10 +26,10 @@ All four slices below are required for an invited live pilot. Add an explicit pi
 
 | Setting | Rule |
 |---|---|
-| `PILOT_MODE=1` | Turns the pilot profile on. |
-| `PUBLIC_HOST`, `ACCESS_TOKEN` | Required, as in hosted mode today. `ACCESS_TOKEN` is the guest passphrase. |
-| `PILOT_OPERATOR_TOKEN` | Required. At least 24 characters and different from `ACCESS_TOKEN`. |
-| `AXIOMS_API_KEY` | Required in live mode. |
+| `PILOT_MODE=1` | Turns the pilot profile on. `0` or unset leaves it off. Any other value stops startup. |
+| `PUBLIC_HOST`, `ACCESS_TOKEN` | Required, as in hosted mode today. `ACCESS_TOKEN` is the guest passphrase. It must have no surrounding whitespace. |
+| `PILOT_OPERATOR_TOKEN` | Required. At least 24 characters, different from `ACCESS_TOKEN`, with no surrounding whitespace. |
+| `AXIOMS_API_KEY` | Required in live mode. It must differ from both tokens. |
 | `PILOT_REQUEST_LIMIT` | Required in live mode. A nonnegative integer. Zero blocks outbound requests. |
 | `PILOT_FEEDBACK_LIMIT` | Optional. A nonnegative integer. The default is 5, or `PILOT_REQUEST_LIMIT` if that is smaller, so a run with a zero or small allowance still starts. In live mode an explicit value above `PILOT_REQUEST_LIMIT` fails startup. Zero turns guest feedback off. Fixture mode ignores it. |
 | `PILOT_GRANT_LIMIT` | Optional, default 25. A positive integer. |
