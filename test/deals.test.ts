@@ -7,7 +7,7 @@ import { cachedDeals } from '../src/deals/cache.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
 import { Feedback } from '../src/feedback.ts';
-import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl } from './fixtures/checkout.ts';
+import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl, verificationRecord } from './fixtures/checkout.ts';
 
 const card: Card = {
   id: 'example', productName: 'Example product', claim: 'Example editorial claim.',
@@ -272,7 +272,7 @@ test('resolves a merchant miss without actions and fails closed for unknown or m
     if (unresolved.includes(reply)) {
       assert.deepEqual(await deals.lookup(card), {
         mode: 'live', merchant: 'example.com', state: 'unresolved', capsule: null, channels: [], caveats: [],
-        evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [], deals: [],
+        evidenceAt: null, freshness: 'unmeasured', checkoutLink: null, offers: [], deals: [], store: null,
       });
     } else {
       await assert.rejects(deals.lookup(card), failure(502, 'unavailable'));
@@ -530,26 +530,6 @@ test('after a provider rate limit, lookups inside its delay are answered locally
   await deals.close?.();
 });
 
-test('a rate limit reported inside the tool result holds lookups as an HTTP 429 does', async () => {
-  let throttle = true;
-  const stub = transportStub(() => throttle ? structured({ reason: 'rate_limited', retry_after_seconds: 7 }, true) : structured(checkout()));
-  let now = Date.parse('2026-12-07T12:00:00Z');
-  const budget = new PilotBudget(20, 2);
-  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, now: () => now });
-  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 7));
-  await stub.streamStarted;
-  const dispatched = budget.snapshot().dispatched;
-
-  throttle = false;
-  now += 2_500;
-  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 5));
-  assert.equal(stub.calls.length, 1);
-  assert.equal(budget.snapshot().dispatched, dispatched);
-  now += 5_000;
-  assert.deepEqual(await deals.lookup(card), expectedCheckout);
-  await deals.close?.();
-});
-
 test('a provider rate limit without a delay holds lookups for a fixed 30 seconds', async () => {
   let throttle = true;
   const stub = transportStub(() => throttle ? new Response(null, { status: 429 }) : structured(checkout()));
@@ -568,6 +548,26 @@ test('a provider rate limit without a delay holds lookups for a fixed 30 seconds
   now += 999;
   assert.deepEqual(await deals.lookup(card), expectedCheckout);
   assert.equal(stub.calls.length, 2);
+  await deals.close?.();
+});
+
+test('a rate limit reported inside the tool result holds lookups as an HTTP 429 does', async () => {
+  let throttle = true;
+  const stub = transportStub(() => throttle ? structured({ reason: 'rate_limited', retry_after_seconds: 7 }, true) : structured(checkout()));
+  let now = Date.parse('2026-12-07T12:00:00Z');
+  const budget = new PilotBudget(20, 2);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, now: () => now });
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 7));
+  await stub.streamStarted;
+  const dispatched = budget.snapshot().dispatched;
+
+  throttle = false;
+  now += 2_500;
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 5));
+  assert.equal(stub.calls.length, 1);
+  assert.equal(budget.snapshot().dispatched, dispatched);
+  now += 5_000;
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
   await deals.close?.();
 });
 
@@ -1001,4 +1001,216 @@ test('the offline preview states offer terms and one code-free deal on example.c
   const [deal] = preview.deals;
   assert.ok(deal.title.trim());
   assert.match(deal.destination ?? '', /^https:\/\/example\.com\//);
+});
+
+// get_merchant_verification: an optional second tool, called beside the checkout on the same session.
+const verificationTool = 'get_merchant_verification';
+const withVerification = [lookupTool, reportTool, verificationTool];
+const expectedStore = { verdict: 'VERIFIED_OK', workingCount: 3, lastTestedAt: '2026-12-05T15:00:20.790Z', stale: false };
+
+function verification(overrides: Record<string, unknown> = {}) {
+  return { ...structuredClone(verificationRecord), ...overrides };
+}
+
+function storeStub(verify: (signal: AbortSignal | null | undefined) => ToolResponse | Response | Promise<Response>) {
+  return transportStub((call, signal) => call.name === verificationTool ? verify(signal) : structured(checkout()),
+    withVerification);
+}
+
+test('a listed verification tool is called once beside the checkout and its record is mapped onto the answer', async () => {
+  const stub = storeStub(() => structured(verification()));
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  assert.deepEqual(await deals.lookup(card), { ...expectedCheckout, store: expectedStore });
+  assert.deepEqual(stub.calls, [
+    { name: lookupTool, arguments: { merchant: 'example.com', limit: 3 } },
+    { name: verificationTool, arguments: { merchant: 'example.com' } },
+  ]);
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'tools/call']);
+  await deals.close?.();
+});
+
+test('a verification record read from the JSON text fallback, or marked stale, is still mapped', async () => {
+  const text = { result: { content: [{ type: 'text', text: JSON.stringify(verification()) }] } };
+  const stale = structured(verification({ freshness: 'stale', verdict: 'UNTESTED', working_count: null, last_verified_at: null }));
+  const expected = [expectedStore, { verdict: 'UNTESTED', workingCount: null, lastTestedAt: null, stale: true }];
+  for (const [index, reply] of [text, stale].entries()) {
+    const deals = createLiveDeals('example-only', { fetch: storeStub(() => reply).fetch });
+    assert.deepEqual((await deals.lookup(card)).store, expected[index]);
+    await deals.close?.();
+  }
+});
+
+test('a malformed, withheld or mismatched verification record becomes null and leaves the checkout answer intact', async () => {
+  const record = verificationRecord;
+  const malformed = [
+    verification({ verdict: 'WITHHELD' }),
+    verification({ verdict: 'LIKELY_OK' }),
+    verification({ merchant: { ...record.merchant, domain: 'https://other.example/' } }),
+    verification({ merchant: { ...record.merchant, domain: null } }),
+    verification({ working_count: -1 }),
+    verification({ working_count: '3' }),
+    verification({ working_count: 2.5 }),
+    verification({ last_verified_at: 'yesterday' }),
+    verification({ last_verified_at: '2026-02-30' }),
+    verification({ freshness: 'fresh' }),
+    verification({ caveats: ['merchant_mismatch'] }),
+    verification({ caveats: ['not_yet_materialized'] }),
+    verification({ caveats: 'none' }),
+    verification({ meta: { ...record.meta, source: 'elsewhere' } }),
+    verification({ meta: undefined }),
+    { simplycodes: verification() },
+  ];
+  const replies: ToolResponse[] = [
+    ...malformed.map(body => structured(body)),
+    { result: { content: [{ type: 'text', text: 'not JSON' }] } },
+    { result: { content: [] } },
+  ];
+  for (const reply of replies) {
+    const stub = storeStub(() => reply);
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    assert.deepEqual(await deals.lookup(card), expectedCheckout, JSON.stringify(reply));
+    await deals.close?.();
+  }
+});
+
+test('a refused, throttled or failing verification call becomes null without a retry and the checkout stands', async () => {
+  const replies: (() => ToolResponse | Response)[] = [
+    () => structured({ reason: 'rate_limited', retry_after_seconds: 30 }, true),
+    () => structured({ reason: 'rate_capped' }, true),
+    () => structured({ reason: 'insufficient_scope' }, true),
+    () => ({ error: { code: -32603, message: 'merchant_not_found' } }),
+    () => ({ error: { code: -32603, message: 'rate_capped: daily cap reached' } }),
+    () => new Response(null, { status: 429, headers: { 'retry-after': '30' } }),
+    () => new Response(null, { status: 403 }),
+    () => new Response(null, { status: 500 }),
+    () => { throw new Error('connection reset'); },
+  ];
+  for (const reply of replies) {
+    const stub = storeStub(reply);
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    assert.deepEqual(await deals.lookup(card), expectedCheckout, String(reply));
+    assert.deepEqual(stub.calls.map(call => call.name), [lookupTool, verificationTool]);
+    // The session survives: the next lookup reuses it and calls each tool once more.
+    assert.deepEqual((await deals.lookup(card)).state, 'offers');
+    assert.equal(stub.methods.filter(method => method === 'initialize').length, 1);
+    await deals.close?.();
+  }
+});
+
+test('a verification call that hangs cannot fail the checkout or hold it past its deadline', async () => {
+  let verificationAborted = false;
+  const stub = storeStub(signal => new Promise<Response>((_, reject) => {
+    signal?.addEventListener('abort', () => {
+      verificationAborted = true;
+      reject(signal.reason);
+    }, { once: true });
+  }));
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 200 });
+  const started = performance.now();
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.ok(performance.now() - started < 400, 'the answer must arrive by the checkout deadline');
+  assert.equal(verificationAborted, true);
+  await deals.close?.();
+});
+
+test('a checkout failure is reported as before when the verification succeeds', async () => {
+  const stub = transportStub(call => call.name === verificationTool
+    ? structured(verification()) : structured({ reason: 'rate_limited', retry_after_seconds: 7 }, true), withVerification);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 7));
+  await deals.close?.();
+});
+
+test('inside a rate-limit hold neither the checkout nor the store check is sent', async () => {
+  let throttle = true;
+  const stub = transportStub(call => call.name === verificationTool ? structured(verification())
+    : throttle ? structured({ reason: 'rate_limited', retry_after_seconds: 7 }, true) : structured(checkout()), withVerification);
+  let now = Date.parse('2026-12-07T12:00:00Z');
+  const budget = new PilotBudget(20, 2);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget, now: () => now });
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 7));
+  await stub.streamStarted;
+  // The store check that ran beside the refused checkout may still be settling.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const sent = stub.calls.length;
+  const dispatched = budget.snapshot().dispatched;
+
+  throttle = false;
+  now += 2_500;
+  await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 5));
+  assert.equal(stub.calls.length, sent);
+  assert.equal(budget.snapshot().dispatched, dispatched);
+
+  now += 5_000;
+  assert.deepEqual((await deals.lookup(card)).store, expectedStore);
+  assert.deepEqual(stub.calls.slice(sent).map(call => call.name), [lookupTool, verificationTool]);
+  await deals.close?.();
+});
+
+test('a lookup that times out with its store check sends no cancellation for either call', async () => {
+  const stub = transportStub((_, signal) => new Promise<Response>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }), withVerification);
+  const outbound: string[] = [];
+  const fetch: typeof globalThis.fetch = (url, init) => {
+    outbound.push(init?.method === 'POST' ? JSON.parse(String(init.body)).method : String(init?.method));
+    return stub.fetch(url, init);
+  };
+  const budget = new PilotBudget(20, 2);
+  const deals = createLiveDeals('example-only', { fetch, budget, timeoutMs: 100 });
+  await assert.rejects(deals.lookup(card), failure(504, 'unavailable'));
+  await stub.streamStarted;
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual(outbound, ['initialize', 'notifications/initialized', 'GET', 'tools/list', 'tools/call', 'tools/call']);
+  assert.equal(budget.snapshot().dispatched, 6);
+  await deals.close?.();
+  assert.deepEqual(outbound.slice(6), ['DELETE']);
+});
+
+test('an unlisted verification tool is never called and the answer has no store check', async () => {
+  const stub = transportStub(call => {
+    assert.notEqual(call.name, verificationTool);
+    return structured(checkout());
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  const answer = await deals.lookup(card);
+  assert.equal(answer.store, null);
+  assert.deepEqual(stub.calls.map(call => call.name), [lookupTool]);
+  assert.deepEqual(stub.methods, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  await deals.close?.();
+});
+
+test('a pilot counts the verification request, and a budget refusal for it becomes null', async () => {
+  const stub = storeStub(() => structured(verification()));
+  const budget = new PilotBudget(7, 1);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  assert.deepEqual((await deals.lookup(card)).store, expectedStore);
+  await stub.streamStarted;
+  // initialize, initialized, standing GET, tools/list and both tool calls.
+  assert.equal(budget.snapshot().dispatched, 6);
+
+  // One request left: the checkout call is sent first and takes it.
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(budget.snapshot().dispatched, 7);
+  assert.deepEqual(stub.calls.map(call => call.name), [lookupTool, verificationTool, lookupTool]);
+  await deals.close?.();
+});
+
+test('a reused answer carries the same store check with its original test date', async () => {
+  // Within the checkout envelope's measured provider TTL.
+  let now = Date.parse('2026-11-30T18:16:00Z');
+  const stub = storeStub(() => structured(verification()));
+  const deals = cachedDeals(createLiveDeals('example-only', { fetch: stub.fetch }), { seconds: 60, now: () => now });
+  const first = await deals.lookup(card);
+  assert.deepEqual(first.store, expectedStore);
+  now += 30_000;
+  assert.deepEqual(await deals.lookup(card), { ...first, reused: true });
+  assert.equal(stub.calls.length, 2);
+  await deals.close?.();
+});
+
+test('the offline preview carries a store check only as example data', async () => {
+  const preview = await fixtureDeals.lookup(card);
+  assert.equal(preview.mode, 'fixture');
+  assert.deepEqual(preview.store, { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-11-29T12:00:00Z', stale: false });
 });

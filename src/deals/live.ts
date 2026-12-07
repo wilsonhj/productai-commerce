@@ -3,17 +3,20 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema, ErrorCode, ListToolsResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
+import type { StoreCheck } from '../contract.ts';
 import type { PilotBudget } from './budget.ts';
-import { decodeResult, mapCheckout, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
+import { decodeResult, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
 import type { MerchantDeals } from './result.ts';
 
 const endpoint = new URL('https://mcp.axioms.ai/mcp/deals');
 const lookupTool = 'axioms_resolve_checkout';
 const reportTool = 'report_code_outcome';
+// Optional: called only when discovery saw it. Its answer never decides the checkout answer.
+const verificationTool = 'get_merchant_verification';
 // Without a provider delay, 30 seconds stops a burst of checks from spending the allowance on a
 // throttled provider, yet a reader who waits a moment before checking again still reaches it.
 const defaultRateHoldSeconds = 30;
-type Session = { client: Client; transport: StreamableHTTPClientTransport };
+type Session = { client: Client; transport: StreamableHTTPClientTransport; tools: Set<string> };
 
 export function createLiveDeals(
   apiKey: string | undefined,
@@ -32,7 +35,8 @@ export function createLiveDeals(
   // transport's own signal also aborts all HTTP requests when its session closes.
   // The timer starts inside the deadline's context, so the cancellation notice
   // the SDK sends from its abort handler sees the expired deadline and is never
-  // dispatched: a timed-out call spends nothing further.
+  // dispatched: a timed-out tool call spends nothing further. An open abandoned after the
+  // session is negotiated still sends its one DELETE, under releaseSession's own deadline.
   async function withDeadline<T>(milliseconds: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +59,7 @@ export function createLiveDeals(
     });
   }
 
-  async function releaseSession({ client, transport }: Session): Promise<void> {
+  async function releaseSession({ client, transport }: Omit<Session, 'tools'>): Promise<void> {
     try {
       if (transport.sessionId) {
         await withDeadline(1000, signal => untilAborted(transport.terminateSession(), signal));
@@ -107,7 +111,7 @@ export function createLiveDeals(
         const page = await client.request({ method: 'tools/list', params: cursor ? { cursor } : undefined },
           ListToolsResultSchema, { signal });
         for (const tool of page.tools) tools.add(tool.name);
-        if (tools.has(lookupTool) && tools.has(reportTool)) return { client, transport };
+        if (tools.has(lookupTool) && tools.has(reportTool)) return { client, transport, tools };
         cursor = page.nextCursor;
         if (cursor && seenCursors.has(cursor)) throw new DealsError(502, 'unavailable');
         if (cursor) seenCursors.add(cursor);
@@ -141,8 +145,10 @@ export function createLiveDeals(
     return open.session;
   }
 
-  async function waitForSession(session: Promise<Session>, signal: AbortSignal): Promise<Session> {
-    const open = opening;
+  // A call that does not keep the open alive (track = false) still waits through this same
+  // function, so calls resume in the order they started and their requests go out in that order.
+  async function waitForSession(session: Promise<Session>, signal: AbortSignal, track = true): Promise<Session> {
+    const open = track ? opening : undefined;
     if (open) open.waiters++;
     try {
       return await untilAborted(session, signal);
@@ -157,16 +163,22 @@ export function createLiveDeals(
     }
   }
 
+  // An optional tool that discovery did not list is never called: the call fails before any request.
+  // The caller starts the required call first, so `connection` is set when an optional call starts.
   async function call(name: string, args: Record<string, unknown>, markFeedbackDispatched?: () => void,
-    deadline?: AbortSignal) {
+    optional = false, deadline?: AbortSignal) {
     if (!credential) throw new DealsError(403, 'access');
     const attempt = async (signal: AbortSignal) => {
       if (closed) throw new DealsError(502, 'unavailable');
-      const session = connection ??= startOpen();
+      // An optional call rides on the session a required call already opened or is opening.
+      // It neither opens one nor keeps an open alive: when the required call gives up, so does it.
+      const session = optional ? connection : connection ??= startOpen();
       try {
-        const { client } = await waitForSession(session, signal);
+        if (!session) throw new DealsError(502, 'unavailable');
+        const { client, tools } = await waitForSession(session, signal, !optional);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
+        if (optional && !tools.has(name)) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
         // JSON-text fallback when structuredContent is absent.
         const request = () => client.request({ method: 'tools/call', params: { name, arguments: args } },
@@ -191,7 +203,7 @@ export function createLiveDeals(
         }
         if (error instanceof StreamableHTTPError && error.code === 404 && connection === session) {
           connection = undefined;
-          const expired = await session.catch(() => undefined);
+          const expired = await session!.catch(() => undefined);
           await expired?.client.close().catch(() => {});
         }
         throw new DealsError(502, 'unavailable');
@@ -200,14 +212,29 @@ export function createLiveDeals(
     return deadline ? attempt(deadline) : withDeadline(timeoutMs, attempt);
   }
 
+  // Fails soft: a refusal, a pilot budget refusal, a timeout or a malformed record is null.
+  async function verifyStore(merchant: string): Promise<StoreCheck | null> {
+    try {
+      const result = await call(verificationTool, { merchant }, undefined, true);
+      return mapVerification(merchant, result.payload, result.isError);
+    } catch {
+      return null;
+    }
+  }
+
   async function lookupMerchant(merchant: string) {
     const held = lookupsHeldUntil - now();
     if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
+    // Both run on the same session under their own deadlines, so the store check can delay
+    // the answer only up to the checkout's own deadline. The checkout call is started first,
+    // so its request goes out first. A checkout failure is reported at once.
+    const checkout = call(lookupTool, { merchant, limit: 3 });
+    const store = verifyStore(merchant);
     let answer;
     try {
       // The provider reports a rate limit either as an HTTP 429 or as a refusal inside the tool
       // result, which mapCheckout raises. Both start the hold.
-      const result = await call(lookupTool, { merchant, limit: 3 });
+      const result = await checkout;
       answer = mapCheckout(merchant, result.payload, result.isError);
     } catch (error) {
       if (error instanceof DealsError && error.code === 'rate_limited') {
@@ -218,7 +245,7 @@ export function createLiveDeals(
       }
       throw error;
     }
-    return answer;
+    return { ...answer, store: await store };
   }
 
   return {
@@ -227,7 +254,7 @@ export function createLiveDeals(
     async report(merchant, codeRef, outcome) {
       async function submit(markDispatched?: () => void, deadline?: AbortSignal) {
         const { payload: receipt, isError } = await call(reportTool, { merchant, code_ref: codeRef, outcome },
-          markDispatched, deadline);
+          markDispatched, false, deadline);
         if (isError) throw refusalError(refusal(receipt));
         verifyReceipt(receipt, merchant, codeRef, outcome);
       }
