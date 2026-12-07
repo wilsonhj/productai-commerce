@@ -1,0 +1,182 @@
+# A purchase decision engine on the Axioms.ai platform
+
+**Design for approval · December 7, 2026**
+
+Written for the Axioms.ai platform team and for the maintainers of this repository. It proposes one engine and five thin surfaces that take a shopper from "what should I buy" to a confirmed checkout total, using the Truth Graph for product reasoning and SimplyCodes for store and code evidence, and it proposes what the engine would send back to the platform.
+
+## Problem
+
+A shopper making a large purchase does most of the work by hand. Two real cases shaped this design.
+
+- **A 16-inch MacBook Pro in Cyber Monday week.** The shopper compared Best Buy, B&H Photo, Apple and one Micro Center store. The decision turned on the exact configuration, live price and store stock (including open-box and refurbished units), whether Best Buy would match Micro Center on that day, and the trade-in value of an older MacBook.
+- **A Nord Stage 4 bought in the United States or imported from Europe.** The decision turned on the regional variant (voltage and warranty), duty, shipping, state tax, and whether a U.S. retailer would match a foreign seller at all.
+
+Both are the same problem: several ways to buy one item, each with its own cost lines, its own eligibility rule and its own evidence date. Today the platform answers part of it. Probes on December 7, 2026 showed where it stops.
+
+| Question | What the platform returned, or what its manual states |
+|---|---|
+| Is a coupon worth looking for? | Answered well. Store checks: Best Buy 3 working of 1,077 tested; B&H Photo 2 of 340; Apple 0 of 53; Micro Center 0 of 84; Guitar Center 1 of 540; Sweetwater 0 of 34. Thomann is listed with no verdict yet. |
+| What does the item cost? | `axioms_resolve_checkout` returns `price: null` with `price_status: no_live_price_source`. |
+| Is this the same item? | Not exercised; the manual states that a `sku` alone resolves to `unresolved`, and that `axioms_check` with `url` or `sku` answers `not_covered` because the spec index is not built. |
+| Open-box, refurbished, warranty? | `axioms_consult` on `laptops` listed "open-box", "refurbished" and "warranty" as unaddressed terms and flagged a live lookup for prices, deals, warranty and return terms. |
+| Price matching, trade-in? | The question matched laws by keyword only. "Price", "trading" and "selling" went unaddressed. |
+| Importing a stage keyboard? | The category `keyboards` resolved to computer keyboards. "Importing", "duties" and "returns" went unaddressed. |
+
+The manual says the same in its own words: laws hold no live data, and volatile facts must be confirmed from a live source. [Axioms.ai developer manual](https://developers.axioms.ai/)
+
+## Goals
+
+1. A shopper finishes with a first choice, a fallback and the one fact most likely to change either, with every number dated and sourced.
+2. The shopper stops looking for coupons where SimplyCodes shows none work, and tries one where it shows they do.
+3. No saving is stated unless it comes from a confirmed checkout total or a dated SimplyCodes result.
+4. The engine returns structured, dated observations that the platform can use to fill the gaps in the table above.
+
+## Non-goals
+
+- **Placing orders.** The engine confirms a total and hands off. A purchase needs the shopper's own action.
+- **Server-side scraping of retailer checkouts.** Checkout pages block automated clients, and their terms differ by retailer. Evidence comes from the shopper's own browser session, structured data on product pages, search, or what the shopper pastes.
+- **Re-ranking SimplyCodes offers.** The manual requires the serving order to be kept.
+- **A price history or deal alert service.** One decision at a time.
+- **Tax or customs advice.** Duty and tax lines are estimates with a named source and date until a checkout or a broker confirms them.
+
+## The purchase case
+
+One record holds the whole decision. Every surface reads and writes it.
+
+```ts
+type Item = {
+  name: string; mpn?: string; gtin?: string;
+  shelf: string;                       // Truth Graph category slug, e.g. "laptops"
+  variant: { region?: string; voltage?: string; condition: 'new' | 'open_box' | 'refurbished' | 'used' };
+};
+type Path = {
+  id: string; seller: string; domain: string;
+  kind: 'direct' | 'education' | 'open_box' | 'refurbished' | 'price_match' | 'import';
+  matches?: string;                    // for price_match: the path being matched
+  eligibility: { state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: string; effectiveOn: string };
+  fulfilment: { method: 'pickup' | 'delivery'; place?: string; window?: string; stock: 'ready' | 'orderable' | 'sold_out' | 'unknown'; evidence?: string };
+  lines: CostLine[];
+};
+type CostLine = {
+  kind: 'item' | 'discount' | 'shipping' | 'fee' | 'duty' | 'tax' | 'plan' | 'conversion' | 'credit';
+  cents: number | null; currency: string;
+  status: 'confirmed' | 'estimated' | 'unknown'; evidence: string;
+};
+type Evidence = {
+  id: string; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
+  url: string | null; observedAt: string; text: string;
+};
+```
+
+Rules the engine enforces:
+
+- A missing line never counts as zero. A path with an unknown required line has no total.
+- Only eligible paths with confirmed totals are ranked. Estimated and pending paths are shown with what would confirm them.
+- A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
+- A path whose item variant differs from the case item (a 230 V unit, a different panel) is an alternative, not a match.
+- Every figure shown to the shopper carries its evidence source and observation time.
+
+The repository already has the start of this: the option and evidence types in `src/comparison.ts`, the research route `POST /api/comparison`, the worksheet at `/cards/<id>/compare`, and the offline totals helper in `.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`.
+
+## How the engine uses the platform
+
+| Stage | Call | When | What the engine keeps |
+|---|---|---|---|
+| Discover | `axioms_consult` with the shelf slug and the shopper's question | Once per shelf and question | The laws as trade-off axes; `unaddressed_terms`; `live_kinds` as the list of facts to fetch elsewhere |
+| Research | `axioms_ground` for the shelf | Once, before recommending a model | The pack id, corpus epoch and provenance |
+| Research | `axioms_check` on a claim the shopper brings, with the product URL inside the claim | Per claim, polled to a final status | Each atomic claim's state, `what_would_change`, and `reuse_until` |
+| Compare | `get_merchant_verification` for every seller in the case | Once per seller (does not count toward the promo cap) | Tested and working counts, `last_verified_at`, freshness and caveats |
+| Checkout | `axioms_resolve_checkout` for the chosen seller only | Once, when the shopper is at the cart and the store check showed working codes | Offers in serving order, with the SimplyCodes name and date |
+| After | `report_code_outcome` | Only after a real attempt the shopper reports | The `code_ref`, the outcome and, on failure, the issue such as `excluded_items` |
+
+Constraints the engine honours, from the manual and from observed behaviour:
+
+- One merchant per lookup, no batch requests, and the session id on every request after `initialize`.
+- Shelves are addressed by slug. A free-text topic returned `not_covered`; the engine resolves the slug first and falls back to `nearest_deep_shelves`.
+- SimplyCodes is named and dated wherever a code result is shown.
+- Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
+- A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
+- A promo-capped call is made only for the seller the shopper has chosen.
+
+## What the engine gives back
+
+These are proposals for the platform team. Each needs a decision before any data is sent.
+
+1. **Dated offer observations.** For an item identity and a seller: observed price, currency, condition, stock state, fulfilment place, source and observation time. This is the missing input behind `price_status: no_live_price_source`.
+2. **Item identity records.** Manufacturer part number, GTIN and regional variant, tied to the product URL where they were observed. This is the input the spec index needs before `axioms_check` can accept `url` or `sku`.
+3. **Demand signals.** The questions whose terms went unaddressed (price matching, trade-in, open-box, import duty), and shelves that resolved to the wrong category.
+4. **Code outcomes with exclusions.** `report_code_outcome` with `excluded_items` when a storewide code does not apply to the item, so a later shopper is not sent to try it.
+5. **Dated commerce rules as a new kind of law.** Retailer price-match and return rules have an effective date, a region and exclusions, and they decide these purchases. They do not fit a law that "holds"; they fit a rule that holds between two dates.
+
+## Surfaces
+
+- **MCP server (new, in this repository).** Five tools over the purchase case: `case_open`, `case_record_offer`, `case_check_eligibility`, `case_compare`, `case_checkout_brief`. It calls the two Axioms.ai endpoints upstream with the operator's own key and identifies itself in `clientInfo`.
+- **Skill.** The existing `compare-purchase-options` skill, extended backward to discovery and forward to checkout. It drives the MCP tools.
+- **Web app.** The case page, built on the existing worksheet: one row per path, a short decision first, and a printable page for a price-match counter with the competitor's link, store, part number and dated stock observation.
+- **Browser extension.** Captures evidence from the page the shopper is viewing: structured product data, the selected store's stock, and the cart's tax and total. At checkout it compares the cart total with the case and offers the SimplyCodes result for that seller.
+- **CLI.** Runs the engine on a case file for tests and batch checks.
+
+## Requirements
+
+**Must have (first release)**
+
+- The engine computes totals and ranks paths under the rules above.
+  - [ ] Given a path with an unknown tax line, when the case is compared, then that path has no total and names the missing line.
+  - [ ] Given a `price_match` path whose rule excludes the purchase date, when the case is compared, then the path is `excluded` and is not ranked.
+  - [ ] Given a path whose variant differs from the case item, when the case is compared, then it appears under alternatives.
+- The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
+- A store check runs for every seller before any promo-capped call.
+  - [ ] Given a seller whose store check shows zero working codes, when the shopper reaches checkout, then no promo-capped call is made and the page says none work as of the check date.
+- Every figure shown carries a source and an observation time.
+- No code string appears in logs, the case record or exported pages.
+
+**Should have (fast follow)**
+
+- The case page and the price-match counter page.
+- Duty and import lines for one corridor (European Union to the United States), each with a tariff source and date.
+- Trade-in quotes as credit lines, entered by the shopper.
+
+**Later**
+
+- The browser extension.
+- The contribution feed to the platform, once the team accepts a format.
+- More corridors and currencies.
+
+## Success measures (proposed; to be calibrated in the first test)
+
+- **Evidence typed by hand.** In a replay of the MacBook case, the shopper types ten or fewer facts to reach a ranked comparison.
+- **Unsupported savings.** Zero stated savings without a confirmed total or a dated SimplyCodes result, across a reviewed sample of 30 cases.
+- **Wasted promo calls.** Zero promo-capped calls to a seller whose store check showed no working codes.
+- **Decision changes.** The share of cases where the first choice differs from the shopper's starting choice, reported with the reason.
+- **Platform value.** The share of offer observations and identity records the platform team judges usable, on a sample they pick.
+
+## Open questions
+
+Blocking, for the Axioms.ai platform team:
+
+1. Which form of incorporation is wanted: a third-party app that calls the platform, a third listing beside the two existing ones, or an input to `axioms_resolve_checkout` so that `price` can carry an observed value with its time?
+2. Each pack's `use` text asks clients not to mention the pack, its provenance or its draft status to the shopper. The `laptops` pack is marked as an unverified baseline. May the engine show a plain "draft guidance" label, or should it withhold laws from draft packs?
+3. Which account tier and daily caps apply to an engine that serves many shoppers, and how should per-shopper usage be attributed?
+4. Is there an accepted way to send observations and identity records to the platform, and what review do they pass through?
+5. The verdict card bundle names `search_deals` and `compare_merchant_offers`, which neither endpoint lists. Are these planned tools that overlap with this design?
+
+Non-blocking:
+
+6. Should the two shelf problems seen in the probes (free-text topics, and `keyboards` resolving to computer keyboards) be handled by the client or fixed in resolution? (platform)
+7. Will shoppers install an extension for a purchase they make once a year? The first release tests the flow without one. (product)
+8. Which sources are acceptable for duty rates, and who confirms an estimate before it is shown as a cost line? (legal)
+9. Guitar Center's rule on matching sellers outside the United States was not confirmed from the official policy page. (research)
+
+## Phasing and dependencies
+
+1. **Engine, MCP server and skill**, with pasted links and cart totals. Replay the MacBook and Nord cases and count the facts typed by hand.
+2. **Case page** and the counter page.
+3. **Import lines** for one corridor, and trade-in credits.
+4. **Extension**, capture first, checkout second.
+5. **Contribution feed**, after the platform team answers questions 1 and 4.
+
+Dependencies: an Axioms.ai key that keeps working after the event key expires on December 7, 2026 (the manual gives December 15, 2026 as the earliest date for self-serve access to the deals listing); the platform team's answers to the blocking questions; and a search key for the existing research route.
+
+## Evidence behind this design
+
+The probes were a black-box study of both endpoints on December 7, 2026 with an authorized key, limited to three promo-capped calls and eight truth-tool calls, plus a later set of four store checks and one consult for the keyboard case. Retailer policy statements in the two cases come from this repository's dated notes in [the MacBook reference](../../../.agents/skills/compare-purchase-options/references/macbook-us.md) and from secondary sources for Guitar Center; they are examples of rules the engine must date and source, not confirmed facts about any current offer.
