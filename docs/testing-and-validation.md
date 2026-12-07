@@ -634,9 +634,9 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 | Delivery | $229.00 | $10.00 |
 
 1. Enter the seller names, totals and offer statuses. Before the first **Compare quotes**, the result should be empty. Press it once. Pickup should win at **$219.00**, with Delivery **$10.00 more**.
-2. Turn on **Include extra protection**. Both sellers should ask for a protection quote. Enter the plan amounts above. The winner should switch to Delivery at **$239.00**. Pickup costs **$254.00**, or **$15.00 more**. All remaining steps update the result without another submit.
-3. Mark Delivery **Unavailable by my deadline**. Pickup should be the only confirmed seller at **$254.00**. Type `N/A` for Delivery's total. The result should continue to give the deadline as the reason for exclusion.
-4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price, then turn protection off. The empty row should disappear from the result.
+2. Turn on **Include extra protection**. Both sellers should ask for a protection quote. Enter the plan amounts above and leave the last field. The winner should switch to Delivery at **$239.00**, and the result sentence should say it is with extra protection. Pickup costs **$254.00**, or **$15.00 more**. In the remaining steps the result updates when you finish a field (leave it or press Enter) or change a selection or the protection checkbox, not on each keystroke.
+3. Mark Delivery **Unavailable by my deadline**. Pickup should be the only confirmed seller at **$254.00**. Type `N/A` for Delivery's total and leave the field. The result should continue to give the deadline as the reason for exclusion.
+4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price and leave the field, then turn protection off. The empty row should disappear from the result.
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
 
 For the judged demo, the presenter must separately [show a fresh live tool response](demo-runbook.md#rehearse-live-about-330-pm) using their own key.

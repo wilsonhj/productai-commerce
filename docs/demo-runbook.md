@@ -12,7 +12,7 @@ From the organizers' sheets:
 | **4:15 pm: live demos** | 2.5 minutes live, then 1.5 minutes of questions. Make the payoff land fast. |
 | **5:45 pm: awards** | |
 | **Hard gate: one fresh, successful MCP tool call on screen** | The organizers accept `/mcp` or `/mcp/deals`. The stage click calls `axioms_resolve_checkout` at `https://mcp.axioms.ai/mcp/deals`. Show its result as it arrives. |
-| House rule: no hallucinated savings | The card never shows a code, a price or a savings total. Every answer names SimplyCodes and keeps its dates. |
+| House rule: no hallucinated savings | The card never shows a code, and the provider's answer never becomes a price or a savings total. The only amounts on the site are checkout totals the shopper types into the worksheet. Every answer names SimplyCodes and keeps its dates. |
 | Keys are per developer | Each presenter uses their own Event key. Do not share one. |
 
 Start the stage server with `LOOKUP_CACHE_SECONDS=0` so the on-screen click fetches a fresh answer. A rehearsal result, reused answer or example cannot satisfy the live requirement.
@@ -135,7 +135,7 @@ Start with the Scarlett 2i2 card on screen, on port 43174 with answer reuse off.
 | Likely question | Answer |
 |---|---|
 | How do you know that call was live? | Answer reuse is off (`LOOKUP_CACHE_SECONDS=0`), so every click calls `axioms_resolve_checkout` on `https://mcp.axioms.ai/mcp/deals`. The card has no **Example data** label, the "Checked" time is now, and the server logged the `lookup` line as it happened. |
-| Why no price, and no code? | SimplyCodes deals are reveal-only on our key, so the shopper reveals the code at SimplyCodes. The card makes no claim about what the product costs, so it shows no price and no savings total. |
+| Why no price, and no code? | SimplyCodes deals are reveal-only on our key, so the shopper reveals the code at SimplyCodes. The card makes no claim about what the product costs, so the SimplyCodes answer never becomes a price or a savings total. The only amounts shown anywhere are checkout totals the shopper typed into the buying-options worksheet. |
 | Does the code work on this product? | We do not know, and the card says so: the check covers the store, and the shopper confirms at checkout whether the product qualifies. |
 | What happens when the provider refuses, or the store isn't found? | The card shows the provider's state as itself: "Store could not be matched.", "SimplyCodes is limiting store checks." or "Store checks require SimplyCodes access." Any other failure shows "The store check is unavailable. You can still visit the retailer." It does not retry a rate-limited call automatically. |
 | Why is this a real December problem? | Gift buyers reading a guide meet coupon codes that fail at checkout. We have not run user research; testing with real shoppers is the next step. |
