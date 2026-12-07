@@ -62,6 +62,7 @@ The [Milestone 3 external pilot spec](docs/milestone-three/plan.md) and [field r
 
 ## Research and implementation specs
 
+- [Post-hackathon revenue pilot specifications](docs/README.md#post-hackathon-revenue-pilots)
 - [Product decision and comparison](docs/README.md)
 - [Truth Graph research and shared architecture](docs/platform/research-and-architecture.md)
 - [Publisher savings card](docs/applications/01-publisher-card.md)
