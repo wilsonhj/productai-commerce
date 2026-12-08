@@ -28,7 +28,7 @@ The manual says the same in its own words: laws hold no live data, and volatile 
 
 1. A shopper finishes with a first choice, a fallback and the one fact most likely to change either, with every number dated and sourced.
 2. The shopper stops looking for coupons where SimplyCodes shows none work, and tries one where it shows they do.
-3. No saving is stated unless it comes from a confirmed checkout total or a dated SimplyCodes result.
+3. A saving is stated only from confirmed checkout totals: the difference between two confirmed totals, or the shopper's cart total before and after a code they applied. A SimplyCodes result describes an offer, its terms and when it was last tested; it is shown as recently tested, never as a saving on this cart.
 4. The engine returns structured, dated observations that the platform can use to fill the gaps in the table above.
 
 ## Non-goals
@@ -53,7 +53,7 @@ type PurchaseCase = {
   context: {
     currency: string;                  // every ranked amount is in this currency
     purchaseOn: string;                // the date eligibility rules are evaluated for
-    destination: { country: string; region?: string; postalCode?: string };
+    destination: { country: string; region?: string; postalCode?: string };  // postal code only, never a street address
     withProtection: boolean;           // whether an optional plan counts in the ranking
   };
   paths: Path[];
@@ -62,7 +62,7 @@ type PurchaseCase = {
     consults: { shelf: string; question?: string; unaddressedTerms: string[]; liveKinds: string[]; evidence: EvidenceId }[];
     pack?: { packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
     checks: { checkId: string; state: string; whatWouldChange?: string; reuseUntil?: string; evidence: EvidenceId }[];
-    stores: Record<string, StoreCheck | null>;   // by seller domain; null when the check failed or was refused
+    stores: Record<string, { check: StoreCheck; channels: string[] } | null>;   // by seller domain, with the channels the verdict covers; null when the check failed or was refused
     codeRefs: { domain: string; codeRef: string; evidence: EvidenceId }[];
   };
 };
@@ -140,19 +140,19 @@ When the checkout lookup runs, by store check result:
 | Store check | Checkout lookup | What the shopper sees |
 |---|---|---|
 | Working count above zero | Runs | The offers, in serving order |
-| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK`, with a last-tested time | Skipped | "No working codes as of" the last-tested date, with "may be out of date" when the record is stale, and a way to ask for a fresh lookup |
+| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK`, with a last-tested time | Skipped | "No offers found in checked channels as of" the last-tested date, naming the channels, with "may be out of date" when the record is stale, and a way to ask for a fresh lookup |
 | The same verdict with no last-tested time | Runs | The result; an undated zero is not treated as confirmed |
 | `UNTESTED` or `WITHHELD` | Runs | The result, or "no claim either way" |
 | Missing, refused or failed (`null`) | Runs | The result; the failed store check is not shown as a zero |
 
-Only a confirmed, dated zero skips the lookup, so a store SimplyCodes has not tested yet is still discovered, and a date is shown only when the provider gave one. A shopper who asks for a fresh lookup after a skip gets one; that is the shopper's own request, and it counts toward the cap.
+A `CONFIDENT_NO` covers only the channels the provider observed, as this repository's research notes and the existing `scoped_negative` state record. The page therefore never says that no codes exist; it says none were found in the named channels, and the fresh lookup stays one step away. Only a confirmed, dated zero skips the lookup, so a store SimplyCodes has not tested yet is still discovered, and a date is shown only when the provider gave one. A shopper who asks for a fresh lookup after a skip gets one; that is the shopper's own request, and it counts toward the cap.
 
 Constraints the engine honours, from the manual and from observed behaviour:
 
 - One merchant per lookup, no batch requests, and the session id on every request after `initialize`.
 - Shelves are addressed by slug. A free-text topic returned `not_covered`; the engine resolves the slug first and falls back to `nearest_deep_shelves`.
 - A shelf can resolve and still be the wrong one: `keyboards` resolved by alias to computer keyboards for a stage piano. Laws are used only from a shelf that matches the item. A shelf reached by alias, by prefix or from `nearest_deep_shelves` is shown to the shopper by name and needs their confirmation, or a corrected slug, before any of its laws inform a recommendation. Until then the case records the shelf as unresolved and gives no category guidance.
-- The manual says question and topic text may be stored for up to 30 days on event and Explorer access, and asks that personal details be left out. The engine sends a question built from product terms only: the shopper's wording is reduced to the item, its attributes and the decision being weighed, and the shopper sees the exact text before it is sent. Names, addresses, contact details and account or order numbers are never sent or stored in the case. Shelves are sent as `category` slugs, which the manual says are never stored as free text.
+- The manual says question and topic text may be stored for up to 30 days on event and Explorer access, and asks that personal details be left out. The engine sends a question built from product terms only: the shopper's wording is reduced to the item, its attributes and the decision being weighed, and the shopper sees the exact text before it is sent. Names, street addresses, contact details and account or order numbers are never sent or stored in the case. A postal code may be stored in the case context, because tax and pickup depend on it; it stays on the operator's machine, is never sent to an Axioms.ai tool, and is left out of exported pages and of anything sent back to the platform. Shelves are sent as `category` slugs, which the manual says are never stored as free text.
 - SimplyCodes is named and dated wherever a code result is shown.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
 - A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
@@ -201,10 +201,14 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
 - A store check runs for every seller before any promo-capped call, and the checkout lookup follows the store check table.
-  - [ ] Given a seller whose store check is `CONFIDENT_NO` with a last-tested time, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date.
+  - [ ] Given a seller whose store check is `CONFIDENT_NO` with a last-tested time, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date and the channels checked, without saying that no codes exist.
   - [ ] Given a seller whose store check is `CONFIDENT_NO` with no last-tested time, when the shopper reaches checkout, then the checkout lookup runs and no date is shown for the store check.
   - [ ] Given a seller whose store check is `UNTESTED`, `WITHHELD` or failed, when the shopper reaches checkout, then the checkout lookup runs.
   - [ ] Given a failed store check, when the case page is shown, then it does not say the store has no working codes.
+- A saving is stated only from confirmed checkout totals.
+  - [ ] Given a dated SimplyCodes offer for 10% off and no confirmed cart total with it applied, when the case page is shown, then the offer and its last-tested date appear and no saving amount is stated.
+- A postal code never leaves the operator's machine.
+  - [ ] Given a case with a postal code, when a consult is sent, a page is exported or an observation is prepared for the platform, then the postal code is absent from each.
 - Every figure shown carries a source and an observation time.
 - No code string appears in logs, the case record or exported pages.
 - Stored and emitted URLs carry no query string or fragment beyond the allowlisted product and store parameters.
@@ -228,7 +232,7 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 ## Success measures (proposed; to be calibrated in the first test)
 
 - **Evidence typed by hand.** In a replay of the MacBook case, the shopper types ten or fewer facts to reach a ranked comparison.
-- **Unsupported savings.** Zero stated savings without a confirmed total or a dated SimplyCodes result, across a reviewed sample of 30 cases.
+- **Unsupported savings.** Zero stated savings that do not come from confirmed checkout totals, across a reviewed sample of 30 cases.
 - **Wasted promo calls.** Zero promo-capped calls to a seller whose store check was a confirmed zero, other than lookups the shopper asked for.
 - **Decision changes.** The share of cases where the first choice differs from the shopper's starting choice, reported with the reason.
 - **Platform value.** The share of offer observations and identity records the platform team judges usable, on a sample they pick.
@@ -252,6 +256,7 @@ Non-blocking:
 10. Should cases ever be served from a hosted profile? That would let a browser name any seller domain and would relax the catalog-bound lookup in `docs/product-rules.md`. The first release keeps cases local. (owner)
 11. What is the unit of `tested_count` in a store check? Until it is defined, the engine does not store or show it. (platform)
 12. Which query parameters identify a product or a selected store at each supported retailer, for the URL allowlist? (engineering)
+13. Should a scoped `CONFIDENT_NO` skip the checkout lookup at all? The spec skips it to save capped calls and keeps a shopper-requested lookup one step away; the alternative is to always run the lookup for the chosen seller. (owner)
 
 ## Phasing and dependencies
 
