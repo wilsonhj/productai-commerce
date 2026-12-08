@@ -104,7 +104,7 @@ Condition and channel are separate, so an open-box price match or a refurbished 
 
 Rules the engine enforces:
 
-- **Amounts.** Every `cents` value is a nonnegative integer in the case currency. The cash total is the sum of `item`, `shipping`, `fee`, `duty`, `tax`, `adaptation` and (when it counts) `plan`, minus `discount`. A discount is stored as a magnitude and subtracted once by the engine; a surface never negates it.
+- **Amounts.** Every `cents` value is a nonnegative integer in the case currency. The cash total is the sum of `item`, `shipping`, `fee`, `duty`, `tax`, `adaptation` and (when it counts) `plan`, minus `discount`. A discount is stored as a magnitude and subtracted once by the engine; a surface never negates it. The discounts on a path may not exceed its `item` line: a record where they do is rejected, so no total is negative.
 - **Item and discount.** `item` is the price before any discount recorded on the path. A `discount` line is used only for a reduction the source shows separately from that price. A quote that arrives already net, such as a cart price after an instant discount, is recorded as `item` at the net amount with no `discount` line, so a reduction is never counted twice. The existing totals helper takes the net figure: its `itemCents` equals `item` minus the path's `discount` lines.
 - **Other currencies.** A line seen in another currency keeps the observed amount, the rate used and the evidence for that rate, and its `cents` is the converted amount. A line converted at an estimated rate is `estimated`, so its path is not ranked as confirmed until a checkout total in the case currency replaces it.
 - **Required lines.** A missing line never counts as zero, and a path with an unknown required line has no total. An explicit zero is a known zero.
@@ -116,7 +116,7 @@ Rules the engine enforces:
   | `plan` | Every path, only when `context.withProtection` is true |
   | `discount`, `credit` | Never; absent means none |
 
-- **Ranking.** Only eligible, matching paths with confirmed totals are ranked. Estimated, pending and unresolved paths are shown with what would confirm them.
+- **Ranking.** Only eligible, matching paths with confirmed totals are ranked, and a path whose stock is `sold_out` is never ranked or offered as a choice; it is listed as unavailable with its observation time. Estimated, pending and unresolved paths are shown with what would confirm them.
 - **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
 - **Identity.** Each path records the identity and variant its seller actually offers. A path whose offered variant differs from the case item (a 230 V unit, a different panel or configuration, a different condition) is an alternative, not a match. A path with no part number or GTIN and no confirmed variant, or with an `unspecified` condition, is unresolved and is not ranked as a match.
 - **Evidence.** Every figure shown to the shopper carries its evidence source and observation time. Every `evidence` field is an id in the case's `evidence` map.
@@ -152,6 +152,7 @@ Constraints the engine honours, from the manual and from observed behaviour:
 - One merchant per lookup, no batch requests, and the session id on every request after `initialize`.
 - Shelves are addressed by slug. A free-text topic returned `not_covered`; the engine resolves the slug first and falls back to `nearest_deep_shelves`.
 - A shelf can resolve and still be the wrong one: `keyboards` resolved by alias to computer keyboards for a stage piano. Laws are used only from a shelf that matches the item. A shelf reached by alias, by prefix or from `nearest_deep_shelves` is shown to the shopper by name and needs their confirmation, or a corrected slug, before any of its laws inform a recommendation. Until then the case records the shelf as unresolved and gives no category guidance.
+- The manual says question and topic text may be stored for up to 30 days on event and Explorer access, and asks that personal details be left out. The engine sends a question built from product terms only: the shopper's wording is reduced to the item, its attributes and the decision being weighed, and the shopper sees the exact text before it is sent. Names, addresses, contact details and account or order numbers are never sent or stored in the case. Shelves are sent as `category` slugs, which the manual says are never stored as free text.
 - SimplyCodes is named and dated wherever a code result is shown.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
 - A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
@@ -188,10 +189,14 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a path with no offered part number, GTIN or confirmed variant, or with an `unspecified` condition, when the case is compared, then it is unresolved and is not ranked as a match.
   - [ ] Given an `import` path with no `duty` line, when the case is compared, then that path has no total and names the missing line.
   - [ ] Given a path with a 5,000-cent `discount` line, when the case is compared, then its total is 5,000 cents lower than the same path without it, on every surface.
+  - [ ] Given a path whose discounts exceed its `item` line, when it is recorded, then the record is rejected.
+  - [ ] Given an eligible path with a confirmed total whose stock is `sold_out`, when the case is compared, then it is not the first choice or the fallback and is listed as unavailable.
   - [ ] Given a quote whose price is already net of an instant discount, when it is recorded, then the path has no `discount` line and its total equals the totals helper's result for the same quote.
   - [ ] Given a path whose stock is `ready`, `orderable` or `sold_out`, when it is recorded without evidence, then the record is rejected.
   - [ ] Given `withProtection` is false, when a path has no `plan` line, then the path still has a total; given it is true, the path has no total until the plan is known.
   - [ ] Given a line observed in euros in a dollar case, when the case is compared, then the line shows the observed amount, the rate and the rate's source, and the path is not ranked as confirmed while the rate is an estimate.
+- A consult question carries product terms only, and the shopper sees it before it is sent.
+  - [ ] Given a shopper's question that contains a name and a street address, when the consult is prepared, then neither appears in the text sent or in the case.
 - Category guidance comes only from a shelf that matches the item.
   - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
@@ -204,12 +209,13 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 - No code string appears in logs, the case record or exported pages.
 - Stored and emitted URLs carry no query string or fragment beyond the allowlisted product and store parameters.
   - [ ] Given a pasted cart link with a session token and an affiliate tag, when it is recorded as evidence, then the stored URL has neither.
-- The case page and the MCP server are reachable only in the local profile.
-  - [ ] Given the hosted or pilot profile, when the case page route is requested, then it is not served.
+- The MCP server runs on the operator's own machine only.
+  - [ ] Given the hosted or pilot profile, when the server starts, then no case tool or case route is exposed.
 
 **Should have (fast follow)**
 
-- The case page and the price-match counter page.
+- The case page and the price-match counter page, served in the local profile only.
+  - [ ] Given the hosted or pilot profile, when the case page route is requested, then it is not served.
 - Duty and import lines for one corridor (European Union to the United States), each with a tariff source and date.
 - Trade-in quotes as credit lines, entered by the shopper.
 
