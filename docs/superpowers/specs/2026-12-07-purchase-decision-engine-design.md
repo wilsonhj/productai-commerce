@@ -15,7 +15,7 @@ Both are the same problem: several ways to buy one item, each with its own cost 
 
 | Question | What the platform returned, or what its manual states |
 |---|---|
-| Is a coupon worth looking for? | Answered well. Working codes per store check: Best Buy 3, B&H Photo 2, Guitar Center 1, and a confirmed zero at Apple, Micro Center and Sweetwater. Thomann's verdict is withheld (`not_yet_materialized`). Five of the six records with a verdict were marked stale; Guitar Center's was not. Tested counts came back too but are left out here, as in `docs/architecture.md`, because the tool's schema leaves their unit ambiguous. |
+| Is a coupon worth looking for? | Answered well. Working codes per store check: Best Buy 3, B&H Photo 2, Guitar Center 1, and none found in the checked channels at Apple, Micro Center and Sweetwater. Thomann's verdict is withheld (`not_yet_materialized`). Five of the six records with a verdict were marked stale; Guitar Center's was not. Tested counts came back too but are left out here, as in `docs/architecture.md`, because the tool's schema leaves their unit ambiguous. |
 | What does the item cost? | `axioms_resolve_checkout` returns `price: null` with `price_status: no_live_price_source`. |
 | Is this the same item? | Not exercised; the manual states that a `sku` alone resolves to `unresolved`, and that `axioms_check` with `url` or `sku` answers `not_covered` because the spec index is not built. |
 | Open-box, refurbished, warranty? | `axioms_consult` on `laptops` listed "open-box", "refurbished" and "warranty" as unaddressed terms and flagged a live lookup for prices, deals, warranty and return terms. |
@@ -120,7 +120,8 @@ Rules the engine enforces:
 - **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
 - **Identity.** Each path records the identity and variant its seller actually offers. A path whose offered variant differs from the case item (a 230 V unit, a different panel or configuration, a different condition) is an alternative, not a match. A path with no part number or GTIN and no confirmed variant, or with an `unspecified` condition, is unresolved and is not ranked as a match.
 - **Evidence.** Every figure shown to the shopper carries its evidence source and observation time. Every `evidence` field is an id in the case's `evidence` map.
-- **Stored links.** Before a URL is stored in `Evidence.url` or sent anywhere, its query string and fragment are removed, except parameters on an allowlist that identify the product or the selected store. Session and cart tokens, affiliate tags and tracking parameters are never kept. This follows the rule in `AGENTS.md` that link queries stay out of records and logs.
+- **Stored links.** Before a product, cart or store URL is stored in `Evidence.url`, written to a log or sent to the platform, its query string and fragment are removed, except parameters on an allowlist that identify the product or the selected store. Session and cart tokens, affiliate tags and tracking parameters are never kept. This follows the rule in `AGENTS.md` that link queries stay out of records and logs.
+- **Provider links.** A link SimplyCodes returns for the shopper to follow, such as a reveal link or a checkout link, is served to the shopper exactly as the provider gave it, with its query intact, after the existing host validation. It is never rewritten, and it is never stored in the case or written to a log; the case keeps only the `code_ref`.
 
 The repository already has the start of this: the option and evidence types in `src/comparison.ts`, the research route `POST /api/comparison`, the worksheet at `/cards/<id>/compare`, and the offline totals helper in `.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`.
 
@@ -131,9 +132,11 @@ The repository already has the start of this: the option and evidence types in `
 | Discover | `axioms_consult` with the shelf slug and the shopper's question | Once per shelf and question | The laws as trade-off axes; `unaddressed_terms`; `live_kinds` as the list of facts to fetch elsewhere |
 | Research | `axioms_ground` for the shelf | Once, before recommending a model | The pack id, corpus epoch and provenance |
 | Research | `axioms_check` on a claim the shopper brings, with the product URL inside the claim | Per claim, polled to a final status | Each atomic claim's state, `what_would_change`, and `reuse_until` |
-| Compare | `get_merchant_verification` for every seller in the case | Once per seller (does not count toward the promo cap) | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
+| Compare | `get_merchant_verification` for the sellers the shopper asks to check | Once per named seller, on the shopper's explicit request (does not count toward the promo cap) | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
 | Checkout | `axioms_resolve_checkout` for the chosen seller only | Once, when the shopper is at the cart, unless the store check is a confirmed zero (see below) | Offers in serving order, with the SimplyCodes name and date |
 | After | `report_code_outcome` | Only after a real attempt the shopper reports | The `code_ref`, the outcome and, on failure, the issue such as `excluded_items` |
+
+Store checks never run on their own. Opening, loading or re-comparing a case makes no provider call. The shopper starts them with one action that lists the sellers to be checked, at most six per case, and each seller is checked once. This extends the existing rule of one merchant lookup per shopper action to a named list of stores for the uncapped store check only, and it needs the owner's approval (open question 14). Until it is approved, the shopper checks one seller per action.
 
 When the checkout lookup runs, by store check result:
 
@@ -153,7 +156,8 @@ Constraints the engine honours, from the manual and from observed behaviour:
 - Shelves are addressed by slug. A free-text topic returned `not_covered`; the engine resolves the slug first and falls back to `nearest_deep_shelves`.
 - A shelf can resolve and still be the wrong one: `keyboards` resolved by alias to computer keyboards for a stage piano. Laws are used only from a shelf that matches the item. A shelf reached by alias, by prefix or from `nearest_deep_shelves` is shown to the shopper by name and needs their confirmation, or a corrected slug, before any of its laws inform a recommendation. Until then the case records the shelf as unresolved and gives no category guidance.
 - The manual says question and topic text may be stored for up to 30 days on event and Explorer access, and asks that personal details be left out. The engine sends a question built from product terms only: the shopper's wording is reduced to the item, its attributes and the decision being weighed, and the shopper sees the exact text before it is sent. Names, street addresses, contact details and account or order numbers are never sent or stored in the case. A postal code may be stored in the case context, because tax and pickup depend on it; it stays on the operator's machine, is never sent to an Axioms.ai tool, and is left out of exported pages and of anything sent back to the platform. Shelves are sent as `category` slugs, which the manual says are never stored as free text.
-- SimplyCodes is named and dated wherever a code result is shown.
+- SimplyCodes is named and dated wherever a code result is shown, in every result state, together with the existing store-level scope sentence: "Savings checks cover the store. Confirm whether this product qualifies at checkout."
+- "SimplyCodes may earn a commission" is shown beside outbound offer links in live mode, as `docs/product-rules.md` requires.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
 - A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
 - A promo-capped call is made only for the seller the shopper has chosen, under the table above.
@@ -186,21 +190,30 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a path with an unknown tax line, when the case is compared, then that path has no total and names the missing line.
   - [ ] Given a `price_match` path whose rule excludes the purchase date, when the case is compared, then the path is `excluded` and is not ranked.
   - [ ] Given a path whose offered variant differs from the case item, when the case is compared, then it appears under alternatives.
+  - [ ] Given an `import` path in the first release, when the case is compared, then it is shown as not yet supported and has no total.
   - [ ] Given a path with no offered part number, GTIN or confirmed variant, or with an `unspecified` condition, when the case is compared, then it is unresolved and is not ranked as a match.
-  - [ ] Given an `import` path with no `duty` line, when the case is compared, then that path has no total and names the missing line.
   - [ ] Given a path with a 5,000-cent `discount` line, when the case is compared, then its total is 5,000 cents lower than the same path without it, on every surface.
   - [ ] Given a path whose discounts exceed its `item` line, when it is recorded, then the record is rejected.
   - [ ] Given an eligible path with a confirmed total whose stock is `sold_out`, when the case is compared, then it is not the first choice or the fallback and is listed as unavailable.
   - [ ] Given a quote whose price is already net of an instant discount, when it is recorded, then the path has no `discount` line and its total equals the totals helper's result for the same quote.
   - [ ] Given a path whose stock is `ready`, `orderable` or `sold_out`, when it is recorded without evidence, then the record is rejected.
   - [ ] Given `withProtection` is false, when a path has no `plan` line, then the path still has a total; given it is true, the path has no total until the plan is known.
-  - [ ] Given a line observed in euros in a dollar case, when the case is compared, then the line shows the observed amount, the rate and the rate's source, and the path is not ranked as confirmed while the rate is an estimate.
 - A consult question carries product terms only, and the shopper sees it before it is sent.
   - [ ] Given a shopper's question that contains a name and a street address, when the consult is prepared, then neither appears in the text sent or in the case.
 - Category guidance comes only from a shelf that matches the item.
   - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
-- A store check runs for every seller before any promo-capped call, and the checkout lookup follows the store check table.
+- Every upstream response is validated before anything from it is stored or shown, and a response that fails validation is treated as no answer. This reuses the validation in `src/deals/result.ts` for the deals tools and adds the same for the three truth tools.
+  - [ ] Given a successful response from any of the eight upstream tools with a missing or wrongly typed required field, when it is received, then nothing from it is stored or shown and the surface reports that no answer was available.
+  - [ ] Given a deals response whose merchant differs from the seller asked about, when it is received, then it is rejected.
+  - [ ] Given a tool-level error or refusal, when it is received, then it is not shown as an empty result.
+- Offer results carry the provider's attribution, scope sentence and links unchanged.
+  - [ ] Given any SimplyCodes result state, when it is shown, then the SimplyCodes name, the scope sentence and the provider's time (when given) appear.
+  - [ ] Given a reveal link with query parameters in live mode, when it is shown, then the link the shopper follows is identical to the provider's, the commission note is beside it, and the link appears in no log and no stored record.
+- Store checks run only on the shopper's explicit request for named sellers, and the checkout lookup follows the store check table.
+  - [ ] Given a case with four sellers, when the case is opened, loaded or re-compared, then no provider call is made.
+  - [ ] Given the shopper asks to check two named sellers, when the action runs, then exactly two store checks are made, one per seller.
+  - [ ] Given a chosen seller with no store check, when the shopper reaches checkout, then the checkout lookup runs as it does for a failed store check.
   - [ ] Given a seller whose store check is `CONFIDENT_NO` with a last-tested time, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date and the channels checked, without saying that no codes exist.
   - [ ] Given a seller whose store check is `CONFIDENT_NO` with no last-tested time, when the shopper reaches checkout, then the checkout lookup runs and no date is shown for the store check.
   - [ ] Given a seller whose store check is `UNTESTED`, `WITHHELD` or failed, when the shopper reaches checkout, then the checkout lookup runs.
@@ -220,7 +233,9 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 
 - The case page and the price-match counter page, served in the local profile only.
   - [ ] Given the hosted or pilot profile, when the case page route is requested, then it is not served.
-- Duty and import lines for one corridor (European Union to the United States), each with a tariff source and date.
+- Import paths, duty and import lines, and a second currency, for one corridor (European Union to the United States), each with a tariff source and date. Until this ships, the first release accepts single-currency cases only and records an `import` path as unsupported, with no total.
+  - [ ] Given an `import` path with no `duty` line, when the case is compared, then that path has no total and names the missing line.
+  - [ ] Given a line observed in euros in a dollar case, when the case is compared, then the line shows the observed amount, the rate and the rate's source, and the path is not ranked as confirmed while the rate is an estimate.
 - Trade-in quotes as credit lines, entered by the shopper.
 
 **Later**
@@ -257,6 +272,7 @@ Non-blocking:
 11. What is the unit of `tested_count` in a store check? Until it is defined, the engine does not store or show it. (platform)
 12. Which query parameters identify a product or a selected store at each supported retailer, for the URL allowlist? (engineering)
 13. Should a scoped `CONFIDENT_NO` skip the checkout lookup at all? The spec skips it to save capped calls and keeps a shopper-requested lookup one step away; the alternative is to always run the lookup for the chosen seller. (owner)
+14. May one shopper action run the uncapped store check for a named list of up to six sellers? The existing rule is one merchant lookup per shopper action. (owner)
 
 ## Phasing and dependencies
 
