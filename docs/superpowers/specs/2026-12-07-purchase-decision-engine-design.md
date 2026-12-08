@@ -72,7 +72,7 @@ type Variant = {
 };
 type Item = {
   name: string; mpn?: string; gtin?: string;
-  shelf: string;                       // Truth Graph category slug, e.g. "laptops"
+  shelf: { slug: string; status: 'matched' | 'unresolved' };  // Truth Graph category, e.g. "laptops"; unresolved until it is known to fit the item
   variant: Variant;                    // what the shopper wants
 };
 type Path = {
@@ -82,7 +82,8 @@ type Path = {
   channel: 'direct' | 'education' | 'price_match' | 'import';   // how it is bought; condition lives on `offered.variant`
   matches?: PathId;                    // for price_match: the path being matched
   eligibility: { state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: EvidenceId; effectiveOn: string };
-  fulfilment: { method: 'pickup' | 'delivery'; place?: string; window?: string; stock: 'ready' | 'orderable' | 'sold_out' | 'unknown'; evidence?: EvidenceId };
+  fulfilment: { method: 'pickup' | 'delivery'; place?: string; window?: string }
+    & ({ stock: 'unknown' } | { stock: 'ready' | 'orderable' | 'sold_out'; evidence: EvidenceId });  // a stated stock state always has a dated source
   lines: CostLine[];
 };
 type CostLine = {
@@ -103,7 +104,8 @@ Condition and channel are separate, so an open-box price match or a refurbished 
 
 Rules the engine enforces:
 
-- **Amounts.** Every `cents` value is a nonnegative integer in the case currency. The cash total is the sum of `item`, `shipping`, `fee`, `duty`, `tax`, `adaptation` and (when it counts) `plan`, minus `discount`. A discount is stored as a magnitude and subtracted once by the engine; a surface never negates it. This matches the existing totals helper, whose `itemCents` is the item price after instant discounts.
+- **Amounts.** Every `cents` value is a nonnegative integer in the case currency. The cash total is the sum of `item`, `shipping`, `fee`, `duty`, `tax`, `adaptation` and (when it counts) `plan`, minus `discount`. A discount is stored as a magnitude and subtracted once by the engine; a surface never negates it.
+- **Item and discount.** `item` is the price before any discount recorded on the path. A `discount` line is used only for a reduction the source shows separately from that price. A quote that arrives already net, such as a cart price after an instant discount, is recorded as `item` at the net amount with no `discount` line, so a reduction is never counted twice. The existing totals helper takes the net figure: its `itemCents` equals `item` minus the path's `discount` lines.
 - **Other currencies.** A line seen in another currency keeps the observed amount, the rate used and the evidence for that rate, and its `cents` is the converted amount. A line converted at an estimated rate is `estimated`, so its path is not ranked as confirmed until a checkout total in the case currency replaces it.
 - **Required lines.** A missing line never counts as zero, and a path with an unknown required line has no total. An explicit zero is a known zero.
 
@@ -138,16 +140,18 @@ When the checkout lookup runs, by store check result:
 | Store check | Checkout lookup | What the shopper sees |
 |---|---|---|
 | Working count above zero | Runs | The offers, in serving order |
-| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK` | Skipped | "No working codes as of" the last-tested date, with "may be out of date" when the record is stale, and a way to ask for a fresh lookup |
+| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK`, with a last-tested time | Skipped | "No working codes as of" the last-tested date, with "may be out of date" when the record is stale, and a way to ask for a fresh lookup |
+| The same verdict with no last-tested time | Runs | The result; an undated zero is not treated as confirmed |
 | `UNTESTED` or `WITHHELD` | Runs | The result, or "no claim either way" |
 | Missing, refused or failed (`null`) | Runs | The result; the failed store check is not shown as a zero |
 
-Only a confirmed zero skips the lookup, so a store SimplyCodes has not tested yet is still discovered. A shopper who asks for a fresh lookup after a skip gets one; that is the shopper's own request, and it counts toward the cap.
+Only a confirmed, dated zero skips the lookup, so a store SimplyCodes has not tested yet is still discovered, and a date is shown only when the provider gave one. A shopper who asks for a fresh lookup after a skip gets one; that is the shopper's own request, and it counts toward the cap.
 
 Constraints the engine honours, from the manual and from observed behaviour:
 
 - One merchant per lookup, no batch requests, and the session id on every request after `initialize`.
 - Shelves are addressed by slug. A free-text topic returned `not_covered`; the engine resolves the slug first and falls back to `nearest_deep_shelves`.
+- A shelf can resolve and still be the wrong one: `keyboards` resolved by alias to computer keyboards for a stage piano. Laws are used only from a shelf that matches the item. A shelf reached by alias, by prefix or from `nearest_deep_shelves` is shown to the shopper by name and needs their confirmation, or a corrected slug, before any of its laws inform a recommendation. Until then the case records the shelf as unresolved and gives no category guidance.
 - SimplyCodes is named and dated wherever a code result is shown.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
 - A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
@@ -184,11 +188,16 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a path with no offered part number, GTIN or confirmed variant, or with an `unspecified` condition, when the case is compared, then it is unresolved and is not ranked as a match.
   - [ ] Given an `import` path with no `duty` line, when the case is compared, then that path has no total and names the missing line.
   - [ ] Given a path with a 5,000-cent `discount` line, when the case is compared, then its total is 5,000 cents lower than the same path without it, on every surface.
+  - [ ] Given a quote whose price is already net of an instant discount, when it is recorded, then the path has no `discount` line and its total equals the totals helper's result for the same quote.
+  - [ ] Given a path whose stock is `ready`, `orderable` or `sold_out`, when it is recorded without evidence, then the record is rejected.
   - [ ] Given `withProtection` is false, when a path has no `plan` line, then the path still has a total; given it is true, the path has no total until the plan is known.
   - [ ] Given a line observed in euros in a dollar case, when the case is compared, then the line shows the observed amount, the rate and the rate's source, and the path is not ranked as confirmed while the rate is an estimate.
+- Category guidance comes only from a shelf that matches the item.
+  - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
 - A store check runs for every seller before any promo-capped call, and the checkout lookup follows the store check table.
-  - [ ] Given a seller whose store check is `CONFIDENT_NO`, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date.
+  - [ ] Given a seller whose store check is `CONFIDENT_NO` with a last-tested time, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date.
+  - [ ] Given a seller whose store check is `CONFIDENT_NO` with no last-tested time, when the shopper reaches checkout, then the checkout lookup runs and no date is shown for the store check.
   - [ ] Given a seller whose store check is `UNTESTED`, `WITHHELD` or failed, when the shopper reaches checkout, then the checkout lookup runs.
   - [ ] Given a failed store check, when the case page is shown, then it does not say the store has no working codes.
 - Every figure shown carries a source and an observation time.
