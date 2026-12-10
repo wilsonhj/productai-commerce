@@ -27,7 +27,7 @@ The manual says the same in its own words: laws hold no live data, and volatile 
 ## Goals
 
 1. A shopper finishes with a first choice, a fallback and the one fact most likely to change either, with every number dated and sourced.
-2. The shopper stops looking for coupons where SimplyCodes shows none work, and tries one where it shows they do.
+2. Before spending a capped lookup, the shopper sees what SimplyCodes' last store checks found for each seller, so effort goes where codes have been working.
 3. A saving is stated only from confirmed checkout totals: the difference between two confirmed totals, or the shopper's cart total before and after a code they applied. A SimplyCodes result describes an offer, its terms and when it was last tested; it is shown as recently tested, never as a saving on this cart.
 4. The engine returns structured, dated observations that the platform can use to fill the gaps in the table above.
 
@@ -62,7 +62,8 @@ type PurchaseCase = {
     consults: { shelf: string; question?: string; unaddressedTerms: string[]; liveKinds: string[]; evidence: EvidenceId }[];
     pack?: { packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
     checks: { checkId: string; state: string; whatWouldChange?: string; reuseUntil?: string; evidence: EvidenceId }[];
-    stores: Record<string, { check: StoreCheck; channels: string[] } | null>;   // by seller domain, with the channels the verdict covers; null when the check failed or was refused
+    stores: Record<string, StoreCheck | null>;   // by seller domain; null when the check failed or was refused
+    lookups: { domain: string; verdict: string; channels: string[]; at: string; evidence: EvidenceId }[];  // checkout lookups the shopper asked for; channels come only from these
     codeRefs: { domain: string; codeRef: string; evidence: EvidenceId }[];
   };
 };
@@ -133,22 +134,27 @@ The repository already has the start of this: the option and evidence types in `
 | Research | `axioms_ground` for the shelf | Once, before recommending a model | The pack id, corpus epoch and provenance |
 | Research | `axioms_check` on a claim the shopper brings, with the product URL inside the claim | Per claim, polled to a final status | Each atomic claim's state, `what_would_change`, and `reuse_until` |
 | Compare | `get_merchant_verification` for the sellers the shopper asks to check | Once per named seller, on the shopper's explicit request (does not count toward the promo cap) | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
-| Checkout | `axioms_resolve_checkout` for the chosen seller only | Once, when the shopper is at the cart, unless the store check is a confirmed zero (see below) | Offers in serving order, with the SimplyCodes name and date |
+| Checkout | `axioms_resolve_checkout` for one seller | Each time the shopper presses "Check codes for this store" for that seller; never on its own | Offers in serving order, with the SimplyCodes name and date; for a `CONFIDENT_NO`, the channels it covers |
 | After | `report_code_outcome` | Only after a real attempt the shopper reports | The `code_ref`, the outcome and, on failure, the issue such as `excluded_items` |
 
-Store checks never run on their own. Opening, loading or re-comparing a case makes no provider call. The shopper starts them with one action that lists the sellers to be checked, at most six per case, and each seller is checked once. This extends the existing rule of one merchant lookup per shopper action to a named list of stores for the uncapped store check only, and it needs the owner's approval (open question 14). Until it is approved, the shopper checks one seller per action.
+**Store checks.** Store checks never run on their own. Opening, loading or re-comparing a case makes no provider call. The shopper starts them with one action that names the sellers to check, at most six per action:
 
-When the checkout lookup runs, by store check result:
+- Each named seller is checked once, one merchant per request, one request at a time, with no batch request and no automatic retry.
+- If the provider rate-limits a check, the remaining checks stop, the existing hold in `src/deals/live.ts` applies, and the page names the sellers that were not checked.
+- Results stay with the case. Checking a seller again is a new action.
 
-| Store check | Checkout lookup | What the shopper sees |
-|---|---|---|
-| Working count above zero | Runs | The offers, in serving order |
-| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK`, with a last-tested time | Skipped | "No offers found in checked channels as of" the last-tested date, naming the channels, with "may be out of date" when the record is stale, and a way to ask for a fresh lookup |
-| The same verdict with no last-tested time | Runs | The result; an undated zero is not treated as confirmed |
-| `UNTESTED` or `WITHHELD` | Runs | The result, or "no claim either way" |
-| Missing, refused or failed (`null`) | Runs | The result; the failed store check is not shown as a zero |
+This is the local engine only. The hosted card keeps its rule of one merchant lookup per shopper action, which exists so that a browser on a public page cannot choose merchants or fan out calls (`docs/product-rules.md`). The event handout asked builders to scan stores with `get_merchant_verification` and said store checks do not count toward the promo cap; the manual's limits are one merchant per request, no bulk export, and burst throttling.
 
-A `CONFIDENT_NO` covers only the channels the provider observed, as this repository's research notes and the existing `scoped_negative` state record. The page therefore never says that no codes exist; it says none were found in the named channels, and the fresh lookup stays one step away. Only a confirmed, dated zero skips the lookup, so a store SimplyCodes has not tested yet is still discovered, and a date is shown only when the provider gave one. A shopper who asks for a fresh lookup after a skip gets one; that is the shopper's own request, and it counts toward the cap.
+**Checkout lookups.** The capped checkout lookup runs only when the shopper presses "Check codes for this store" for one seller, and never on its own. The store check is shown beside that button so the shopper can decide whether to spend the call:
+
+| Store check | Shown beside the button |
+|---|---|
+| Working count above zero | The working count and the last-tested date |
+| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK` | "No working codes in SimplyCodes' last checks", with the last-tested date when given and "may be out of date" when the record is stale |
+| `UNTESTED` or `WITHHELD` | "SimplyCodes has no claim either way for this store" |
+| Not checked, or missing, refused or failed (`null`) | Nothing about codes; a failed check is never shown as a zero |
+
+The engine never skips the lookup on the strength of a store check, because a store check cannot say what its negative covers. The provider defines `CONFIDENT_NO` as scoped to `channels_observed`, but the store check response has no channel field: the Apple, Micro Center and Sweetwater checks returned their negative with no channels. Only a checkout lookup reports channels. When a lookup returns `CONFIDENT_NO`, the page says no offers were found in the named channels, as the existing `scoped_negative` state does, and never that no codes exist.
 
 Constraints the engine honours, from the manual and from observed behaviour:
 
@@ -160,7 +166,7 @@ Constraints the engine honours, from the manual and from observed behaviour:
 - "SimplyCodes may earn a commission" is shown beside outbound offer links in live mode, as `docs/product-rules.md` requires.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
 - A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
-- A promo-capped call is made only for the seller the shopper has chosen, under the table above.
+- A promo-capped call is made only when the shopper asks for one, for one seller, as described above.
 
 ## What the engine gives back
 
@@ -179,7 +185,7 @@ These are proposals for the platform team. Each needs a decision before any data
 - **Web app.** The case page, built on the existing worksheet: one row per path, a short decision first, and a printable page for a price-match counter with the competitor's link, store, part number and dated stock observation. In the first release it is served in the local profile only, on loopback, like `POST /api/comparison`; the hosted and pilot profiles do not expose it.
 
 A case names sellers the shopper chooses, which the server catalog does not bound. `docs/product-rules.md` says the hosted product has no arbitrary merchant search and looks up only catalog merchants. Keeping the case page and the MCP server local preserves that guarantee. Serving cases from a hosted profile would relax it and needs the owner's decision first (open question 10).
-- **Browser extension.** Captures evidence from the page the shopper is viewing: structured product data, the selected store's stock, and the cart's tax and total. At checkout it compares the cart total with the case and offers the SimplyCodes result for that seller.
+- **Browser extension.** Captures evidence from the page the shopper is viewing: structured product data, the selected store's stock, and the cart's tax and total. At checkout it compares the cart total with the case, shows the store check for that seller, and offers the "Check codes for this store" lookup.
 - **CLI.** Runs the engine on a case file for tests and batch checks.
 
 ## Requirements
@@ -210,13 +216,15 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 - Offer results carry the provider's attribution, scope sentence and links unchanged.
   - [ ] Given any SimplyCodes result state, when it is shown, then the SimplyCodes name, the scope sentence and the provider's time (when given) appear.
   - [ ] Given a reveal link with query parameters in live mode, when it is shown, then the link the shopper follows is identical to the provider's, the commission note is beside it, and the link appears in no log and no stored record.
-- Store checks run only on the shopper's explicit request for named sellers, and the checkout lookup follows the store check table.
+- Store checks run only on the shopper's explicit request for named sellers, in the local engine only.
   - [ ] Given a case with four sellers, when the case is opened, loaded or re-compared, then no provider call is made.
-  - [ ] Given the shopper asks to check two named sellers, when the action runs, then exactly two store checks are made, one per seller.
-  - [ ] Given a chosen seller with no store check, when the shopper reaches checkout, then the checkout lookup runs as it does for a failed store check.
-  - [ ] Given a seller whose store check is `CONFIDENT_NO` with a last-tested time, when the shopper reaches checkout, then no promo-capped call is made and the page gives the last-tested date and the channels checked, without saying that no codes exist.
-  - [ ] Given a seller whose store check is `CONFIDENT_NO` with no last-tested time, when the shopper reaches checkout, then the checkout lookup runs and no date is shown for the store check.
-  - [ ] Given a seller whose store check is `UNTESTED`, `WITHHELD` or failed, when the shopper reaches checkout, then the checkout lookup runs.
+  - [ ] Given the shopper asks to check two named sellers, when the action runs, then exactly two store checks are made, one per seller, one after the other.
+  - [ ] Given an action naming seven sellers, when it is submitted, then it is refused with the limit of six stated and no check is made.
+  - [ ] Given the second of three store checks is rate-limited, when the action runs, then the third is not sent and the page names it as not checked.
+  - [ ] Given the hosted or pilot profile, when a multi-seller store check is requested, then it is not available.
+- The capped checkout lookup runs only when the shopper asks for it, for one seller.
+  - [ ] Given any store check result, including `CONFIDENT_NO`, when the shopper reaches checkout, then no capped call is made until the shopper presses "Check codes for this store", and then exactly one is made.
+  - [ ] Given a lookup that returns `CONFIDENT_NO`, when it is shown, then the page names the channels it covers and does not say that no codes exist.
   - [ ] Given a failed store check, when the case page is shown, then it does not say the store has no working codes.
 - A saving is stated only from confirmed checkout totals.
   - [ ] Given a dated SimplyCodes offer for 10% off and no confirmed cart total with it applied, when the case page is shown, then the offer and its last-tested date appear and no saving amount is stated.
@@ -248,7 +256,7 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 
 - **Evidence typed by hand.** In a replay of the MacBook case, the shopper types ten or fewer facts to reach a ranked comparison.
 - **Unsupported savings.** Zero stated savings that do not come from confirmed checkout totals, across a reviewed sample of 30 cases.
-- **Wasted promo calls.** Zero promo-capped calls to a seller whose store check was a confirmed zero, other than lookups the shopper asked for.
+- **Unrequested promo calls.** Zero promo-capped calls without an explicit shopper action.
 - **Decision changes.** The share of cases where the first choice differs from the shopper's starting choice, reported with the reason.
 - **Platform value.** The share of offer observations and identity records the platform team judges usable, on a sample they pick.
 
@@ -271,8 +279,6 @@ Non-blocking:
 10. Should cases ever be served from a hosted profile? That would let a browser name any seller domain and would relax the catalog-bound lookup in `docs/product-rules.md`. The first release keeps cases local. (owner)
 11. What is the unit of `tested_count` in a store check? Until it is defined, the engine does not store or show it. (platform)
 12. Which query parameters identify a product or a selected store at each supported retailer, for the URL allowlist? (engineering)
-13. Should a scoped `CONFIDENT_NO` skip the checkout lookup at all? The spec skips it to save capped calls and keeps a shopper-requested lookup one step away; the alternative is to always run the lookup for the chosen seller. (owner)
-14. May one shopper action run the uncapped store check for a named list of up to six sellers? The existing rule is one merchant lookup per shopper action. (owner)
 
 ## Phasing and dependencies
 
