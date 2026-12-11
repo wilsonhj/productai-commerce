@@ -44,7 +44,8 @@ The original wording of these rules is in the [reader, server and provider contr
 ## What the provider is promised
 
 - Calls are attributed to the developer's own key. Keys are personal and are never shared. See [provider access](provider-access.md).
-- One merchant lookup per shopper action, with no automatic retry of a quota-limited call. After the provider rate-limits a lookup, the server sends no lookup until the provider's delay has passed, or for 30 seconds when it gave none (`lookupMerchant` in `src/deals/live.ts`).
+- One merchant lookup per shopper action, with no automatic retry of a quota-limited call. After the provider rate-limits a lookup, the server sends no lookup until the provider's delay has passed, or for 30 seconds when it gave none (`lookupMerchant` in `src/deals/live.ts`). The publisher card keeps this on every profile: `POST /api/offers/check` names one catalog merchant.
+- The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) specifies a local-only exception that is not implemented. One explicit action there may call `get_merchant_verification` for at most six named sellers, one merchant per request, and must stop the rest of that action when a call is rate-limited. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, and the checkout hold is armed only by a rate-limited `axioms_resolve_checkout`.
 - A provider-suggested endpoint is never followed automatically.
 - SimplyCodes attribution is displayed with every answer, and "SimplyCodes may earn a commission" beside outbound offer links in live mode.
 

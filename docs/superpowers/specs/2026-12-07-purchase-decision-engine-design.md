@@ -133,26 +133,27 @@ The repository already has the start of this: the option and evidence types in `
 | Discover | `axioms_consult` with the shelf slug and the shopper's question | Once per shelf and question | The laws as trade-off axes; `unaddressed_terms`; `live_kinds` as the list of facts to fetch elsewhere |
 | Research | `axioms_ground` for the shelf | Once, before recommending a model | The pack id, corpus epoch and provenance |
 | Research | `axioms_check` on a claim the shopper brings, with the product URL inside the claim | Per claim, polled to a final status | Each atomic claim's state, `what_would_change`, and `reuse_until` |
-| Compare | `get_merchant_verification` for the sellers the shopper asks to check | Once per named seller, on the shopper's explicit request (does not count toward the promo cap) | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
+| Compare | `get_merchant_verification` for the sellers the shopper asks to check | Once per named seller, on the shopper's explicit request. The event handout says this call sits outside the promo cap; [provider access](../../provider-access.md) records that this has not been verified | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
 | Checkout | `axioms_resolve_checkout` for one seller | Each time the shopper presses "Check codes for this store" for that seller; never on its own | Offers in serving order, with the SimplyCodes name and date; for a `CONFIDENT_NO`, the channels it covers |
 | After | `report_code_outcome` | Only after a real attempt the shopper reports | The `code_ref`, the outcome and, on failure, the issue such as `excluded_items` |
 
 **Store checks.** Store checks never run on their own. Opening, loading or re-comparing a case makes no provider call. The shopper starts them with one action that names the sellers to check, at most six per action:
 
 - Each named seller is checked once, one merchant per request, one request at a time, with no batch request and no automatic retry.
-- If the provider rate-limits a check, the remaining checks stop, the existing hold in `src/deals/live.ts` applies, and the page names the sellers that were not checked.
+- If one of those calls is rate-limited, that seller is shown as not checked, the action sends no further seller, and the page names every seller that was not checked. The engine then waits out the provider's delay, or 30 seconds when the provider gave none, before another store check or checkout lookup. This is new behavior. `verifyStore` in `src/deals/live.ts` turns a verification failure, including a rate limit, into `null`, and `lookupsHeldUntil` is set only when `axioms_resolve_checkout` is rate-limited. The store-check action has to observe that rate limit itself and stop. It must not call `lookupMerchant`, which would also send the capped checkout call.
 - Results stay with the case. Checking a seller again is a new action.
 
-This is the local engine only. The hosted card keeps its rule of one merchant lookup per shopper action, which exists so that a browser on a public page cannot choose merchants or fan out calls (`docs/product-rules.md`). The event handout asked builders to scan stores with `get_merchant_verification` and said store checks do not count toward the promo cap; the manual's limits are one merchant per request, no bulk export, and burst throttling.
+This is the local engine only, and it is the exception named in `docs/product-rules.md`. The publisher card's check route stays one catalog merchant, so a browser on a public page cannot choose merchants or fan out calls. Hosted and pilot profiles do not expose this action. The event handout asked builders to scan stores with `get_merchant_verification` and said store checks do not count toward the promo cap; that claim is unverified. The manual's limits are one merchant per request, no bulk export, and burst throttling.
 
 **Checkout lookups.** The capped checkout lookup runs only when the shopper presses "Check codes for this store" for one seller, and never on its own. The store check is shown beside that button so the shopper can decide whether to spend the call:
 
 | Store check | Shown beside the button |
 |---|---|
-| Working count above zero | The working count and the last-tested date |
-| `CONFIDENT_NO`, or a working count of zero under `VERIFIED_OK` | "No working codes in SimplyCodes' last checks", with the last-tested date when given and "may be out of date" when the record is stale |
-| `UNTESTED` or `WITHHELD` | "SimplyCodes has no claim either way for this store" |
-| Not checked, or missing, refused or failed (`null`) | Nothing about codes; a failed check is never shown as a zero |
+| `VERIFIED_OK` with a working count, including zero | "N code(s) listed as working", so a count of zero reads "0 codes listed as working", plus the last-tested date when the provider gave one. A stale record keeps this sentence and adds "may be out of date". This is the wording in `src/reader/client.js` and the [validation guide](../../testing-and-validation.md). |
+| `VERIFIED_OK` with no working count | "Codes listed as working", with the date and the stale note when given |
+| `CONFIDENT_NO` | "Codes tested and not working", with the date and the stale note when given. The sentence does not say that no codes exist. |
+| `UNTESTED` | "No passing checkout test on record". A stale record keeps that sentence and adds "may be out of date". |
+| Not checked, or missing, refused, failed, or a verdict `mapVerification` rejects, including `WITHHELD` (`null`) | No store-check line. A failed or withheld check is never shown as a zero or as "no working codes". |
 
 The engine never skips the lookup on the strength of a store check, because a store check cannot say what its negative covers. The provider defines `CONFIDENT_NO` as scoped to `channels_observed`, but the store check response has no channel field: the Apple, Micro Center and Sweetwater checks returned their negative with no channels. Only a checkout lookup reports channels. When a lookup returns `CONFIDENT_NO`, the page says no offers were found in the named channels, as the existing `scoped_negative` state does, and never that no codes exist.
 
@@ -165,7 +166,7 @@ Constraints the engine honours, from the manual and from observed behaviour:
 - SimplyCodes is named and dated wherever a code result is shown, in every result state, together with the existing store-level scope sentence: "Savings checks cover the store. Confirm whether this product qualifies at checkout."
 - "SimplyCodes may earn a commission" is shown beside outbound offer links in live mode, as `docs/product-rules.md` requires.
 - Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
-- A result marked `stale`, `WITHHELD` or `UNTESTED` is shown as "no claim either way", never as "no codes exist".
+- A stale store check keeps its verdict sentence and adds "may be out of date". It is not rewritten as "no claim either way". `UNTESTED` is the no-claim sentence. `WITHHELD` is a checkout verdict, not a `StoreCheck` verdict: `mapVerification` returns `null` for it, and the page shows no store-check line.
 - A promo-capped call is made only when the shopper asks for one, for one seller, as described above.
 
 ## What the engine gives back
@@ -210,7 +211,7 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
 - The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
 - Every upstream response is validated before anything from it is stored or shown, and a response that fails validation is treated as no answer. This reuses the validation in `src/deals/result.ts` for the deals tools and adds the same for the three truth tools.
-  - [ ] Given a successful response from any of the eight upstream tools with a missing or wrongly typed required field, when it is received, then nothing from it is stored or shown and the surface reports that no answer was available.
+  - [ ] Given a successful response from any of the six upstream tools in the table above with a missing or wrongly typed required field, when it is received, then nothing from it is stored or shown and the surface reports that no answer was available.
   - [ ] Given a deals response whose merchant differs from the seller asked about, when it is received, then it is rejected.
   - [ ] Given a tool-level error or refusal, when it is received, then it is not shown as an empty result.
 - Offer results carry the provider's attribution, scope sentence and links unchanged.

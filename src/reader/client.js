@@ -268,7 +268,7 @@ const storeFindings = {
 function renderStoreCheck(store, mode, clock) {
   if (!store || typeof store !== 'object' || !Object.hasOwn(storeFindings, store.verdict)) return '';
   const count = store.workingCount;
-  const finding = store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count > 0
+  const finding = store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count >= 0
     ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
   const tested = timestamp(typeof store.lastTestedAt === 'string' ? store.lastTestedAt : null,
     'Test date unavailable', clock, 'Last tested ', true);
