@@ -1110,7 +1110,7 @@ When the provider returns a store verification record, the next line is the stor
 
 > **Store check by SimplyCodes:** 1 code listed as working · Last tested Dec 5, 2026
 
-The verdict sets its wording: `VERIFIED_OK` gives "N code(s) listed as working", `CONFIDENT_NO` gives "Codes tested and not working", `UNTESTED` gives "No passing checkout test on record". A stale record adds "· May be out of date". No line appears when the record is missing, refused or `WITHHELD`, or after an error. In fixture mode the line starts "Example store check:". Observed live at 1:25 pm on December 6, 2026, with the wording above.
+The verdict sets its wording: `VERIFIED_OK` gives "N code(s) listed as working", including "0 codes listed as working" when the working count is zero. A missing count stays "Codes listed as working". `CONFIDENT_NO` gives "Codes tested and not working", `UNTESTED` gives "No passing checkout test on record". A stale record keeps that sentence and adds "· May be out of date". No line appears when the record is missing, refused or `WITHHELD`, or after an error. In fixture mode the line starts "Example store check:". Observed live at 1:25 pm on December 6, 2026, with the wording above.
 
 Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes" and Last verified (a time, or "Evidence date unavailable"). Every result shows a "Checked" time: inside that section for a fresh answer, above the offers for a reused one. No state shows a coupon code or a price.
 
