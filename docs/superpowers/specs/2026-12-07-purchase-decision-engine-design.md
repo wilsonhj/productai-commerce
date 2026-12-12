@@ -82,7 +82,10 @@ type Path = {
   relation: 'match' | 'alternative' | 'unresolved';   // set by the engine from `offered` against the case item
   channel: 'direct' | 'education' | 'price_match' | 'import';   // how it is bought; condition lives on `offered.variant`
   matches?: PathId;                    // for price_match: the path being matched
-  eligibility: { state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: EvidenceId; effectiveOn: string };
+  eligibility: {
+    state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: EvidenceId; effectiveOn: string;
+    excludedDates?: { from: string; to: string }[];  // inclusive date ranges when the rule refuses, such as a holiday match blackout
+  };
   fulfilment: { method: 'pickup' | 'delivery'; place?: string; window?: string }
     & ({ stock: 'unknown' } | { stock: 'ready' | 'orderable' | 'sold_out'; evidence: EvidenceId });  // a stated stock state always has a dated source
   lines: CostLine[];
@@ -119,7 +122,7 @@ Rules the engine enforces:
 
 - **Ranking.** Only eligible, matching paths with confirmed totals are ranked, and a path whose stock is `sold_out` is never ranked or offered as a choice; it is listed as unavailable with its observation time. Estimated, pending and unresolved paths are shown with what would confirm them.
 - **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
-- **Identity.** Each path records the identity and variant its seller actually offers. A path whose offered variant differs from the case item (a 230 V unit, a different panel or configuration, a different condition) is an alternative, not a match. A path with no part number or GTIN and no confirmed variant, or with an `unspecified` condition, is unresolved and is not ranked as a match.
+- **Identity.** Each path records the identity and variant its seller actually offers. A path whose part number or GTIN differs from the case item, or whose offered variant differs (a 230 V unit, a different panel or configuration, a different condition), is an alternative, not a match. A path with no part number or GTIN, with an `unspecified` condition, or that leaves unstated a variant field the case item specifies, is unresolved and is not ranked as a match.
 - **Evidence.** Every figure shown to the shopper carries its evidence source and observation time. Every `evidence` field is an id in the case's `evidence` map.
 - **Stored links.** Before a product, cart or store URL is stored in `Evidence.url`, written to a log or sent to the platform, its query string and fragment are removed, except parameters on an allowlist that identify the product or the selected store. Session and cart tokens, affiliate tags and tracking parameters are never kept. This follows the rule in `AGENTS.md` that link queries stay out of records and logs.
 - **Provider links.** A link SimplyCodes returns for the shopper to follow, such as a reveal link or a checkout link, is served to the shopper exactly as the provider gave it, with its query intact, after the existing host validation. It is never rewritten, and it is never stored in the case or written to a log; the case keeps only the `code_ref`.

@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkCase, compareCase } from '../src/engine/case.ts';
+import type { CostLine, Path, PurchaseCase } from '../src/engine/case.ts';
+
+// Example MacBook case from .agents/skills/compare-purchase-options/references/macbook-us.md.
+// Every amount below is a literal from that worked example; nothing is computed by the engine.
+const MPN = 'MX4Q3LL/A';
+
+function line(kind: CostLine['kind'], cents: number | null, status: CostLine['status'] = cents == null ? 'unknown' : 'confirmed'): CostLine {
+  return { kind, cents, status, evidence: 'e-cart' };
+}
+
+function path(id: string, item: number, tax: number | null, extra: Partial<Path> = {}): Path {
+  return {
+    id, seller: id, domain: `${id}.example`,
+    offered: { mpn: MPN, variant: { condition: 'new' }, evidence: 'e-page' },
+    channel: 'direct',
+    eligibility: { state: 'eligible', rule: 'Public price', evidence: 'e-policy', effectiveOn: '2026-12-01' },
+    fulfilment: { method: 'pickup', stock: 'ready', evidence: 'e-page' },
+    lines: [line('item', item), line('tax', tax), line('shipping', 0), line('fee', 0)],
+    ...extra,
+  };
+}
+
+function macbook(paths: Path[], context: Partial<PurchaseCase['context']> = {}): PurchaseCase {
+  return {
+    id: 'case-macbook',
+    item: { name: 'MacBook Pro 16-inch', mpn: MPN, shelf: { slug: 'laptops', status: 'matched' }, variant: { condition: 'new' } },
+    context: { currency: 'USD', purchaseOn: '2026-12-01', destination: { country: 'US', region: 'CA' }, withProtection: false, ...context },
+    paths,
+    evidence: Object.fromEntries(['e-cart', 'e-page', 'e-policy'].map(id => [id, { id, source: 'page' as const, url: null, observedAt: '2026-12-01T17:40:00Z', text: 'Example' }])),
+  };
+}
+
+const microCenter = () => path('micro-center', 280000, 25200);
+const appleEducation = () => path('apple-education', 287500, 23000, { channel: 'education' });
+const bestBuy = () => path('best-buy', 300000, 24000);
+
+function find(c: ReturnType<typeof compareCase>, id: string) {
+  const found = [...c.ranked, ...c.unranked].find(a => a.path === id);
+  assert.ok(found, `no assessment for ${id}`);
+  return found;
+}
+
+test('eligible matching paths with confirmed totals are ranked by cash total', () => {
+  const result = compareCase(macbook([bestBuy(), appleEducation(), microCenter()]));
+  assert.deepEqual(result.ranked.map(a => [a.path, a.totalCents]), [
+    ['micro-center', 305200], ['apple-education', 310500], ['best-buy', 324000],
+  ]);
+  assert.equal(result.first, 'micro-center');
+  assert.equal(result.fallback, 'apple-education');
+  assert.equal(result.savingCents, 5300);
+});
+
+test('an unknown required line leaves the path without a total and names the line', () => {
+  const result = compareCase(macbook([microCenter(), path('best-buy', 300000, null)]));
+  const unknownTax = find(result, 'best-buy');
+  assert.equal(unknownTax.totalCents, null);
+  assert.deepEqual(unknownTax.missing, ['tax']);
+  assert.equal(unknownTax.ranked, false);
+  assert.equal(unknownTax.reason, 'missing_line');
+});
+
+test('an absent required line counts as unknown, never as zero', () => {
+  const noShipping = path('best-buy', 300000, 24000);
+  noShipping.lines = noShipping.lines.filter(l => l.kind !== 'shipping');
+  const result = compareCase(macbook([microCenter(), noShipping]));
+  assert.equal(find(result, 'best-buy').totalCents, null);
+  assert.deepEqual(find(result, 'best-buy').missing, ['shipping']);
+});
+
+test('a price match is excluded on a date its rule excludes and pending the day after', () => {
+  const match = () => path('best-buy-match', 280000, 22400, {
+    channel: 'price_match', matches: 'micro-center',
+    eligibility: {
+      state: 'pending', rule: 'Needs approval at the counter', evidence: 'e-policy', effectiveOn: '2026-12-01',
+      excludedDates: [{ from: '2026-11-19', to: '2026-11-30' }],
+    },
+  });
+  const cyberMonday = compareCase(macbook([microCenter(), match()], { purchaseOn: '2026-11-30' }));
+  assert.equal(find(cyberMonday, 'best-buy-match').reason, 'excluded');
+  assert.equal(find(cyberMonday, 'best-buy-match').ranked, false);
+
+  const tuesday = compareCase(macbook([microCenter(), match()], { purchaseOn: '2026-12-01' }));
+  assert.equal(find(tuesday, 'best-buy-match').reason, 'pending');
+  assert.equal(find(tuesday, 'best-buy-match').totalCents, 302400);
+  assert.equal(tuesday.first, 'micro-center');
+});
+
+test('a listing for a different variant is an alternative, not a match', () => {
+  const european = path('thomann', 280000, 25200, { offered: { mpn: MPN, variant: { condition: 'new', voltage: '230 V' }, evidence: 'e-page' } });
+  const item = macbook([microCenter(), european]);
+  item.item.variant.voltage = '120 V';
+  item.paths[0].offered.variant.voltage = '120 V';
+  const result = compareCase(item);
+  assert.equal(find(result, 'thomann').relation, 'alternative');
+  assert.equal(find(result, 'thomann').ranked, false);
+  assert.equal(find(result, 'micro-center').relation, 'match');
+});
+
+test('an open-box listing of the same part number is an alternative to a new item', () => {
+  const openBox = path('micro-center-open-box', 252000, 22680, { offered: { mpn: MPN, variant: { condition: 'open_box' }, evidence: 'e-page' } });
+  const result = compareCase(macbook([microCenter(), openBox]));
+  assert.equal(find(result, 'micro-center-open-box').relation, 'alternative');
+  assert.equal(result.first, 'micro-center');
+});
+
+test('a listing without a part number or with an unstated condition is unresolved', () => {
+  const noId = path('marketplace', 259900, 23391, { offered: { variant: { condition: 'new' }, evidence: 'e-page' } });
+  const unstated = path('reseller', 259900, 23391, { offered: { mpn: MPN, variant: { condition: 'unspecified' }, evidence: 'e-page' } });
+  const result = compareCase(macbook([microCenter(), noId, unstated]));
+  assert.equal(find(result, 'marketplace').relation, 'unresolved');
+  assert.equal(find(result, 'reseller').relation, 'unresolved');
+  assert.deepEqual(result.ranked.map(a => a.path), ['micro-center']);
+});
+
+test('a discount line lowers the total by its amount, once', () => {
+  const discounted = bestBuy();
+  discounted.lines.push(line('discount', 5000));
+  const result = compareCase(macbook([discounted]));
+  assert.equal(find(result, 'best-buy').totalCents, 319000);
+});
+
+test('a protection plan counts only when the case includes protection', () => {
+  const withPlan = microCenter();
+  withPlan.lines.push(line('plan', 21691));
+  const noPlan = appleEducation();
+
+  const hardware = compareCase(macbook([withPlan, noPlan]));
+  assert.equal(find(hardware, 'micro-center').totalCents, 305200);
+  assert.equal(find(hardware, 'apple-education').totalCents, 310500);
+
+  const protectedCase = compareCase(macbook([withPlan, noPlan], { withProtection: true }));
+  assert.equal(find(protectedCase, 'micro-center').totalCents, 326891);
+  assert.equal(find(protectedCase, 'apple-education').totalCents, null);
+  assert.deepEqual(find(protectedCase, 'apple-education').missing, ['plan']);
+});
+
+test('a sold-out path is never the first choice or the fallback', () => {
+  const soldOut = path('bh-photo', 270000, 24300, { fulfilment: { method: 'delivery', stock: 'sold_out', evidence: 'e-page' } });
+  const result = compareCase(macbook([soldOut, microCenter(), appleEducation()]));
+  assert.equal(find(result, 'bh-photo').reason, 'sold_out');
+  assert.equal(find(result, 'bh-photo').totalCents, 294300);
+  assert.equal(result.first, 'micro-center');
+  assert.equal(result.fallback, 'apple-education');
+});
+
+test('an estimated line gives a total but keeps the path out of the ranking', () => {
+  const estimatedTax = path('best-buy', 270000, 21600);
+  estimatedTax.lines[1].status = 'estimated';
+  const result = compareCase(macbook([microCenter(), estimatedTax]));
+  assert.equal(find(result, 'best-buy').totalCents, 291600);
+  assert.equal(find(result, 'best-buy').reason, 'estimated');
+  assert.equal(result.first, 'micro-center');
+});
+
+test('trade-in credit is reported beside the cash total and never subtracted', () => {
+  const withCredit = appleEducation();
+  withCredit.lines.push(line('credit', 65000));
+  const result = compareCase(macbook([withCredit]));
+  assert.equal(find(result, 'apple-education').totalCents, 310500);
+  assert.equal(find(result, 'apple-education').creditCents, 65000);
+});
+
+test('import paths and lines seen in another currency are not supported in the first release', () => {
+  const imported = path('thomann', 280000, 25200, { channel: 'import' });
+  const euros = path('euro-seller', 280000, 25200);
+  euros.lines[0].observed = { cents: 259000, currency: 'EUR', rate: 1.081, rateEvidence: 'e-page' };
+  const result = compareCase(macbook([microCenter(), imported, euros]));
+  for (const id of ['thomann', 'euro-seller']) {
+    assert.equal(find(result, id).reason, 'unsupported');
+    assert.equal(find(result, id).totalCents, null);
+  }
+});
+
+test('ties are ranked in a stable order by path id', () => {
+  const result = compareCase(macbook([path('b-store', 280000, 25200), path('a-store', 280000, 25200)]));
+  assert.deepEqual(result.ranked.map(a => a.path), ['a-store', 'b-store']);
+  assert.equal(result.savingCents, 0);
+});
+
+test('with one ranked path there is no fallback and no saving', () => {
+  const result = compareCase(macbook([microCenter()]));
+  assert.equal(result.first, 'micro-center');
+  assert.equal(result.fallback, null);
+  assert.equal(result.savingCents, null);
+});
+
+test('a record is rejected when discounts exceed the item price', () => {
+  const tooMuch = bestBuy();
+  tooMuch.lines.push(line('discount', 300001));
+  assert.match(checkCase(macbook([tooMuch])).join('\n'), /best-buy: discounts exceed the item price/);
+});
+
+test('a record is rejected when a stated stock state has no evidence', () => {
+  const unsourced = microCenter();
+  unsourced.fulfilment = { method: 'pickup', stock: 'ready' } as unknown as Path['fulfilment'];
+  assert.match(checkCase(macbook([unsourced])).join('\n'), /micro-center: stock "ready" needs evidence/);
+});
+
+test('a record is rejected when an amount is negative, fractional or unsafe', () => {
+  for (const cents of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const bad = microCenter();
+    bad.lines[0].cents = cents;
+    assert.match(checkCase(macbook([bad])).join('\n'), /micro-center: item amount must be a nonnegative integer/);
+  }
+});
+
+test('a record is rejected when it refers to evidence it does not hold', () => {
+  const dangling = microCenter();
+  dangling.lines[1].evidence = 'e-missing';
+  assert.match(checkCase(macbook([dangling])).join('\n'), /micro-center: unknown evidence "e-missing"/);
+});
+
+test('a valid record has no errors, and comparing an invalid one throws', () => {
+  assert.deepEqual(checkCase(macbook([microCenter(), appleEducation()])), []);
+  const bad = microCenter();
+  bad.lines[0].cents = -1;
+  assert.throws(() => compareCase(macbook([bad])), /item amount must be a nonnegative integer/);
+});
+
+test('a quote recorded net of an instant discount totals the same as the offline totals helper', () => {
+  const helper = fileURLToPath(new URL('../.agents/skills/compare-purchase-options/scripts/quote-totals.mjs', import.meta.url));
+  const quote = { name: 'Micro Center pickup', itemCents: 280000, shippingCents: 0, feesCents: 0, taxCents: 25200 };
+  const out = spawnSync(process.execPath, [helper], { input: JSON.stringify([quote]), encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  const [{ baseCents }] = JSON.parse(out.stdout);
+  assert.equal(find(compareCase(macbook([microCenter()])), 'micro-center').totalCents, baseCents);
+});

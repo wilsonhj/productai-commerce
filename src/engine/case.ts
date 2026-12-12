@@ -1,0 +1,190 @@
+// The purchase case: one record that holds a whole buying decision, and the rules that compare
+// its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
+import type { StoreCheck } from '../contract.ts';
+
+export type EvidenceId = string;
+export type PathId = string;
+export type Condition = 'new' | 'open_box' | 'refurbished' | 'used' | 'unspecified';
+export type Variant = { region?: string; voltage?: string; configuration?: string; condition: Condition };
+export type Item = {
+  name: string; mpn?: string; gtin?: string;
+  shelf: { slug: string; status: 'matched' | 'unresolved' };
+  variant: Variant;
+};
+export type LineKind = 'item' | 'discount' | 'shipping' | 'fee' | 'duty' | 'tax' | 'plan' | 'adaptation' | 'credit';
+export type CostLine = {
+  kind: LineKind;
+  cents: number | null;
+  observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };
+  status: 'confirmed' | 'estimated' | 'unknown';
+  evidence: EvidenceId;
+};
+export type Eligibility = {
+  state: 'eligible' | 'excluded' | 'pending' | 'unknown';
+  rule: string; evidence: EvidenceId; effectiveOn: string;
+  excludedDates?: { from: string; to: string }[];
+};
+export type Fulfilment = { method: 'pickup' | 'delivery'; place?: string; window?: string }
+  & ({ stock: 'unknown'; evidence?: EvidenceId } | { stock: 'ready' | 'orderable' | 'sold_out'; evidence: EvidenceId });
+export type Path = {
+  id: PathId; seller: string; domain: string;
+  offered: { mpn?: string; gtin?: string; variant: Variant; evidence: EvidenceId };
+  channel: 'direct' | 'education' | 'price_match' | 'import';
+  matches?: PathId;
+  eligibility: Eligibility;
+  fulfilment: Fulfilment;
+  lines: CostLine[];
+};
+export type Evidence = {
+  id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
+  url: string | null; observedAt: string; text: string;
+};
+export type PurchaseCase = {
+  id: string;
+  item: Item;
+  context: {
+    currency: string;
+    purchaseOn: string;
+    destination: { country: string; region?: string; postalCode?: string };
+    withProtection: boolean;
+  };
+  paths: Path[];
+  evidence: Record<EvidenceId, Evidence>;
+  platform?: { stores?: Record<string, StoreCheck | null> };
+};
+
+export type Relation = 'match' | 'alternative' | 'unresolved';
+export type Reason = 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
+  | 'pending' | 'unknown_eligibility' | 'missing_line' | 'estimated';
+export type Assessment = {
+  path: PathId;
+  relation: Relation;
+  totalCents: number | null;
+  missing: LineKind[];
+  creditCents: number;
+  ranked: boolean;
+  reason: Reason | null;
+};
+export type Comparison = {
+  ranked: Assessment[];
+  unranked: Assessment[];
+  first: PathId | null;
+  fallback: PathId | null;
+  savingCents: number | null;
+};
+
+const counted: LineKind[] = ['item', 'shipping', 'fee', 'duty', 'tax', 'adaptation', 'plan', 'discount'];
+const alwaysRequired: LineKind[] = ['item', 'shipping', 'fee', 'tax'];
+const variantFields = ['region', 'voltage', 'configuration'] as const;
+
+function same(a: string | undefined, b: string | undefined): boolean {
+  return a != null && b != null && a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** Whether a seller's listing is the item the shopper wants. */
+export function relationOf(item: Item, offered: Path['offered']): Relation {
+  if (offered.variant.condition === 'unspecified') return 'unresolved';
+  if (!offered.mpn && !offered.gtin) return 'unresolved';
+  if (!same(item.mpn, offered.mpn) && !same(item.gtin, offered.gtin)) return 'alternative';
+  if (offered.variant.condition !== item.variant.condition) return 'alternative';
+  for (const field of variantFields) {
+    const wanted = item.variant[field];
+    if (wanted == null) continue;
+    const listed = offered.variant[field];
+    if (listed == null) return 'unresolved';
+    if (!same(wanted, listed)) return 'alternative';
+  }
+  return 'match';
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+/** The path's cash total in the case currency, or null with the lines that are unknown. */
+function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: boolean } {
+  const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
+  const kinds = counted.filter(kind => kind !== 'plan' || c.context.withProtection);
+  const missing: LineKind[] = [];
+  const amounts = new Map<LineKind, number>();
+  let estimated = false;
+  for (const kind of kinds) {
+    const lines = p.lines.filter(l => l.kind === kind);
+    if (lines.some(l => l.cents == null) || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
+    if (lines.some(l => l.status === 'estimated')) estimated = true;
+    amounts.set(kind, sum(lines.map(l => l.cents as number)));
+  }
+  if (missing.length) return { cents: null, missing, estimated };
+  const charges = sum(kinds.filter(kind => kind !== 'discount').map(kind => amounts.get(kind) ?? 0));
+  return { cents: charges - (amounts.get('discount') ?? 0), missing, estimated };
+}
+
+function excludedOn(e: Eligibility, date: string): boolean {
+  return e.state === 'excluded' || (e.excludedDates ?? []).some(range => range.from <= date && date <= range.to);
+}
+
+function assess(c: PurchaseCase, p: Path): Assessment {
+  const relation = relationOf(c.item, p.offered);
+  const creditCents = sum(p.lines.filter(l => l.kind === 'credit' && l.cents != null).map(l => l.cents as number));
+  // The first release takes single-currency cases only, and no import paths.
+  if (p.channel === 'import' || p.lines.some(l => l.observed)) {
+    return { path: p.id, relation, totalCents: null, missing: [], creditCents, ranked: false, reason: 'unsupported' };
+  }
+  const total = totalOf(c, p);
+  const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
+    : p.fulfilment.stock === 'sold_out' ? 'sold_out'
+    : relation !== 'match' ? relation
+    : p.eligibility.state === 'pending' ? 'pending'
+    : p.eligibility.state === 'unknown' ? 'unknown_eligibility'
+    : total.cents == null ? 'missing_line'
+    : total.estimated ? 'estimated'
+    : null;
+  return { path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, ranked: reason == null, reason };
+}
+
+/** Reasons the record cannot be compared; an empty list means it is valid. */
+export function checkCase(c: PurchaseCase): string[] {
+  const errors: string[] = [];
+  const ids = new Set<string>();
+  for (const p of c.paths) {
+    if (ids.has(p.id)) errors.push(`${p.id}: duplicate path id`);
+    ids.add(p.id);
+  }
+  for (const p of c.paths) {
+    const refs = [p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence,
+      ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
+    for (const ref of refs) if (ref != null && !(ref in c.evidence)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    if (p.fulfilment.stock !== 'unknown' && !p.fulfilment.evidence) errors.push(`${p.id}: stock "${p.fulfilment.stock}" needs evidence`);
+    if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
+    for (const l of p.lines) {
+      if (l.cents != null && (!Number.isSafeInteger(l.cents) || l.cents < 0)) {
+        errors.push(`${p.id}: ${l.kind} amount must be a nonnegative integer number of cents`);
+      } else if ((l.cents == null) !== (l.status === 'unknown')) {
+        errors.push(`${p.id}: ${l.kind} line is "${l.status}" but its amount is ${l.cents == null ? 'unknown' : 'known'}`);
+      }
+    }
+    const known = (kind: LineKind) => p.lines.filter(l => l.kind === kind && Number.isSafeInteger(l.cents)).map(l => l.cents as number);
+    if (sum(known('discount')) > sum(known('item'))) errors.push(`${p.id}: discounts exceed the item price`);
+    if (!Number.isSafeInteger(sum(p.lines.map(l => (Number.isSafeInteger(l.cents) ? l.cents as number : 0))))) {
+      errors.push(`${p.id}: amounts are too large to total safely`);
+    }
+  }
+  return errors;
+}
+
+/** Rank the paths a shopper can act on, and say why each other path is not ranked. */
+export function compareCase(c: PurchaseCase): Comparison {
+  const errors = checkCase(c);
+  if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
+  const all = c.paths.map(p => assess(c, p));
+  const ranked = all.filter(a => a.ranked)
+    .sort((a, b) => (a.totalCents as number) - (b.totalCents as number) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const [first, fallback] = ranked;
+  return {
+    ranked,
+    unranked: all.filter(a => !a.ranked),
+    first: first?.path ?? null,
+    fallback: fallback?.path ?? null,
+    savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,
+  };
+}
