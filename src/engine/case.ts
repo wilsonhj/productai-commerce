@@ -19,11 +19,17 @@ export type CostLine = {
   status: 'confirmed' | 'estimated' | 'unknown';
   evidence: EvidenceId;
 };
-export type Eligibility = {
-  state: 'eligible' | 'excluded' | 'pending' | 'unknown';
-  rule: string; evidence: EvidenceId; effectiveOn: string;
-  excludedDates?: { from: string; to: string }[];
-};
+export type Eligibility =
+  | {
+      state: 'unknown';
+      rule?: string; evidence?: EvidenceId; effectiveOn?: string;
+      excludedDates?: { from: string; to: string }[];
+    }
+  | {
+      state: 'eligible' | 'excluded' | 'pending';
+      rule: string; evidence: EvidenceId; effectiveOn: string;
+      excludedDates?: { from: string; to: string }[];
+    };
 export type Fulfilment = { method: 'pickup' | 'delivery'; place?: string; window?: string }
   & ({ stock: 'unknown'; evidence?: EvidenceId } | { stock: 'ready' | 'orderable' | 'sold_out'; evidence: EvidenceId });
 export type Path = {
@@ -50,7 +56,7 @@ export type PurchaseCase = {
   };
   paths: Path[];
   evidence: Record<EvidenceId, Evidence>;
-  platform?: { stores?: Record<string, StoreCheck | null> };
+  platform?: { stores?: Record<string, { check: StoreCheck | null; checkedAt: string }> };
 };
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
@@ -158,6 +164,9 @@ export function checkCase(c: PurchaseCase): string[] {
     const refs = [p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence,
       ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
     for (const ref of refs) if (ref != null && !(ref in c.evidence)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    if (p.eligibility.state !== 'unknown' && (!p.eligibility.rule?.trim() || !p.eligibility.evidence || !p.eligibility.effectiveOn)) {
+      errors.push(`${p.id}: eligibility "${p.eligibility.state}" needs rule, evidence and effectiveOn`);
+    }
     if (p.fulfilment.stock !== 'unknown' && !p.fulfilment.evidence) errors.push(`${p.id}: stock "${p.fulfilment.stock}" needs evidence`);
     if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
     for (const l of p.lines) {

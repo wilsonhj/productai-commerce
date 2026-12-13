@@ -249,6 +249,20 @@ test('a rule that takes effect after the purchase date does not make a path elig
   assert.equal(onTheDay.first, 'best-buy-match');
 });
 
+test('an unknown eligibility needs no fabricated rule, while a stated eligibility requires rule, evidence and effectiveOn', () => {
+  const unchecked = path('best-buy', 300000, 24000, { eligibility: { state: 'unknown' } });
+  const c = macbook([microCenter(), unchecked]);
+  assert.deepEqual(checkCase(c), []);
+  const result = compareCase(c);
+  assert.equal(find(result, 'best-buy').reason, 'unknown_eligibility');
+  assert.equal(find(result, 'best-buy').ranked, false);
+
+  const unsourced = path('best-buy', 300000, 24000, {
+    eligibility: { state: 'eligible' } as unknown as Path['eligibility'],
+  });
+  assert.match(checkCase(macbook([unsourced])).join('\n'), /best-buy: eligibility "eligible" needs rule, evidence and effectiveOn/);
+});
+
 test('a record is rejected when a stated stock state has no evidence', () => {
   const unsourced = microCenter();
   unsourced.fulfilment = { method: 'pickup', stock: 'ready' } as unknown as Path['fulfilment'];

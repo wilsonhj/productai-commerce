@@ -58,13 +58,12 @@ type PurchaseCase = {
   };
   paths: Path[];
   evidence: Record<EvidenceId, Evidence>;
-  platform: {                          // what the engine keeps from Axioms.ai calls
+  platform: {                          // what the engine keeps from Axioms.ai calls (code_ref stays out-of-band in the local server store)
     consults: { shelf: string; question?: string; unaddressedTerms: string[]; liveKinds: string[]; evidence: EvidenceId }[];
-    pack?: { packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
+    pack?: { shelf: string; packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
     checks: { checkId: string; state: string; whatWouldChange?: string; reuseUntil?: string; evidence: EvidenceId }[];
-    stores: Record<string, StoreCheck | null>;   // by seller domain; null when the check failed or was refused
+    stores: Record<string, { check: StoreCheck | null; checkedAt: string }>;   // by seller domain; check is null when failed, refused or withheld
     lookups: { domain: string; verdict: string; channels: string[]; at: string; evidence: EvidenceId }[];  // checkout lookups the shopper asked for; channels come only from these
-    codeRefs: { domain: string; codeRef: string; evidence: EvidenceId }[];
   };
 };
 type Variant = {
@@ -82,20 +81,21 @@ type Path = {
   relation: 'match' | 'alternative' | 'unresolved';   // set by the engine from `offered` against the case item
   channel: 'direct' | 'education' | 'price_match' | 'import';   // how it is bought; condition lives on `offered.variant`
   matches?: PathId;                    // for price_match: the path being matched
-  eligibility: {
-    state: 'eligible' | 'excluded' | 'pending' | 'unknown'; rule: string; evidence: EvidenceId; effectiveOn: string;
-    excludedDates?: { from: string; to: string }[];  // inclusive date ranges when the rule refuses, such as a holiday match blackout
-  };
+  eligibility:
+    | { state: 'unknown'; rule?: string; evidence?: EvidenceId; effectiveOn?: string; excludedDates?: { from: string; to: string }[] }
+    | {
+        state: 'eligible' | 'excluded' | 'pending'; rule: string; evidence: EvidenceId; effectiveOn: string;
+        excludedDates?: { from: string; to: string }[];  // inclusive date ranges when the rule refuses, such as a holiday match blackout
+      };
   fulfilment: { method: 'pickup' | 'delivery'; place?: string; window?: string }
     & ({ stock: 'unknown' } | { stock: 'ready' | 'orderable' | 'sold_out'; evidence: EvidenceId });  // a stated stock state always has a dated source
   lines: CostLine[];
 };
 type CostLine = {
   kind: 'item' | 'discount' | 'shipping' | 'fee' | 'duty' | 'tax' | 'plan' | 'adaptation' | 'credit';
-  cents: number | null;                // nonnegative integer in the case currency, or null when unknown
   observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };  // when seen in another currency
-  status: 'confirmed' | 'estimated' | 'unknown'; evidence: EvidenceId;
-};
+  evidence: EvidenceId;
+} & ({ status: 'unknown'; cents: null } | { status: 'confirmed' | 'estimated'; cents: number });  // nonnegative integer cents in the case currency
 type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
   url: string | null; observedAt: string; text: string;
@@ -126,7 +126,7 @@ Rules the engine enforces:
 - **Identity.** Each path records the identity and variant its seller actually offers. A path whose part number or GTIN differs from the case item, or whose offered variant differs (a 230 V unit, a different panel or configuration, a different condition), is an alternative, not a match. A path with no part number or GTIN, with an `unspecified` condition, or that leaves unstated a variant field the case item specifies, is unresolved and is not ranked as a match.
 - **Evidence.** Every figure shown to the shopper carries its evidence source and observation time. Every `evidence` field is an id in the case's `evidence` map.
 - **Stored links.** Before a product, cart or store URL is stored in `Evidence.url`, written to a log or sent to the platform, its query string and fragment are removed, except parameters on an allowlist that identify the product or the selected store. Session and cart tokens, affiliate tags and tracking parameters are never kept. This follows the rule in `AGENTS.md` that link queries stay out of records and logs.
-- **Provider links.** A link SimplyCodes returns for the shopper to follow, such as a reveal link or a checkout link, is served to the shopper exactly as the provider gave it, with its query intact, after the existing host validation. It is never rewritten, and it is never stored in the case or written to a log; the case keeps only the `code_ref`.
+- **Provider links.** A link SimplyCodes returns for the shopper to follow, such as a reveal link or a checkout link, is served to the shopper exactly as the provider gave it, with its query intact, after the existing host validation. It is never rewritten, and it is never stored in the case or written to a log; the local server holds the `code_ref` out-of-band behind an opaque token (as in `src/feedback.ts`), never in the portable case record, client payloads, logs or exported pages.
 
 The repository already has the start of this: the option and evidence types in `src/comparison.ts`, the research route `POST /api/comparison`, the worksheet at `/cards/<id>/compare`, and the offline totals helper in `.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`.
 
@@ -139,7 +139,7 @@ The repository already has the start of this: the option and evidence types in `
 | Research | `axioms_check` on a claim the shopper brings, with the product URL inside the claim | Per claim, polled to a final status | Each atomic claim's state, `what_would_change`, and `reuse_until` |
 | Compare | `get_merchant_verification` for the sellers the shopper asks to check | Once per named seller, on the shopper's explicit request. The event handout says this call sits outside the promo cap; [provider access](../../provider-access.md) records that this has not been verified | A `StoreCheck`: verdict, working count, last-tested time and the stale flag |
 | Checkout | `axioms_resolve_checkout` for one seller | Each time the shopper presses "Check codes for this store" for that seller; never on its own | Offers in serving order, with the SimplyCodes name and date; for a `CONFIDENT_NO`, the channels it covers |
-| After | `report_code_outcome` | Only after a real attempt the shopper reports | The `code_ref`, the outcome and, on failure, the issue such as `excluded_items` |
+| After | `report_code_outcome` | Only after a real attempt the shopper reports | The outcome and, on failure, the issue such as `excluded_items`; the local server binds `code_ref` out-of-band via an opaque token |
 
 **Store checks.** Store checks never run on their own. Opening, loading or re-comparing a case makes no provider call. The shopper starts them with one action that names the sellers to check, at most six per action:
 
@@ -169,7 +169,7 @@ Constraints the engine honours, from the manual and from observed behaviour:
 - The manual says question and topic text may be stored for up to 30 days on event and Explorer access, and asks that personal details be left out. The engine sends a question built from product terms only: the shopper's wording is reduced to the item, its attributes and the decision being weighed, and the shopper sees the exact text before it is sent. Names, street addresses, contact details and account or order numbers are never sent or stored in the case. A postal code may be stored in the case context, because tax and pickup depend on it; it stays on the operator's machine, is never sent to an Axioms.ai tool, and is left out of exported pages and of anything sent back to the platform. Shelves are sent as `category` slugs, which the manual says are never stored as free text.
 - SimplyCodes is named and dated wherever a code result is shown, in every result state, together with the existing store-level scope sentence: "Savings checks cover the store. Confirm whether this product qualifies at checkout."
 - "SimplyCodes may earn a commission" is shown beside outbound offer links in live mode, as `docs/product-rules.md` requires.
-- Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. A code string is never logged or stored in the case; the case holds only the `code_ref`.
+- Both serving modes are handled: reveal links on the free tier, literal codes on paid tiers. Neither a code string nor a `code_ref` appears in logs, portable case files, client payloads, committed fixtures or exported pages; the local server holds `code_ref` out-of-band for `report_code_outcome`.
 - A stale store check keeps its verdict sentence and adds "may be out of date". It is not rewritten as "no claim either way". `UNTESTED` is the no-claim sentence. `WITHHELD` is a checkout verdict, not a `StoreCheck` verdict: `mapVerification` returns `null` for it, and the page shows no store-check line.
 - A promo-capped call is made only when the shopper asks for one, for one seller, as described above.
 
@@ -185,7 +185,7 @@ These are proposals for the platform team. Each needs a decision before any data
 
 ## Surfaces
 
-- **MCP server (new, in this repository).** Five tools over the purchase case: `case_open`, `case_record_offer`, `case_check_eligibility`, `case_compare`, `case_checkout_brief`. It calls the two Axioms.ai endpoints upstream with the operator's own key and identifies itself in `clientInfo`. In the first release it runs on the operator's own machine only.
+- **MCP server (new, in this repository).** Five offline tools over the purchase case—`case_open`, `case_record_offer`, `case_check_eligibility`, `case_compare`, `case_checkout_brief`—which make zero upstream calls. Explicit upstream actions (multi-seller store checks via `get_merchant_verification`, single-seller capped checkout lookups via `axioms_resolve_checkout`, outcome reporting via `report_code_outcome`, and Truth Graph calls) are exposed as separate tools when provider access is wired in, calling the two Axioms.ai endpoints with the operator's own key and identifying the client in `clientInfo`. In the first release it runs on the operator's own machine only.
 - **Skill.** The existing `compare-purchase-options` skill, extended backward to discovery and forward to checkout. It drives the MCP tools.
 - **Web app.** The case page, built on the existing worksheet: one row per path, a short decision first, and a printable page for a price-match counter with the competitor's link, store, part number and dated stock observation. In the first release it is served in the local profile only, on loopback, like `POST /api/comparison`; the hosted and pilot profiles do not expose it.
 
@@ -213,7 +213,8 @@ A case names sellers the shopper chooses, which the server catalog does not boun
   - [ ] Given a shopper's question that contains a name and a street address, when the consult is prepared, then neither appears in the text sent or in the case.
 - Category guidance comes only from a shelf that matches the item.
   - [ ] Given a stage piano case whose shelf resolved by alias to computer keyboards, when the case is compared, then no law from that shelf appears in the recommendation until the shopper confirms or corrects the shelf.
-- The MCP server exposes the five tools and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
+- The MCP server exposes the five offline case tools (and separate explicit-action tools when upstream provider calls are wired in) and passes a protocol conformance check (initialize, session id, single requests, tool errors as results).
+  - [ ] Given a recorded case, when `case_open`, `case_compare` or `case_checkout_brief` is called, then zero upstream provider calls are made.
 - Every upstream response is validated before anything from it is stored or shown, and a response that fails validation is treated as no answer. This reuses the validation in `src/deals/result.ts` for the deals tools and adds the same for the three truth tools.
   - [ ] Given a successful response from any of the six upstream tools in the table above with a missing or wrongly typed required field, when it is received, then nothing from it is stored or shown and the surface reports that no answer was available.
   - [ ] Given a deals response whose merchant differs from the seller asked about, when it is received, then it is rejected.
@@ -236,7 +237,8 @@ A case names sellers the shopper chooses, which the server catalog does not boun
 - A postal code never leaves the operator's machine.
   - [ ] Given a case with a postal code, when a consult is sent, a page is exported or an observation is prepared for the platform, then the postal code is absent from each.
 - Every figure shown carries a source and an observation time.
-- No code string appears in logs, the case record or exported pages.
+- No code string or `code_ref` appears in logs, portable case files, client payloads, committed fixtures or exported pages.
+  - [ ] Given a live lookup that returns offers with `code_ref` values, when the case is serialized, exported or returned to a client, then no code string or `code_ref` appears in the output or logs.
 - Stored and emitted URLs carry no query string or fragment beyond the allowlisted product and store parameters.
   - [ ] Given a pasted cart link with a session token and an affiliate tag, when it is recorded as evidence, then the stored URL has neither.
 - The MCP server runs on the operator's own machine only.
