@@ -61,7 +61,7 @@ export type Assessment = {
   relation: Relation;
   totalCents: number | null;
   missing: LineKind[];
-  creditCents: number;
+  creditCents: number | null;   // null when a credit line's amount is unknown
   ranked: boolean;
   reason: Reason | null;
 };
@@ -85,7 +85,9 @@ function same(a: string | undefined, b: string | undefined): boolean {
 export function relationOf(item: Item, offered: Path['offered']): Relation {
   if (offered.variant.condition === 'unspecified') return 'unresolved';
   if (!offered.mpn && !offered.gtin) return 'unresolved';
-  if (!same(item.mpn, offered.mpn) && !same(item.gtin, offered.gtin)) return 'alternative';
+  // An identifier both records state must agree; at least one must be shared.
+  const stated = ([[item.mpn, offered.mpn], [item.gtin, offered.gtin]] as const).filter(([wanted, listed]) => wanted && listed);
+  if (!stated.length || stated.some(([wanted, listed]) => !same(wanted, listed))) return 'alternative';
   if (offered.variant.condition !== item.variant.condition) return 'alternative';
   for (const field of variantFields) {
     const wanted = item.variant[field];
@@ -125,7 +127,8 @@ function excludedOn(e: Eligibility, date: string): boolean {
 
 function assess(c: PurchaseCase, p: Path): Assessment {
   const relation = relationOf(c.item, p.offered);
-  const creditCents = sum(p.lines.filter(l => l.kind === 'credit' && l.cents != null).map(l => l.cents as number));
+  const credits = p.lines.filter(l => l.kind === 'credit');
+  const creditCents = credits.some(l => l.cents == null) ? null : sum(credits.map(l => l.cents as number));
   // The first release takes single-currency cases only, and no import paths.
   if (p.channel === 'import' || p.lines.some(l => l.observed)) {
     return { path: p.id, relation, totalCents: null, missing: [], creditCents, ranked: false, reason: 'unsupported' };

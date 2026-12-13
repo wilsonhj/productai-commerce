@@ -117,6 +117,34 @@ test('a listing without a part number or with an unstated condition is unresolve
   assert.deepEqual(result.ranked.map(a => a.path), ['micro-center']);
 });
 
+test('a listing whose part number disagrees is not a match even when its GTIN agrees', () => {
+  const conflicting = path('reseller', 270000, 24300, { offered: { mpn: 'MX4R3LL/A', gtin: '0000000000001', variant: { condition: 'new' }, evidence: 'e-page' } });
+  const item = macbook([microCenter(), conflicting]);
+  item.item.gtin = '0000000000001';
+  const result = compareCase(item);
+  assert.equal(find(result, 'reseller').relation, 'alternative');
+  assert.equal(find(result, 'reseller').ranked, false);
+  assert.equal(result.first, 'micro-center');
+});
+
+test('a listing that shares one identifier and leaves the other unstated is a match', () => {
+  const gtinOnly = path('reseller', 270000, 24300, { offered: { gtin: '0000000000001', variant: { condition: 'new' }, evidence: 'e-page' } });
+  const item = macbook([gtinOnly]);
+  item.item.gtin = '0000000000001';
+  assert.equal(find(compareCase(item), 'reseller').relation, 'match');
+});
+
+test('an unknown trade-in credit is reported as unknown, not as zero or a partial sum', () => {
+  const pending = appleEducation();
+  pending.lines.push(line('credit', 65000), line('credit', null));
+  const none = microCenter();
+  const result = compareCase(macbook([pending, none]));
+  assert.equal(find(result, 'apple-education').creditCents, null);
+  assert.equal(find(result, 'apple-education').totalCents, 310500);
+  assert.equal(find(result, 'apple-education').ranked, true);
+  assert.equal(find(result, 'micro-center').creditCents, 0);
+});
+
 test('a discount line lowers the total by its amount, once', () => {
   const discounted = bestBuy();
   discounted.lines.push(line('discount', 5000));
