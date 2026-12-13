@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createCaseServer } from '../src/engine/server.ts';
+
+const MPN = 'MX4Q3LL/A';
+const item = { name: 'MacBook Pro 16-inch', mpn: MPN, shelf: { slug: 'laptops', status: 'matched' }, variant: { condition: 'new' } };
+const context = { currency: 'USD', purchaseOn: '2026-12-01', destination: { country: 'US', region: 'CA' }, withProtection: false };
+const evidence = (id: string, url: string | null = null) => ({ id, source: 'page', url, observedAt: '2026-12-01T17:40:00Z', text: 'Example' });
+
+function offer(id: string, itemCents: number, taxCents: number, extra: Record<string, unknown> = {}) {
+  return {
+    path: {
+      id, seller: id, domain: `${id}.example`,
+      offered: { mpn: MPN, variant: { condition: 'new' }, evidence: 'e1' },
+      channel: 'direct',
+      eligibility: { state: 'eligible', rule: 'Public price', evidence: 'e1', effectiveOn: '2026-12-01' },
+      fulfilment: { method: 'pickup', stock: 'ready', evidence: 'e1' },
+      lines: [['item', itemCents], ['tax', taxCents], ['shipping', 0], ['fee', 0]].map(([kind, cents]) => ({ kind, cents, status: 'confirmed', evidence: 'e1' })),
+      ...extra,
+    },
+    evidence: [evidence('e1')],
+  };
+}
+
+async function connect() {
+  let n = 0;
+  const server = createCaseServer({ newId: () => `case-${++n}` });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { isError: result.isError === true, data: result.structuredContent as Record<string, any> };
+  };
+  return { client, call };
+}
+
+async function opened() {
+  const session = await connect();
+  const { data } = await session.call('case_open', { item, context });
+  return { ...session, caseId: data.caseId as string };
+}
+
+test('the server lists the five case tools, each with an input schema', async () => {
+  const { client } = await connect();
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief']);
+  for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
+});
+
+test('recorded offers are compared and the lowest confirmed total comes first', async () => {
+  const { call, caseId } = await opened();
+  assert.equal(caseId, 'case-1');
+  const recorded = await call('case_record_offer', { caseId, ...offer('apple-education', 287500, 23000) });
+  assert.deepEqual(recorded.data, { caseId, pathId: 'apple-education', relation: 'match' });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  const { data, isError } = await call('case_compare', { caseId });
+  assert.equal(isError, false);
+  assert.equal(data.first, 'micro-center');
+  assert.equal(data.fallback, 'apple-education');
+  assert.equal(data.savingCents, 5300);
+  assert.deepEqual(data.ranked.map((a: any) => a.totalCents), [305200, 310500]);
+});
+
+test('recording a path again replaces it', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 270000, 24300) });
+  const { data } = await call('case_compare', { caseId });
+  assert.deepEqual(data.ranked.map((a: any) => [a.path, a.totalCents]), [['micro-center', 294300]]);
+});
+
+test('a stored evidence link loses its query string and fragment', async () => {
+  const { call, caseId } = await opened();
+  const withLink = offer('micro-center', 280000, 25200);
+  withLink.evidence = [evidence('e1', 'https://shop.example/product/123?session=abc&aff=xyz#reviews')];
+  await call('case_record_offer', { caseId, ...withLink });
+  const { data } = await call('case_checkout_brief', { caseId, pathId: 'micro-center' });
+  assert.deepEqual(data.sources.map((s: any) => s.url), ['https://shop.example/product/123']);
+  assert.doesNotMatch(JSON.stringify(data), /session=|aff=/);
+});
+
+test('an evidence link that is not http or https is rejected', async () => {
+  const { call, caseId } = await opened();
+  const bad = offer('micro-center', 280000, 25200);
+  bad.evidence = [evidence('e1', 'javascript:alert(1)')];
+  const result = await call('case_record_offer', { caseId, ...bad });
+  assert.equal(result.isError, true);
+  assert.equal(result.data.error, 'invalid_input');
+});
+
+test('an invalid offer is refused as a tool result and leaves the case unchanged', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  const refused = await call('case_record_offer', { caseId, ...offer('best-buy', -1, 24000) });
+  assert.equal(refused.isError, true);
+  assert.equal(refused.data.error, 'invalid_case');
+  assert.match(refused.data.message, /best-buy: item amount must be a nonnegative integer/);
+  const { data } = await call('case_compare', { caseId });
+  assert.deepEqual([...data.ranked, ...data.unranked].map((a: any) => a.path), ['micro-center']);
+});
+
+test('malformed arguments are refused without throwing', async () => {
+  const { call, caseId } = await opened();
+  for (const [name, args] of [
+    ['case_open', { context }],
+    ['case_open', { item: { ...item, variant: { condition: 'mint' } }, context }],
+    ['case_record_offer', { caseId, path: { id: 'x' }, evidence: [] }],
+    ['case_record_offer', { caseId, ...offer('x', 1, 1, { channel: 'barter' }) }],
+    ['case_compare', {}],
+    ['case_compare', { caseId, extra: true }],
+  ] as const) {
+    const result = await call(name, args as Record<string, unknown>);
+    assert.equal(result.isError, true, `${name} ${JSON.stringify(args).slice(0, 60)}`);
+    assert.equal(result.data.error, 'invalid_input');
+  }
+});
+
+test('an unknown case, path or tool is refused as a tool result', async () => {
+  const { call, caseId } = await opened();
+  assert.equal((await call('case_compare', { caseId: 'case-999' })).data.error, 'not_found');
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'nowhere' })).data.error, 'not_found');
+  const unknown = await call('case_delete_everything', {});
+  assert.equal(unknown.isError, true);
+  assert.equal(unknown.data.error, 'unknown_tool');
+});
+
+test('updating eligibility changes the comparison', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 270000, 21600, { channel: 'price_match', matches: 'micro-center' }) });
+  assert.equal((await call('case_compare', { caseId })).data.first, 'best-buy-match');
+  const updated = await call('case_check_eligibility', {
+    caseId, pathId: 'best-buy-match',
+    eligibility: { state: 'pending', rule: 'Needs approval at the counter', evidence: 'e2', effectiveOn: '2026-12-01', excludedDates: [{ from: '2026-11-19', to: '2026-11-30' }] },
+    evidence: [evidence('e2', 'https://bestbuy.example/price-match?ref=1')],
+  });
+  assert.deepEqual(updated.data, { caseId, pathId: 'best-buy-match', ranked: false, reason: 'pending' });
+  assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
+});
+
+test('a checkout brief gives the total, the checks to make and a price-match sheet', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
+  const direct = (await call('case_checkout_brief', { caseId, pathId: 'micro-center' })).data;
+  assert.equal(direct.totalCents, 305200);
+  assert.equal(direct.priceMatch, null);
+  assert.equal(direct.storeCheck, 'not_checked');
+  const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.deepEqual(match.priceMatch, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', observedAt: '2026-12-01T17:40:00Z' });
+});
+
+test('a checkout brief is refused for a sold-out path', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('bh-photo', 270000, 24300, { fulfilment: { method: 'delivery', stock: 'sold_out', evidence: 'e1' } }) });
+  const result = await call('case_checkout_brief', { caseId, pathId: 'bh-photo' });
+  assert.equal(result.isError, true);
+  assert.equal(result.data.error, 'not_available');
+});
+
+function runEntry(env: Record<string, string>, input: string): Promise<{ code: number | null; out: string; err: string }> {
+  const entry = fileURLToPath(new URL('../src/engine/stdio.ts', import.meta.url));
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [entry], { env: { PATH: process.env.PATH ?? '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    const done = (code: number | null) => resolve({ code, out, err });
+    child.stdout.on('data', chunk => { out += chunk; if (out.includes('\n')) child.kill(); });
+    child.stderr.on('data', chunk => { err += chunk; });
+    child.on('close', done);
+    child.stdin.end(input);
+  });
+}
+
+const initialize = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } } }) + '\n';
+
+test('the stdio entry answers initialize in the local profile', { timeout: 10000 }, async () => {
+  const { out } = await runEntry({}, initialize);
+  assert.equal(JSON.parse(out.split('\n')[0]).result.serverInfo.name, 'productai-purchase-case');
+});
+
+test('the stdio entry refuses to start in the hosted or pilot profile', { timeout: 10000 }, async () => {
+  for (const env of [{ PUBLIC_HOST: 'cards.example' }, { PILOT_MODE: '1' }]) {
+    const { code, out, err } = await runEntry(env, initialize);
+    assert.equal(code, 1);
+    assert.equal(out, '');
+    assert.match(err, /local profile only/);
+  }
+});
