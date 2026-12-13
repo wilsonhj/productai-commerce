@@ -223,6 +223,32 @@ test('a record is rejected when discounts exceed the item price', () => {
   assert.match(checkCase(macbook([tooMuch])).join('\n'), /best-buy: discounts exceed the item price/);
 });
 
+test('an unknown item price with a known discount leaves that path unranked and the rest compared', () => {
+  const noPrice = path('best-buy', 300000, 24000);
+  noPrice.lines[0] = line('item', null);
+  noPrice.lines.push(line('discount', 5000));
+  const c = macbook([microCenter(), noPrice]);
+  assert.deepEqual(checkCase(c), []);
+  const result = compareCase(c);
+  assert.equal(find(result, 'best-buy').reason, 'missing_line');
+  assert.deepEqual(find(result, 'best-buy').missing, ['item']);
+  assert.equal(result.first, 'micro-center');
+});
+
+test('a rule that takes effect after the purchase date does not make a path eligible', () => {
+  const nextYear = path('best-buy-match', 270000, 21600, {
+    channel: 'price_match', matches: 'micro-center',
+    eligibility: { state: 'eligible', rule: 'New match policy', evidence: 'e-policy', effectiveOn: '2027-01-01' },
+  });
+  const result = compareCase(macbook([microCenter(), nextYear]));
+  assert.equal(find(result, 'best-buy-match').reason, 'unknown_eligibility');
+  assert.equal(find(result, 'best-buy-match').ranked, false);
+  assert.equal(result.first, 'micro-center');
+
+  const onTheDay = compareCase(macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' }));
+  assert.equal(onTheDay.first, 'best-buy-match');
+});
+
 test('a record is rejected when a stated stock state has no evidence', () => {
   const unsourced = microCenter();
   unsourced.fulfilment = { method: 'pickup', stock: 'ready' } as unknown as Path['fulfilment'];

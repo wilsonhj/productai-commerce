@@ -120,6 +120,7 @@ Rules the engine enforces:
   | `plan` | Every path, only when `context.withProtection` is true |
   | `discount`, `credit` | Never; absent means none |
 
+- **Eligibility dates.** A rule is evaluated for `context.purchaseOn`. A path is excluded when that date falls in one of the rule's `excludedDates` ranges, and its eligibility is unknown, so it is not ranked, when the rule's `effectiveOn` is later than the purchase date.
 - **Ranking.** Only eligible, matching paths with confirmed totals are ranked, and a path whose stock is `sold_out` is never ranked or offered as a choice; it is listed as unavailable with its observation time. Estimated, pending and unresolved paths are shown with what would confirm them.
 - **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
 - **Identity.** Each path records the identity and variant its seller actually offers. A path whose part number or GTIN differs from the case item, or whose offered variant differs (a 230 V unit, a different panel or configuration, a different condition), is an alternative, not a match. A path with no part number or GTIN, with an `unspecified` condition, or that leaves unstated a variant field the case item specifies, is unresolved and is not ranked as a match.

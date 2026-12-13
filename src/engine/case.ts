@@ -138,7 +138,8 @@ function assess(c: PurchaseCase, p: Path): Assessment {
     : p.fulfilment.stock === 'sold_out' ? 'sold_out'
     : relation !== 'match' ? relation
     : p.eligibility.state === 'pending' ? 'pending'
-    : p.eligibility.state === 'unknown' ? 'unknown_eligibility'
+    // A rule that takes effect after the purchase date says nothing about that date.
+    : p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn ? 'unknown_eligibility'
     : total.cents == null ? 'missing_line'
     : total.estimated ? 'estimated'
     : null;
@@ -167,7 +168,11 @@ export function checkCase(c: PurchaseCase): string[] {
       }
     }
     const known = (kind: LineKind) => p.lines.filter(l => l.kind === kind && Number.isSafeInteger(l.cents)).map(l => l.cents as number);
-    if (sum(known('discount')) > sum(known('item'))) errors.push(`${p.id}: discounts exceed the item price`);
+    // The bound is checked only once the item price is fully known; until then the path simply has no total.
+    const items = p.lines.filter(l => l.kind === 'item');
+    if (items.length && items.every(l => Number.isSafeInteger(l.cents)) && sum(known('discount')) > sum(known('item'))) {
+      errors.push(`${p.id}: discounts exceed the item price`);
+    }
     if (!Number.isSafeInteger(sum(p.lines.map(l => (Number.isSafeInteger(l.cents) ? l.cents as number : 0))))) {
       errors.push(`${p.id}: amounts are too large to total safely`);
     }
