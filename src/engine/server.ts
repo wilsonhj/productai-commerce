@@ -13,61 +13,108 @@ class ToolError extends Error {
 }
 const invalid = (message: string) => new ToolError('invalid_input', message);
 
-type Shape = Record<string, (value: unknown) => boolean>;
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0 && v.length <= 500;
-const optionalText = (v: unknown) => v === undefined || text(v);
-const oneOf = (...values: string[]) => (v: unknown) => typeof v === 'string' && values.includes(v);
-const date = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const listOf = (shape: Shape, max: number) => (v: unknown) => Array.isArray(v) && v.length <= max && v.every(entry => fits(entry, shape));
-const optional = (check: (v: unknown) => boolean) => (v: unknown) => v === undefined || check(v);
-const object = (shape: Shape) => (v: unknown) => fits(v, shape);
-
-/** True when the value is a plain object with only the shape's keys, each passing its check. */
-function fits(value: unknown, shape: Shape): boolean {
-  return isObject(value) && Object.keys(value).every(key => Object.hasOwn(shape, key))
-    && Object.entries(shape).every(([key, check]) => check(value[key]));
+// One definition per argument: it is published to clients as the tool's JSON Schema and it is
+// what the server validates against, so the two cannot drift apart.
+type Schema = {
+  type?: 'object' | 'string' | 'number' | 'boolean' | 'array' | 'null'; anyOf?: Schema[];
+  properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false;
+  items?: Schema; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
+  description?: string;
+};
+const str = (description?: string): Schema => ({ type: 'string', minLength: 1, maxLength: 500, ...(description ? { description } : {}) });
+const choice = (...values: string[]): Schema => ({ type: 'string', enum: values });
+const day = (description: string): Schema => ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
+const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
+const nullable = (schema: Schema): Schema => ({ anyOf: [schema, { type: 'null' }] });
+/** An object with exactly these keys; a key ending in "?" is optional. */
+function obj(fields: Record<string, Schema>, description?: string): Schema {
+  const entries = Object.entries(fields);
+  return {
+    type: 'object', ...(description ? { description } : {}),
+    properties: Object.fromEntries(entries.map(([key, value]) => [key.replace(/\?$/, ''), value])),
+    required: entries.filter(([key]) => !key.endsWith('?')).map(([key]) => key),
+    additionalProperties: false,
+  };
 }
 
-const variant: Shape = {
-  region: optionalText, voltage: optionalText, configuration: optionalText,
-  condition: oneOf('new', 'open_box', 'refurbished', 'used', 'unspecified'),
-};
-const itemShape: Shape = {
-  name: text, mpn: optionalText, gtin: optionalText, variant: object(variant),
-  shelf: object({ slug: text, status: oneOf('matched', 'unresolved') }),
-};
-const contextShape: Shape = {
-  currency: v => typeof v === 'string' && /^[A-Z]{3}$/.test(v), purchaseOn: date,
-  destination: object({ country: text, region: optionalText, postalCode: optionalText }),
-  withProtection: v => typeof v === 'boolean',
-};
-const eligibilityShape: Shape = {
-  state: oneOf('eligible', 'excluded', 'pending', 'unknown'), rule: text, evidence: text, effectiveOn: date,
-  excludedDates: optional(listOf({ from: date, to: date }, 20)),
-};
-const lineShape: Shape = {
-  kind: oneOf('item', 'discount', 'shipping', 'fee', 'duty', 'tax', 'plan', 'adaptation', 'credit'),
-  cents: v => v === null || typeof v === 'number',
-  status: oneOf('confirmed', 'estimated', 'unknown'), evidence: text,
-  observed: optional(object({ cents: v => typeof v === 'number', currency: text, rate: v => typeof v === 'number', rateEvidence: text })),
-};
-const pathShape: Shape = {
-  id: text, seller: text, domain: text,
-  offered: object({ mpn: optionalText, gtin: optionalText, variant: object(variant), evidence: text }),
-  channel: oneOf('direct', 'education', 'price_match', 'import'), matches: optionalText,
-  eligibility: object(eligibilityShape),
-  fulfilment: object({
-    method: oneOf('pickup', 'delivery'), place: optionalText, window: optionalText,
-    stock: oneOf('ready', 'orderable', 'sold_out', 'unknown'), evidence: optionalText,
+/** The first place the value departs from the schema, or null when it fits. */
+function mismatch(value: unknown, schema: Schema, at: string): string | null {
+  if (schema.anyOf) return schema.anyOf.some(option => mismatch(value, option, at) === null) ? null : at;
+  switch (schema.type) {
+    case 'null': return value === null ? null : at;
+    case 'boolean': return typeof value === 'boolean' ? null : at;
+    case 'number': return typeof value === 'number' ? null : at;
+    case 'string':
+      if (typeof value !== 'string' || (schema.enum && !schema.enum.includes(value))) return at;
+      if (schema.minLength != null && value.trim().length < schema.minLength) return at;
+      if (schema.maxLength != null && value.length > schema.maxLength) return at;
+      return schema.pattern && !new RegExp(schema.pattern).test(value) ? at : null;
+    case 'array': {
+      if (!Array.isArray(value) || (schema.maxItems != null && value.length > schema.maxItems)) return at;
+      for (const [index, entry] of value.entries()) {
+        const found = mismatch(entry, schema.items ?? {}, `${at}[${index}]`);
+        if (found) return found;
+      }
+      return null;
+    }
+    case 'object': {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return at;
+      const record = value as Record<string, unknown>, properties = schema.properties ?? {};
+      const extra = Object.keys(record).find(key => !Object.hasOwn(properties, key));
+      if (extra) return `${at}.${extra}`;
+      for (const [key, child] of Object.entries(properties)) {
+        if (record[key] === undefined) { if (schema.required?.includes(key)) return `${at}.${key}`; continue; }
+        const found = mismatch(record[key], child, `${at}.${key}`);
+        if (found) return found;
+      }
+      return null;
+    }
+    default: return null;
+  }
+}
+
+const variant = obj({
+  'region?': str(), 'voltage?': str(), 'configuration?': str(),
+  condition: choice('new', 'open_box', 'refurbished', 'used', 'unspecified'),
+}, 'Use "unspecified" when a listing does not state its condition; never guess "new".');
+const itemSchema = obj({
+  name: str(), 'mpn?': str('Manufacturer part number'), 'gtin?': str(), variant,
+  shelf: obj({ slug: str('Truth Graph category slug, such as "laptops"'), status: choice('matched', 'unresolved') }),
+}, 'The item the shopper wants.');
+const contextSchema = obj({
+  currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
+  purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
+  destination: obj({ country: str(), 'region?': str(), 'postalCode?': str() }),
+  withProtection: { type: 'boolean', description: 'Whether an optional protection plan counts in the ranking' },
+});
+const eligibilitySchema = obj({
+  state: choice('eligible', 'excluded', 'pending', 'unknown'), rule: str(), evidence: str('Id of an evidence entry'),
+  effectiveOn: day('The date the rule takes effect, YYYY-MM-DD'),
+  'excludedDates?': list(obj({ from: day('First excluded day'), to: day('Last excluded day') }), 20),
+});
+const lineSchema = obj({
+  kind: choice('item', 'discount', 'shipping', 'fee', 'duty', 'tax', 'plan', 'adaptation', 'credit'),
+  cents: nullable({ type: 'number', description: 'Nonnegative integer cents; null when unknown, never zero for unknown' }),
+  status: choice('confirmed', 'estimated', 'unknown'), evidence: str('Id of an evidence entry'),
+  'observed?': obj({ cents: { type: 'number' }, currency: str(), rate: { type: 'number' }, rateEvidence: str() }),
+});
+const pathSchema = obj({
+  id: str(), seller: str(), domain: str(),
+  offered: obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.'),
+  channel: choice('direct', 'education', 'price_match', 'import'), 'matches?': str('For a price match: the id of the path being matched'),
+  eligibility: eligibilitySchema,
+  fulfilment: obj({
+    method: choice('pickup', 'delivery'), 'place?': str(), 'window?': str(),
+    stock: choice('ready', 'orderable', 'sold_out', 'unknown'), 'evidence?': str('Required unless stock is "unknown"'),
   }),
-  lines: listOf(lineShape, 40),
-};
-const evidenceShape: Shape = {
-  id: text, source: oneOf('shopper', 'page', 'search', 'truth_graph', 'simplycodes', 'policy'),
-  url: v => v === null || (typeof v === 'string' && v.length <= 2000),
-  observedAt: v => typeof v === 'string' && !Number.isNaN(Date.parse(v)), text,
-};
+  lines: list(lineSchema, 40),
+}, 'One way to buy the item. item, shipping, fee and tax lines are needed for a total; give an explicit 0 for a known zero.');
+const evidenceSchema = obj({
+  id: str(), source: choice('shopper', 'page', 'search', 'truth_graph', 'simplycodes', 'policy'),
+  url: nullable({ type: 'string', maxLength: 2000, description: 'http or https; stored without its query string' }),
+  observedAt: str('ISO date and time the fact was observed'), text: str(),
+});
+const evidenceList = list(evidenceSchema, 40);
 
 /** A stored link keeps its origin and path only: no query, no fragment, no credentials. */
 function storedUrl(url: string | null): string | null {
@@ -78,29 +125,30 @@ function storedUrl(url: string | null): string | null {
   return parsed.origin + parsed.pathname;
 }
 
-const schema = (properties: Record<string, object>) =>
-  ({ type: 'object' as const, properties, required: Object.keys(properties), additionalProperties: false });
-const anyObject = { type: 'object' }, anyString = { type: 'string' };
-const evidenceList = { type: 'array', items: anyObject, maxItems: 40 };
+const caseId = str('The id case_open returned'), pathId = str('The id of a recorded path');
 const tools = [
   { name: 'case_open', description: 'Open a purchase case for one item and one buying context. Returns the case id. Makes no outside call.',
-    inputSchema: schema({ item: anyObject, context: anyObject }) },
+    inputSchema: obj({ item: itemSchema, context: contextSchema }) },
   { name: 'case_record_offer', description: 'Record or replace one way to buy the item (a path) with its cost lines, and the evidence those lines cite. Amounts are nonnegative integer cents; an unknown amount is null, never zero.',
-    inputSchema: schema({ caseId: anyString, path: anyObject, evidence: evidenceList }) },
+    inputSchema: obj({ caseId, path: pathSchema, evidence: evidenceList }) },
   { name: 'case_check_eligibility', description: 'Set the eligibility rule for one path, such as a price-match policy with its excluded dates, and say whether the path is now ranked.',
-    inputSchema: schema({ caseId: anyString, pathId: anyString, eligibility: anyObject, evidence: evidenceList }) },
+    inputSchema: obj({ caseId, pathId, eligibility: eligibilitySchema, evidence: evidenceList }) },
   { name: 'case_compare', description: 'Rank the paths the shopper can act on by confirmed cash total, and give the reason each other path is not ranked.',
-    inputSchema: schema({ caseId: anyString }) },
-  { name: 'case_checkout_brief', description: 'For the path the shopper chose: the total to expect, the sources behind it, and for a price match the facts to show at the counter. Places no order.',
-    inputSchema: schema({ caseId: anyString, pathId: anyString }) },
+    inputSchema: obj({ caseId }) },
+  { name: 'case_checkout_brief', description: 'For the path the shopper chose: the total to expect, the sources behind it, and for a price match the facts and sources to show at the counter. Places no order.',
+    inputSchema: obj({ caseId, pathId }) },
 ];
+const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
 export function createCaseServer(options: { newId?: () => string } = {}): Server {
   const newId = options.newId ?? (() => `case-${randomUUID()}`);
   const cases = new Map<string, PurchaseCase>();
 
-  function need(args: unknown, shape: Shape, what: string): Record<string, any> {
-    if (!fits(args, shape)) throw invalid(`${what}: arguments are missing, misspelled or of the wrong kind`);
+  function need(args: unknown, tool: string): Record<string, any> {
+    const at = mismatch(args, inputs[tool], 'arguments');
+    if (at) throw invalid(`${tool}: ${at.replace(/^arguments\.?/, '') || 'arguments'} is missing, not allowed or of the wrong kind`);
+    const evidence = (args as { evidence?: { observedAt: string }[] }).evidence ?? [];
+    if (evidence.some(e => Number.isNaN(Date.parse(e.observedAt)))) throw invalid(`${tool}: evidence.observedAt is not a date`);
     return args as Record<string, any>;
   }
   function caseOf(id: string): PurchaseCase {
@@ -127,21 +175,19 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
 
   const handlers: Record<string, (args: unknown) => object> = {
     case_open(args) {
-      const { item, context } = need(args, { item: object(itemShape), context: object(contextShape) }, 'case_open');
+      const { item, context } = need(args, 'case_open');
       const id = newId();
       commit({ id, item, context, paths: [], evidence: {} });
       return { caseId: id };
     },
     case_record_offer(args) {
-      const { caseId, path, evidence } = need(args,
-        { caseId: text, path: object(pathShape), evidence: listOf(evidenceShape, 40) }, 'case_record_offer');
+      const { caseId, path, evidence } = need(args, 'case_record_offer');
       const c = caseOf(caseId);
       commit({ ...c, paths: [...c.paths.filter(p => p.id !== path.id), path], evidence: withEvidence(c, evidence) });
       return { caseId, pathId: path.id, relation: relationOf(c.item, path.offered) };
     },
     case_check_eligibility(args) {
-      const { caseId, pathId, eligibility, evidence } = need(args,
-        { caseId: text, pathId: text, eligibility: object(eligibilityShape), evidence: listOf(evidenceShape, 40) }, 'case_check_eligibility');
+      const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');
       const c = caseOf(caseId);
       pathOf(c, pathId);
       const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withEvidence(c, evidence) };
@@ -151,11 +197,11 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
       return { caseId, pathId, ranked: assessed.ranked, reason: assessed.reason };
     },
     case_compare(args) {
-      const { caseId } = need(args, { caseId: text }, 'case_compare');
+      const { caseId } = need(args, 'case_compare');
       return compareCase(caseOf(caseId));
     },
     case_checkout_brief(args) {
-      const { caseId, pathId } = need(args, { caseId: text, pathId: text }, 'case_checkout_brief');
+      const { caseId, pathId } = need(args, 'case_checkout_brief');
       const c = caseOf(caseId);
       const p = pathOf(c, pathId);
       const result = compareCase(c);
@@ -165,18 +211,26 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
       }
       const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
       const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
-      const itemCents = (path: Path) => path.lines.filter(l => l.kind === 'item').reduce<number | null>((sum, l) => (sum == null || l.cents == null ? null : sum + l.cents), 0);
+      const sourcesFor = (ids: (string | undefined)[]) => Object.values(c.evidence).filter(e => ids.includes(e.id))
+        .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
+      // The competitor's price is unknown unless every item line is known and there is at least one.
+      const itemCents = (path: Path) => {
+        const items = path.lines.filter(l => l.kind === 'item');
+        return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
+      };
       return {
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
         totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
         ranked: assessed.ranked, reason: assessed.reason,
         // No store check has run: this part of the server makes no provider call.
         storeCheck: 'not_checked',
-        sources: Object.values(c.evidence).filter(e => cited.has(e.id)).map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt })),
+        sources: sourcesFor([...cited]),
         priceMatch: matched ? {
           competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
           stock: matched.fulfilment.stock,
           observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
+          // The competitor's own listing, price and stock sources, to show at the counter.
+          sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item').map(l => l.evidence)]),
         } : null,
       };
     },

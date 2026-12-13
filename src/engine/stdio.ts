@@ -3,7 +3,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createCaseServer } from './server.ts';
 
 // A case names sellers the shopper chooses, so it is never served from a hosted or pilot profile.
-if (process.env.PUBLIC_HOST || process.env.PILOT_MODE || process.env.VERCEL) {
+// PILOT_MODE=0 is the documented way to switch the pilot off, so only other values count.
+const pilot = process.env.PILOT_MODE !== undefined && process.env.PILOT_MODE !== '0';
+if (process.env.PUBLIC_HOST || pilot || process.env.VERCEL) {
   console.error('The purchase-case server runs in the local profile only.');
   process.exit(1);
 }

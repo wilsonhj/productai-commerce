@@ -52,6 +52,27 @@ test('the server lists the five case tools, each with an input schema', async ()
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
+test('the published schemas spell out the nested fields and choices the server enforces', async () => {
+  const { client } = await connect();
+  const { tools } = await client.listTools();
+  const schemaOf = (name: string) => tools.find(t => t.name === name)!.inputSchema as any;
+  const open = schemaOf('case_open').properties;
+  assert.deepEqual(open.item.properties.variant.properties.condition.enum, ['new', 'open_box', 'refurbished', 'used', 'unspecified']);
+  assert.deepEqual(open.item.properties.shelf.required, ['slug', 'status']);
+  assert.ok(open.context.required.includes('withProtection'));
+  const path = schemaOf('case_record_offer').properties.path;
+  assert.deepEqual(path.properties.channel.enum, ['direct', 'education', 'price_match', 'import']);
+  assert.deepEqual(path.properties.lines.items.properties.kind.enum, ['item', 'discount', 'shipping', 'fee', 'duty', 'tax', 'plan', 'adaptation', 'credit']);
+  assert.deepEqual(schemaOf('case_check_eligibility').properties.eligibility.properties.state.enum, ['eligible', 'excluded', 'pending', 'unknown']);
+  assert.equal(schemaOf('case_record_offer').properties.evidence.items.properties.source.enum.length, 6);
+});
+
+test('a refused call names the argument that is wrong', async () => {
+  const { call } = await connect();
+  const result = await call('case_open', { item: { ...item, variant: { condition: 'mint' } }, context });
+  assert.match(result.data.message, /item\.variant\.condition/);
+});
+
 test('recorded offers are compared and the lowest confirmed total comes first', async () => {
   const { call, caseId } = await opened();
   assert.equal(caseId, 'case-1');
@@ -111,6 +132,7 @@ test('malformed arguments are refused without throwing', async () => {
     ['case_open', { item: { ...item, variant: { condition: 'mint' } }, context }],
     ['case_record_offer', { caseId, path: { id: 'x' }, evidence: [] }],
     ['case_record_offer', { caseId, ...offer('x', 1, 1, { channel: 'barter' }) }],
+    ['case_record_offer', { caseId, ...offer('x', 1, 1), evidence: [{ ...evidence('e1'), observedAt: 'yesterday' }] }],
     ['case_compare', {}],
     ['case_compare', { caseId, extra: true }],
   ] as const) {
@@ -152,7 +174,26 @@ test('a checkout brief gives the total, the checks to make and a price-match she
   assert.equal(direct.priceMatch, null);
   assert.equal(direct.storeCheck, 'not_checked');
   const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
-  assert.deepEqual(match.priceMatch, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', observedAt: '2026-12-01T17:40:00Z' });
+  const { sources, ...facts } = match.priceMatch;
+  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', observedAt: '2026-12-01T17:40:00Z' });
+  assert.deepEqual(sources.map((s: any) => s.id), ['e1']);
+});
+
+test('a price-match brief cites the competitor listing and never invents its price', async () => {
+  const { call, caseId } = await opened();
+  const competitor = offer('micro-center', 280000, 25200);
+  competitor.path.offered.evidence = 'mc-page';
+  competitor.path.fulfilment.evidence = 'mc-page';
+  competitor.evidence = [evidence('e1'), evidence('mc-page', 'https://microcenter.example/product/1?store=101')];
+  await call('case_record_offer', { caseId, ...competitor });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.deepEqual(brief.priceMatch.sources.map((s: any) => s.url), [null, 'https://microcenter.example/product/1']);
+
+  const unpriced = offer('micro-center', 280000, 25200);
+  unpriced.path.lines = unpriced.path.lines.filter((l: any) => l.kind !== 'item');
+  await call('case_record_offer', { caseId, ...unpriced });
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.itemCents, null);
 });
 
 test('a checkout brief is refused for a sold-out path', async () => {
@@ -180,6 +221,11 @@ const initialize = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
 
 test('the stdio entry answers initialize in the local profile', { timeout: 10000 }, async () => {
   const { out } = await runEntry({}, initialize);
+  assert.equal(JSON.parse(out.split('\n')[0]).result.serverInfo.name, 'productai-purchase-case');
+});
+
+test('the stdio entry starts when the pilot setting is explicitly off', { timeout: 10000 }, async () => {
+  const { out } = await runEntry({ PILOT_MODE: '0' }, initialize);
   assert.equal(JSON.parse(out.split('\n')[0]).result.serverInfo.name, 'productai-purchase-case');
 });
 
