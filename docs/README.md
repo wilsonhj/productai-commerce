@@ -10,6 +10,10 @@ These three implementation specs are ready for design review. Each pilot can run
 | [Compare buying options](superpowers/specs/2026-12-06-guide-buying-options-design.md) | The guide owner approves a placement and the affiliate reporting owner can reconcile both arms. | Incremental settled commission per assigned eligible visitor, with positive contribution after costs. |
 | [Agency promotion disputes](superpowers/specs/2026-12-06-agency-promotion-disputes-design.md) | One agency pays for a real case and secures merchant participation. | Payment for repeat casework or monitoring at a price that covers delivery and support. |
 
+## Platform proposal
+
+The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) spec is written for the Axioms.ai platform team. It describes one engine and five surfaces that take a shopper from discovery to a confirmed checkout total, how it uses the Truth Graph and SimplyCodes, and what it would send back to the platform. It needs the platform team's answers to five blocking questions before the contribution work starts.
+
 ## Hackathon research and delivery
 
 The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milestone-three/pilot-runbook.md) cover the December 6 hackathon and the decision to start production work. The [Milestone 1 plan](milestone-one/README.md) and [Milestone 2 results](milestone-two/plan.md) document the earlier releases.
