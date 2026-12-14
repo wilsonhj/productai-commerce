@@ -251,7 +251,8 @@ export function createLiveDeals(
     try {
       const result = await call(verificationTool, { merchant }, undefined, 'if_listed');
       if (result === notListed) return null;
-      const refused = result.isError ? refusal(result.payload) : undefined;
+      // The provider can refuse inside the payload without marking the result as an error.
+      const refused = refusal(result.payload);
       if (refused) throw refusalError(refused);
       return mapVerification(merchant, result.payload, result.isError);
     } catch (error) {

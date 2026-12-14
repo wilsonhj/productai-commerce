@@ -1293,6 +1293,7 @@ test('a standalone store check that is malformed or withheld is null, and one th
 test('a rate-limited standalone store check raises and holds later store checks and lookups', async () => {
   for (const reply of [
     () => structured({ error: 'rate_limited', retry_after_seconds: 41 }, true),
+    () => structured({ reason: 'rate_limited', retry_after_seconds: 41 }),
     () => new Response('slow down', { status: 429, headers: { 'Retry-After': '41' } }),
   ]) {
     let time = 1_000_000;
@@ -1310,5 +1311,11 @@ test('a rate-limited standalone store check raises and holds later store checks 
 test('a standalone store check that fails for another reason raises instead of reading as no record', async () => {
   const deals = createLiveDeals('example-only', { fetch: storeStub(() => new Response('down', { status: 500 })).fetch });
   await assert.rejects(deals.checkStore('example.com'), failure(502, 'unavailable'));
+  await deals.close?.();
+});
+
+test('a standalone store check refused for access raises instead of reading as no record', async () => {
+  const deals = createLiveDeals('example-only', { fetch: storeStub(() => structured({ reason: 'developer_access_required' })).fetch });
+  await assert.rejects(deals.checkStore('example.com'), failure(403, 'access'));
   await deals.close?.();
 });
