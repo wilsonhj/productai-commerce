@@ -64,7 +64,7 @@ test('page text is trimmed and capped, and a title is capped', async () => {
 test('a domain that is not a plain host name sends nothing', async () => {
   const { fetch, sent } = stub(() => json({ results: [] }));
   const source = createTavilyPolicySource('example-only', { fetch });
-  for (const domain of ['https://bestbuy.com', 'bestbuy.com/path', 'best buy', '*.com', 'localhost', '']) {
+  for (const domain of ['https://bestbuy.com', 'bestbuy.com/path', 'best buy', '*.com', 'localhost', '', 'co.uk', 'com.au', 'co.jp', 'bestbuy.com.', '10.0.0.1']) {
     await assert.rejects(source.find(domain, 'returns'), failed('unavailable'), domain);
   }
   assert.equal(sent.length, 0);
@@ -104,4 +104,24 @@ test('customer question, review and community pages on the seller site are not k
   const pages = await createTavilyPolicySource('example-only', { fetch }).find('bestbuy.com', 'price_match');
   assert.deepEqual(pages.map(p => p.url), ['https://www.bestbuy.com/site/help-topics/price-match-guarantee/pcmcat290300050002.c']);
   assert.equal(sent[0].body.max_results, 10);
+});
+
+test('a page on another port is dropped, and help-centre answer pages are kept', async () => {
+  const { fetch } = stub(() => json({ results: [
+    page('https://bestbuy.com:8443/price-match'),
+    page('https://www.bestbuy.com/product-reviews/1'),
+    page('https://www.bestbuy.com/qa/1'),
+    page('https://www.bestbuy.com/%72eviews/1'),
+    page('https://www.community.bestbuy.com/t5/1'),
+    page('https://customerservice.bestbuy.com/app/answers/detail/a_id/1191'),
+  ] }));
+  const pages = await createTavilyPolicySource('example-only', { fetch }).find('bestbuy.com', 'returns');
+  assert.deepEqual(pages.map(p => p.url), ['https://customerservice.bestbuy.com/app/answers/detail/a_id/1191']);
+});
+
+test('rows that are all malformed are a provider failure, and a retry delay is bounded', async () => {
+  const drift = stub(() => json({ results: [null, 7, { url: 'https://www.bestbuy.com/a' }] }));
+  await assert.rejects(createTavilyPolicySource('example-only', { fetch: drift.fetch }).find('bestbuy.com', 'returns'), failed('unavailable'));
+  const huge = stub(() => json({}, 429, { 'Retry-After': '9007199254740991' }));
+  await assert.rejects(createTavilyPolicySource('example-only', { fetch: huge.fetch }).find('bestbuy.com', 'returns'), failed('rate_limited', 3600));
 });

@@ -1,5 +1,5 @@
-// The local MCP server over the purchase case. Part one: the five case tools. It makes no
-// upstream call; store checks, truth tools and policy search arrive in later parts.
+// The local MCP server over the purchase case. The five core case tools make no outside call.
+// Two explicit-action tools do, only when called: store checks and policy search.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -8,7 +8,7 @@ import { DealsError } from '../contract.ts';
 import type { StoreCheck } from '../contract.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
-import { PolicyError } from './policy.ts';
+import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
 
 class ToolError extends Error {
@@ -159,6 +159,7 @@ export function createCaseServer(options: {
 } = {}): Server {
   // Each policy search costs a search credit, so one process sends a bounded number.
   let policySearchesLeft = options.policyLimit ?? 10;
+  let policySearches = 0;
   const now = options.now ?? (() => new Date());
   // Store checks are kept beside the case, by case id then seller domain.
   const storeChecks = new Map<string, Map<string, StoreRecord>>();
@@ -296,24 +297,33 @@ export function createCaseServer(options: {
     const c = caseOf(caseId);
     const p = pathOf(c, pathId);
     if (!options.policy) throw new ToolError('not_configured', 'this server has no policy search; start it with a search key');
+    // Refuse a seller that is not a host name before anything is counted or sent.
+    const host = sellerHost(p.domain);
+    if (!host) throw invalid(`case_find_policy: path "${pathId}" has domain "${p.domain.slice(0, 80)}", which is not a seller's own host name such as "bestbuy.com"`);
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
+    // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
+    const search = ++policySearches;
     let found;
     try {
-      found = await options.policy.find(p.domain, topic);
+      found = await options.policy.find(host, topic);
     } catch (error) {
       const code = error instanceof PolicyError ? error.code : 'unavailable';
-      throw new ToolError(code, `the policy search for ${p.domain} did not complete${error instanceof PolicyError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
+      throw new ToolError(code, `the policy search for ${host} did not complete${error instanceof PolicyError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
     const observedAt = now().toISOString();
-    const pages = found.map((page, index) => ({ evidence: `policy:${p.domain}:${topic}:${index + 1}`, ...page, observedAt }));
+    // Ids carry the search number, so a later search never rewrites evidence a rule already cites.
+    const pages = found.map((page, index) => ({
+      evidence: `policy:${host}:${topic}:${search}.${index + 1}`,
+      url: storedUrl(page.url) as string, title: page.title.slice(0, 200), text: page.text.slice(0, 500), observedAt,
+    }));
     if (pages.length) {
       const current = caseOf(caseId);
       commit({ ...current, evidence: withEvidence(current, pages.map(page => (
-        { id: page.evidence, source: 'policy' as const, url: page.url, observedAt, text: `${page.title}: ${page.text}`.slice(0, 500) }))) });
+        { id: page.evidence, source: 'policy' as const, url: page.url, observedAt, text: page.text }))) });
     }
     return {
-      caseId, pathId, domain: p.domain, topic, status: pages.length ? 'found' : 'none_found', pages,
+      caseId, pathId, domain: host, topic, status: pages.length ? 'found' : 'none_found', pages,
       note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
     };
   };

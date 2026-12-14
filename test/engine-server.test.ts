@@ -300,12 +300,12 @@ test('a policy search runs once for the seller and topic and keeps the pages as 
   assert.deepEqual(asked, [['best-buy.example', 'price_match']]);
   assert.deepEqual(data, {
     caseId, pathId: 'best-buy', domain: 'best-buy.example', topic: 'price_match', status: 'found',
-    pages: [{ evidence: 'policy:best-buy.example:price_match:1', ...policyPage, observedAt: '2026-12-14T02:00:00.000Z' }],
+    pages: [{ evidence: 'policy:best-buy.example:price_match:1.1', ...policyPage, observedAt: '2026-12-14T02:00:00.000Z' }],
     note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
   });
   // The page can now be cited by an eligibility rule.
   const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
-    eligibility: { state: 'pending', rule: 'Price match needs approval', evidence: 'policy:best-buy.example:price_match:1', effectiveOn: '2026-12-01' } });
+    eligibility: { state: 'pending', rule: 'Price match needs approval', evidence: 'policy:best-buy.example:price_match:1.1', effectiveOn: '2026-12-01' } });
   assert.equal(cited.isError, false);
 });
 
@@ -339,6 +339,49 @@ test('policy searches stop at the allowance, and a refused or unconfigured searc
   const offline = await opened();
   await offline.call('case_record_offer', { caseId: offline.caseId, ...offer('best-buy', 300000, 24000) });
   assert.equal((await offline.call('case_find_policy', { caseId: offline.caseId, pathId: 'best-buy', topic: 'returns' })).data.error, 'not_configured');
+});
+
+test('a seller name that is not a host is refused before the search and does not use the allowance', async () => {
+  let sent = 0;
+  const session = await connect(undefined, { find: async () => { sent++; return [policyPage]; } }, 1);
+  const { data } = await session.call('case_open', { item, context });
+  await session.call('case_record_offer', { caseId: data.caseId, ...offer('named', 1, 1, { domain: 'Best Buy' }) });
+  await session.call('case_record_offer', { caseId: data.caseId, ...offer('best-buy', 300000, 24000) });
+  for (let i = 0; i < 2; i++) {
+    const refused = await session.call('case_find_policy', { caseId: data.caseId, pathId: 'named', topic: 'returns' });
+    assert.equal(refused.data.error, 'invalid_input');
+  }
+  assert.equal(sent, 0);
+  assert.equal((await session.call('case_find_policy', { caseId: data.caseId, pathId: 'best-buy', topic: 'returns' })).isError, false);
+});
+
+test('a failed search still uses the allowance', async () => {
+  const { call, caseId } = await withPolicy({ find: async () => { throw new PolicyError('unavailable'); } }, 1);
+  assert.equal((await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'returns' })).data.error, 'unavailable');
+  assert.equal((await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'returns' })).data.error, 'allowance_used');
+});
+
+test('a repeat search never rewrites evidence a rule already cites', async () => {
+  const replies = [[policyPage, { ...policyPage, url: 'https://www.best-buy.example/help/two' }], [{ ...policyPage, url: 'https://www.best-buy.example/help/other' }]];
+  const { call, caseId } = await withPolicy({ find: async () => replies.shift()! });
+  const first = (await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'price_match' })).data;
+  const cited = first.pages[0].evidence;
+  await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
+    eligibility: { state: 'pending', rule: 'Needs approval', evidence: cited, effectiveOn: '2026-12-01' } });
+  const second = (await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'price_match' })).data;
+  assert.notEqual(second.pages[0].evidence, cited);
+  const sources = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.sources;
+  assert.equal(sources.find((s: any) => s.id === cited).url, 'https://www.best-buy.example/help/price-match');
+});
+
+test('an offer recorded while a search is in flight is kept', async () => {
+  const gate = Promise.withResolvers<void>();
+  const { call, caseId } = await withPolicy({ find: async () => { await gate.promise; return [policyPage]; } });
+  const search = call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'returns' });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  gate.resolve();
+  assert.equal((await search).isError, false);
+  assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
 });
 
 function runEntry(env: Record<string, string>, input: string): Promise<{ code: number | null; out: string; err: string }> {
