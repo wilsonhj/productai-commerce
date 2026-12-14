@@ -1270,3 +1270,45 @@ test('the offline preview carries a store check only as example data', async () 
   assert.equal(preview.mode, 'fixture');
   assert.deepEqual(preview.store, { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-11-29T12:00:00Z', stale: false });
 });
+
+test('a standalone store check sends only the verification call and maps its record', async () => {
+  const stub = storeStub(() => structured(verification()));
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  assert.deepEqual(await deals.checkStore('example.com'), expectedStore);
+  assert.deepEqual(stub.calls, [{ name: verificationTool, arguments: { merchant: 'example.com' } }]);
+  await deals.close?.();
+});
+
+test('a standalone store check that is malformed or withheld is null, and one the provider does not list sends nothing', async () => {
+  const withheld = createLiveDeals('example-only', { fetch: storeStub(() => structured(verification({ verdict: 'WITHHELD' }))).fetch });
+  assert.equal(await withheld.checkStore('example.com'), null);
+  await withheld.close?.();
+  const unlisted = transportStub(() => structured(checkout()));
+  const deals = createLiveDeals('example-only', { fetch: unlisted.fetch });
+  assert.equal(await deals.checkStore('example.com'), null);
+  assert.deepEqual(unlisted.calls, []);
+  await deals.close?.();
+});
+
+test('a rate-limited standalone store check raises and holds later store checks and lookups', async () => {
+  for (const reply of [
+    () => structured({ error: 'rate_limited', retry_after_seconds: 41 }, true),
+    () => new Response('slow down', { status: 429, headers: { 'Retry-After': '41' } }),
+  ]) {
+    let time = 1_000_000;
+    const stub = storeStub(reply);
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch, now: () => time });
+    await assert.rejects(deals.checkStore('example.com'), failure(429, 'rate_limited', 41));
+    time += 10_000;
+    await assert.rejects(deals.checkStore('example.com'), failure(429, 'rate_limited', 31));
+    await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 31));
+    assert.equal(stub.calls.length, 1);
+    await deals.close?.();
+  }
+});
+
+test('a standalone store check that fails for another reason raises instead of reading as no record', async () => {
+  const deals = createLiveDeals('example-only', { fetch: storeStub(() => new Response('down', { status: 500 })).fetch });
+  await assert.rejects(deals.checkStore('example.com'), failure(502, 'unavailable'));
+  await deals.close?.();
+});

@@ -4,6 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { DealsError } from '../contract.ts';
+import type { StoreCheck } from '../contract.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 
@@ -18,7 +20,7 @@ const invalid = (message: string) => new ToolError('invalid_input', message);
 type Schema = {
   type?: 'object' | 'string' | 'number' | 'boolean' | 'array' | 'null'; anyOf?: Schema[];
   properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false;
-  items?: Schema; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
+  items?: Schema; minItems?: number; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
   description?: string;
 };
 const str = (description?: string): Schema => ({ type: 'string', minLength: 1, maxLength: 500, ...(description ? { description } : {}) });
@@ -51,6 +53,7 @@ function mismatch(value: unknown, schema: Schema, at: string): string | null {
       return schema.pattern && !new RegExp(schema.pattern).test(value) ? at : null;
     case 'array': {
       if (!Array.isArray(value) || (schema.maxItems != null && value.length > schema.maxItems)) return at;
+      if (schema.minItems != null && value.length < schema.minItems) return at;
       for (const [index, entry] of value.entries()) {
         const found = mismatch(entry, schema.items ?? {}, `${at}[${index}]`);
         if (found) return found;
@@ -137,10 +140,19 @@ const tools = [
     inputSchema: obj({ caseId }) },
   { name: 'case_checkout_brief', description: 'For the path the shopper chose: the total to expect, the sources behind it, and for a price match the facts and sources to show at the counter. Places no order.',
     inputSchema: obj({ caseId, pathId }) },
+  { name: 'case_check_stores', description: 'Outside call, only on the shopper\'s explicit request: ask SimplyCodes for its store check on the sellers of up to six named paths, one seller at a time. Sends no checkout lookup and returns no codes. Stops at the first rate limit and names the sellers left unchecked. A store check covers the store, not this product.',
+    inputSchema: obj({ caseId, pathIds: { type: 'array', items: pathId, minItems: 1, maxItems: 6 } }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
-export function createCaseServer(options: { newId?: () => string } = {}): Server {
+/** The one outside source this part uses: the SimplyCodes store check, with no checkout lookup. */
+export type StoreSource = { checkStore(domain: string): Promise<StoreCheck | null> };
+type StoreRecord = { check: StoreCheck | null; checkedAt: string };
+
+export function createCaseServer(options: { newId?: () => string; stores?: StoreSource; now?: () => Date } = {}): Server {
+  const now = options.now ?? (() => new Date());
+  // Store checks are kept beside the case, by case id then seller domain.
+  const storeChecks = new Map<string, Map<string, StoreRecord>>();
   const newId = options.newId ?? (() => `case-${randomUUID()}`);
   const cases = new Map<string, PurchaseCase>();
 
@@ -173,7 +185,7 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
     return merged;
   }
 
-  const handlers: Record<string, (args: unknown) => object> = {
+  const handlers: Record<string, (args: unknown) => object | Promise<object>> = {
     case_open(args) {
       const { item, context } = need(args, 'case_open');
       const id = newId();
@@ -222,8 +234,9 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
         totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
         ranked: assessed.ranked, reason: assessed.reason,
-        // No store check has run: this part of the server makes no provider call.
-        storeCheck: 'not_checked',
+        // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
+        storeCheck: storeChecks.get(caseId)?.get(p.domain)?.check ?? 'not_checked',
+        storeCheckedAt: storeChecks.get(caseId)?.get(p.domain)?.checkedAt ?? null,
         sources: sourcesFor([...cited]),
         priceMatch: matched ? {
           competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
@@ -236,6 +249,39 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
     },
   };
 
+  handlers.case_check_stores = async args => {
+    const { caseId, pathIds } = need(args, 'case_check_stores');
+    const c = caseOf(caseId);
+    const paths = (pathIds as string[]).map(id => pathOf(c, id));
+    if (!options.stores) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
+    const kept = storeChecks.get(caseId) ?? new Map<string, StoreRecord>();
+    storeChecks.set(caseId, kept);
+    const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null }>();
+    let stopped: { reason: 'rate_limited'; retryAfterSeconds: number | null } | null = null;
+    const results = [];
+    for (const p of paths) {
+      // One request per seller: a second path at the same seller reuses this action's answer.
+      if (!stopped && !asked.has(p.domain)) {
+        try {
+          const store = await options.stores.checkStore(p.domain);
+          asked.set(p.domain, { status: store ? 'checked' : 'no_record', store });
+          kept.set(p.domain, { check: store, checkedAt: now().toISOString() });
+        } catch (error) {
+          if (error instanceof DealsError && error.code === 'rate_limited') {
+            stopped = { reason: 'rate_limited', retryAfterSeconds: error.retryAfterSeconds ?? null };
+          } else {
+            asked.set(p.domain, { status: 'failed', store: null });
+          }
+        }
+      }
+      results.push({ pathId: p.id, domain: p.domain, ...(asked.get(p.domain) ?? { status: 'not_checked' as const, store: null }) });
+    }
+    return {
+      caseId, source: 'SimplyCodes', results, stopped,
+      scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    };
+  };
+
   const server = new Server({ name: 'productai-purchase-case', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async request => {
@@ -244,7 +290,7 @@ export function createCaseServer(options: { newId?: () => string } = {}): Server
     const handler = Object.hasOwn(handlers, request.params.name) ? handlers[request.params.name] : undefined;
     if (!handler) return failed('unknown_tool', `no tool "${request.params.name}"`);
     try {
-      const data = handler(request.params.arguments ?? {});
+      const data = await handler(request.params.arguments ?? {});
       return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data as Record<string, unknown> };
     } catch (error) {
       if (error instanceof ToolError) return failed(error.code, error.message);

@@ -13,6 +13,7 @@ const lookupTool = 'axioms_resolve_checkout';
 const reportTool = 'report_code_outcome';
 // Optional: called only when discovery saw it. Its answer never decides the checkout answer.
 const verificationTool = 'get_merchant_verification';
+const notListed = { payload: undefined, isError: false } as const;
 // Without a provider delay, 30 seconds stops a burst of checks from spending the allowance on a
 // throttled provider, yet a reader who waits a moment before checking again still reaches it.
 const defaultRateHoldSeconds = 30;
@@ -167,22 +168,24 @@ export function createLiveDeals(
   // An optional tool that discovery did not list is never called: the call fails before any request.
   // The caller starts the required call first, so `connection` is set when an optional call starts.
   async function call(name: string, args: Record<string, unknown>, markFeedbackDispatched?: () => void,
-    optional = false, deadline?: AbortSignal) {
+    optional: boolean | 'if_listed' = false, deadline?: AbortSignal) {
     if (!credential) throw new DealsError(403, 'access');
     const attempt = async (signal: AbortSignal) => {
       if (closed) throw new DealsError(502, 'unavailable');
       // An optional call rides on the session a required call already opened or is opening.
       // It neither opens one nor keeps an open alive: when the required call gives up, so does it.
-      const session = optional ? connection : connection ??= startOpen();
+      // 'if_listed' opens a session like a required call, then sends nothing when the tool is not listed.
+      const session = optional === true ? connection : connection ??= startOpen();
       if (!session) throw new DealsError(502, 'unavailable');
       let active = activeCalls.get(session);
       if (!active) activeCalls.set(session, active = new Set());
       const finished = Promise.withResolvers<void>();
       active.add(finished.promise);
       try {
-        const { client, tools } = await waitForSession(session, signal, !optional);
+        const { client, tools } = await waitForSession(session, signal, optional !== true);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
+        if (optional === 'if_listed' && !tools.has(name)) return notListed;
         if (optional && !tools.has(name)) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
         // JSON-text fallback when structuredContent is absent.
@@ -233,6 +236,30 @@ export function createLiveDeals(
     }
   }
 
+  function holdFor(error: unknown): void {
+    if (error instanceof DealsError && error.code === 'rate_limited') {
+      // The hold keeps the longest delay the provider asked for and ends by time alone.
+      lookupsHeldUntil = Math.max(lookupsHeldUntil, now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds));
+    }
+  }
+
+  // The store check on its own, for a caller that must not spend a capped checkout lookup.
+  // Unlike verifyStore it opens the session itself and reports a rate limit, which starts the hold.
+  async function checkStore(merchant: string): Promise<StoreCheck | null> {
+    const held = lookupsHeldUntil - now();
+    if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
+    try {
+      const result = await call(verificationTool, { merchant }, undefined, 'if_listed');
+      if (result === notListed) return null;
+      const refused = result.isError ? refusal(result.payload) : undefined;
+      if (refused) throw refusalError(refused);
+      return mapVerification(merchant, result.payload, result.isError);
+    } catch (error) {
+      holdFor(error);
+      throw error;
+    }
+  }
+
   async function lookupMerchant(merchant: string) {
     const held = lookupsHeldUntil - now();
     if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
@@ -248,12 +275,9 @@ export function createLiveDeals(
       const result = await checkout;
       answer = mapCheckout(merchant, result.payload, result.isError);
     } catch (error) {
-      if (error instanceof DealsError && error.code === 'rate_limited') {
-        // Lookups for other stores can be in flight together and answer in any order. The hold
-        // keeps the longest delay the provider asked for and ends by time alone: neither a later
-        // success nor a later, shorter delay may end it early.
-        lookupsHeldUntil = Math.max(lookupsHeldUntil, now() + 1000 * (error.retryAfterSeconds ?? defaultRateHoldSeconds));
-      }
+      // Lookups for other stores can be in flight together and answer in any order: neither a
+      // later success nor a later, shorter delay may end the hold early.
+      holdFor(error);
       throw error;
     }
     return { ...answer, store: await store };
@@ -261,6 +285,7 @@ export function createLiveDeals(
 
   return {
     lookupMerchant,
+    checkStore,
     async lookup(card) { return projectCheckout(card, await lookupMerchant(card.merchant)); },
     async report(merchant, codeRef, outcome) {
       async function submit(markDispatched?: () => void, deadline?: AbortSignal) {

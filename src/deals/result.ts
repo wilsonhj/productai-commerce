@@ -108,6 +108,8 @@ export type MerchantLookup = Omit<ProviderLookup, 'deals'> & {
 };
 export type MerchantDeals = Deals & {
   lookupMerchant(merchant: string): Promise<MerchantLookup>;
+  // The store check on its own: no checkout lookup is sent. Null when there is no usable record.
+  checkStore(merchant: string): Promise<StoreCheck | null>;
 };
 
 // Code-free store offers. A deal never carries a code reference, so none is read here.

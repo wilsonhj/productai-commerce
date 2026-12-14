@@ -25,7 +25,7 @@ For a live check, read the access guide, set your own `AXIOMS_API_KEY` in an ign
 
 ## Purchase-case server (local only)
 
-`npm run engine` starts an MCP server over stdio for an assistant on your own machine. It keeps purchase cases in memory and offers five tools: `case_open`, `case_record_offer`, `case_check_eligibility`, `case_compare` and `case_checkout_brief`. It makes no outside call and places no order, and it refuses to start in the hosted or pilot profile. Store checks, product guidance and policy search are not connected yet. [Design](docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md)
+`npm run engine` starts an MCP server over stdio for an assistant on your own machine. It keeps purchase cases in memory and offers five tools: `case_open`, `case_record_offer`, `case_check_eligibility`, `case_compare` and `case_checkout_brief`. Those five make no outside call and place no order, and the server refuses to start in the hosted or pilot profile. A sixth tool, `case_check_stores`, asks SimplyCodes for its store check on up to six named sellers when the shopper asks; it needs your own `AXIOMS_API_KEY`, sends no checkout lookup and stops at the first rate limit. Product guidance, checkout lookups and policy search are not connected yet. [Design](docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md)
 
 ## Review and verify
 

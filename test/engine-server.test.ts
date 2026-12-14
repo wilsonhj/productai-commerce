@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { DealsError } from '../src/contract.ts';
+import type { StoreCheck } from '../src/contract.ts';
 import { createCaseServer } from '../src/engine/server.ts';
 
 const MPN = 'MX4Q3LL/A';
@@ -26,9 +28,11 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
   };
 }
 
-async function connect() {
+type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
+
+async function connect(stores?: Stores) {
   let n = 0;
-  const server = createCaseServer({ newId: () => `case-${++n}` });
+  const server = createCaseServer({ newId: () => `case-${++n}`, stores });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -39,16 +43,16 @@ async function connect() {
   return { client, call };
 }
 
-async function opened() {
-  const session = await connect();
+async function opened(stores?: Stores) {
+  const session = await connect(stores);
   const { data } = await session.call('case_open', { item, context });
   return { ...session, caseId: data.caseId as string };
 }
 
-test('the server lists the five case tools, each with an input schema', async () => {
+test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -202,6 +206,80 @@ test('a checkout brief is refused for a sold-out path', async () => {
   const result = await call('case_checkout_brief', { caseId, pathId: 'bh-photo' });
   assert.equal(result.isError, true);
   assert.equal(result.data.error, 'not_available');
+});
+
+const working: StoreCheck = { verdict: 'VERIFIED_OK', workingCount: 3, lastTestedAt: '2026-12-05T03:48:04.201Z', stale: true };
+const none: StoreCheck = { verdict: 'CONFIDENT_NO', workingCount: 0, lastTestedAt: '2026-11-17T02:06:29.437Z', stale: true };
+
+async function withSellers(stores: Stores, ...sellers: string[]) {
+  const session = await opened(stores);
+  for (const id of sellers) await session.call('case_record_offer', { caseId: session.caseId, ...offer(id, 280000, 25200) });
+  return session;
+}
+
+test('store checks run once per named seller, in order, and are kept with the case', async () => {
+  const asked: string[] = [];
+  const stores = { checkStore: async (domain: string) => { asked.push(domain); return domain.startsWith('best-buy') ? working : none; } };
+  const { call, caseId } = await withSellers(stores, 'best-buy', 'micro-center', 'apple');
+  const { data, isError } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'micro-center'] });
+  assert.equal(isError, false);
+  assert.deepEqual(asked, ['best-buy.example', 'micro-center.example']);
+  assert.deepEqual(data.results, [
+    { pathId: 'best-buy', domain: 'best-buy.example', status: 'checked', store: working },
+    { pathId: 'micro-center', domain: 'micro-center.example', status: 'checked', store: none },
+  ]);
+  assert.equal(data.source, 'SimplyCodes');
+  assert.deepEqual((await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.storeCheck, working);
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'apple' })).data.storeCheck, 'not_checked');
+});
+
+test('two paths at one seller cost one store check', async () => {
+  const asked: string[] = [];
+  const stores = { checkStore: async (domain: string) => { asked.push(domain); return working; } };
+  const { call, caseId } = await withSellers(stores, 'best-buy');
+  await call('case_record_offer', { caseId, ...offer('best-buy-open-box', 252000, 22680, { domain: 'best-buy.example' }) });
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'best-buy-open-box'] });
+  assert.deepEqual(asked, ['best-buy.example']);
+  assert.deepEqual(data.results.map((r: any) => r.status), ['checked', 'checked']);
+});
+
+test('a rate limit stops the action and names every seller that was not checked', async () => {
+  const asked: string[] = [];
+  const stores = { checkStore: async (domain: string) => {
+    asked.push(domain);
+    if (domain.startsWith('micro-center')) throw new DealsError(429, 'rate_limited', 41);
+    return working;
+  } };
+  const { call, caseId } = await withSellers(stores, 'best-buy', 'micro-center', 'apple');
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'micro-center', 'apple'] });
+  assert.deepEqual(asked, ['best-buy.example', 'micro-center.example']);
+  assert.deepEqual(data.results.map((r: any) => [r.pathId, r.status]), [['best-buy', 'checked'], ['micro-center', 'not_checked'], ['apple', 'not_checked']]);
+  assert.deepEqual(data.stopped, { reason: 'rate_limited', retryAfterSeconds: 41 });
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'micro-center' })).data.storeCheck, 'not_checked');
+});
+
+test('a failed store check is recorded as failed, never as no codes, and the rest still run', async () => {
+  const stores = { checkStore: async (domain: string) => {
+    if (domain.startsWith('best-buy')) throw new DealsError(502, 'unavailable');
+    return domain.startsWith('apple') ? null : working;
+  } };
+  const { call, caseId } = await withSellers(stores, 'best-buy', 'micro-center', 'apple');
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'micro-center', 'apple'] });
+  assert.deepEqual(data.results.map((r: any) => [r.status, r.store]), [['failed', null], ['checked', working], ['no_record', null]]);
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.storeCheck, 'not_checked');
+});
+
+test('more than six sellers, an unknown path or a server without store access is refused before any call', async () => {
+  const asked: string[] = [];
+  const stores = { checkStore: async (domain: string) => { asked.push(domain); return working; } };
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const { call, caseId } = await withSellers(stores, ...ids);
+  assert.equal((await call('case_check_stores', { caseId, pathIds: ids })).data.error, 'invalid_input');
+  assert.equal((await call('case_check_stores', { caseId, pathIds: [] })).data.error, 'invalid_input');
+  assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'nowhere'] })).data.error, 'not_found');
+  assert.deepEqual(asked, []);
+  const offline = await withSellers(undefined as unknown as Stores, 'a');
+  assert.equal((await offline.call('case_check_stores', { caseId: offline.caseId, pathIds: ['a'] })).data.error, 'not_configured');
 });
 
 function runEntry(env: Record<string, string>, input: string): Promise<{ code: number | null; out: string; err: string }> {
