@@ -14,11 +14,9 @@ export type Item = {
 export type LineKind = 'item' | 'discount' | 'shipping' | 'fee' | 'duty' | 'tax' | 'plan' | 'adaptation' | 'credit';
 export type CostLine = {
   kind: LineKind;
-  cents: number | null;
   observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };
-  status: 'confirmed' | 'estimated' | 'unknown';
   evidence: EvidenceId;
-};
+} & ({ status: 'unknown'; cents: null } | { status: 'confirmed' | 'estimated'; cents: number });
 export type Eligibility =
   | {
       state: 'unknown';

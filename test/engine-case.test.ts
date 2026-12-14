@@ -10,7 +10,7 @@ import type { CostLine, Path, PurchaseCase } from '../src/engine/case.ts';
 const MPN = 'MX4Q3LL/A';
 
 function line(kind: CostLine['kind'], cents: number | null, status: CostLine['status'] = cents == null ? 'unknown' : 'confirmed'): CostLine {
-  return { kind, cents, status, evidence: 'e-cart' };
+  return { kind, cents, status, evidence: 'e-cart' } as CostLine;
 }
 
 function path(id: string, item: number, tax: number | null, extra: Partial<Path> = {}): Path {
@@ -261,6 +261,17 @@ test('an unknown eligibility needs no fabricated rule, while a stated eligibilit
     eligibility: { state: 'eligible' } as unknown as Path['eligibility'],
   });
   assert.match(checkCase(macbook([unsourced])).join('\n'), /best-buy: eligibility "eligible" needs rule, evidence and effectiveOn/);
+});
+
+test('a line is rejected unless its amount is null exactly when its status is unknown', () => {
+  // A case file is untyped JSON, so the CostLine union is enforced again at runtime.
+  const unknownWithAmount = path('best-buy', 300000, 24000);
+  unknownWithAmount.lines[1] = { kind: 'tax', cents: 24000, status: 'unknown', evidence: 'e-cart' } as unknown as CostLine;
+  assert.match(checkCase(macbook([unknownWithAmount])).join('\n'), /best-buy: tax line is "unknown" but its amount is known/);
+
+  const confirmedWithoutAmount = path('best-buy', 300000, 24000);
+  confirmedWithoutAmount.lines[1] = { kind: 'tax', cents: null, status: 'confirmed', evidence: 'e-cart' } as unknown as CostLine;
+  assert.match(checkCase(macbook([confirmedWithoutAmount])).join('\n'), /best-buy: tax line is "confirmed" but its amount is unknown/);
 });
 
 test('a record is rejected when a stated stock state has no evidence', () => {
