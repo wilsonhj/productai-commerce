@@ -181,7 +181,7 @@ test('a checkout brief gives the total, the checks to make and a price-match she
   assert.equal(direct.storeCheck, 'not_checked');
   const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
   const { sources, ...facts } = match.priceMatch;
-  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', observedAt: '2026-12-01T17:40:00Z' });
+  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
   assert.deepEqual(sources.map((s: any) => s.id), ['e1']);
 });
 
@@ -200,6 +200,15 @@ test('a price-match brief cites the competitor listing and never invents its pri
   unpriced.path.lines = unpriced.path.lines.filter((l: any) => l.kind !== 'item');
   await call('case_record_offer', { caseId, ...unpriced });
   assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.itemCents, null);
+});
+
+test('a price-match brief names the competitor store that has the item', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200, { fulfilment: { method: 'pickup', place: 'Tustin, CA store', stock: 'ready', evidence: 'e1' } }) });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
+  const { priceMatch } = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.equal(priceMatch.method, 'pickup');
+  assert.equal(priceMatch.place, 'Tustin, CA store');
 });
 
 test('a checkout brief is refused for a sold-out path', async () => {

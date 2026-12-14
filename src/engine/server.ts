@@ -251,6 +251,8 @@ export function createCaseServer(options: {
         priceMatch: matched ? {
           competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
           stock: matched.fulfilment.stock,
+          // Which store or delivery the competitor's stock observation is for.
+          method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
           observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
           // The competitor's own listing, price and stock sources, to show at the counter.
           sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item').map(l => l.evidence)]),
