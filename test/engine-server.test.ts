@@ -6,6 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { DealsError } from '../src/contract.ts';
 import type { StoreCheck } from '../src/contract.ts';
+import { PolicyError } from '../src/engine/policy.ts';
+import type { PolicySource } from '../src/engine/policy.ts';
 import { createCaseServer } from '../src/engine/server.ts';
 
 const MPN = 'MX4Q3LL/A';
@@ -30,9 +32,9 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
 
 type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-async function connect(stores?: Stores) {
+async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number) {
   let n = 0;
-  const server = createCaseServer({ newId: () => `case-${++n}`, stores });
+  const server = createCaseServer({ newId: () => `case-${++n}`, stores, policy, policyLimit, now: () => new Date('2026-12-14T02:00:00Z') });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -52,7 +54,7 @@ async function opened(stores?: Stores) {
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -280,6 +282,63 @@ test('more than six sellers, an unknown path or a server without store access is
   assert.deepEqual(asked, []);
   const offline = await withSellers(undefined as unknown as Stores, 'a');
   assert.equal((await offline.call('case_check_stores', { caseId: offline.caseId, pathIds: ['a'] })).data.error, 'not_configured');
+});
+
+async function withPolicy(policy: PolicySource, limit?: number) {
+  const session = await connect(undefined, policy, limit);
+  const { data } = await session.call('case_open', { item, context });
+  await session.call('case_record_offer', { caseId: data.caseId, ...offer('best-buy', 300000, 24000) });
+  return { ...session, caseId: data.caseId as string };
+}
+const policyPage = { url: 'https://www.best-buy.example/help/price-match', title: 'Price Match Guarantee', text: 'We match qualified competitors.' };
+
+test('a policy search runs once for the seller and topic and keeps the pages as dated evidence', async () => {
+  const asked: [string, string][] = [];
+  const { call, caseId } = await withPolicy({ find: async (domain, topic) => { asked.push([domain, topic]); return [policyPage]; } });
+  const { data, isError } = await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'price_match' });
+  assert.equal(isError, false);
+  assert.deepEqual(asked, [['best-buy.example', 'price_match']]);
+  assert.deepEqual(data, {
+    caseId, pathId: 'best-buy', domain: 'best-buy.example', topic: 'price_match', status: 'found',
+    pages: [{ evidence: 'policy:best-buy.example:price_match:1', ...policyPage, observedAt: '2026-12-14T02:00:00.000Z' }],
+    note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
+  });
+  // The page can now be cited by an eligibility rule.
+  const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
+    eligibility: { state: 'pending', rule: 'Price match needs approval', evidence: 'policy:best-buy.example:price_match:1', effectiveOn: '2026-12-01' } });
+  assert.equal(cited.isError, false);
+});
+
+test('a search that finds no page on the seller site says so and stores nothing', async () => {
+  const { call, caseId } = await withPolicy({ find: async () => [] });
+  const { data, isError } = await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'returns' });
+  assert.equal(isError, false);
+  assert.equal(data.status, 'none_found');
+  assert.deepEqual(data.pages, []);
+});
+
+test('a failed policy search is a tool error, never an empty result', async () => {
+  for (const [error, code] of [[new PolicyError('rate_limited', 60), 'rate_limited'], [new PolicyError('limit_reached'), 'limit_reached'],
+    [new PolicyError('access'), 'access'], [new Error('boom'), 'unavailable']] as const) {
+    const { call, caseId } = await withPolicy({ find: async () => { throw error; } });
+    const result = await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'returns' });
+    assert.equal(result.isError, true);
+    assert.equal(result.data.error, code);
+  }
+});
+
+test('policy searches stop at the allowance, and a refused or unconfigured search sends nothing', async () => {
+  let sent = 0;
+  const { call, caseId } = await withPolicy({ find: async () => { sent++; return [policyPage]; } }, 2);
+  for (const topic of ['price_match', 'returns']) assert.equal((await call('case_find_policy', { caseId, pathId: 'best-buy', topic })).isError, false);
+  const over = await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'warranty' });
+  assert.equal(over.data.error, 'allowance_used');
+  assert.equal((await call('case_find_policy', { caseId, pathId: 'best-buy', topic: 'refunds' })).data.error, 'invalid_input');
+  assert.equal((await call('case_find_policy', { caseId, pathId: 'nowhere', topic: 'returns' })).data.error, 'not_found');
+  assert.equal(sent, 2);
+  const offline = await opened();
+  await offline.call('case_record_offer', { caseId: offline.caseId, ...offer('best-buy', 300000, 24000) });
+  assert.equal((await offline.call('case_find_policy', { caseId: offline.caseId, pathId: 'best-buy', topic: 'returns' })).data.error, 'not_configured');
 });
 
 function runEntry(env: Record<string, string>, input: string): Promise<{ code: number | null; out: string; err: string }> {

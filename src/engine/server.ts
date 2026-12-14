@@ -8,6 +8,8 @@ import { DealsError } from '../contract.ts';
 import type { StoreCheck } from '../contract.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
+import { PolicyError } from './policy.ts';
+import type { PolicySource } from './policy.ts';
 
 class ToolError extends Error {
   code: string;
@@ -142,6 +144,8 @@ const tools = [
     inputSchema: obj({ caseId, pathId }) },
   { name: 'case_check_stores', description: 'Outside call, only on the shopper\'s explicit request: ask SimplyCodes for its store check on the sellers of up to six named paths, one seller at a time. Sends no checkout lookup and returns no codes. Stops at the first rate limit and names the sellers left unchecked. A store check covers the store, not this product.',
     inputSchema: obj({ caseId, pathIds: { type: 'array', items: pathId, minItems: 1, maxItems: 6 } }) },
+  { name: 'case_find_policy', description: 'Outside call, only on the shopper\'s explicit request: one web search for one seller\'s own policy page on one topic. Keeps up to three pages from the seller\'s own site as dated evidence that an eligibility rule can cite. It finds pages; it does not decide whether a rule applies.',
+    inputSchema: obj({ caseId, pathId, topic: choice('price_match', 'returns', 'warranty') }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -149,7 +153,12 @@ const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema
 export type StoreSource = { checkStore(domain: string): Promise<StoreCheck | null> };
 type StoreRecord = { check: StoreCheck | null; checkedAt: string };
 
-export function createCaseServer(options: { newId?: () => string; stores?: StoreSource; now?: () => Date } = {}): Server {
+export function createCaseServer(options: {
+  newId?: () => string; stores?: StoreSource; now?: () => Date;
+  policy?: PolicySource; policyLimit?: number;
+} = {}): Server {
+  // Each policy search costs a search credit, so one process sends a bounded number.
+  let policySearchesLeft = options.policyLimit ?? 10;
   const now = options.now ?? (() => new Date());
   // Store checks are kept beside the case, by case id then seller domain.
   const storeChecks = new Map<string, Map<string, StoreRecord>>();
@@ -279,6 +288,33 @@ export function createCaseServer(options: { newId?: () => string; stores?: Store
     return {
       caseId, source: 'SimplyCodes', results, stopped,
       scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    };
+  };
+
+  handlers.case_find_policy = async args => {
+    const { caseId, pathId, topic } = need(args, 'case_find_policy');
+    const c = caseOf(caseId);
+    const p = pathOf(c, pathId);
+    if (!options.policy) throw new ToolError('not_configured', 'this server has no policy search; start it with a search key');
+    if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
+    policySearchesLeft--;
+    let found;
+    try {
+      found = await options.policy.find(p.domain, topic);
+    } catch (error) {
+      const code = error instanceof PolicyError ? error.code : 'unavailable';
+      throw new ToolError(code, `the policy search for ${p.domain} did not complete${error instanceof PolicyError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
+    }
+    const observedAt = now().toISOString();
+    const pages = found.map((page, index) => ({ evidence: `policy:${p.domain}:${topic}:${index + 1}`, ...page, observedAt }));
+    if (pages.length) {
+      const current = caseOf(caseId);
+      commit({ ...current, evidence: withEvidence(current, pages.map(page => (
+        { id: page.evidence, source: 'policy' as const, url: page.url, observedAt, text: `${page.title}: ${page.text}`.slice(0, 500) }))) });
+    }
+    return {
+      caseId, pathId, domain: p.domain, topic, status: pages.length ? 'found' : 'none_found', pages,
+      note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
     };
   };
 

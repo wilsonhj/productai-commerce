@@ -1,6 +1,7 @@
 // Runs the purchase-case server over stdio, for an assistant on the operator's own machine.
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createLiveDeals } from '../deals/live.ts';
+import { createTavilyPolicySource } from './policy.ts';
 import { createCaseServer } from './server.ts';
 
 // A case names sellers the shopper chooses, so it is never served from a hosted or pilot profile.
@@ -13,4 +14,6 @@ if (process.env.PUBLIC_HOST || pilot || process.env.VERCEL) {
 // Store checks need the operator's own provider key. Without one the case tools still work offline.
 const key = process.env.AXIOMS_API_KEY?.trim();
 const stores = key ? createLiveDeals(key) : undefined;
-await createCaseServer({ stores }).connect(new StdioServerTransport());
+// Policy search needs the operator's own search key.
+const policy = process.env.TAVILY_API_KEY?.trim() ? createTavilyPolicySource(process.env.TAVILY_API_KEY) : undefined;
+await createCaseServer({ stores, policy }).connect(new StdioServerTransport());

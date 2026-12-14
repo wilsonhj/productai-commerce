@@ -34,6 +34,7 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`AXIOMS_API_KEY`](#axioms_api_key) | Provider credential for live mode | none | **yes** |
 | [`COMPARISON_MODE`](#comparison_mode) | Local automatic buying-options research | `fixture` on local fixture, `off` otherwise | no |
 | [`SERPER_API_KEY`](#comparison_mode) | Serper credential for live comparison | none | **yes** |
+| `TAVILY_API_KEY` | Tavily credential for the purchase-case server's policy search (`npm run engine`, local only). Unset, the `case_find_policy` tool is refused and the other tools work | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
