@@ -362,6 +362,22 @@ async function withPolicy(policy: PolicySource, limit?: number) {
   await session.call('case_record_offer', { caseId: data.caseId, ...offer('best-buy', 300000, 24000) });
   return { ...session, caseId: data.caseId as string };
 }
+test('a policy search or code check refused for a non-host domain does not repeat the domain', async () => {
+  const policy: PolicySource = { async find() { throw new Error('must not search'); } };
+  const odd = { domain: 'https://retailer.example/product?session=example-only' };
+  const searched = await withPolicy(policy);
+  await searched.call('case_record_offer', { caseId: searched.caseId, ...offer('odd', 280000, 25200, odd) });
+  const refusedPolicy = (await searched.call('case_find_policy', { caseId: searched.caseId, pathId: 'odd', topic: 'price_match' })).data;
+  const coded = await withCheckout(checkoutStub());
+  await coded.call('case_record_offer', { caseId: coded.caseId, ...offer('odd', 280000, 25200, odd) });
+  const refusedCodes = (await coded.call('case_check_codes', { caseId: coded.caseId, pathId: 'odd' })).data;
+  for (const refused of [refusedPolicy, refusedCodes]) {
+    assert.equal(refused.error, 'invalid_input');
+    assert.match(refused.message, /path "odd" has a domain that is not a seller's own host name/);
+    assert.doesNotMatch(refused.message, /session|retailer\.example/);
+  }
+});
+
 const policyPage = { url: 'https://www.best-buy.example/help/price-match', title: 'Price Match Guarantee', text: 'We match qualified competitors.' };
 
 test('a policy search runs once for the seller and topic and keeps the pages as dated evidence', async () => {
