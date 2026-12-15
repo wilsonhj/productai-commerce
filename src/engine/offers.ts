@@ -24,7 +24,17 @@ export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
 const responseLimit = 512 * 1024;
-const symbols: Record<string, string[]> = { $: ['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'MXN'], '£': ['GBP'], '€': ['EUR'] };
+// A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
+// published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
+const countryCurrency: Record<string, string> = {
+  US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', SG: 'SGD', HK: 'HKD', MX: 'MXN', GB: 'GBP',
+  ...Object.fromEntries(['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT'].map(code => [code, 'EUR'])),
+};
+const currencySymbol: Record<string, string> = { USD: '$', CAD: '$', AUD: '$', NZD: '$', SGD: '$', HKD: '$', MXN: '$', GBP: '£', EUR: '€' };
+/** The symbol a price must carry to be kept for this country and case currency, or null when none can be. */
+function expectedSymbol(country: string, currency: string): string | null {
+  return countryCurrency[country.toUpperCase()] === currency ? currencySymbol[currency] ?? null : null;
+}
 const unavailable = () => new OfferError('unavailable');
 
 function clean(value: unknown, limit: number): string {
@@ -43,10 +53,10 @@ function publicLink(value: unknown): URL | null {
   return url;
 }
 
-function priceIn(value: unknown, currency: string): number | null {
-  if (typeof value !== 'string') return null;
+function priceIn(value: unknown, symbol: string | null): number | null {
+  if (typeof value !== 'string' || !symbol) return null;
   const match = /^\s*([$£€])\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*$/.exec(value);
-  if (!match || !symbols[match[1]]?.includes(currency)) return null;
+  if (!match || match[1] !== symbol) return null;
   const cents = Number(match[2].replaceAll(',', '')) * 100 + Number((match[3] ?? '').padEnd(2, '0'));
   return cents > 0 && cents <= 100_000_000 ? cents : null;
 }
@@ -117,7 +127,7 @@ export function createShoppingOfferSource(
         leads.push({
           seller, title, url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          priceCents: priceIn(price, currency), condition: conditionIn(title),
+          priceCents: priceIn(price, expectedSymbol(country, currency)), condition: conditionIn(title),
           namesPartNumber: wanted.length >= 4 && alphanumeric(title).includes(wanted),
         });
         if (leads.length === 8) break;
@@ -131,11 +141,22 @@ const webEndpoint = 'https://api.tavily.com/search';
 // Pages that discuss a product rather than sell it. A heuristic: a shop can still file a product page under one of these.
 const articlePath = /\/(?:blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
 
-/** The one plain price a page's text shows in the case currency, or null when it shows none or several. */
-function singlePrice(text: string, currency: string): number | null {
+/**
+ * The country a page is published for, read from a country domain this code knows. Any other domain is
+ * taken as the United States: a heuristic, since a shop elsewhere can sell from a generic domain.
+ */
+function pageCountry(domain: string): string {
+  const tld = domain.slice(domain.lastIndexOf('.') + 1).toUpperCase();
+  const code = tld === 'UK' ? 'GB' : tld;
+  return code in countryCurrency ? code : 'US';
+}
+
+/** The one plain price a page's text shows with the expected symbol, or null when it shows none or several. */
+function singlePrice(text: string, symbol: string | null): number | null {
+  if (!symbol) return null;
   const found = new Set<number>();
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(\s*(?:\/|per |a )\s*mo(?:nth)?\b)?/gi)) {
-    if (match[4] || !symbols[match[1]]?.includes(currency)) continue;
+    if (match[4] || match[1] !== symbol) continue;
     const cents = Number(match[2].replaceAll(',', '')) * 100 + Number(match[3] ?? '0');
     if (cents > 0 && cents <= 100_000_000) found.add(cents);
   }
@@ -153,7 +174,7 @@ export function createWebOfferSource(
 ): OfferSource {
   const credential = apiKey?.trim();
   return {
-    async find({ text, partNumber, currency }) {
+    async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
       let response: Response;
       try {
@@ -201,7 +222,8 @@ export function createWebOfferSource(
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);
-        leads.push({ seller: domain, domain, title, url: link as string, priceCents: singlePrice(`${title} ${snippet}`, currency), condition: conditionIn(title), namesPartNumber: names });
+        leads.push({ seller: domain, domain, title, url: link as string, priceCents: singlePrice(`${title} ${snippet}`, expectedSymbol(pageCountry(domain), currency) && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null),
+          condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;

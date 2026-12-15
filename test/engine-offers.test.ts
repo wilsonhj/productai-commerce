@@ -152,3 +152,24 @@ test('the web source reports a refused key, a rate limit, a used-up plan and a b
   }
   await assert.rejects(createWebOfferSource(undefined).find(query), failsAs('access'));
 });
+
+test('a dollar price is kept only when the case currency is the dollar of the country searched', async () => {
+  const listing = [row({ price: '$1,499.00' })];
+  const shopping = (country: string, currency: string) => createShoppingOfferSource('example-only', { fetch: stub(listing).fetch }).find({ ...query, country, currency });
+  // A Canadian listing's "$" is Canadian dollars: it is never relabelled as the case's US dollars.
+  assert.deepEqual((await shopping('CA', 'USD')).map(l => l.priceCents), [null]);
+  assert.deepEqual((await shopping('CA', 'CAD')).map(l => l.priceCents), [149900]);
+  assert.deepEqual((await shopping('US', 'CAD')).map(l => l.priceCents), [null]);
+  // A country this code has no currency for establishes nothing.
+  assert.deepEqual((await shopping('BR', 'USD')).map(l => l.priceCents), [null]);
+  assert.deepEqual((await createShoppingOfferSource('example-only', { fetch: stub([row({ price: '€1.499,00' }), row({ price: '€1,499.00', source: 'B', link: 'https://b.example/p' })]).fetch })
+    .find({ ...query, country: 'DE', currency: 'EUR' })).map(l => l.priceCents), [null, 149900]);
+});
+
+test('the web source keeps no price from a page on another country\'s domain', async () => {
+  const pages = [page({ url: 'https://www.shop.example.ca/p/esp-900xl' }), page({ url: 'https://shop-b.example/p/esp-900xl' }), page({ url: 'https://shop.co.uk/p/esp-900xl' }), page({ url: 'https://tools.io/p/esp-900xl' })];
+  const us = await createWebOfferSource('example-only', { fetch: webStub(pages).fetch }).find(query);
+  assert.deepEqual(us.map(l => [l.domain, l.priceCents]), [['shop.example.ca', null], ['shop-b.example', 149900], ['shop.co.uk', null], ['tools.io', 149900]]);
+  const ca = await createWebOfferSource('example-only', { fetch: webStub(pages).fetch }).find({ ...query, country: 'CA', currency: 'CAD' });
+  assert.deepEqual(ca.map(l => l.priceCents), [149900, null, null, null]);
+});
