@@ -112,7 +112,7 @@ test('the web source sends one search and turns each page that names the part nu
   assert.equal(sent[0].url, 'https://api.tavily.com/search');
   assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
   assert.equal(sent[0].redirect, 'error');
-  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy price', max_results: 10, search_depth: 'basic' });
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy price', max_results: 10, search_depth: 'basic', country: 'united states' });
   assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
     priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
 });
@@ -204,7 +204,7 @@ test('the Perplexity source sends one search and reads each page that names the 
   assert.equal(sent[0].url, 'https://api.perplexity.ai/search');
   assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
   assert.equal(sent[0].redirect, 'error');
-  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL price', max_results: 10, max_tokens_per_page: 512 });
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL price', max_results: 10, max_tokens_per_page: 512, country: 'US' });
   assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
     priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
 });
@@ -254,4 +254,15 @@ test('a short part number is matched as a whole word in both kinds of source', a
   assert.deepEqual(web.map(l => [l.domain, l.namesPartNumber, l.priceCents]), [['a.example', true, 24900]]);  const dashed = await createShoppingOfferSource('example-only', { fetch: stub([row({ title: 'Widget A-1 new', source: 'A', link: 'https://a.example/p' }), row({ title: 'Widget A-12', source: 'B', link: 'https://b.example/p' })]).fetch })
     .find({ ...query, text: 'Widget', partNumber: 'A-1' });
   assert.deepEqual(dashed.map(l => l.seller), ['A']);
+});
+
+test('both web sources search the destination country, and send no country they cannot name', async () => {
+  const perplexity = perplexityStub([]);
+  const tavily = webStub([]);
+  for (const country of ['CA', 'GB', 'BR', 'ZZZ']) {
+    await createPerplexityOfferSource('example-only', { fetch: perplexity.fetch }).find({ ...query, country, currency: 'USD' });
+    await createWebOfferSource('example-only', { fetch: tavily.fetch }).find({ ...query, country, currency: 'USD' });
+  }
+  assert.deepEqual(perplexity.sent.map(s => s.body.country), ['CA', 'GB', 'BR', undefined]);
+  assert.deepEqual(tavily.sent.map(s => s.body.country), ['canada', 'united kingdom', undefined, undefined]);
 });
