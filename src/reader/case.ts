@@ -116,11 +116,20 @@ function creditText(a: Assessment, p: Path, currency: string): string {
   const estimate = p.lines.some(l => l.kind === 'credit' && l.status === 'estimated') ? ', an estimate' : '';
   if (a.totalCents == null) return `${money(a.creditCents, currency)} credit${estimate}`;
   if (a.outOfPocketCents == null) return `${money(a.creditCents, currency)} credit, not yet confirmed`;
-  const atCheckout = a.totalCents - a.outOfPocketCents;
-  const later = a.creditCents - atCheckout;
+  // Which credits are taken at checkout and which are paid later comes from each line's own terms, as in the engine.
+  const credits = p.lines.filter(l => l.kind === 'credit');
+  const takenHere = (l: Path['lines'][number]) => l.redeem === 'same_transaction'
+    && (l.at == null || l.at.trim().toLowerCase() === p.domain.trim().toLowerCase());
+  const amount = (lines: Path['lines']) => lines.reduce((total, l) => total + (l.cents ?? 0), 0);
+  const applied = a.totalCents - a.outOfPocketCents;
+  const excess = amount(credits.filter(takenHere)) - applied;
+  const laterLines = credits.filter(l => !takenHere(l));
+  const later = amount(laterLines);
   const parts = [
-    atCheckout > 0 ? `${money(a.outOfPocketCents, currency)} at checkout after a ${money(atCheckout, currency)} credit taken in the same transaction` : '',
-    later > 0 ? `${money(later, currency)} credit, paid later${estimate}` : '',
+    applied > 0 ? `${money(a.outOfPocketCents, currency)} at checkout after a ${money(applied, currency)} credit taken in the same transaction` : '',
+    // A credit larger than the total is not money paid later unless a line says so.
+    excess > 0 ? `the credit is ${money(excess, currency)} more than this total` : '',
+    later > 0 ? `${money(later, currency)} credit, paid later${laterLines.some(l => l.status === 'estimated') ? ', an estimate' : ''}` : '',
   ].filter(Boolean);
   return parts.join('; ');
 }

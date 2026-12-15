@@ -56,6 +56,12 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
+/** The provider's own evidence date as a sentence, kept apart from when the lookup ran. */
+function evidenceDate(at: string | null): string {
+  const time = at == null ? Number.NaN : Date.parse(at);
+  if (Number.isNaN(time)) return 'SimplyCodes gave no evidence date.';
+  return `SimplyCodes evidence dated ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time)}.`;
+}
 /** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
 function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
   const limits = [claim.condition, claim.qualifier].filter(Boolean).join('; ');
@@ -347,7 +353,7 @@ export function createCaseServer(options: {
     const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
     // The case keeps the dated result, never a link or a code reference.
     const current = caseOf(caseId);
-    commit({ ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]) });
+    commit({ ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary} ${evidenceDate(shown.evidenceAt)}`) }]) });
     const kept = codeChecks.get(caseId) ?? new Map<string, CodeRecord>();
     codeChecks.set(caseId, kept);
     kept.set(host, { state: shown.state, offers: offers.length, channels, checkedAt, evidence });

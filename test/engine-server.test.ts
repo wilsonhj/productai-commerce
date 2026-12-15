@@ -669,6 +669,21 @@ test('a check is polled by its own case only, not before the provider asked, and
   assert.equal(stub.sent.length, 2);
 });
 
+test('a saved checkout lookup keeps the provider evidence date beside the lookup time', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { parseCase } = await import('../src/engine/load.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { call, caseId } = await withCheckout(checkoutStub(), { casesDir: dir });
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).isError, false);
+  await call('case_save', { caseId });
+  const saved = Object.values(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence).find(e => e.source === 'simplycodes')!;
+  assert.equal(saved.observedAt, '2026-12-14T02:00:00.000Z');
+  assert.match(saved.text, /SimplyCodes evidence dated Dec 13, 2026\.$/);
+});
+
 test('a saved claim grade keeps its qualifier and finding', async t => {
   const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

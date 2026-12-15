@@ -125,6 +125,16 @@ test('an estimated credit paid later is labelled as an estimate, and the confirm
   assert.match(text((await page(confirmed, '/cases/espresso')).html), /\$200\.00 credit, paid later Fallback/);
 });
 
+test('a same-transaction credit larger than the total is not shown as a credit paid later', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.paths.find((p: { id: string }) => p.id === 'bb-match').lines.find((l: { kind: string }) => l.kind === 'credit').cents = 400000;
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  const row = shown.slice(shown.indexOf('Best Buy Price match to Micro Center'), shown.indexOf('Micro Center Direct'));
+  assert.doesNotMatch(row, /paid later/);
+  assert.match(row, /\$0\.00 at checkout after a \$3,291\.36 credit taken in the same transaction; the credit is \$708\.64 more than this total/);
+});
+
 test('a saved checkout lookup brings the store-level scope sentence even without a store check', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   const scope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
