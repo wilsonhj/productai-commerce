@@ -170,6 +170,15 @@ test('a positive store check with no count is shown as positive', async t => {
   assert.equal(shown.match(/no working codes/g)?.length, 1);
 });
 
+test('an untested store record keeps its test date and out-of-date warning', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'UNTESTED', workingCount: null, lastTestedAt: '2026-11-20T00:00:00Z', stale: true }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(app, '/cases/macbook')).html), /SimplyCodes has no claim either way for this store, last tested Nov 20, 2026 \(may be out of date\)/);
+});
+
 test('a positive store check that counts zero codes keeps the positive wording', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.platform = { stores: {

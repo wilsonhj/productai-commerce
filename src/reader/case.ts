@@ -166,7 +166,8 @@ function storeText(check: StoreCheck | null | undefined): string {
   const tail = `${tested ? `, last tested ${tested}` : ''}${stale}`;
   // Each verdict keeps its own wording: a positive one stays positive whatever its count, as on the card.
   switch (check.verdict) {
-    case 'UNTESTED': return 'SimplyCodes has no claim either way for this store';
+    // No claim either way, but its date and freshness are still the provider's to show.
+    case 'UNTESTED': return `SimplyCodes has no claim either way for this store${tail}`;
     case 'VERIFIED_OK': return check.workingCount == null ? `SimplyCodes: codes listed as working${tail}`
       : `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tail}`;
     case 'CONFIDENT_NO': return `SimplyCodes: no working codes in its last checks${tail}`;
