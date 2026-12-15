@@ -102,6 +102,8 @@ const lineSchema = obj({
   cents: nullable({ type: 'number', description: 'Nonnegative integer cents; null when unknown, never zero for unknown' }),
   status: choice('confirmed', 'estimated', 'unknown'), evidence: str('Id of an evidence entry'),
   'observed?': obj({ cents: { type: 'number' }, currency: str(), rate: { type: 'number' }, rateEvidence: str() }),
+  'redeem?': choice('same_transaction', 'later'),
+  'at?': str('Credit lines only: the domain of the seller that takes the credit'),
 });
 const pathSchema = obj({
   id: str(), seller: str(), domain: str(),
@@ -243,6 +245,8 @@ export function createCaseServer(options: {
       return {
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
         totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
+        // What is left to pay after credits taken in the same transaction, and the lines that are still estimates.
+        outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated,
         ranked: assessed.ranked, reason: assessed.reason,
         // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
         storeCheck: storeChecks.get(caseId)?.get(p.domain)?.check ?? 'not_checked',

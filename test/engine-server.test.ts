@@ -426,3 +426,26 @@ test('the stdio entry refuses to start in the hosted or pilot profile', { timeou
     assert.match(err, /local profile only/);
   }
 });
+
+test('a trade-in taken at checkout is recorded, and the brief says what is left to pay', async () => {
+  const { call, caseId } = await opened();
+  const withTradeIn = offer('best-buy', 300000, 24000);
+  const lines = withTradeIn.path.lines as Record<string, unknown>[];
+  lines.find(l => l.kind === 'fee')!.status = 'estimated';
+  lines.push({ kind: 'credit', cents: 110000, status: 'confirmed', evidence: 'e1', redeem: 'same_transaction', at: 'best-buy.example' });
+  assert.equal((await call('case_record_offer', { caseId, ...withTradeIn })).isError, false);
+  const compared = (await call('case_compare', { caseId })).data;
+  assert.deepEqual(compared.ranked, []);
+  assert.deepEqual(compared.provisional.map((a: any) => [a.path, a.outOfPocketCents]), [['best-buy', 214000]]);
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.deepEqual([brief.totalCents, brief.creditCents, brief.outOfPocketCents, brief.estimated], [324000, 110000, 214000, ['fee']]);
+});
+
+test('a credit line with an unknown way of redeeming it is refused', async () => {
+  const { call, caseId } = await opened();
+  const bad = offer('best-buy', 300000, 24000);
+  (bad.path.lines as Record<string, unknown>[]).push({ kind: 'credit', cents: 1000, status: 'confirmed', evidence: 'e1', redeem: 'whenever' });
+  const { data } = await call('case_record_offer', { caseId, ...bad });
+  assert.equal(data.error, 'invalid_input');
+  assert.match(data.message, /redeem/);
+});

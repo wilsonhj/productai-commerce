@@ -18,6 +18,10 @@ export type CostLine = {
   observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };
   status: 'confirmed' | 'estimated' | 'unknown';
   evidence: EvidenceId;
+  // Credit lines only. A credit reduces what the shopper pays at checkout only when it is redeemed in
+  // the same transaction, at this path's seller when `at` names one. Absent means paid later.
+  redeem?: 'same_transaction' | 'later';
+  at?: string;
 };
 export type Eligibility = {
   state: 'eligible' | 'excluded' | 'pending' | 'unknown';
@@ -62,12 +66,18 @@ export type Assessment = {
   totalCents: number | null;
   missing: LineKind[];
   creditCents: number | null;   // null when a credit line's amount is unknown
+  // The cash total less credits redeemed in the same transaction; null when either is unknown.
+  outOfPocketCents: number | null;
+  estimated: LineKind[];        // the counted lines whose amounts are estimates
   ranked: boolean;
   reason: Reason | null;
 };
 export type Comparison = {
   ranked: Assessment[];
   unranked: Assessment[];
+  // The unranked paths held back only by estimated lines, cheapest first. A view for a pick "until
+  // checkout confirms"; first, fallback and savingCents never draw on it.
+  provisional: Assessment[];
   first: PathId | null;
   fallback: PathId | null;
   savingCents: number | null;
@@ -104,16 +114,16 @@ function sum(values: number[]): number {
 }
 
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
-function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: boolean } {
+function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
   const kinds = counted.filter(kind => kind !== 'plan' || c.context.withProtection);
   const missing: LineKind[] = [];
   const amounts = new Map<LineKind, number>();
-  let estimated = false;
+  const estimated: LineKind[] = [];
   for (const kind of kinds) {
     const lines = p.lines.filter(l => l.kind === kind);
     if (lines.some(l => l.cents == null) || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
-    if (lines.some(l => l.status === 'estimated')) estimated = true;
+    if (lines.some(l => l.status === 'estimated')) estimated.push(kind);
     amounts.set(kind, sum(lines.map(l => l.cents as number)));
   }
   if (missing.length) return { cents: null, missing, estimated };
@@ -131,7 +141,7 @@ function assess(c: PurchaseCase, p: Path): Assessment {
   const creditCents = credits.some(l => l.cents == null) ? null : sum(credits.map(l => l.cents as number));
   // The first release takes single-currency cases only, and no import paths.
   if (p.channel === 'import' || p.lines.some(l => l.observed)) {
-    return { path: p.id, relation, totalCents: null, missing: [], creditCents, ranked: false, reason: 'unsupported' };
+    return { path: p.id, relation, totalCents: null, missing: [], creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
   }
   const total = totalOf(c, p);
   const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
@@ -141,9 +151,15 @@ function assess(c: PurchaseCase, p: Path): Assessment {
     // A rule that takes effect after the purchase date says nothing about that date.
     : p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn ? 'unknown_eligibility'
     : total.cents == null ? 'missing_line'
-    : total.estimated ? 'estimated'
+    : total.estimated.length ? 'estimated'
     : null;
-  return { path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, ranked: reason == null, reason };
+  const atCheckout = credits.filter(l => l.redeem === 'same_transaction' && (l.at == null || same(l.at, p.domain)));
+  const outOfPocketCents = total.cents == null || atCheckout.some(l => l.cents == null) ? null
+    : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
+  return {
+    path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
+    estimated: total.estimated.sort(), ranked: reason == null, reason,
+  };
 }
 
 /** Reasons the record cannot be compared; an empty list means it is valid. */
@@ -161,6 +177,7 @@ export function checkCase(c: PurchaseCase): string[] {
     if (p.fulfilment.stock !== 'unknown' && !p.fulfilment.evidence) errors.push(`${p.id}: stock "${p.fulfilment.stock}" needs evidence`);
     if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
     for (const l of p.lines) {
+      if (l.kind !== 'credit' && (l.redeem != null || l.at != null)) errors.push(`${p.id}: only a credit line can say how it is redeemed`);
       if (l.cents != null && (!Number.isSafeInteger(l.cents) || l.cents < 0)) {
         errors.push(`${p.id}: ${l.kind} amount must be a nonnegative integer number of cents`);
       } else if ((l.cents == null) !== (l.status === 'unknown')) {
@@ -185,12 +202,16 @@ export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
   if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
   const all = c.paths.map(p => assess(c, p));
-  const ranked = all.filter(a => a.ranked)
-    .sort((a, b) => (a.totalCents as number) - (b.totalCents as number) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.
+  const byCost = (a: Assessment, b: Assessment) => (a.totalCents as number) - (b.totalCents as number)
+    || (a.outOfPocketCents as number) - (b.outOfPocketCents as number)
+    || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const ranked = all.filter(a => a.ranked).sort(byCost);
   const [first, fallback] = ranked;
   return {
     ranked,
     unranked: all.filter(a => !a.ranked),
+    provisional: all.filter(a => a.reason === 'estimated').sort(byCost),
     first: first?.path ?? null,
     fallback: fallback?.path ?? null,
     savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,

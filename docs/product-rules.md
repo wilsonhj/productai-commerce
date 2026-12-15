@@ -26,6 +26,11 @@ The original wording of these rules is in the [reader, server and provider contr
 - Live research and the optional model are local opt-ins. The ZIP scopes retailer searches. The optional Claude advisor receives the entered priorities and a bounded shortlist. Fixture research uses labelled examples and zero external calls.
 - Tests: "research starts only on submit, sends the expected fields, and renders safe attributed listings" in `test/compare.test.ts` asserts the request body is exactly `cardId`, `prompt` and an optional `zip`, so no worksheet total leaves the browser. The research states and their wording are tested in `test/reader.test.ts` (the `research ...` tests) and listed in [the validation guide](testing-and-validation.md).
 
+## What a purchase case may claim
+
+- A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
+- Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
+
 ## What the shopper may report
 
 | Rule | Why | Where it is kept |
