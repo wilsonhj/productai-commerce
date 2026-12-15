@@ -102,6 +102,7 @@ CI needs no secret and makes no provider call. It does not build the Docker imag
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
 | `test/reader.test.ts` | 55 | none | The page HTML and the browser script's rendering functions, run in Node without a browser: wording for each state and error, escaping of provider text, links, offer terms, dates and time zones, the reuse line, the feedback form, click counting. |
+| `test/case-page.test.ts` | 19 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/compare.test.ts` | 14 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
@@ -643,6 +644,24 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
 
 For the judged demo, the presenter must separately [show a fresh live tool response](milestone-three/pilot-runbook.md#judge-demonstration) using their own key.
+
+### 4.7 Case pages
+
+The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm start` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
+
+| Page | What a valid page shows |
+|---|---|
+| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
+| `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
+| `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
+| `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
+| `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
+
+Row status wording, in row order: "First choice", "Fallback", "Ranked N", then provisional rows "Until checkout confirms the …", then held rows: "Excluded on <date> by its rule", "Sold out", "A different item or condition", "Not yet shown to be the same item", "Waiting for the seller to approve it", "Eligibility not confirmed", "Missing: <lines>", "Imports and other currencies are not compared yet". The espresso case shows "First choice", "Fallback", "Excluded on Dec 15, 2026 by its rule", "A different item or condition", "Sold out" and "Missing: plan".
+
+Store codes, when a case carries store checks: "SimplyCodes: N working code(s)", "SimplyCodes: codes listed as working" when the count is missing, "SimplyCodes: no working codes in its last checks" otherwise, "SimplyCodes has no claim either way for this store" for `UNTESTED`, and "SimplyCodes: no store record" for a failed check, never zero codes. Each adds ", last tested <date>" when dated, and the scope sentence follows the table.
+
+With the browser's Network panel open, loading any case page sends no request beyond the page and `/style.css`. Print the counter sheet: the header and the back link are hidden, and **Example data** still prints.
 
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
