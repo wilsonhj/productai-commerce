@@ -206,6 +206,14 @@ test('the web source keeps no price from a starting, saving, instalment or thres
   assert.deepEqual(prices, [null, null, null, null, null, null, null, null, null, null, null, 149900, 149900]);
 });
 
+test('the web source keeps no price from an instalment written as payments of an amount, or an amount over a term', async () => {
+  const texts = ['Pay in 4 interest-free payments of $374.75', 'or 4 installments of $374.75 with Klarna', '4 instalments of $374.75', '$62.46 for 24 months',
+    '$62.46 x 24', '$1,499.00 for the ESP-900XL', 'Price of $1,499.00'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 149900]);
+});
+
 // The Perplexity Search API source. Values are invented.
 const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
 function perplexityStub(results: unknown[] | Response) {

@@ -193,9 +193,9 @@ function pageCountry(domain: string): string {
 }
 
 // Words that make an amount something other than the price to pay: a starting or old price, a saving,
-// an instalment, a threshold or a credit.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend)\s*:?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade)/i;
+// an instalment (including "4 payments of" and an amount "for 24 months" or "x 24"), a threshold or a credit.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
