@@ -224,7 +224,9 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
     const before = text.slice(Math.max(0, match.index - 24), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
-    if (qualifiedBefore.test(before) || qualifiedAfter.test(after)) return null;
+    // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
+    const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
+    if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     if (match[1] !== symbol) continue;
