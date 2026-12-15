@@ -19,4 +19,5 @@ const stores = key ? createLiveDeals(key) : undefined;
 const truth = key ? createLiveTruth(key) : undefined;
 // Policy search needs the operator's own search key.
 const policy = process.env.TAVILY_API_KEY?.trim() ? createTavilyPolicySource(process.env.TAVILY_API_KEY) : undefined;
-await createCaseServer({ stores, policy, truth }).connect(new StdioServerTransport());
+// The capped code check and outcome reports go through the same SimplyCodes connection as store checks.
+await createCaseServer({ stores, checkout: stores, policy, truth }).connect(new StdioServerTransport());

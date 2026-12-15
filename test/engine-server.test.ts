@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { DealsError } from '../src/contract.ts';
-import type { StoreCheck } from '../src/contract.ts';
+import type { Outcome, StoreCheck } from '../src/contract.ts';
+import type { MerchantLookup } from '../src/deals/result.ts';
+import type { CheckoutSource } from '../src/engine/server.ts';
 import { PolicyError } from '../src/engine/policy.ts';
 import type { PolicySource } from '../src/engine/policy.ts';
 import { createCaseServer } from '../src/engine/server.ts';
@@ -34,7 +36,7 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
 
 type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date };
+type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number };
 
 async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
   let n = 0;
@@ -58,7 +60,7 @@ async function opened(stores?: Stores) {
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -682,4 +684,159 @@ test('a price-match brief gives the competitor price net of its recorded discoun
   await call('case_record_offer', { caseId, ...competitor });
   const unknown = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch;
   assert.deepEqual([unknown.itemCents, unknown.discountCents, unknown.netItemCents], [100000, null, null]);
+});
+
+// The capped checkout lookup and outcome reporting, through a stand-in source. All values are invented.
+const revealLink = 'https://simplycodes.com/reveal?a=2&a=1&ref=x%2Fy';
+function codesFound(extra: Partial<MerchantLookup> = {}): MerchantLookup {
+  return {
+    mode: 'live', merchant: 'best-buy.example', state: 'offers', capsule: 'Illustrative store-level evidence.', channels: ['web'], caveats: [],
+    evidenceAt: '2026-12-13T18:00:00Z', freshness: 'measured', checkoutLink: 'https://www.best-buy.example/cart?promo=1',
+    offers: [
+      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-12-12T12:00:00Z', destination: revealLink, linkKind: 'reveal_code', codeRef: 'synthetic-ref-a', percentOff: 10, minimumSpendCents: null, endsOn: null },
+      { title: 'Example offer B', testStatus: 'yellow', testedAt: null, destination: 'https://elsewhere.example/offer', linkKind: 'reveal_code', codeRef: null, percentOff: null, minimumSpendCents: 5000, endsOn: '2026-12-31' },
+    ],
+    deals: [], store: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false },
+    ...extra,
+  };
+}
+function checkoutStub(answer: (domain: string) => MerchantLookup = () => codesFound(), report: (...args: [string, string, Outcome]) => void = () => {}) {
+  const lookups: string[] = [], reports: [string, string, Outcome][] = [];
+  const checkout: CheckoutSource = {
+    async lookupMerchant(domain) { lookups.push(domain); return answer(domain); },
+    async report(merchant, codeRef, outcome) { reports.push([merchant, codeRef, outcome]); report(merchant, codeRef, outcome); },
+  };
+  return { checkout, lookups, reports };
+}
+async function withCheckout(stub: { checkout: CheckoutSource }, extra: Extra = {}, stores?: Stores) {
+  const session = await connect(stores, undefined, undefined, { checkout: stub.checkout, ...extra });
+  const { data } = await session.call('case_open', { item, context });
+  const caseId = data.caseId as string;
+  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  return { ...session, caseId };
+}
+
+test('a code check sends one lookup for the one seller and returns the offers in the provider order, without code references', async () => {
+  const stub = checkoutStub();
+  const { call, caseId } = await withCheckout(stub);
+  const { data, isError } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(isError, false);
+  assert.deepEqual(stub.lookups, ['best-buy.example']);
+  assert.deepEqual(data, {
+    caseId, pathId: 'best-buy', domain: 'best-buy.example', source: 'SimplyCodes', state: 'offers', evidence: 'codes:best-buy.example:1',
+    checkedAt: '2026-12-14T02:00:00.000Z', evidenceAt: '2026-12-13T18:00:00Z', freshness: 'measured', channels: ['web'],
+    summary: 'SimplyCodes lists 2 offers for this store.',
+    offers: [
+      { offerId: 'offer:1.1', title: 'Example offer A', testStatus: 'green', testedAt: '2026-12-12T12:00:00Z', link: revealLink, linkKind: 'reveal_code', percentOff: 10, minimumSpendCents: null, endsOn: null, canReport: true },
+      // A link to a host that is neither the seller nor SimplyCodes is not served.
+      { offerId: 'offer:1.2', title: 'Example offer B', testStatus: 'yellow', testedAt: null, link: null, linkKind: null, percentOff: null, minimumSpendCents: 5000, endsOn: '2026-12-31', canReport: false },
+    ],
+    deals: [], checkoutLink: 'https://www.best-buy.example/cart?promo=1',
+    store: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false },
+    scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied. Give the shopper each link exactly as returned. SimplyCodes may earn a commission.',
+  });
+  assert.ok(!JSON.stringify(data).includes('synthetic-ref-a'));
+});
+
+test('a code check is kept with the case as dated evidence without any link, and shows in the checkout brief', async () => {
+  const stub = checkoutStub();
+  const { call, caseId } = await withCheckout(stub);
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.codeCheck, 'not_checked');
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.deepEqual(brief.codeCheck, { state: 'offers', offers: 2, channels: ['web'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:best-buy.example:1' });
+  const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
+    eligibility: { state: 'eligible', rule: 'Public price', evidence: 'codes:best-buy.example:1', effectiveOn: '2026-12-01' } });
+  assert.equal(cited.isError, false);
+  const source = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.sources.find((e: any) => e.id === 'codes:best-buy.example:1');
+  assert.deepEqual([source.source, source.url], ['simplycodes', null]);
+});
+
+test('a scoped negative names the channels it covers and never says no codes exist', async () => {
+  const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', channels: ['web', 'app'], offers: [], checkoutLink: null }));
+  const { call, caseId } = await withCheckout(stub);
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(data.summary, 'SimplyCodes found no offers in the channels it checked: web, app. That does not mean no code exists.');
+  for (const [state, expected] of [['untested', /no claim either way/], ['withheld', /no claim either way/], ['unresolved', /does not list this store/], ['empty', /lists no code offers/]] as const) {
+    const other = await withCheckout(checkoutStub(() => codesFound({ state, offers: [], checkoutLink: null, channels: [] })));
+    assert.match((await other.call('case_check_codes', { caseId: other.caseId, pathId: 'best-buy' })).data.summary, expected, state);
+  }
+});
+
+test('a store check that found no working codes does not stand in for the code check', async () => {
+  const stub = checkoutStub();
+  const stores = { checkStore: async () => ({ verdict: 'CONFIDENT_NO' as const, workingCount: 0, lastTestedAt: null, stale: false }) };
+  const { call, caseId } = await withCheckout(stub, {}, stores);
+  await call('case_check_stores', { caseId, pathIds: ['best-buy'] });
+  assert.deepEqual(stub.lookups, []);
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).data.state, 'offers');
+  assert.deepEqual(stub.lookups, ['best-buy.example']);
+});
+
+test('code checks stop at the allowance, count failures, and send nothing when refused or not configured', async () => {
+  let fail = true;
+  const stub = checkoutStub(() => { if (fail) throw new DealsError(429, 'rate_limited', 45); return codesFound(); });
+  const { call, caseId } = await withCheckout(stub, { checkoutLimit: 2 });
+  await call('case_record_offer', { caseId, ...offer('odd', 300000, 24000, { domain: 'not a host' }) });
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'odd' })).data.error, 'invalid_input');
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'nowhere' })).data.error, 'not_found');
+  assert.deepEqual(stub.lookups, []);
+  const limited = (await call('case_check_codes', { caseId, pathId: 'best-buy' })).data;
+  assert.equal(limited.error, 'rate_limited');
+  assert.match(limited.message, /45 seconds/);
+  fail = false;
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).isError, false);
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).data.error, 'allowance_used');
+  assert.equal(stub.lookups.length, 2);
+  const plain = await opened();
+  await plain.call('case_record_offer', { caseId: plain.caseId, ...offer('best-buy', 300000, 24000) });
+  assert.equal((await plain.call('case_check_codes', { caseId: plain.caseId, pathId: 'best-buy' })).data.error, 'not_configured');
+  assert.equal((await plain.call('case_report_outcome', { caseId: plain.caseId, offerId: 'offer:1.1', outcome: 'worked' })).data.error, 'not_configured');
+});
+
+test('an outcome is reported once, for the offer the case was served, with the reference the server kept', async () => {
+  const stub = checkoutStub();
+  const { call, caseId } = await withCheckout(stub);
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  const first = await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'failed' });
+  assert.deepEqual(first.data, { caseId, offerId: 'offer:1.1', outcome: 'failed', status: 'recorded' });
+  assert.deepEqual(stub.reports, [['best-buy.example', 'synthetic-ref-a', 'failed']]);
+  // The same report again answers from the record; a different outcome is refused.
+  assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'failed' })).data.status, 'recorded');
+  assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'worked' })).data.error, 'conflict');
+  assert.equal(stub.reports.length, 1);
+});
+
+test('an outcome is refused for an offer the case was not served or that carries no reference', async () => {
+  const stub = checkoutStub();
+  const { call, caseId } = await withCheckout(stub);
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  // A second case on the same server cannot report on the first case's offer.
+  const otherCase = (await call('case_open', { item, context })).data.caseId;
+  assert.equal((await call('case_report_outcome', { caseId: otherCase, offerId: 'offer:1.1', outcome: 'worked' })).data.error, 'not_found');
+  assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:9.9', outcome: 'worked' })).data.error, 'not_found');
+  assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.2', outcome: 'worked' })).data.error, 'not_available');
+  assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'maybe' })).data.error, 'invalid_input');
+  assert.deepEqual(stub.reports, []);
+});
+
+test('a report that fails is never sent again: a timeout is unknown, a refusal is access', async () => {
+  for (const [error, status] of [[new DealsError(504, 'unavailable'), 'unknown'], [new DealsError(403, 'access'), 'access'], [new Error('boom'), 'unknown']] as const) {
+    const stub = checkoutStub(undefined, () => { throw error; });
+    const { call, caseId } = await withCheckout(stub);
+    await call('case_check_codes', { caseId, pathId: 'best-buy' });
+    assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'worked' })).data.status, status);
+    assert.equal((await call('case_report_outcome', { caseId, offerId: 'offer:1.1', outcome: 'worked' })).data.status, status);
+    assert.equal(stub.reports.length, 1);
+  }
+});
+
+test('an out-of-date negative makes no claim either way, and out-of-date offers say so', async () => {
+  for (const state of ['scoped_negative', 'empty'] as const) {
+    const stale = await withCheckout(checkoutStub(() => codesFound({ state, freshness: 'stale', offers: [], checkoutLink: null })));
+    assert.equal((await stale.call('case_check_codes', { caseId: stale.caseId, pathId: 'best-buy' })).data.summary, 'SimplyCodes has no claim either way for this store.', state);
+  }
+  const offers = await withCheckout(checkoutStub(() => codesFound({ freshness: 'stale' })));
+  assert.match((await offers.call('case_check_codes', { caseId: offers.caseId, pathId: 'best-buy' })).data.summary, /2 offers.*may be out of date/);
 });

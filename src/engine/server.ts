@@ -1,11 +1,14 @@
 // The local MCP server over the purchase case. The five core case tools make no outside call.
-// The explicit-action tools do, only when called: store checks, policy search and category guidance.
+// The explicit-action tools do, only when called: store checks, policy search, category guidance,
+// the capped code check and outcome reports.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { StoreCheck } from '../contract.ts';
+import type { Card, Outcome, StoreCheck } from '../contract.ts';
+import { projectCheckout } from '../deals/result.ts';
+import type { MerchantLookup } from '../deals/result.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 import { PolicyError, sellerHost } from './policy.ts';
@@ -76,18 +79,36 @@ const tools = [
   { name: 'case_check_claim', description: 'Outside call, only on the shopper\'s explicit request: ask the Axioms.ai Truth Graph to grade one claim the shopper brings, such as a label, an advert or something a sales rep said. For a product-spec claim put the product\'s https link inside the claim. The first call with "claim" sends nothing and returns the exact text (links lose their query strings); show it to the shopper, then call again with that text as "approved". Grading is not instant: a pending answer gives a checkId to poll with after the stated wait. Pass either "claim" or "checkId".',
     inputSchema: obj({ caseId, 'claim?': { type: 'string', minLength: 1, maxLength: 2000 }, 'approved?': { type: 'string', minLength: 1, maxLength: 2000 },
       'checkId?': { type: 'string', pattern: checkIdPattern.source, description: 'The id a pending answer returned' } }) },
+  { name: 'case_check_codes', description: 'Outside call that spends one capped SimplyCodes checkout lookup, only when the shopper asks to check codes for this one seller. Never call it on your own, and never skip or replace it because of a store check. Returns the store\'s offers in SimplyCodes\' order with links to give the shopper unchanged; it returns no code references. An offer is evidence a code was recently tested at the store, not a saving on this cart.',
+    inputSchema: obj({ caseId, pathId }) },
+  { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
+    inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
 /** The one outside source this part uses: the SimplyCodes store check, with no checkout lookup. */
 export type StoreSource = { checkStore(domain: string): Promise<StoreCheck | null> };
 type StoreRecord = { check: StoreCheck | null; checkedAt: string };
+/** The capped checkout lookup for one seller, and the report of a shopper's real attempt. */
+export type CheckoutSource = {
+  lookupMerchant(domain: string): Promise<MerchantLookup>;
+  report(merchant: string, codeRef: string, outcome: Outcome): Promise<void>;
+};
+type CodeRecord = { state: MerchantLookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: string };
+// The provider's reference for a served offer stays here; a client holds only the offer id.
+type ServedOffer = { caseId: string; domain: string; codeRef: string | null; state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access'; outcome?: Outcome };
 
 export function createCaseServer(options: {
   newId?: () => string; stores?: StoreSource; now?: () => Date;
   policy?: PolicySource; policyLimit?: number;
   truth?: TruthSource; claimLimit?: number;
+  checkout?: CheckoutSource; checkoutLimit?: number;
 } = {}): Server {
+  // Each checkout lookup counts against the provider's daily cap, so one process sends only a few.
+  let checkoutLookupsLeft = options.checkoutLimit ?? 5;
+  let checkoutLookups = 0;
+  const codeChecks = new Map<string, Map<string, CodeRecord>>();
+  const served = new Map<string, ServedOffer>();
   // New claim checks are bounded per process; previews and polls are not counted.
   let claimChecksLeft = options.claimLimit ?? 10;
   let claimChecks = 0;
@@ -191,6 +212,8 @@ export function createCaseServer(options: {
         // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
         storeCheck: storeChecks.get(caseId)?.get(p.domain)?.check ?? 'not_checked',
         storeCheckedAt: storeChecks.get(caseId)?.get(p.domain)?.checkedAt ?? null,
+        // The seller's last code check on this case, if the shopper asked for one.
+        codeCheck: codeChecks.get(caseId)?.get(sellerHost(p.domain) ?? '') ?? 'not_checked',
         sources: sourcesFor([...cited]),
         priceMatch: matched ? {
           competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
@@ -273,6 +296,93 @@ export function createCaseServer(options: {
     return {
       caseId, pathId, domain: host, topic, status: pages.length ? 'found' : 'none_found', pages,
       note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
+    };
+  };
+
+  handlers.case_check_codes = async args => {
+    const { caseId, pathId } = need(args, 'case_check_codes');
+    const c = caseOf(caseId);
+    const p = pathOf(c, pathId);
+    if (!options.checkout) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
+    const host = sellerHost(p.domain);
+    if (!host) throw invalid(`case_check_codes: path "${pathId}" has domain "${p.domain.slice(0, 80)}", which is not a seller's own host name such as "bestbuy.com"`);
+    if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
+    // A lookup that fails after it was sent still counts: the provider may have counted it.
+    checkoutLookupsLeft--;
+    const lookup = ++checkoutLookups;
+    let answer: MerchantLookup;
+    try {
+      answer = await options.checkout.lookupMerchant(host);
+    } catch (error) {
+      const code = error instanceof DealsError && error.code !== 'pilot_budget_exhausted' ? error.code : 'unavailable';
+      throw new ToolError(code, `the code check for ${host} did not complete${error instanceof DealsError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
+    }
+    // Links are served only for the seller's own site and SimplyCodes, exactly as the provider gave them.
+    const card: Card = { id: p.id, productName: c.item.name, claim: '', sourceUrl: `https://${host}/`,
+      retailerUrl: `https://${host.startsWith('www.') ? host.slice(4) : `www.${host}`}/`, merchant: host };
+    const shown = projectCheckout(card, answer);
+    const channels = shown.channels.slice(0, 10).map(channel => channel.slice(0, 40));
+    const noClaim = 'SimplyCodes has no claim either way for this store.';
+    const stale = shown.freshness === 'stale';
+    const summary = shown.state === 'offers' ? `SimplyCodes lists ${shown.offers.length} offer${shown.offers.length === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`
+      : shown.state === 'unresolved' ? 'SimplyCodes does not list this store.'
+      // An out-of-date negative is no claim at all.
+      : shown.state === 'untested' || shown.state === 'withheld' || stale ? noClaim
+      : shown.state === 'empty' ? 'SimplyCodes lists no code offers for this store right now.'
+      : `SimplyCodes found no offers in the channels it checked: ${channels.join(', ')}. That does not mean no code exists.`;
+    const checkedAt = now().toISOString();
+    const evidence = `codes:${host}:${lookup}`;
+    const offers = shown.offers.map((offer, index) => {
+      const offerId = `offer:${lookup}.${index + 1}`;
+      served.set(offerId, { caseId, domain: host, codeRef: offer.codeRef, state: 'ready' });
+      return { offerId, title: offer.title.slice(0, 200), testStatus: offer.testStatus, testedAt: offer.testedAt, link: offer.destination, linkKind: offer.linkKind ?? null,
+        percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn, canReport: offer.codeRef != null };
+    });
+    const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
+    // The case keeps the dated result, never a link or a code reference.
+    const current = caseOf(caseId);
+    commit({ ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]) });
+    const kept = codeChecks.get(caseId) ?? new Map<string, CodeRecord>();
+    codeChecks.set(caseId, kept);
+    kept.set(host, { state: shown.state, offers: offers.length, channels, checkedAt, evidence });
+    if (shown.store) {
+      const stores = storeChecks.get(caseId) ?? new Map<string, StoreRecord>();
+      storeChecks.set(caseId, stores);
+      stores.set(p.domain, { check: shown.store, checkedAt });
+    }
+    const hasLinks = Boolean(shown.checkoutLink) || offers.some(offer => offer.link) || deals.some(deal => deal.link);
+    return {
+      caseId, pathId, domain: host, source: 'SimplyCodes', state: shown.state, evidence, checkedAt, evidenceAt: shown.evidenceAt, freshness: shown.freshness, channels,
+      summary, offers, deals, checkoutLink: shown.checkoutLink, store: shown.store ?? null,
+      scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+      note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied.'
+        + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : ''),
+    };
+  };
+
+  handlers.case_report_outcome = async args => {
+    const { caseId, offerId, outcome } = need(args, 'case_report_outcome');
+    caseOf(caseId);
+    if (!options.checkout) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
+    const entry = served.get(offerId);
+    if (!entry || entry.caseId !== caseId) throw new ToolError('not_found', 'no code check on this case returned that offer');
+    if (!entry.codeRef) throw new ToolError('not_available', 'SimplyCodes gave no reference for this offer, so no outcome can be reported for it');
+    if (entry.state === 'sending' || (entry.outcome && entry.outcome !== outcome)) throw new ToolError('conflict', 'a different outcome was already reported for this offer');
+    if (entry.state === 'ready') {
+      // One attempt only: a report that may have arrived is never sent again.
+      entry.state = 'sending';
+      entry.outcome = outcome;
+      try {
+        await options.checkout.report(entry.domain, entry.codeRef, outcome as Outcome);
+        entry.state = 'recorded';
+      } catch (error) {
+        entry.state = error instanceof DealsError && error.code === 'access' ? 'access' : 'unknown';
+      }
+    }
+    return {
+      caseId, offerId, outcome, status: entry.state,
+      ...(entry.state === 'unknown' ? { note: 'The report may or may not have arrived. It is not sent again.' }
+        : entry.state === 'access' ? { note: 'SimplyCodes refused the report for this key. It is not sent again.' } : {}),
     };
   };
 

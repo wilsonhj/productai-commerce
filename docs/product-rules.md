@@ -31,6 +31,13 @@ The original wording of these rules is in the [reader, server and provider contr
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
+## What a code check on a purchase case may do
+
+- The capped checkout lookup runs only when asked, for one seller, and is never skipped or replaced on the strength of a store check. It is limited to five per run, counting lookups that fail. `case_check_codes` in `src/engine/server.ts`; the `code check` tests in `test/engine-server.test.ts`.
+- Offers keep the provider's order. A link is served only for the seller's own site or SimplyCodes, exactly as given, and is never stored in the case. The provider's code reference never leaves the server: a client holds an offer id.
+- An offer is shown as recently tested, never as a saving on the cart. A negative names the channels it covers, and an out-of-date negative is no claim either way.
+- An outcome is reported once, only for an offer that case was served, and a report that fails is never sent again.
+
 ## What category guidance may be used
 
 - Text sent to the Truth Graph is shown first and sent only when that exact text is approved. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
