@@ -411,7 +411,7 @@ export function createCaseServer(options: {
     const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
     // The case keeps the dated result, never a link or a code reference. It is read again: it may have changed during the call.
     const current = caseOf(caseId);
-    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence };
+    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
     const recorded: PurchaseCase = {
       ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]),
       platform: { ...current.platform, lookups: { ...current.platform?.lookups, [host]: codeCheck } },
