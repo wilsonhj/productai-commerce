@@ -190,7 +190,8 @@ export function checkCase(c: PurchaseCase): string[] {
   for (const p of c.paths) {
     const refs = [p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence,
       ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
-    for (const ref of refs) if (ref != null && !(ref in c.evidence)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    // Own entries only: `in` would also find toString, constructor and other built-in property names.
+    for (const ref of refs) if (ref != null && !Object.hasOwn(c.evidence, ref)) errors.push(`${p.id}: unknown evidence "${ref}"`);
     if (p.eligibility.state !== 'unknown' && (!p.eligibility.rule?.trim() || !p.eligibility.evidence || !p.eligibility.effectiveOn)) {
       errors.push(`${p.id}: eligibility "${p.eligibility.state}" needs rule, evidence and effectiveOn`);
     }

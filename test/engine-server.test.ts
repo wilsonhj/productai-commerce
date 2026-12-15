@@ -117,6 +117,25 @@ test('a stored evidence link loses its query string and fragment', async () => {
   assert.doesNotMatch(JSON.stringify(data), /session=|aff=/);
 });
 
+test('a path that cites evidence named like a built-in object property, with no such evidence, is refused', async () => {
+  const { call, caseId } = await opened();
+  for (const ref of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+    const { data } = await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000, { offered: { mpn: MPN, variant: { condition: 'new' }, evidence: ref } }) });
+    assert.equal(data.error, 'invalid_case', ref);
+    assert.match(data.message, new RegExp(`unknown evidence "${ref}"`), ref);
+  }
+});
+
+test('an evidence link that only grows too long once its path is encoded is refused as input, before anything is stored', async () => {
+  const { call, caseId } = await opened();
+  const long = `https://shop.example/${'é'.repeat(400)}`;
+  assert.ok(long.length <= 2000);
+  const { data } = await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000), evidence: [{ ...evidence('e1'), url: long }] });
+  assert.equal(data.error, 'invalid_input');
+  assert.match(data.message, /evidence url is longer than 2000 characters once encoded/);
+  assert.equal((await call('case_compare', { caseId })).data.unranked.length, 0);
+});
+
 test('an evidence link that is not http or https is rejected', async () => {
   const { call, caseId } = await opened();
   const bad = offer('micro-center', 280000, 25200);
@@ -491,11 +510,13 @@ test('a case holds at most the 40 ways to buy a case file can hold, so every acc
 test('a case update refused for an earlier problem names that problem, not the path limit', async () => {
   const { call, caseId } = await opened();
   for (let i = 1; i <= 40; i++) await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) });
-  // The link fits the argument limit, but its stored, percent-encoded path does not fit a case file.
+  // The link fits the argument limit, but its stored, percent-encoded path does not fit a case file:
+  // it is refused as input, by its own problem, before the path limit is reached.
   const long = { ...evidence('e-long', `https://seller-41.example/${'é'.repeat(400)}`) };
   const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000), evidence: [evidence('e1'), long] });
-  assert.equal(refused.data.error, 'invalid_case');
-  assert.equal(refused.data.message, 'the case would no longer be a valid case file at case.evidence.e-long.url');
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /evidence url is longer than 2000 characters once encoded/);
+  assert.doesNotMatch(refused.data.message, /40 ways to buy/);
 });
 
 // Category guidance from the Truth Graph, through a stand-in source. Law text is invented.

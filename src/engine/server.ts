@@ -31,7 +31,10 @@ function storedUrl(url: string | null): string | null {
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw invalid('evidence url is not a URL'); }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw invalid('evidence url must be http or https');
-  return parsed.origin + parsed.pathname;
+  const stored = parsed.origin + parsed.pathname;
+  // The path is stored percent-encoded, which can grow a link past what a case file holds; refuse it as input.
+  if (stored.length > 2000) throw invalid('evidence url is longer than 2000 characters once encoded');
+  return stored;
 }
 
 /**
