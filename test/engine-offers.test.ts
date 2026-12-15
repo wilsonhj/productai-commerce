@@ -186,6 +186,13 @@ test('an amount written with space or dot thousands, or a comma decimal, is not 
   assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 99900]);
 });
 
+test('a qualifier before a currency-prefixed amount still keeps the amount from being the price', async () => {
+  const texts = ['From US$1,499.00', 'Save US$1,499.00', 'Starting at USD $1,499.00', 'Price US$1,499.00'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, 149900]);
+});
+
 test('an amount whose explicit currency disagrees with the case currency gives no price', async () => {
   const canada = { ...query, country: 'CA', currency: 'CAD' };
   const texts = ['Price US$1,499.00', 'C$1,499.00 in stock', 'CA$1,499.00', '$1,499.00 USD', '$1,499.00 CAD', 'USD $1,499.00', 'NT$1,499.00'];

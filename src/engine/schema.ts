@@ -122,6 +122,7 @@ const lookupRecordSchema = obj({
   state: choice('offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'),
   offers: { type: 'number' }, channels: list({ type: 'string', maxLength: 40 }, 10),
   checkedAt: str('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
+  'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(str('ISO date and time of the provider\'s evidence')),
 });
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;
@@ -140,8 +141,8 @@ const badStore = (entry: unknown) => {
 };
 const badLookup = (entry: unknown) => {
   if (mismatch(entry, lookupRecordSchema, 'lookup') !== null) return true;
-  const { offers, checkedAt } = entry as { offers: number; checkedAt: string };
-  return !Number.isSafeInteger(offers) || offers < 0 || notDate(checkedAt);
+  const { offers, checkedAt, evidenceAt } = entry as { offers: number; checkedAt: string; evidenceAt?: string | null };
+  return !Number.isSafeInteger(offers) || offers < 0 || notDate(checkedAt) || (evidenceAt != null && notDate(evidenceAt));
 };
 
 /** Why a parsed JSON value is not a purchase case, or null. The evidence map is checked entry by entry. */

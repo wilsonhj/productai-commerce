@@ -50,7 +50,11 @@ export type Evidence = {
 /** A seller's last successful SimplyCodes store check on this case. */
 export type StoreRecord = { check: StoreCheck | null; checkedAt: string };
 /** A seller's last code check on this case: a dated summary that cites its evidence entry, never a link or a code reference. */
-export type CodeCheckRecord = { state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId };
+export type CodeCheckRecord = {
+  state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId;
+  // How fresh the provider said its answer was, and the date of its evidence: an out-of-date negative is no claim.
+  freshness?: 'measured' | 'stale' | 'unmeasured'; evidenceAt?: string | null;
+};
 export type PurchaseCase = {
   id: string;
   // Illustrative example data, such as a test fixture; pages label it. Never set for a shopper's own case.
