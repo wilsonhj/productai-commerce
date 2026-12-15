@@ -24,18 +24,59 @@ export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
 const responseLimit = 512 * 1024;
+// The countries searched, each once: its currency, the symbol its prices carry and the name Tavily knows it by.
 // A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
 // published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
-const countryCurrency: Record<string, string> = {
-  US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', SG: 'SGD', HK: 'HKD', MX: 'MXN', GB: 'GBP',
-  ...Object.fromEntries(['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT'].map(code => [code, 'EUR'])),
+type Market = { currency: string; symbol: string; tavilyName: string };
+const dollar = (currency: string, tavilyName: string): Market => ({ currency, symbol: '$', tavilyName });
+const euro = (tavilyName: string): Market => ({ currency: 'EUR', symbol: '€', tavilyName });
+const markets: Record<string, Market> = {
+  US: dollar('USD', 'united states'), CA: dollar('CAD', 'canada'), MX: dollar('MXN', 'mexico'),
+  AU: dollar('AUD', 'australia'), NZ: dollar('NZD', 'new zealand'), SG: dollar('SGD', 'singapore'), HK: dollar('HKD', 'hong kong'),
+  GB: { currency: 'GBP', symbol: '£', tavilyName: 'united kingdom' },
+  AT: euro('austria'), BE: euro('belgium'), DE: euro('germany'), ES: euro('spain'), FI: euro('finland'), FR: euro('france'),
+  GR: euro('greece'), IE: euro('ireland'), IT: euro('italy'), LU: euro('luxembourg'), NL: euro('netherlands'), PT: euro('portugal'),
 };
-const currencySymbol: Record<string, string> = { USD: '$', CAD: '$', AUD: '$', NZD: '$', SGD: '$', HKD: '$', MXN: '$', GBP: '£', EUR: '€' };
 /** The symbol a price must carry to be kept for this country and case currency, or null when none can be. */
 function expectedSymbol(country: string, currency: string): string | null {
-  return countryCurrency[country.toUpperCase()] === currency ? currencySymbol[currency] ?? null : null;
+  const market = markets[country.toUpperCase()];
+  return market?.currency === currency ? market.symbol : null;
 }
 const unavailable = () => new OfferError('unavailable');
+
+/**
+ * One search request: a JSON POST with no redirects, under a deadline. Returns the parsed body, or throws an
+ * OfferError: access for a refused key, limit_reached for a used-up plan, rate_limited with the wait, else unavailable.
+ */
+async function postJson(fetchProvider: typeof fetch, url: string, headers: Record<string, string>, body: object,
+  timeoutMs: number, limitStatuses: number[] = []): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetchProvider(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+  } catch {
+    throw unavailable();
+  }
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    if (response.status === 401 || response.status === 403) throw new OfferError('access');
+    if (limitStatuses.includes(response.status)) throw new OfferError('limit_reached');
+    if (response.status === 429) {
+      const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
+      throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
+    }
+    throw unavailable();
+  }
+  try {
+    const text = await response.text();
+    if (text.length > responseLimit) throw unavailable();
+    return JSON.parse(text);
+  } catch {
+    throw unavailable();
+  }
+}
 
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string'
@@ -71,12 +112,17 @@ function publicLink(value: unknown): URL | null {
   return url;
 }
 
+/** Cents from an amount's whole part (with or without comma groups) and its decimals, or null outside 1 cent to 1 million. */
+function plainCents(whole: string, fraction: string | undefined): number | null {
+  const cents = Number(whole.replaceAll(',', '')) * 100 + Number((fraction ?? '').padEnd(2, '0'));
+  return cents > 0 && cents <= 100_000_000 ? cents : null;
+}
+
+/** A listing's price field, when the whole field is one amount with the expected symbol. */
 function priceIn(value: unknown, symbol: string | null): number | null {
   if (typeof value !== 'string' || !symbol) return null;
   const match = /^\s*([$£€])\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*$/.exec(value);
-  if (!match || match[1] !== symbol) return null;
-  const cents = Number(match[2].replaceAll(',', '')) * 100 + Number((match[3] ?? '').padEnd(2, '0'));
-  return cents > 0 && cents <= 100_000_000 ? cents : null;
+  return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
 // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
@@ -96,34 +142,9 @@ export function createShoppingOfferSource(
   return {
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
-      let response: Response;
-      try {
-        response = await fetchProvider(endpoint, {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-          headers: { 'Content-Type': 'application/json', 'X-API-KEY': credential },
-          // The country localises listings and prices. No postal code is ever sent.
-          body: JSON.stringify({ q: text, gl: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : 'us', hl: 'en', num: 20 }),
-        });
-      } catch {
-        throw unavailable();
-      }
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        if (response.status === 401 || response.status === 403) throw new OfferError('access');
-        if (response.status === 429) {
-          const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
-          throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
-        }
-        throw unavailable();
-      }
-      let data: unknown;
-      try {
-        const body = await response.text();
-        if (body.length > responseLimit) throw unavailable();
-        data = JSON.parse(body);
-      } catch {
-        throw unavailable();
-      }
+      // The country localises listings and prices. No postal code is ever sent.
+      const data = await postJson(fetchProvider, endpoint, { 'X-API-KEY': credential },
+        { q: text, gl: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : 'us', hl: 'en', num: 20 }, timeoutMs);
       if (typeof data !== 'object' || data === null || (data as { error?: unknown }).error != null) throw unavailable();
       const rows = (data as { shopping?: unknown }).shopping;
       if (!Array.isArray(rows)) throw unavailable();
@@ -168,7 +189,7 @@ const articlePath = /\/(?:blogs?|news|reviews?|articles?|guides?|forums?|communi
 function pageCountry(domain: string): string {
   const tld = domain.slice(domain.lastIndexOf('.') + 1).toUpperCase();
   const code = tld === 'UK' ? 'GB' : tld;
-  return code in countryCurrency ? code : 'US';
+  return code in markets ? code : 'US';
 }
 
 // Words that make an amount something other than the price to pay: a starting or old price, a saving,
@@ -191,17 +212,12 @@ function singlePrice(text: string, symbol: string | null): number | null {
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
     if (qualifiedBefore.test(before) || qualifiedAfter.test(after)) return null;
     if (match[1] !== symbol) continue;
-    const cents = Number(match[2].replaceAll(',', '')) * 100 + Number(match[3] ?? '0');
-    if (cents > 0 && cents <= 100_000_000) found.add(cents);
+    const cents = plainCents(match[2], match[3]);
+    if (cents != null) found.add(cents);
   }
   return found.size === 1 ? [...found][0] : null;
 }
 
-const tavilyCountries: Record<string, string> = {
-  US: 'united states', CA: 'canada', MX: 'mexico', GB: 'united kingdom', IE: 'ireland', AU: 'australia', NZ: 'new zealand',
-  SG: 'singapore', HK: 'hong kong', DE: 'germany', FR: 'france', ES: 'spain', IT: 'italy', NL: 'netherlands', BE: 'belgium',
-  AT: 'austria', PT: 'portugal', FI: 'finland', GR: 'greece', LU: 'luxembourg',
-};
 type WebProvider = {
   endpoint: string;
   // The request body. `country` is an ISO 3166-1 alpha-2 code.
@@ -214,7 +230,7 @@ const tavily: WebProvider = {
   endpoint: 'https://api.tavily.com/search', limitStatuses: [432, 433], snippetField: 'content',
   // Tavily boosts results from a country it names in lower case; a code it has no name for is left out.
   body: (text, country) => ({ query: `${text} buy price`, max_results: 10, search_depth: 'basic',
-    ...(tavilyCountries[country.toUpperCase()] ? { country: tavilyCountries[country.toUpperCase()] } : {}) }),
+    ...(markets[country.toUpperCase()] ? { country: markets[country.toUpperCase()].tavilyName } : {}) }),
 };
 const perplexity: WebProvider = {
   endpoint: 'https://api.perplexity.ai/search', limitStatuses: [402], snippetField: 'snippet',
@@ -233,34 +249,8 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
   return {
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
-      let response: Response;
-      try {
-        response = await fetchProvider(provider.endpoint, {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` },
-          body: JSON.stringify(provider.body(text, country)),
-        });
-      } catch {
-        throw unavailable();
-      }
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        if (response.status === 401 || response.status === 403) throw new OfferError('access');
-        if (provider.limitStatuses.includes(response.status)) throw new OfferError('limit_reached');
-        if (response.status === 429) {
-          const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
-          throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
-        }
-        throw unavailable();
-      }
-      let data: unknown;
-      try {
-        const body = await response.text();
-        if (body.length > responseLimit) throw unavailable();
-        data = JSON.parse(body);
-      } catch {
-        throw unavailable();
-      }
+      const data = await postJson(fetchProvider, provider.endpoint, { Authorization: `Bearer ${credential}` },
+        provider.body(text, country), timeoutMs, provider.limitStatuses);
       const rows = typeof data === 'object' && data !== null ? (data as { results?: unknown }).results : undefined;
       if (!Array.isArray(rows)) throw unavailable();
 
