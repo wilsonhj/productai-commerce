@@ -155,6 +155,22 @@ test('updating eligibility changes the comparison', async () => {
   assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
 });
 
+test('a checkout brief says whether the competitor price to match is confirmed, an estimate or unknown', async () => {
+  const { call, caseId } = await opened();
+  const estimated = offer('micro-center', 280000, 25200);
+  estimated.path.lines = estimated.path.lines.map(l => (l.kind === 'item' ? { ...l, status: 'estimated' } : l));
+  await call('case_record_offer', { caseId, ...estimated });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
+  const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.deepEqual([match.priceMatch.netItemCents, match.priceMatch.priceStatus], [280000, 'estimated']);
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.priceStatus, 'confirmed');
+  const unknown = offer('micro-center', 280000, 25200);
+  unknown.path.lines = unknown.path.lines.map(l => (l.kind === 'item' ? { ...l, cents: null, status: 'unknown' } : l));
+  await call('case_record_offer', { caseId, ...unknown });
+  assert.deepEqual((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.priceStatus, 'unknown');
+});
+
 test('a checkout brief gives the total, the checks to make and a price-match sheet', async () => {
   const { call, caseId } = await opened();
   await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
@@ -211,6 +227,18 @@ async function withSellers(stores: Stores, ...sellers: string[]) {
   for (const id of sellers) await session.call('case_record_offer', { caseId: session.caseId, ...offer(id, 280000, 25200) });
   return session;
 }
+
+test('a store check refuses a path whose domain is not a seller host, before sending any request', async () => {
+  const sent: string[] = [];
+  const stores = { checkStore: async (domain: string) => { sent.push(domain); return working; } };
+  const { call, caseId } = await withSellers(stores, 'best-buy');
+  await call('case_record_offer', { caseId, ...offer('odd', 280000, 25200, { domain: 'https://retailer.example/product?session=example-only' }) });
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'odd'] });
+  assert.equal(data.error, 'invalid_input');
+  assert.match(data.message, /path "odd" has a domain that is not a seller's own host name/);
+  assert.doesNotMatch(data.message, /session/);
+  assert.deepEqual(sent, []);
+});
 
 test('store checks run once per named seller, in order, and are kept with the case', async () => {
   const asked: string[] = [];
@@ -514,6 +542,17 @@ test('a consult whose approved text is not the exact preview is refused and send
   const { call, caseId } = await withTruth(stub);
   const { data } = await call('case_consult', { caseId, terms: ['battery life'], approved: question });
   assert.equal(data.error, 'invalid_input');
+  assert.deepEqual(stub.sent, []);
+});
+
+test('a consult term with a link glued to a word, or written with one or a backward slash, is refused as a link', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  for (const term of ['seexhttps://example.com/x', 'link_https:/example.com/x', 'at http:\\\\example.com\\x']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+    assert.match(data.message, /a link/, term);
+  }
   assert.deepEqual(stub.sent, []);
 });
 
@@ -938,6 +977,23 @@ test('a claim link loses its whole query even when its path has an apostrophe or
     assert.doesNotMatch(data.claim, /session|ref=|#specs/);
   }
   assert.deepEqual(stub.sent, []);
+});
+
+test('a claim link glued to a word, or written with a stray or backward slash, still loses its whole query', async () => {
+  const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub);
+  for (const [claim, expected] of [
+    ['Rated 18 hours, listed athttps://retailer.example/p?session=example-only', 'Rated 18 hours, listed athttps://retailer.example/p'],
+    ['Rated 18 hours: link_https://retailer.example/p?session=example-only', 'Rated 18 hours: link_https://retailer.example/p'],
+    ['Rated 18 hours: https:/retailer.example/p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+    ['Rated 18 hours: https:\\\\retailer.example\\p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+  ]) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.claim, expected, claim);
+    await call('case_check_claim', { caseId, claim, approved: data.claim });
+  }
+  assert.equal(stub.sent.length, 4);
+  for (const sent of stub.sent) assert.doesNotMatch(JSON.stringify(sent), /session/);
 });
 
 test('two paths at the same seller, spelled differently, get one store check', async () => {
