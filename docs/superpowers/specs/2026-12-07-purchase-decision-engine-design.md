@@ -63,7 +63,7 @@ type PurchaseCase = {
     pack?: { shelf: string; packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
     checks: { checkId: string; state: string; whatWouldChange?: string; reuseUntil?: string; evidence: EvidenceId }[];
     stores: Record<string, { check: StoreCheck | null; checkedAt: string }>;   // by seller domain; check is null when failed, refused or withheld
-    lookups: { domain: string; verdict: string; channels: string[]; at: string; evidence: EvidenceId }[];  // checkout lookups the shopper asked for; channels come only from these
+    lookups: Record<string, { state: string; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId }>;  // by seller host: the last checkout lookup the shopper asked for; channels come only from these
   };
 };
 type Variant = {

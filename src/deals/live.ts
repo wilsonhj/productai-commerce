@@ -13,7 +13,6 @@ const lookupTool = 'axioms_resolve_checkout';
 const reportTool = 'report_code_outcome';
 // Optional: called only when discovery saw it. Its answer never decides the checkout answer.
 const verificationTool = 'get_merchant_verification';
-const notListed = { payload: undefined, isError: false } as const;
 // Without a provider delay, 30 seconds stops a burst of checks from spending the allowance on a
 // throttled provider, yet a reader who waits a moment before checking again still reaches it.
 const defaultRateHoldSeconds = 30;
@@ -170,28 +169,55 @@ export function createLiveDeals(
     }
   }
 
-  // An optional tool that discovery did not list is never called: the call fails before any request.
+  // The error a caller sees for a failure while opening the session or calling a tool.
+  function sanitized(error: unknown, signal: AbortSignal): DealsError {
+    if (signal.aborted) return new DealsError(504, 'unavailable');
+    if (error instanceof DealsError) return error;
+    if (error instanceof McpError) {
+      const detail = refusal(error.data) ?? refusal(error.message);
+      if (detail) return refusalError(detail);
+      // The provider also uses the SDK's timeout code for named access refusals.
+      if (error.code === ErrorCode.RequestTimeout && error.message.endsWith(': Request timed out')) {
+        return new DealsError(504, 'unavailable');
+      }
+    }
+    return new DealsError(502, 'unavailable');
+  }
+
+  // The tools discovery listed. Opens the session, or waits for the open under way, as a required
+  // call does, and sends nothing more, so a caller can skip a tool the provider does not list.
+  async function listedTools(signal: AbortSignal): Promise<Set<string>> {
+    if (!credential) throw new DealsError(403, 'access');
+    try {
+      if (closed) throw new DealsError(502, 'unavailable');
+      const { tools } = await waitForSession(connection ??= startOpen(), signal);
+      signal.throwIfAborted();
+      return tools;
+    } catch (error) {
+      throw sanitized(error, signal);
+    }
+  }
+
+  // A tool that discovery did not list is never called: the call fails before any request.
   // The caller starts the required call first, so `connection` is set when an optional call starts.
   async function call(name: string, args: Record<string, unknown>, markFeedbackDispatched?: () => void,
-    optional: boolean | 'if_listed' = false, deadline?: AbortSignal) {
+    optional = false, deadline?: AbortSignal) {
     if (!credential) throw new DealsError(403, 'access');
     const attempt = async (signal: AbortSignal) => {
       if (closed) throw new DealsError(502, 'unavailable');
       // An optional call rides on the session a required call already opened or is opening.
       // It neither opens one nor keeps an open alive: when the required call gives up, so does it.
-      // 'if_listed' opens a session like a required call, then sends nothing when the tool is not listed.
-      const session = optional === true ? connection : connection ??= startOpen();
+      const session = optional ? connection : connection ??= startOpen();
       if (!session) throw new DealsError(502, 'unavailable');
       let active = activeCalls.get(session);
       if (!active) activeCalls.set(session, active = new Set());
       const finished = Promise.withResolvers<void>();
       active.add(finished.promise);
       try {
-        const { client, tools } = await waitForSession(session, signal, optional !== true);
+        const { client, tools } = await waitForSession(session, signal, !optional);
         signal.throwIfAborted();
         if (closed) throw new DealsError(502, 'unavailable');
-        if (optional === 'if_listed' && !tools.has(name)) return notListed;
-        if (optional && !tools.has(name)) throw new DealsError(502, 'unavailable');
+        if (!tools.has(name)) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
         // JSON-text fallback when structuredContent is absent.
         const request = () => client.request({ method: 'tools/call', params: { name, arguments: args } },
@@ -199,22 +225,11 @@ export function createLiveDeals(
         const result = await (markFeedbackDispatched ? feedbackDispatch.run(markFeedbackDispatched, request) : request());
         return { payload: decodeResult(result), isError: result.isError === true };
       } catch (error) {
-        if (signal.aborted) {
-          throw new DealsError(504, 'unavailable');
-        }
-        if (error instanceof DealsError) throw error;
-        if (error instanceof McpError) {
+        if (!signal.aborted && error instanceof McpError && name === lookupTool) {
           const detail = refusal(error.data) ?? refusal(error.message);
-          if (name === lookupTool && detail?.reason === 'merchant_not_found') {
-            return { payload: detail, isError: true };
-          }
-          if (detail) throw refusalError(detail);
-          // The provider also uses the SDK's timeout code for named access refusals.
-          if (error.code === ErrorCode.RequestTimeout && error.message.endsWith(': Request timed out')) {
-            throw new DealsError(504, 'unavailable');
-          }
+          if (detail?.reason === 'merchant_not_found') return { payload: detail, isError: true };
         }
-        if (error instanceof StreamableHTTPError && error.code === 404 && connection === session) {
+        if (!signal.aborted && error instanceof StreamableHTTPError && error.code === 404 && connection === session) {
           // Future calls need a fresh session, but calls already using this one can still answer.
           connection = undefined;
           void Promise.all(active).then(async () => {
@@ -222,7 +237,7 @@ export function createLiveDeals(
             await expired.client.close();
           }).catch(() => {});
         }
-        throw new DealsError(502, 'unavailable');
+        throw sanitized(error, signal);
       } finally {
         active.delete(finished.promise);
         finished.resolve();
@@ -249,17 +264,21 @@ export function createLiveDeals(
   }
 
   // The store check on its own, for a caller that must not spend a capped checkout lookup.
-  // Unlike verifyStore it opens the session itself and reports a rate limit, which starts the hold.
+  // Unlike verifyStore it opens the session itself, sends nothing when the provider does not list
+  // the tool, and otherwise makes a required call that reports a rate limit, which starts the hold.
+  // One deadline covers the open and the call.
   async function checkStore(merchant: string): Promise<StoreCheck | null> {
     const held = lookupsHeldUntil - now();
     if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
     try {
-      const result = await call(verificationTool, { merchant }, undefined, 'if_listed');
-      if (result === notListed) return null;
-      // The provider can refuse inside the payload without marking the result as an error.
-      const refused = refusal(result.payload);
-      if (refused) throw refusalError(refused);
-      return mapVerification(merchant, result.payload, result.isError);
+      return await withDeadline(timeoutMs, async deadline => {
+        if (!(await listedTools(deadline)).has(verificationTool)) return null;
+        const result = await call(verificationTool, { merchant }, undefined, false, deadline);
+        // The provider can refuse inside the payload without marking the result as an error.
+        const refused = refusal(result.payload);
+        if (refused) throw refusalError(refused);
+        return mapVerification(merchant, result.payload, result.isError);
+      });
     } catch (error) {
       holdFor(error);
       throw error;

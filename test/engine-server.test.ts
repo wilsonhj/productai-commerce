@@ -76,6 +76,25 @@ test('a stored evidence link loses its query string and fragment', async () => {
   assert.doesNotMatch(JSON.stringify(data), /session=|aff=/);
 });
 
+test('a path that cites evidence named like a built-in object property, with no such evidence, is refused', async () => {
+  const { call, caseId } = await opened();
+  for (const ref of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+    const { data } = await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000, { offered: { mpn: MPN, variant: { condition: 'new' }, evidence: ref } }) });
+    assert.equal(data.error, 'invalid_case', ref);
+    assert.match(data.message, new RegExp(`unknown evidence "${ref}"`), ref);
+  }
+});
+
+test('an evidence link that only grows too long once its path is encoded is refused as input, before anything is stored', async () => {
+  const { call, caseId } = await opened();
+  const long = `https://shop.example/${'é'.repeat(400)}`;
+  assert.ok(long.length <= 2000);
+  const { data } = await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000), evidence: [{ ...evidence('e1'), url: long }] });
+  assert.equal(data.error, 'invalid_input');
+  assert.match(data.message, /evidence url is longer than 2000 characters once encoded/);
+  assert.equal((await call('case_compare', { caseId })).data.unranked.length, 0);
+});
+
 test('an evidence link that is not http or https is rejected', async () => {
   const { call, caseId } = await opened();
   const bad = offer('micro-center', 280000, 25200);
@@ -443,8 +462,20 @@ test('a case holds at most the 40 ways to buy a case file can hold, so every acc
   for (let i = 1; i <= 40; i++) assert.equal((await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) })).isError, false, `offer ${i}`);
   const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000) });
   assert.equal(refused.data.error, 'invalid_case');
-  assert.match(refused.data.message, /case\.paths/);
+  assert.match(refused.data.message, /case\.paths: a case holds at most 40 ways to buy/);
   assert.equal((await call('case_compare', { caseId })).data.ranked.length + (await call('case_compare', { caseId })).data.unranked.length, 40);
+});
+
+test('a case update refused for an earlier problem names that problem, not the path limit', async () => {
+  const { call, caseId } = await opened();
+  for (let i = 1; i <= 40; i++) await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) });
+  // The link fits the argument limit, but its stored, percent-encoded path does not fit a case file:
+  // it is refused as input, by its own problem, before the path limit is reached.
+  const long = { ...evidence('e-long', `https://seller-41.example/${'é'.repeat(400)}`) };
+  const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000), evidence: [evidence('e1'), long] });
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /evidence url is longer than 2000 characters once encoded/);
+  assert.doesNotMatch(refused.data.message, /40 ways to buy/);
 });
 
 const question = 'MacBook Pro 16-inch (new). Weighing: battery life, sustained compute.';
@@ -562,6 +593,8 @@ test('a claim check shows the text first, strips link queries, and starts only o
   const sentText = 'This model has an OLED panel: https://www.best-buy.example/site/macbook/6534615.p';
   const preview = (await call('case_check_claim', { caseId, claim })).data;
   assert.deepEqual([preview.status, preview.claim], ['preview', sentText]);
+  // Space around the claim is not part of the text to approve.
+  assert.equal((await call('case_check_claim', { caseId, claim: ` ${claim}\n` })).data.claim, sentText);
   assert.deepEqual(stub.sent, []);
   assert.equal((await call('case_check_claim', { caseId, claim, approved: claim })).data.error, 'invalid_input');
   const started = (await call('case_check_claim', { caseId, claim, approved: sentText })).data;
@@ -574,6 +607,13 @@ test('a claim with personal details or a non-https link is refused and sends not
   const { call, caseId } = await withTruth(stub);
   for (const claim of ['Jane at jane@example.com says it lasts 20 hours', 'Rep at 12 Main Street said it is unbinned', 'See http://example.com/specs', 'See https://user:secret@example.com/specs', 'Order 4471002233 includes AppleCare']) {
     assert.equal((await call('case_check_claim', { caseId, claim })).data.error, 'invalid_input', claim);
+  }
+  // A link that is not plain https, including one that does not parse, says so rather than
+  // reading as some other personal detail, and is never previewed with its query.
+  for (const claim of ['See http://example.com/specs', 'See https://exa%zz.example/p?session=example-only']) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.error, 'invalid_input', claim);
+    assert.match(data.message, /plain https link/, claim);
   }
   assert.deepEqual(stub.sent, []);
 });
@@ -667,6 +707,17 @@ test('a code check is kept with the case as dated evidence without any link, and
   assert.deepEqual([source.source, source.url], ['simplycodes', null]);
 });
 
+test('a code check for a www seller serves links to its bare domain too, and to no other host', async () => {
+  const stub = checkoutStub(() => codesFound({ merchant: 'www.best-buy.example', checkoutLink: 'https://best-buy.example/cart',
+    offers: [{ ...codesFound().offers[0], destination: 'https://shop.best-buy.example/offer' }] }));
+  const session = await connect(undefined, undefined, undefined, { checkout: stub.checkout });
+  const caseId = (await session.call('case_open', { item, context })).data.caseId;
+  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000, { domain: 'www.best-buy.example' }) });
+  const { data } = await session.call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(data.checkoutLink, 'https://best-buy.example/cart');
+  assert.equal(data.offers[0].link, null);
+});
+
 test('a scoped negative names the channels it covers and never says no codes exist', async () => {
   const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', channels: ['web', 'app'], offers: [], checkoutLink: null }));
   const { call, caseId } = await withCheckout(stub);
@@ -686,6 +737,24 @@ test('a store check that found no working codes does not stand in for the code c
   assert.deepEqual(stub.lookups, []);
   assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).data.state, 'offers');
   assert.deepEqual(stub.lookups, ['best-buy.example']);
+});
+
+test('an offer recorded while a store or code check is in flight is kept, and so is the check', async () => {
+  const gate = Promise.withResolvers<void>();
+  const stores = { checkStore: async () => { await gate.promise; return working; } };
+  const stub = checkoutStub(() => codesFound());
+  const slow: CheckoutSource = { ...stub.checkout, async lookupMerchant(domain) { await gate.promise; return stub.checkout.lookupMerchant(domain); } };
+  const { call, caseId } = await withCheckout({ checkout: slow }, {}, stores);
+  const storeCheck = call('case_check_stores', { caseId, pathIds: ['best-buy'] });
+  const codeCheck = call('case_check_codes', { caseId, pathId: 'best-buy' });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  gate.resolve();
+  assert.equal((await storeCheck).isError, false);
+  assert.equal((await codeCheck).isError, false);
+  assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.equal(brief.codeCheck.state, 'offers');
+  assert.deepEqual(brief.storeCheck, codesFound().store);
 });
 
 test('code checks stop at the allowance, count failures, and send nothing when refused or not configured', async () => {
@@ -862,6 +931,7 @@ test('a claim link loses its whole query even when its path has an apostrophe or
     ["Rated 18 hours: https://retailer.example/manufacturer's-laptop?session=example-only", "Rated 18 hours: https://retailer.example/manufacturer's-laptop"],
     ['Rated 18 hours (see https://retailer.example/p?session=example-only).', 'Rated 18 hours (see https://retailer.example/p).'],
     ['Rated 18 hours: https://retailer.example/laptop_(2026)?ref=abc#specs', 'Rated 18 hours: https://retailer.example/laptop_(2026)'],
+    ["Its label reads 'https://retailer.example/p?session=example-only'.", "Its label reads 'https://retailer.example/p'."],
   ]) {
     const { data } = await call('case_check_claim', { caseId, claim });
     assert.equal(data.claim, expected, claim);
