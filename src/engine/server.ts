@@ -9,7 +9,7 @@ import { DealsError } from '../contract.ts';
 import type { Card, Outcome, StoreCheck } from '../contract.ts';
 import { projectCheckout } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { checkCase, compareCase, relationOf } from './case.ts';
+import { checkCase, compareCase, pricedLines, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
@@ -48,6 +48,31 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
   const squeeze = (value: string) => value.toLowerCase().replace(/[\s-]/g, '');
   if (postalCode && squeeze(postalCode).length >= 3 && squeeze(text).includes(squeeze(postalCode))) return 'the postal code';
   return null;
+}
+
+/**
+ * The claim as it would be sent: trimmed, with each link kept to its origin and path. A link runs
+ * to the next space. Sentence punctuation after it, and a closing bracket it never opened, are put
+ * back after the rebuilt link; everything from the query on is dropped. `insecure` when a link is
+ * not a plain https link, so the claim must not be sent.
+ */
+function publicClaimText(claim: string): { text: string; insecure: boolean } {
+  let insecure = false;
+  const text = claim.trim().replace(/\bhttps?:\/\/\S+/gi, found => {
+    let core = found, trailing = '';
+    for (;;) {
+      const last = core.at(-1) ?? '';
+      const unopened = last === ')' && core.split('(').length < core.split(')').length;
+      if (!/[.,;:!?'"]/.test(last) && !unopened) break;
+      trailing = last + trailing;
+      core = core.slice(0, -1);
+    }
+    let parsed: URL;
+    try { parsed = new URL(core); } catch { insecure = true; return found; }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
+    return parsed.origin + parsed.pathname + trailing;
+  });
+  return { text, insecure };
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
@@ -200,14 +225,11 @@ export function createCaseServer(options: {
         .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
       // The competitor's price is unknown unless every item line is known and there is at least one.
       const itemCents = (path: Path) => {
-        const items = path.lines.filter(l => l.kind === 'item');
-        return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
+        const items = pricedLines(path, 'item');
+        return items.lines.length ? items.cents : null;
       };
       // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
-      const discountCents = (path: Path) => {
-        const discounts = path.lines.filter(l => l.kind === 'discount');
-        return discounts.every(l => l.cents != null) ? discounts.reduce((sum, l) => sum + (l.cents as number), 0) : null;
-      };
+      const discountCents = (path: Path) => pricedLines(path, 'discount').cents;
       const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
       return {
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
@@ -515,23 +537,7 @@ export function createCaseServer(options: {
       return claimResult(caseId, record, checkId, await asked('the claim check', () => truth.check({ checkId })));
     }
     // A product link stays in the claim so the provider can fetch the record, without its query string.
-    let insecure = false;
-    // A link runs to the next space. Sentence punctuation after it, and a closing bracket it never
-    // opened, are put back after the rebuilt link; everything from the query on is dropped.
-    const text = (claim as string).trim().replace(/\bhttps?:\/\/\S+/gi, found => {
-      let core = found, trailing = '';
-      for (;;) {
-        const last = core.at(-1) ?? '';
-        const unopened = last === ')' && core.split('(').length < core.split(')').length;
-        if (!/[.,;:!?'"]/.test(last) && !unopened) break;
-        trailing = last + trailing;
-        core = core.slice(0, -1);
-      }
-      let parsed: URL;
-      try { parsed = new URL(core); } catch { insecure = true; return found; }
-      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
-      return parsed.origin + parsed.pathname + trailing;
-    });
+    const { text, insecure } = publicClaimText(claim as string);
     if (insecure) throw invalid('case_check_claim: a link in the claim must be a plain https link');
     const detail = personalDetail(text.replace(/\bhttps:\/\/\S+/gi, ' '), c.context.destination.postalCode);
     if (detail) throw invalid(`case_check_claim: the claim looks like it carries ${detail}; state the product claim only`);
