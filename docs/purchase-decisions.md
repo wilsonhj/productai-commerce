@@ -4,6 +4,42 @@ The purchase adviser is a repository-local Codex skill. Open this checkout in Co
 
 [Skill instructions](../.agents/skills/compare-purchase-options/SKILL.md) · [Black Friday MacBook example](../.agents/skills/compare-purchase-options/references/macbook-us.md)
 
+## Connect the purchase-case tools
+
+The skill works on its own with pasted quotes. When the local purchase-case server is connected, the skill keeps the comparison in a purchase case instead: the tools hold each seller's quote, do the arithmetic, and say why a path is not ranked. The server runs on your own machine only and refuses to start in the hosted or pilot profile.
+
+Register it as a stdio MCP server that runs this command from the repository root:
+
+```sh
+node --env-file-if-exists=.env src/engine/stdio.ts
+```
+
+Use that command, not `npm run engine`: npm prints two lines of its own before the server's output, and an MCP client reads them as malformed messages.
+
+In Claude Code, add a `.mcp.json` beside your checkout's `package.json` (it is your local setting; do not commit it):
+
+```json
+{
+  "mcpServers": {
+    "purchase-case": {
+      "command": "node",
+      "args": ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
+    }
+  }
+}
+```
+
+In Codex, add the same command to `~/.codex/config.toml`, with `cwd` set to your checkout:
+
+```toml
+[mcp_servers.purchase-case]
+command = "node"
+args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
+cwd = "/path/to/productai-commerce"
+```
+
+With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+
 ## From research to a shopper-facing comparison
 
 Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
