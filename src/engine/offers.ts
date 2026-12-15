@@ -45,13 +45,18 @@ function clean(value: unknown, limit: number): string {
 const alphanumeric = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
- * Whether a text names a part number. A long one may appear with any punctuation (MJ2W4LL/A as mj2w4lla);
- * a short one must stand as its own word, so MV7 does not match inside MV7X.
+ * Whether a text names a part number, standing whole: no letter or digit may run on at either end, so
+ * ESP-900XL does not match inside ESP-900XL2. A long one may be punctuated differently inside
+ * (MJ2W4LL/A as mj2w4lla or ESP 900XL); a short one must appear as written or run together.
  */
 function namesPart(text: string, partNumber: string | undefined): boolean {
   const wanted = partNumber ? alphanumeric(partNumber) : '';
   if (!wanted) return false;
-  if (wanted.length >= 4) return alphanumeric(text).includes(wanted);
+  if (wanted.length >= 4) {
+    // One optional separator between characters: a space, dot, slash, hyphen or underscore.
+    const spelled = [...wanted].join('[\\s./_-]?');
+    return new RegExp(`(?:^|[^a-z0-9])${spelled}(?:[^a-z0-9]|$)`).test(text.toLowerCase());
+  }
   // As written (A-1) or run together (A1), with no letter or digit on either side.
   const written = partNumber!.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return [written, wanted].some(form => new RegExp(`(?:^|[^a-z0-9])${form}(?:[^a-z0-9]|$)`).test(text.toLowerCase()));

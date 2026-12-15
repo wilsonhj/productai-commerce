@@ -246,6 +246,19 @@ test('the server picks Perplexity, then Tavily, then the shopping search, by whi
   assert.equal(offerSourceFor({}), undefined);
 });
 
+test('a long part number must stand whole: punctuation inside may vary, but a longer identifier does not match', async () => {
+  const titles = ['ESP-900XL dual boiler', 'esp900xl espresso', 'ESP 900XL (silver)', 'Espresso ESP-900XL2 replacement unit', 'XESP-900XL kit', 'Machine ESP-900-XL'];
+  const shopping = await createShoppingOfferSource('example-only', { fetch: stub(titles.map((title, i) => row({ title, source: `S${i}`, link: `https://s${i}.example/p` }))).fetch }).find(query);
+  assert.deepEqual(shopping.map(l => l.seller), ['S0', 'S1', 'S2', 'S5']);
+  const apple = { ...query, text: 'MacBook Pro', partNumber: 'MJ2W4LL/A' };
+  const web = await createPerplexityOfferSource('example-only', { fetch: perplexityStub([
+    result({ url: 'https://a.example/p/1', title: 'MacBook Pro MJ2W4LL/A', snippet: 'In stock.' }),
+    result({ url: 'https://b.example/p/2', title: 'MacBook Pro mj2w4lla', snippet: 'In stock.' }),
+    result({ url: 'https://c.example/p/3', title: 'MacBook Pro MJ2W4LL/AM bundle', snippet: 'In stock.' }),
+  ]).fetch }).find(apple);
+  assert.deepEqual(web.map(l => [l.domain, l.namesPartNumber]), [['a.example', true], ['b.example', true]]);
+});
+
 test('a short part number is matched as a whole word in both kinds of source', async () => {
   const short = { ...query, text: 'Shure MV7 microphone', partNumber: 'MV7' };
   const shopping = await createShoppingOfferSource('example-only', { fetch: stub([
