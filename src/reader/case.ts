@@ -12,12 +12,13 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 /**
  * The page with every standalone occurrence of the case's postal code replaced, so free text that repeats
- * it (a source note, a rule) cannot show it. Spaces inside the code may vary, and case does not matter.
+ * it (a source note, a rule) or a link address cannot show it. Separators inside the code may vary, and case does not matter.
  */
 function withheld(html: string, postalCode: string | undefined): string {
   const code = postalCode?.trim();
   if (!code || code.replace(/[\s-]/g, '').length < 3) return html;
-  const pattern = code.split(/[\s-]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s-]*');
+  // A separator inside the code may be written as a space, hyphen, plus or their URL encodings, so a link address hides it too.
+  const pattern = code.split(/[\s-]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
   return html.replace(new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
 }
 

@@ -199,6 +199,18 @@ test('the postal code is withheld even where free text in the case repeats it', 
   assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 placed\./);
 });
 
+test('a postal code with a space is withheld in a link address too, however the space is written', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A 1AA' };
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/SW1A%201AA';
+  macbook.evidence['e-store'] = { id: 'e-store', source: 'page', url: 'https://shop.example/near/sw1a+1aa', observedAt: '2026-12-12T18:00:00Z', text: 'Store page for SW1A 1AA.' };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    const { html } = await page(app, path);
+    assert.doesNotMatch(html, /sw1a(?:\s|%20|\+|-)*1aa/i, path);
+  }
+});
+
 test('a case marked as example data says so on the list, the case and the printable sheet, and a shopper case does not', async t => {
   const example = fixture('macbook-2026-12-12.json');
   assert.equal(example.example, true, 'the fixture is marked as example data');
