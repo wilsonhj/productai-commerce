@@ -449,3 +449,26 @@ test('a credit line with an unknown way of redeeming it is refused', async () =>
   assert.equal(data.error, 'invalid_input');
   assert.match(data.message, /redeem/);
 });
+
+test('npm run engine reads settings from .env in the working directory', { timeout: 10000 }, async () => {
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const script: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts.engine;
+  const [, ...args] = script.split(' ');
+  const entry = fileURLToPath(new URL('../src/engine/stdio.ts', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'engine-env-'));
+  try {
+    // A hosted setting in .env is visible only if the script loads the file: the entry then refuses to start.
+    writeFileSync(join(dir, '.env'), 'PUBLIC_HOST=cards.example\n');
+    const err = await new Promise<string>(resolve => {
+      const child = spawn(process.execPath, args.map(a => (a === 'src/engine/stdio.ts' ? entry : a)), { cwd: dir, env: { PATH: process.env.PATH ?? '' }, stdio: ['pipe', 'pipe', 'pipe'] });
+      let text = '';
+      child.stderr.on('data', chunk => { text += chunk; });
+      child.stdout.on('data', () => child.kill());
+      child.on('close', () => resolve(text));
+      child.stdin.end(initialize);
+    });
+    assert.match(err, /local profile only/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

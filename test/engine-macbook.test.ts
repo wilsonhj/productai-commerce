@@ -116,3 +116,12 @@ test('redemption details belong only on credit lines', () => {
   broken.paths[0].lines[0].redeem = 'same_transaction';
   assert.throws(() => parseCase(JSON.stringify(broken)), /mc-tustin: only a credit line can say how it is redeemed/);
 });
+
+test('an unknown trade-in amount never wins a tie on cash', () => {
+  const result = compareCase(macbook(c => {
+    const credit = c.paths.find(p => p.id === 'bb-match')!.lines.find(l => l.kind === 'credit')!;
+    credit.cents = null;
+    credit.status = 'unknown';
+  }));
+  assert.deepEqual(result.provisional.map(a => [a.path, a.outOfPocketCents]).slice(0, 2), [['mc-tustin', 329136], ['bb-match', null]]);
+});

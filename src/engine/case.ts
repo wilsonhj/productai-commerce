@@ -204,7 +204,8 @@ export function compareCase(c: PurchaseCase): Comparison {
   const all = c.paths.map(p => assess(c, p));
   // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.
   const byCost = (a: Assessment, b: Assessment) => (a.totalCents as number) - (b.totalCents as number)
-    || (a.outOfPocketCents as number) - (b.outOfPocketCents as number)
+    // An unknown amount left to pay is never an advantage: it sorts after any known one.
+    || (a.outOfPocketCents ?? Infinity) - (b.outOfPocketCents ?? Infinity)
     || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const ranked = all.filter(a => a.ranked).sort(byCost);
   const [first, fallback] = ranked;
