@@ -21,7 +21,10 @@ export type ShelfAnswer =
 export type ClaimState = 'verified' | 'failed_check' | 'not_checkable' | 'checked_not_settled' | 'not_covered';
 export type GradedClaim = {
   index: number; text: string; state: ClaimState;
-  plainTruth: string | null; whatWouldChange: string | null; reason: string | null; reuseUntil: string;
+  plainTruth: string | null; whatWouldChange: string | null;
+  // When the finding applies. A graded claim is never passed on without them.
+  condition: string | null; qualifier: string | null;
+  reason: string | null; reuseUntil: string;
 };
 export type ClaimAnswer =
   | { status: 'pending'; checkId: string; retryAfterMs: number }
@@ -131,6 +134,7 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
       return {
         index: value.index, text: text(value.text, 6000), state: oneOf<ClaimState>(value.state, claimStates),
         plainTruth: optionalText(value.plain_truth, 2000), whatWouldChange: optionalText(value.what_would_change, 2000),
+        condition: optionalText(value.condition, 2000), qualifier: optionalText(value.qualifier, 2000),
         reason: optionalText(value.reason, 200), reuseUntil,
       };
     }),

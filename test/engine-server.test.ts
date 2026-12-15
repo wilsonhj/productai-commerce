@@ -185,7 +185,7 @@ test('a checkout brief gives the total, the checks to make and a price-match she
   assert.equal(direct.storeCheck, 'not_checked');
   const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
   const { sources, ...facts } = match.priceMatch;
-  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
+  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, discountCents: 0, netItemCents: 280000, stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
   assert.deepEqual(sources.map((s: any) => s.id), ['e1']);
 });
 
@@ -607,7 +607,7 @@ test('guidance that fails or is not configured is a tool error, never an empty a
 });
 
 const checkId = 'chk_' + 'a'.repeat(32);
-const gradedClaim = { index: 0, text: 'Example claim.', state: 'checked_not_settled' as const, plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' };
+const gradedClaim = { index: 0, text: 'Example claim.', state: 'checked_not_settled' as const, plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', condition: 'Only at full brightness.', qualifier: null, reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' };
 
 test('a claim check shows the text first, strips link queries, and starts only once approved', async () => {
   const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
@@ -664,4 +664,22 @@ test('new claim checks stop at the allowance; previews and polls do not count', 
   assert.deepEqual([first.status, first.reason], ['not_covered', 'record not fetched']);
   assert.equal((await call('case_check_claim', { caseId, claim: 'Claim two.', approved: 'Claim two.' })).data.error, 'allowance_used');
   assert.equal(stub.sent.length, 1);
+});
+
+test('a price-match brief gives the competitor price net of its recorded discount, with the discount source', async () => {
+  const { call, caseId } = await opened();
+  const competitor = offer('micro-center', 100000, 7000);
+  (competitor.path.lines as Record<string, unknown>[]).push({ kind: 'discount', cents: 10000, status: 'confirmed', evidence: 'mc-ad' });
+  competitor.evidence = [evidence('e1'), evidence('mc-ad', 'https://microcenter.example/ad')];
+  await call('case_record_offer', { caseId, ...competitor });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 90000, 7000, { channel: 'price_match', matches: 'micro-center' }) });
+  const { priceMatch } = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.deepEqual([priceMatch.itemCents, priceMatch.discountCents, priceMatch.netItemCents], [100000, 10000, 90000]);
+  assert.ok(priceMatch.sources.some((s: any) => s.id === 'mc-ad'));
+  // An unknown discount amount leaves the net price unknown rather than showing the full price as the price to match.
+  (competitor.path.lines as Record<string, unknown>[]).at(-1)!.cents = null;
+  (competitor.path.lines as Record<string, unknown>[]).at(-1)!.status = 'unknown';
+  await call('case_record_offer', { caseId, ...competitor });
+  const unknown = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch;
+  assert.deepEqual([unknown.itemCents, unknown.discountCents, unknown.netItemCents], [100000, null, null]);
 });

@@ -176,6 +176,12 @@ export function createCaseServer(options: {
         const items = path.lines.filter(l => l.kind === 'item');
         return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
       };
+      // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
+      const discountCents = (path: Path) => {
+        const discounts = path.lines.filter(l => l.kind === 'discount');
+        return discounts.every(l => l.cents != null) ? discounts.reduce((sum, l) => sum + (l.cents as number), 0) : null;
+      };
+      const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
       return {
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
         totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
@@ -188,12 +194,14 @@ export function createCaseServer(options: {
         sources: sourcesFor([...cited]),
         priceMatch: matched ? {
           competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
+          // The price to match is the competitor's price after its own recorded discounts.
+          discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
           stock: matched.fulfilment.stock,
           // Which store or delivery the competitor's stock observation is for.
           method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
           observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
           // The competitor's own listing, price and stock sources, to show at the counter.
-          sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item').map(l => l.evidence)]),
+          sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
         } : null,
       };
     },
@@ -365,7 +373,7 @@ export function createCaseServer(options: {
       const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
-        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${claim.state}: ${claim.text}`) }))) });
+        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${claim.state}${claim.condition ? ` (${claim.condition})` : ''}: ${claim.text}`) }))) });
       result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
         note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
     }

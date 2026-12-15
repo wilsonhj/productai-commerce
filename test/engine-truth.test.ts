@@ -60,14 +60,14 @@ test('a daily cap is a rate limit with its reset time', () => {
 const graded = {
   contract: 'axioms/1', status: 'graded', check_id: 'chk_' + 'a'.repeat(32), source: 'fresh',
   claims: [{ index: 0, text: 'Example claim.', state: 'checked_not_settled', plain_truth: 'Not settled.', tier: null, what_would_change: 'A primary record.',
-    qualifier: null, condition: null, reason: null, recheck_by: '2027-01-06', reuse_until: '2027-01-06T00:00:00.000Z', graded_at: '2026-12-07T20:45:01.696Z' }],
+    qualifier: 'In typical use.', condition: 'Only at full brightness.', reason: null, recheck_by: '2027-01-06', reuse_until: '2027-01-06T00:00:00.000Z', graded_at: '2026-12-07T20:45:01.696Z' }],
 };
 
 test('a pending check keeps its id and wait; a graded one keeps each claim state and what would change it', () => {
   assert.deepEqual(mapCheck({ contract: 'axioms/1', status: 'pending', check_id: graded.check_id, source: 'fresh', claims: [], retry_after_ms: 3000 }, false),
     { status: 'pending', checkId: graded.check_id, retryAfterMs: 3000 });
   assert.deepEqual(mapCheck(graded, false), { status: 'graded', checkId: graded.check_id, claims: [
-    { index: 0, text: 'Example claim.', state: 'checked_not_settled', plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' }] });
+    { index: 0, text: 'Example claim.', state: 'checked_not_settled', plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', condition: 'Only at full brightness.', qualifier: 'In typical use.', reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' }] });
   assert.deepEqual(mapCheck({ contract: 'axioms/1', status: 'budget_deferred', check_id: null, source: 'fresh', claims: [], reason: 'later' }, false),
     { status: 'budget_deferred', reason: 'later' });
 });
