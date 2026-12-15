@@ -151,12 +151,24 @@ function pageCountry(domain: string): string {
   return code in countryCurrency ? code : 'US';
 }
 
-/** The one plain price a page's text shows with the expected symbol, or null when it shows none or several. */
+// Words that make an amount something other than the price to pay: a starting or old price, a saving,
+// an instalment, a threshold or a credit.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend)\s*:?\s*$/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade)/i;
+
+/**
+ * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
+ * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
+ * cannot be read for the price to pay.
+ */
 function singlePrice(text: string, symbol: string | null): number | null {
   if (!symbol) return null;
   const found = new Set<number>();
-  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(\s*(?:\/|per |a )\s*mo(?:nth)?\b)?/gi)) {
-    if (match[4] || match[1] !== symbol) continue;
+  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)/g)) {
+    const before = text.slice(Math.max(0, match.index - 24), match.index);
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
+    if (qualifiedBefore.test(before) || qualifiedAfter.test(after)) return null;
+    if (match[1] !== symbol) continue;
     const cents = Number(match[2].replaceAll(',', '')) * 100 + Number(match[3] ?? '0');
     if (cents > 0 && cents <= 100_000_000) found.add(cents);
   }

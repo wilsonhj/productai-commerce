@@ -173,3 +173,15 @@ test('the web source keeps no price from a page on another country\'s domain', a
   const ca = await createWebOfferSource('example-only', { fetch: webStub(pages).fetch }).find({ ...query, country: 'CA', currency: 'CAD' });
   assert.deepEqual(ca.map(l => l.priceCents), [149900, null, null, null]);
 });
+
+test('the web source keeps no price from a starting, saving, instalment or threshold amount', async () => {
+  const texts = ['From $1,499.00', 'Save $200 on ESP-900XL', 'Only $62.46 monthly', 'Starting at $1,499.00', 'As low as $1,499.00', '$200 off today', 'Up to $300 trade-in credit',
+    'Free shipping on orders over $35', 'Was $1,699.00', '$1,499.00 or $62.46 a month', 'Free shipping over $35. $1,499.00', 'Price: $1,499.00', 'ESP-900XL $1,499.00 in stock'];
+  // One search returns at most eight leads, so the cases go in two searches.
+  const prices: (number | null)[] = [];
+  for (const batch of [texts.slice(0, 7), texts.slice(7)]) {
+    const { fetch } = webStub(batch.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+    prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
+  }
+  assert.deepEqual(prices, [null, null, null, null, null, null, null, null, null, null, null, 149900, 149900]);
+});
