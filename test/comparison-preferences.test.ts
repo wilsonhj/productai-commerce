@@ -118,3 +118,18 @@ test('a manual for the interface is excluded and an interface supplied with its 
   const { options } = await compareTitles(titles, 'Compare interfaces');
   assert.deepEqual(options.map(option => option.title), [titles[4]]);
 });
+
+test('a used label after the product name still filters used listings, and "never used" is not a condition', async () => {
+  for (const [title, condition] of [
+    ['Scarlett 2i2 USB audio interface Used with Box', 'used'],
+    ['Scarlett Solo USB audio interface - Used for 2 months', 'used'],
+    ['Scarlett 2i2 USB audio interface used as is', 'used'],
+    ['Scarlett 2i2 USB audio interface, was used once', 'used'],
+    ['Never used Scarlett Solo USB audio interface', 'unspecified'],
+  ] as const) {
+    const all = await compareTitles([title], 'Compare interfaces');
+    assert.deepEqual(all.options.map(option => option.condition), [condition], title);
+    const { options } = await compareTitles([title], 'No used listings');
+    assert.equal(options.length, condition === 'used' ? 0 : 1, title);
+  }
+});

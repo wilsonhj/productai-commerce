@@ -204,7 +204,7 @@ A successful response contains `mode`, `options`, `evidence` and `notice`. Listi
 
 A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions.
 
-Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language. Expired discounts and exclusions alone leave the status at `needs_confirmation`.
+Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language, such as “use a coupon”, “discount available” or “10% off”. Questions, failed attempts and exclusions alone leave the status at `needs_confirmation`. Two kinds of expiry are detected: a sentence containing the word “expired”, and a search result whose end date has passed by more than one full day. The end date must follow “ends”, “ended”, “expires”, “expired”, “valid through/thru/until”, “through” or “thru” and include a four-digit year, written as MM/DD/YYYY (US order), YYYY-MM-DD or “Month D, YYYY”. Dates without a year, and other end wording such as “offer over”, are not judged.
 
 The advisor receives each scoped retailer’s eight evidence statuses, up to 24 in total. Each entry names the merchant, field and status. The shopper can inspect the underlying evidence links in the comparison.
 

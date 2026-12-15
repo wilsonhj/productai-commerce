@@ -119,9 +119,8 @@ function productCondition(value: string): ComparisonOption['condition'] {
   const kinds = new Set<KnownCondition>();
   for (const match of value.matchAll(conditionTerms)) {
     const before = value.slice(0, match.index);
-    const after = value.slice(match.index + match[0].length);
-    if (/^used$/i.test(match[0]) && (/\b(?:be|is|are|was|were|when|never)\s+$/i.test(before)
-      || /^\s+(?:to|for|by|as|with)\b/i.test(after) && before.trim())) continue;
+    // "can be used with", "when used with" describe compatibility; "never used" is a seller's claim, not a label.
+    if (/^used$/i.test(match[0]) && /\b(?:be|when|never)\s+$/i.test(before)) continue;
     // A bare "new" in a model name or feature description is not a condition label.
     if (/^new$/i.test(match[0]) && !(/^(?:\s*\(new\)|\s*new\s*[-–—|:])|(?:[-–—|:]\s*new|\(new\))\s*$/i.test(value))) continue;
     kinds.add(requestedCondition(match[0]));
@@ -284,7 +283,28 @@ function retailerPageTitle(value: string, domain: string): string {
   return parts.length > 1 && suffix === domain.split('.')[0] ? parts.slice(0, -1).join(' - ') : value;
 }
 
-function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[] {
+const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
+  'november', 'december'];
+// An end phrase followed by a full date with a four-digit year: MM/DD/YYYY (US order), YYYY-MM-DD or "Month D, YYYY".
+const endDate = new RegExp(String.raw`\b(?:ends?|ended|expires?|expired|valid (?:through|thru|until)|through|thru)\s+(?:on\s+)?`
+  + String.raw`(?:(\d{1,2})/(\d{1,2})/(\d{4})|(\d{4})-(\d{2})-(\d{2})|(${monthNames.join('|')})\s+(\d{1,2}),?\s+(\d{4}))\b`, 'gi');
+
+function passedEndDate(excerpt: string, nowMs: number): boolean {
+  const today = Math.floor(nowMs / 86_400_000) * 86_400_000;
+  for (const match of excerpt.matchAll(endDate)) {
+    const [year, month, day] = match[3] ? [match[3], match[1], match[2]]
+      : match[4] ? [match[4], match[5], match[6]]
+      : [match[9], String(monthNames.indexOf(match[7]!.toLowerCase()) + 1), match[8]];
+    const date = Date.UTC(Number(year), Number(month) - 1, Number(day));
+    const parsed = new Date(date);
+    if (parsed.getUTCMonth() !== Number(month) - 1 || parsed.getUTCDate() !== Number(day)) continue;
+    // More than one full day in the past, so no shopper time zone can still be on that date.
+    if (date < today - 86_400_000) return true;
+  }
+  return false;
+}
+
+function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
     if (!object(row)) continue;
@@ -324,16 +344,18 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
       'The retailer publishes warranty information. Confirm product and seller eligibility.');
     add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
-    const mentionsOffer = excerpt.split(/[.!?;]/).some(sentence => {
+    // A question or a failed attempt is not an advertised offer; a snippet with a passed end date is stale.
+    const mentionsOffer = !passedEndDate(excerpt, nowMs) && (excerpt.match(/[^.!?;]+[.!?;]?/g) ?? []).some(sentence => {
+      if (sentence.trimEnd().endsWith('?')) return false;
       const words = normalized(sentence);
-      if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
-      const offer = /\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/.exec(words);
-      if (!offer) return false;
-      const before = words.slice(0, offer.index).trimEnd();
-      const after = words.slice(offer.index + offer[0].length).trimStart();
-      return /\b(?:use|apply|redeem|claim|get|receive|enjoy|take)(?: \w+){0,3}$/.test(before)
-        || /^(?:(?:is|are|now) )*(?:available|offered|active|valid)\b/.test(after)
-        || /\b\d+(?:\.\d+)?\s*%\s*(?:off|discount)\b/i.test(sentence);
+      if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
+      if (/\b\d+(?:\.\d+)?\s*%\s*(?:off|discount)\b/i.test(sentence)) return true;
+      return [...words.matchAll(/\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/g)].some(offer => {
+        const before = words.slice(0, offer.index).trimEnd();
+        const after = words.slice(offer.index + offer[0].length).trimStart();
+        return /\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: \w+){0,3}$/.test(before)
+          || /^(?:(?:is|are|now) )*(?:available|offered|active|valid)\b/.test(after);
+      });
     });
     add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
@@ -409,7 +431,7 @@ export function createLiveComparison(
   const credential = key.trim();
   return async (card, input) => {
     if (!credential) {
-      const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, []));
+      const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, [], now()));
       return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
     }
     const intent = preferences(input);
@@ -445,7 +467,7 @@ export function createLiveComparison(
     if (shopping.every(result => result.status === 'rejected') && research?.status !== 'fulfilled') {
       throw new Error('Comparison provider unavailable');
     }
-    const evidence = scopes.flatMap(scope => evidenceFor(scope, research?.status === 'fulfilled' ? research.value : []));
+    const evidence = scopes.flatMap(scope => evidenceFor(scope, research?.status === 'fulfilled' ? research.value : [], now()));
     let notice = 'Google Shopping listing prices can change. Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';
     if (!options.length) notice = `No usable live listings were found. ${notice}`;
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
