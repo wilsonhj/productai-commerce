@@ -93,10 +93,11 @@ function stockText(c: PurchaseCase, p: Path): string {
   return observed && stock !== 'unknown' ? `${what}, observed ${observed}` : what;
 }
 
-function statusText(c: PurchaseCase, a: Assessment, rank: number, provisional: boolean): string {
+function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
   if (a.ranked) return rank === 0 ? 'First choice' : rank === 1 ? 'Fallback' : `Ranked ${rank + 1}`;
-  if (provisional) return `Until checkout confirms the ${joined(a.estimated)}`;
+  // One case per reason the engine gives, so a new reason fails to compile until it has wording.
   switch (a.reason) {
+    case 'estimated': return `Until checkout confirms the ${joined(a.estimated)}`;
     case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
     case 'sold_out': return 'Sold out';
     case 'alternative': return 'A different item or condition';
@@ -105,7 +106,11 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number, provisional: b
     case 'unknown_eligibility': return 'Eligibility not confirmed';
     case 'missing_line': return `Missing: ${a.missing.join(', ')}`;
     case 'unsupported': return 'Imports and other currencies are not compared yet';
-    default: return 'Not ranked';
+    case null: return 'Not ranked';
+    default: {
+      const unreachable: never = a.reason;
+      return unreachable;
+    }
   }
 }
 
@@ -214,7 +219,7 @@ export function renderCase(id: string, c: PurchaseCase): string {
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
-          <td data-label="Status">${escapeHtml(statusText(c, a, rank, provisional.has(p.id)))}${counter}</td>
+          <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;

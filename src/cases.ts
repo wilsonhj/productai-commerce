@@ -1,14 +1,20 @@
 // Purchase-case files in one local directory, read when a page asks for them.
-import { readdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PurchaseCase } from './engine/case.ts';
 import { parseCase } from './engine/load.ts';
 
 // A file name stem is the case's address. No dots, slashes or leading punctuation, so it stays in the directory.
 const caseId = /^[A-Za-z0-9][\w-]{0,79}$/;
+/** Whether an id can name a case file: the one grammar for reading, listing and writing. */
+export const isCaseId = (id: string) => caseId.test(id);
 export type CaseFile = { id: string; case: PurchaseCase } | { id: string; error: string };
+export type CaseStore = ReturnType<typeof caseStore>;
 
 export function caseStore(dir: string) {
+  // Writes of one case run one after another, in the order they were asked for.
+  const writing = new Map<string, Promise<void>>();
   async function read(id: string): Promise<CaseFile | undefined> {
     if (!caseId.test(id)) return undefined;
     let text: string;
@@ -25,6 +31,27 @@ export function caseStore(dir: string) {
   }
   return {
     read,
+    /** Writes the case to `<id>.json`. Each write publishes one whole snapshot by renaming its own temporary file. */
+    async write(id: string, record: PurchaseCase): Promise<void> {
+      if (!caseId.test(id)) throw new Error('the case id is not a plain file name');
+      const text = JSON.stringify(record, null, 2) + '\n';
+      const write = (writing.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        const temporary = join(dir, `.${id}.json.${randomUUID()}.tmp`);
+        try {
+          await writeFile(temporary, text, { flag: 'wx' });
+          await rename(temporary, join(dir, `${id}.json`));
+        } catch (error) {
+          await rm(temporary, { force: true }).catch(() => {});
+          throw error;
+        }
+      });
+      writing.set(id, write);
+      try {
+        await write;
+      } finally {
+        if (writing.get(id) === write) writing.delete(id);
+      }
+    },
     async list(): Promise<CaseFile[]> {
       const names = (await readdir(dir)).filter(name => name.endsWith('.json') && caseId.test(name.slice(0, -5))).sort();
       const files = await Promise.all(names.slice(0, 200).map(name => read(name.slice(0, -5))));

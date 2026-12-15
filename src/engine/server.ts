@@ -3,14 +3,13 @@
 // guidance, the capped code check and outcome reports.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
 import type { Card, Outcome, StoreCheck } from '../contract.ts';
 import { projectCheckout } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
+import { caseStore, isCaseId } from '../cases.ts';
 import { priceMatchFacts, sourcesFor } from './brief.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
@@ -398,41 +397,25 @@ export function createCaseServer(options: {
     };
   };
 
-  // Saves of one case run one after another, in the order they were asked for.
-  const saving = new Map<string, Promise<void>>();
+  const caseFiles = options.casesDir ? caseStore(options.casesDir) : undefined;
   handlers.case_save = async args => {
     const { caseId } = need(args, 'case_save');
     const c = caseOf(caseId);
-    if (!options.casesDir) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
+    if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
     // The case id is the file name, so it must be one plain name the case page can address.
-    if (!/^[A-Za-z0-9][\w-]{0,79}$/.test(caseId)) throw invalid('case_save: the case id is not a plain file name');
+    if (!isCaseId(caseId)) throw invalid('case_save: the case id is not a plain file name');
     // Store checks travel with the case. Code references stay in this server and are never written.
     const stores = Object.fromEntries([...(storeChecks.get(caseId) ?? new Map<string, StoreRecord>())]);
     const record: PurchaseCase = { ...c, ...(Object.keys(stores).length ? { platform: { ...c.platform, stores } } : {}) };
     const errors = checkCase(record);
     if (errors.length) throw new ToolError('invalid_case', errors.join('; '));
-    const file = `${caseId}.json`;
-    const dir = options.casesDir;
-    // The case as it stands now, written after any earlier save of it finishes.
-    const text = JSON.stringify(record, null, 2) + '\n';
-    const write = (saving.get(caseId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      // Each save has its own temporary file, so a rename only ever publishes one whole snapshot.
-      const temporary = join(dir, `.${file}.${randomUUID()}.tmp`);
-      try {
-        await writeFile(temporary, text, { flag: 'wx' });
-        await rename(temporary, join(dir, file));
-      } catch {
-        await rm(temporary, { force: true }).catch(() => {});
-        throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
-      }
-    });
-    saving.set(caseId, write);
     try {
-      await write;
-    } finally {
-      if (saving.get(caseId) === write) saving.delete(caseId);
+      // The case as it stands now; the store writes it after any earlier save of it finishes.
+      await caseFiles.write(caseId, record);
+    } catch {
+      throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
     }
-    return { caseId, file, page: `/cases/${caseId}` };
+    return { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` };
   };
 
   handlers.case_find_offers = async args => {

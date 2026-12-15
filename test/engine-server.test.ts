@@ -2,62 +2,19 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { DealsError } from '../src/contract.ts';
-import type { Outcome, StoreCheck } from '../src/contract.ts';
-import type { MerchantLookup } from '../src/deals/result.ts';
-import type { CheckoutSource } from '../src/engine/server.ts';
+import type { StoreCheck } from '../src/contract.ts';
 import { OfferError } from '../src/engine/offers.ts';
 import type { OfferLead, OfferQuery, OfferSource } from '../src/engine/offers.ts';
 import { PolicyError } from '../src/engine/policy.ts';
 import type { PolicySource } from '../src/engine/policy.ts';
-import { createCaseServer } from '../src/engine/server.ts';
 import { TruthError } from '../src/engine/truth.ts';
-import type { ClaimAnswer, ShelfAnswer, TruthSource } from '../src/engine/truth.ts';
-
-const MPN = 'MX4Q3LL/A';
-const item = { name: 'MacBook Pro 16-inch', mpn: MPN, shelf: { slug: 'laptops', status: 'matched' }, variant: { condition: 'new' } };
-const context = { currency: 'USD', purchaseOn: '2026-12-01', destination: { country: 'US', region: 'CA' }, withProtection: false };
-const evidence = (id: string, url: string | null = null) => ({ id, source: 'page', url, observedAt: '2026-12-01T17:40:00Z', text: 'Example' });
-
-function offer(id: string, itemCents: number, taxCents: number, extra: Record<string, unknown> = {}) {
-  return {
-    path: {
-      id, seller: id, domain: `${id}.example`,
-      offered: { mpn: MPN, variant: { condition: 'new' }, evidence: 'e1' },
-      channel: 'direct',
-      eligibility: { state: 'eligible', rule: 'Public price', evidence: 'e1', effectiveOn: '2026-12-01' },
-      fulfilment: { method: 'pickup', stock: 'ready', evidence: 'e1' },
-      lines: [['item', itemCents], ['tax', taxCents], ['shipping', 0], ['fee', 0]].map(([kind, cents]) => ({ kind, cents, status: 'confirmed', evidence: 'e1' })),
-      ...extra,
-    },
-    evidence: [evidence('e1')],
-  };
-}
-
-type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
-
-type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number; casesDir?: string };
-
-async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
-  let n = 0;
-  const server = createCaseServer({ newId: () => `case-${++n}`, stores, policy, policyLimit, now: () => new Date('2026-12-14T02:00:00Z'), ...extra });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0' });
-  await Promise.all([server.connect(a), client.connect(b)]);
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = await client.callTool({ name, arguments: args });
-    return { isError: result.isError === true, data: result.structuredContent as Record<string, any> };
-  };
-  return { client, call };
-}
-
-async function opened(stores?: Stores) {
-  const session = await connect(stores);
-  const { data } = await session.call('case_open', { item, context });
-  return { ...session, caseId: data.caseId as string };
-}
+import type { TruthSource } from '../src/engine/truth.ts';
+import {
+  MPN, checkId, checkoutStub, codesFound, connect, context, evidence, exampleLaw, gradedClaim, item, offer, opened, revealLink,
+  shelfAnswer, truthStub, withCheckout, withTruth,
+} from './fixtures/case-server.ts';
+import type { Extra, Stores } from './fixtures/case-server.ts';
 
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
@@ -490,27 +447,6 @@ test('a case holds at most the 40 ways to buy a case file can hold, so every acc
   assert.equal((await call('case_compare', { caseId })).data.ranked.length + (await call('case_compare', { caseId })).data.unranked.length, 40);
 });
 
-// Category guidance from the Truth Graph, through a stand-in source. Law text is invented.
-const exampleLaw = { id: 'LAP.L1.1.2', text: 'Example law about sustained power.', tier: 'forged' as const, layer: 'L1' };
-function shelfAnswer(extra: Partial<Extract<ShelfAnswer, { status: 'ok' }>> = {}): ShelfAnswer {
-  return { status: 'ok', category: 'laptops', resolvedBy: 'slug', packId: 'pack_v1_laptops_0001', corpusEpoch: '2026-12-03', verification: 'baseline_unverified',
-    laws: [exampleLaw], gates: [], unaddressedTerms: ['open-box'], liveKinds: ['prices and deals'], ...extra };
-}
-function truthStub(answers: { shelf?: (category: string) => ShelfAnswer; check?: (input: { claim: string; category?: string } | { checkId: string }) => ClaimAnswer } = {}) {
-  const sent: unknown[] = [];
-  const shelf = answers.shelf ?? (() => shelfAnswer());
-  const truth: TruthSource = {
-    async consult(category, question) { sent.push({ tool: 'consult', category, question }); return shelf(category); },
-    async ground(category) { sent.push({ tool: 'ground', category }); return shelf(category); },
-    async check(input) { sent.push({ tool: 'check', ...input }); return (answers.check ?? (() => ({ status: 'not_covered', reason: null })))(input); },
-  };
-  return { truth, sent };
-}
-async function withTruth(stub: { truth: TruthSource }, opened: { item?: Record<string, unknown>; context?: Record<string, unknown> } = {}, extra: Extra = {}) {
-  const session = await connect(undefined, undefined, undefined, { truth: stub.truth, ...extra });
-  const { data } = await session.call('case_open', { item: opened.item ?? item, context: opened.context ?? context });
-  return { ...session, caseId: data.caseId as string };
-}
 const question = 'MacBook Pro 16-inch (new). Weighing: battery life, sustained compute.';
 
 test('a consult first shows the exact text it would send, and sends nothing', async () => {
@@ -619,9 +555,6 @@ test('guidance that fails or is not configured is a tool error, never an empty a
   }
 });
 
-const checkId = 'chk_' + 'a'.repeat(32);
-const gradedClaim = { index: 0, text: 'Example claim.', state: 'checked_not_settled' as const, plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', condition: 'Only at full brightness.', qualifier: null, reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' };
-
 test('a claim check shows the text first, strips link queries, and starts only once approved', async () => {
   const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
   const { call, caseId } = await withTruth(stub);
@@ -669,37 +602,6 @@ test('a check is polled by its own case only, not before the provider asked, and
   assert.equal(stub.sent.length, 2);
 });
 
-test('a saved checkout lookup keeps the provider evidence date beside the lookup time', async t => {
-  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { parseCase } = await import('../src/engine/load.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const { call, caseId } = await withCheckout(checkoutStub(), { casesDir: dir });
-  assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).isError, false);
-  await call('case_save', { caseId });
-  const saved = Object.values(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence).find(e => e.source === 'simplycodes')!;
-  assert.equal(saved.observedAt, '2026-12-14T02:00:00.000Z');
-  assert.match(saved.text, /SimplyCodes evidence dated Dec 13, 2026\.$/);
-});
-
-test('a saved claim grade keeps its qualifier and finding', async t => {
-  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { parseCase } = await import('../src/engine/load.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const claim = { ...gradedClaim, state: 'verified' as const, condition: null, qualifier: 'For the base model only.', plainTruth: 'Rated at 22 hours of video playback.' };
-  const stub = truthStub({ check: () => ({ status: 'graded', checkId, claims: [claim] }) });
-  const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
-  assert.equal((await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status, 'graded');
-  await call('case_save', { caseId });
-  const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
-  assert.equal(saved.evidence['claim:1.1'].text, 'verified (For the base model only.): Example claim. Finding: Rated at 22 hours of video playback.');
-});
-
 test('new claim checks stop at the allowance; previews and polls do not count', async () => {
   const stub = truthStub({ check: () => ({ status: 'not_covered', reason: 'record not fetched' }) });
   const { call, caseId } = await withTruth(stub, {}, { claimLimit: 1 });
@@ -727,36 +629,6 @@ test('a price-match brief gives the competitor price net of its recorded discoun
   const unknown = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch;
   assert.deepEqual([unknown.itemCents, unknown.discountCents, unknown.netItemCents], [100000, null, null]);
 });
-
-// The capped checkout lookup and outcome reporting, through a stand-in source. All values are invented.
-const revealLink = 'https://simplycodes.com/reveal?a=2&a=1&ref=x%2Fy';
-function codesFound(extra: Partial<MerchantLookup> = {}): MerchantLookup {
-  return {
-    mode: 'live', merchant: 'best-buy.example', state: 'offers', capsule: 'Illustrative store-level evidence.', channels: ['web'], caveats: [],
-    evidenceAt: '2026-12-13T18:00:00Z', freshness: 'measured', checkoutLink: 'https://www.best-buy.example/cart?promo=1',
-    offers: [
-      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-12-12T12:00:00Z', destination: revealLink, linkKind: 'reveal_code', codeRef: 'synthetic-ref-a', percentOff: 10, minimumSpendCents: null, endsOn: null },
-      { title: 'Example offer B', testStatus: 'yellow', testedAt: null, destination: 'https://elsewhere.example/offer', linkKind: 'reveal_code', codeRef: null, percentOff: null, minimumSpendCents: 5000, endsOn: '2026-12-31' },
-    ],
-    deals: [], store: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false },
-    ...extra,
-  };
-}
-function checkoutStub(answer: (domain: string) => MerchantLookup = () => codesFound(), report: (...args: [string, string, Outcome]) => void = () => {}) {
-  const lookups: string[] = [], reports: [string, string, Outcome][] = [];
-  const checkout: CheckoutSource = {
-    async lookupMerchant(domain) { lookups.push(domain); return answer(domain); },
-    async report(merchant, codeRef, outcome) { reports.push([merchant, codeRef, outcome]); report(merchant, codeRef, outcome); },
-  };
-  return { checkout, lookups, reports };
-}
-async function withCheckout(stub: { checkout: CheckoutSource }, extra: Extra = {}, stores?: Stores) {
-  const session = await connect(stores, undefined, undefined, { checkout: stub.checkout, ...extra });
-  const { data } = await session.call('case_open', { item, context });
-  const caseId = data.caseId as string;
-  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
-  return { ...session, caseId };
-}
 
 test('a code check sends one lookup for the one seller and returns the offers in the provider order, without code references', async () => {
   const stub = checkoutStub();
@@ -981,96 +853,6 @@ test('offer searches stop at the allowance, count failures, and fail as tool err
   assert.equal((await call('case_find_offers', { caseId })).data.error, 'allowance_used');
   const plain = await opened();
   assert.equal((await plain.call('case_find_offers', { caseId: plain.caseId })).data.error, 'not_configured');
-});
-
-// Saving a case for the local case page.
-test('a saved case is a valid case file with its store checks and no code references, and the case page shows it', async t => {
-  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { parseCase } = await import('../src/engine/load.ts');
-  const { startApp } = await import('./fixtures/http.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const stores = { checkStore: async () => ({ verdict: 'VERIFIED_OK' as const, workingCount: 2, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }) };
-  const session = await connect(stores, undefined, undefined, { checkout: checkoutStub().checkout, casesDir: dir });
-  const caseId = (await session.call('case_open', { item, context })).data.caseId;
-  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
-  await session.call('case_check_stores', { caseId, pathIds: ['best-buy'] });
-  await session.call('case_check_codes', { caseId, pathId: 'best-buy' });
-  const { data, isError } = await session.call('case_save', { caseId });
-  assert.equal(isError, false);
-  assert.deepEqual(data, { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` });
-  const text = readFileSync(join(dir, `${caseId}.json`), 'utf8');
-  assert.doesNotMatch(text, /synthetic-ref-a|codeRef|code_ref/);
-  assert.doesNotMatch(text, /reveal\?/);
-  const saved = parseCase(text);
-  // The code check ran after the store check, so its newer store record is the one kept.
-  assert.deepEqual(saved.platform?.stores?.['best-buy.example'], { check: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' });
-  const app = await startApp(t, { mode: 'fixture', deals: { async lookup() { throw new Error('no provider call'); }, async report() { throw new Error('no provider call'); } }, cases: { dir } });
-  const page = await (await app.request(`/cases/${caseId}`)).text();
-  assert.match(page, /SimplyCodes: 2 working codes/);
-  // Saving again replaces the file with the case as it now stands.
-  await session.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
-  await session.call('case_save', { caseId });
-  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
-});
-
-test('saved category guidance keeps whether its pack was verified, and the case page shows it', async t => {
-  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { parseCase } = await import('../src/engine/load.ts');
-  const { renderCase } = await import('../src/reader/case.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const shown: Record<string, string> = {};
-  for (const verification of ['baseline_unverified', null, 'forged_verified'] as const) {
-    const stub = truthStub({ shelf: () => shelfAnswer({ verification }) });
-    const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
-    assert.equal((await call('case_ground_shelf', { caseId })).data.status, 'ok');
-    await call('case_save', { caseId });
-    const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
-    shown[String(verification)] = Object.values(saved.evidence).find(e => e.source === 'truth_graph')!.text;
-    assert.match(renderCase(caseId, saved), new RegExp(shown[String(verification)].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-  assert.equal(shown.baseline_unverified, 'Unverified category guidance: Example law about sustained power.');
-  assert.equal(shown.null, 'Category guidance, verification not stated: Example law about sustained power.');
-  assert.equal(shown.forged_verified, 'Example law about sustained power.');
-});
-
-test('overlapping saves of one case both succeed and leave the later case in a valid file', async t => {
-  const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { parseCase } = await import('../src/engine/load.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const session = await connect(undefined, undefined, undefined, { casesDir: dir });
-  const caseId = (await session.call('case_open', { item, context })).data.caseId;
-  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
-  const results = await Promise.all([
-    session.call('case_save', { caseId }),
-    session.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) }),
-    session.call('case_save', { caseId }),
-  ]);
-  for (const result of [results[0], results[2]]) assert.equal(result.isError, false, JSON.stringify(result.data));
-  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
-  assert.deepEqual(readdirSync(dir), [`${caseId}.json`], 'no temporary file is left behind');
-});
-
-test('saving needs a cases directory, and a case id that is not a plain file name is refused', async () => {
-  const plain = await opened();
-  assert.equal((await plain.call('case_save', { caseId: plain.caseId })).data.error, 'not_configured');
-  const { mkdtempSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const server = createCaseServer({ newId: () => '../escape', casesDir: mkdtempSync(join(tmpdir(), 'saved-cases-')) });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0' });
-  await Promise.all([server.connect(a), client.connect(b)]);
-  const caseId = ((await client.callTool({ name: 'case_open', arguments: { item, context } })).structuredContent as any).caseId;
-  assert.equal(((await client.callTool({ name: 'case_save', arguments: { caseId } })).structuredContent as any).error, 'invalid_input');
 });
 
 test('a claim link loses its whole query even when its path has an apostrophe or a bracket', async () => {
