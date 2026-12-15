@@ -607,6 +607,17 @@ test('a consult whose approved text is not the exact preview is refused and send
   assert.deepEqual(stub.sent, []);
 });
 
+test('a consult term with a link glued to a word, or written with one or a backward slash, is refused as a link', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  for (const term of ['seexhttps://example.com/x', 'link_https:/example.com/x', 'at http:\\\\example.com\\x']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+    assert.match(data.message, /a link/, term);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
 test('a consult term or item name with personal details is refused without repeating it', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });
