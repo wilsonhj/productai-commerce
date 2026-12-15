@@ -21,7 +21,7 @@ Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2)
 
 ## Build with Commerce
 
-Pick a task in the [documentation index](docs/README.md#start-with-a-task): compare two checkout totals, add a sourced recommendation, follow a store check or research request, work on the purchase-case library, or rehearse a pilot.
+[Choose a task in the documentation index](docs/README.md#start-with-a-task) to find the right guide and tests.
 
 Local research can use Serper and an optional Claude shortlist. Live store checks use SimplyCodes through the Axioms MCP service. Both require explicit configuration. Hosted and pilot profiles retain the manual worksheet and disable automatic research. The server keeps state in memory and refuses Vercel startup.
 

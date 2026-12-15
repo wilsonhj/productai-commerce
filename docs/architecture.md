@@ -55,7 +55,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `contract.ts` (types) |
-| [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
+| [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types) |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
@@ -340,13 +340,16 @@ sequenceDiagram
             L->>P: POST tools/list
             P-->>L: Tool names
         end
-        L->>P: POST tools/call axioms_resolve_checkout with merchant and limit 3
-        opt Store check tool was listed
-            L->>P: POST tools/call get_merchant_verification with merchant
-            P-->>L: Verification record, or a failure that leaves the store check empty
+        par Checkout starts first
+            L->>P: POST tools/call axioms_resolve_checkout with merchant and limit 3
+            P-->>L: Checkout envelope
+            L->>L: Validate and map within the 10 second deadline
+        and Optional verification on the same session
+            opt Store check tool listed and budget available
+                L->>P: POST tools/call get_merchant_verification with merchant
+                P-->>L: Verification record or an empty store check on failure
+            end
         end
-        P-->>L: Checkout envelope
-        L->>L: Validate and map within the 10 second deadline
         L-->>C: Merchant answer
         C->>C: Stamp checkedAt and store until expiry
         C-->>A: Answer with links projected for this card
