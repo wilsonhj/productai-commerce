@@ -71,7 +71,11 @@ export const itemSchema = obj({
 export const contextSchema = obj({
   currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
   purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
-  destination: obj({ country: str(), 'region?': str(), 'postalCode?': str() }),
+  // Searches are localized by this code and prices are kept only in its currency, so a name such as "Canada" is refused.
+  destination: obj({
+    country: { type: 'string', pattern: '^[A-Z]{2}$', description: 'ISO 3166-1 alpha-2 country code in capitals, such as US, CA or GB' },
+    'region?': str(), 'postalCode?': str(),
+  }),
   withProtection: { type: 'boolean', description: 'Whether an optional protection plan counts in the ranking' },
 });
 export const eligibilitySchema = obj({

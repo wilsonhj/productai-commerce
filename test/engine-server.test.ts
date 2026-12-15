@@ -95,6 +95,16 @@ test('an evidence link that only grows too long once its path is encoded is refu
   assert.equal((await call('case_compare', { caseId })).data.unranked.length, 0);
 });
 
+test('a destination country must be a two-letter ISO code, so searches and prices use the right market', async () => {
+  const { call } = await connect();
+  for (const country of ['Canada', 'ca', 'CAN', 'U.S.']) {
+    const { data } = await call('case_open', { item, context: { ...context, destination: { country } } });
+    assert.equal(data.error, 'invalid_input', country);
+    assert.match(data.message, /destination\.country/, country);
+  }
+  assert.ok((await call('case_open', { item, context: { ...context, destination: { country: 'CA' } } })).data.caseId);
+});
+
 test('an evidence link that is not http or https is rejected', async () => {
   const { call, caseId } = await opened();
   const bad = offer('micro-center', 280000, 25200);
