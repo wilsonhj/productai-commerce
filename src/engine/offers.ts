@@ -44,6 +44,19 @@ function clean(value: unknown, limit: number): string {
 }
 const alphanumeric = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/**
+ * Whether a text names a part number. A long one may appear with any punctuation (MJ2W4LL/A as mj2w4lla);
+ * a short one must stand as its own word, so MV7 does not match inside MV7X.
+ */
+function namesPart(text: string, partNumber: string | undefined): boolean {
+  const wanted = partNumber ? alphanumeric(partNumber) : '';
+  if (!wanted) return false;
+  if (wanted.length >= 4) return alphanumeric(text).includes(wanted);
+  // As written (A-1) or run together (A1), with no letter or digit on either side.
+  const written = partNumber!.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [written, wanted].some(form => new RegExp(`(?:^|[^a-z0-9])${form}(?:[^a-z0-9]|$)`).test(text.toLowerCase()));
+}
+
 function publicLink(value: unknown): URL | null {
   if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\//i.test(value)
     || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
@@ -120,7 +133,7 @@ export function createShoppingOfferSource(
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
-        const names = wanted.length >= 4 && alphanumeric(title).includes(wanted);
+        const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
         const key = seller.toLowerCase();
         const kept = perSeller.get(key) ?? 0;
@@ -244,7 +257,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const url = publicLink(fields.url);
         const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
         if (!url || !title || articlePath.test(url.pathname)) continue;
-        const names = wanted.length >= 4 && alphanumeric(`${title} ${snippet}`).includes(wanted);
+        const names = namesPart(`${title} ${snippet}`, partNumber);
         // With a part number to go on, a page that never names it is about something else.
         if (wanted && !names) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');

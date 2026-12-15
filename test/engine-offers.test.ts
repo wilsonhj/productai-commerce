@@ -238,3 +238,20 @@ test('the server picks Perplexity, then Tavily, then the shopping search, by whi
   assert.equal(offerSourceFor({ PERPLEXITY_API_KEY: ' ', TAVILY_API_KEY: 't' })?.name, 'tavily');
   assert.equal(offerSourceFor({}), undefined);
 });
+
+test('a short part number is matched as a whole word in both kinds of source', async () => {
+  const short = { ...query, text: 'Shure MV7 microphone', partNumber: 'MV7' };
+  const shopping = await createShoppingOfferSource('example-only', { fetch: stub([
+    row({ title: 'Shure MV7 brand new', source: 'A', link: 'https://a.example/p' }),
+    row({ title: 'Shure MV7X podcast microphone', source: 'B', link: 'https://b.example/p' }),
+    row({ title: 'Shure mv7 (black)', source: 'C', link: 'https://c.example/p' }),
+  ]).fetch }).find(short);
+  assert.deepEqual(shopping.map(l => [l.seller, l.namesPartNumber]), [['A', true], ['C', true]]);
+  const web = await createPerplexityOfferSource('example-only', { fetch: perplexityStub([
+    result({ url: 'https://a.example/p/mv7', title: 'Shure MV7 microphone', snippet: '$249.00' }),
+    result({ url: 'https://b.example/p/mv7x', title: 'Shure MV7X microphone', snippet: '$179.00' }),
+  ]).fetch }).find(short);
+  assert.deepEqual(web.map(l => [l.domain, l.namesPartNumber, l.priceCents]), [['a.example', true, 24900]]);  const dashed = await createShoppingOfferSource('example-only', { fetch: stub([row({ title: 'Widget A-1 new', source: 'A', link: 'https://a.example/p' }), row({ title: 'Widget A-12', source: 'B', link: 'https://b.example/p' })]).fetch })
+    .find({ ...query, text: 'Widget', partNumber: 'A-1' });
+  assert.deepEqual(dashed.map(l => l.seller), ['A']);
+});
