@@ -308,10 +308,13 @@ const offerStatus = new RegExp(String.raw`${offerNoun} (?:(?:is|are|now) )*(?:av
 function affirmativeOffer(excerpt: string, nowMs: number): boolean {
   if (passedEndDate(excerpt, nowMs)) return false;
   // Keep the sentence terminator for questions and keep decimal percentages with their qualifiers.
-  return excerpt.split(/(?<=[!?;])|(?<=\.)(?!\d)/).some(sentence => {
+  const sentences = excerpt.split(/(?<=[!?;])|(?<=\.)(?!\d)/);
+  return sentences.some((sentence, index) => {
     if (sentence.endsWith('?')) return false;
+    // An adjacent notice can withdraw the preceding offer without invalidating a later one.
+    if (/^\s*(?:(?:this|that|the) )?(?:offer|deal|coupon|discount|promotion|promo code|it) (?:(?:has|is|now|already) )*expired\b/i.test(sentences[index + 1] ?? '')) return false;
     const words = sentence.toLowerCase().replace(/[^\p{L}\d%.]+/gu, ' ').trim();
-    if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
+    if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|(?:can|couldn|didn|doesn|don|isn|aren|won|wasn|weren|wouldn) t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
     return /\b\d+(?:\.\d+)? *% *(?:off|discount)\b/.test(words) || offerAction.test(words) || offerStatus.test(words);
   });
 }

@@ -109,17 +109,17 @@ test('any offer term in a sentence can carry the affirmative wording', async t =
 });
 
 test('percentage-off and save-with-code wording count as offers without a leading offer verb', async t => {
-  for (const snippet of ['Take 10% off all interfaces.', 'Save $20 with promo code SAVE20.']) {
+  for (const snippet of ['Take 10% off all interfaces.', 'Save $20 with promo code.']) {
     await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), 'published'));
   }
 });
 
 test('a decimal amount between the offer verb and the offer noun keeps the wording affirmative, and its qualifiers still apply', async t => {
   for (const [snippet, expected] of [
-    ['Save $20.00 with promo code SAVE20.', 'published'],
-    ['Get $12.50 off with coupon WINTER.', 'published'],
-    ['You cannot save $20.00 with promo code SAVE20.', 'needs_confirmation'],
-    ['Expired: save $20.00 with promo code SAVE20.', 'needs_confirmation'],
+    ['Save $20.00 with promo code.', 'published'],
+    ['Get $12.50 off with coupon.', 'published'],
+    ['You cannot save $20.00 with promo code.', 'needs_confirmation'],
+    ['Expired: save $20.00 with promo code.', 'needs_confirmation'],
   ] as const) {
     await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), expected));
   }
@@ -127,6 +127,8 @@ test('a decimal amount between the offer verb and the offer noun keeps the wordi
 
 test('failed coupon attempts and shopper questions are not advertised offers', async t => {
   for (const snippet of ['Unable to apply coupon at checkout.', 'Failed to redeem coupon? Contact support.',
+    "I couldn't use a coupon.", "I tried to use a coupon but it didn’t work.", 'Couldn’t apply a coupon.',
+    'Save 12.5% off. This deal has expired.', 'Use a coupon. Offer expired.', 'Save $20.00 with promo code?',
     'Can I use a coupon on clearance items?']) {
     await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), 'needs_confirmation'));
   }
@@ -135,15 +137,15 @@ test('failed coupon attempts and shopper questions are not advertised offers', a
 test('an offer whose end date with a year has passed by more than a day publishes no deal', async t => {
   const now = () => Date.parse('2026-12-15T12:00:00Z');
   for (const [snippet, expected] of [
-    ['Use coupon SAVE10, valid through 11/30/2025.', 'needs_confirmation'],
+    ['Use a coupon, valid through 11/30/2025.', 'needs_confirmation'],
     ['Apply a coupon at checkout. Offer ends 01/31/2025.', 'needs_confirmation'],
-    ['Use coupon SAVE10. Expires 2026-12-13.', 'needs_confirmation'],
+    ['Use a coupon. Expires 2026-12-13.', 'needs_confirmation'],
     ['Take 10% off through December 1, 2026.', 'needs_confirmation'],
-    ['Use coupon SAVE10, valid thru 12/14/2026.', 'published'],
-    ['Use coupon SAVE10, valid until 12/15/2026.', 'published'],
-    ['Use coupon SAVE10. Offer ends January 5, 2027.', 'published'],
-    ['Use coupon SAVE10 before it expires on 1/31.', 'published'],
-    ['Use coupon SAVE10. Ends 02/30/2025.', 'published'],
+    ['Use a coupon, valid thru 12/14/2026.', 'published'],
+    ['Use a coupon, valid until 12/15/2026.', 'published'],
+    ['Use a coupon. Offer ends January 5, 2027.', 'published'],
+    ['Use a coupon before it expires on 1/31.', 'published'],
+    ['Use a coupon. Ends 02/30/2025.', 'published'],
   ] as const) {
     await t.test(snippet, async () => assert.equal(await promotionDeal(snippet, now), expected));
   }
@@ -156,6 +158,7 @@ test('decimal discounts stay with their sentence, including exclusions and quest
     ['Can I get 12.5% off?', 'needs_confirmation'],
     ['Take 12.5% off all interfaces.', 'published'],
     ['Expired: 12.5% off. Get an extra coupon today.', 'published'],
+    ['Get 10% off. That offer expired. Take 15% off instead.', 'published'],
     ['Use a coupon for 12.5% off. Offer ends 2025-12-01.', 'needs_confirmation'],
   ] as const) {
     assert.equal(await promotionDeal(snippet, () => Date.UTC(2026, 11, 15)), expected, snippet);
