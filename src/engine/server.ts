@@ -3,12 +3,15 @@
 // guidance, the capped code check and outcome reports.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
+import { rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
 import type { Card, Outcome, StoreCheck } from '../contract.ts';
 import { projectCheckout } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
+import { priceMatchFacts, sourcesFor } from './brief.ts';
 import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 import { OfferError } from './offers.ts';
@@ -87,6 +90,8 @@ const tools = [
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
   { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
     inputSchema: obj({ caseId }) },
+  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
+    inputSchema: obj({ caseId }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -108,6 +113,8 @@ export function createCaseServer(options: {
   truth?: TruthSource; claimLimit?: number;
   checkout?: CheckoutSource; checkoutLimit?: number;
   offers?: OfferSource; offerSearchLimit?: number;
+  // The local directory the case page reads case files from.
+  casesDir?: string;
 } = {}): Server {
   // Each offer search costs a search credit.
   let offerSearchesLeft = options.offerSearchLimit ?? 10;
@@ -197,20 +204,6 @@ export function createCaseServer(options: {
         throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
       }
       const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
-      const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
-      const sourcesFor = (ids: (string | undefined)[]) => Object.values(c.evidence).filter(e => ids.includes(e.id))
-        .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
-      // The competitor's price is unknown unless every item line is known and there is at least one.
-      const itemCents = (path: Path) => {
-        const items = path.lines.filter(l => l.kind === 'item');
-        return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
-      };
-      // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
-      const discountCents = (path: Path) => {
-        const discounts = path.lines.filter(l => l.kind === 'discount');
-        return discounts.every(l => l.cents != null) ? discounts.reduce((sum, l) => sum + (l.cents as number), 0) : null;
-      };
-      const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
       return {
         caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
         totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
@@ -222,18 +215,8 @@ export function createCaseServer(options: {
         storeCheckedAt: storeChecks.get(caseId)?.get(p.domain)?.checkedAt ?? null,
         // The seller's last code check on this case, if the shopper asked for one.
         codeCheck: codeChecks.get(caseId)?.get(sellerHost(p.domain) ?? '') ?? 'not_checked',
-        sources: sourcesFor([...cited]),
-        priceMatch: matched ? {
-          competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
-          // The price to match is the competitor's price after its own recorded discounts.
-          discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
-          stock: matched.fulfilment.stock,
-          // Which store or delivery the competitor's stock observation is for.
-          method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
-          observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
-          // The competitor's own listing, price and stock sources, to show at the counter.
-          sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
-        } : null,
+        sources: sourcesFor(c, [...cited]),
+        priceMatch: priceMatchFacts(c, p),
       };
     },
   };
@@ -392,6 +375,28 @@ export function createCaseServer(options: {
       ...(entry.state === 'unknown' ? { note: 'The report may or may not have arrived. It is not sent again.' }
         : entry.state === 'access' ? { note: 'SimplyCodes refused the report for this key. It is not sent again.' } : {}),
     };
+  };
+
+  handlers.case_save = async args => {
+    const { caseId } = need(args, 'case_save');
+    const c = caseOf(caseId);
+    if (!options.casesDir) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
+    // The case id is the file name, so it must be one plain name the case page can address.
+    if (!/^[A-Za-z0-9][\w-]{0,79}$/.test(caseId)) throw invalid('case_save: the case id is not a plain file name');
+    // Store checks travel with the case. Code references stay in this server and are never written.
+    const stores = Object.fromEntries([...(storeChecks.get(caseId) ?? new Map<string, StoreRecord>())]);
+    const record: PurchaseCase = { ...c, ...(Object.keys(stores).length ? { platform: { ...c.platform, stores } } : {}) };
+    const errors = checkCase(record);
+    if (errors.length) throw new ToolError('invalid_case', errors.join('; '));
+    const file = `${caseId}.json`;
+    const temporary = join(options.casesDir, `.${file}.${process.pid}.tmp`);
+    try {
+      await writeFile(temporary, JSON.stringify(record, null, 2) + '\n', { flag: 'w' });
+      await rename(temporary, join(options.casesDir, file));
+    } catch {
+      throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
+    }
+    return { caseId, file, page: `/cases/${caseId}` };
   };
 
   handlers.case_find_offers = async args => {

@@ -5,6 +5,7 @@ import { createLiveDeals } from './deals/live.ts';
 import { pilotSettings } from './pilot.ts';
 import { Metrics } from './metrics.ts';
 import { comparisonSettings } from './comparison-settings.ts';
+import { caseSettings } from './case-settings.ts';
 
 if (process.env.VERCEL === '1') {
   throw new Error('Vercel deployment is disabled. Rehearse fixtures locally and run live pilots on a single controlled instance.');
@@ -38,7 +39,8 @@ const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => m
 // A container preview publishes its port on the host's loopback interface.
 const containerFixture = mode === 'fixture' && process.env.FIXTURE_LISTEN_ALL === '1';
 const comparison = comparisonSettings(process.env, mode, !hosted && !containerFixture);
-const server = createApp({ mode, deals, metrics, hosted, pilot, comparison });
+const cases = caseSettings(process.env, !hosted && !pilot && !containerFixture);
+const server = createApp({ mode, deals, metrics, hosted, pilot, comparison, cases });
 const address = hosted || containerFixture ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);

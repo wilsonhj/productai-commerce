@@ -8,6 +8,9 @@ import { clickEvents, Metrics } from './metrics.ts';
 import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
 import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './comparison.ts';
 import type { ComparisonDecision } from './comparison-ai.ts';
+import { caseStore } from './cases.ts';
+import type { CaseSettings } from './case-settings.ts';
+import { renderCase, renderCaseError, renderCaseIndex, renderCounter } from './reader/case.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
@@ -186,7 +189,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison, cases }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -197,12 +200,16 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
+  // Local case pages, read from case files on this computer. Off unless given.
+  cases?: CaseSettings;
 }) {
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
+  if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
+  const caseFiles = cases && caseStore(cases.dir);
   let researchActive = false;
   let liveResearchRuns = 0;
   const sameSite = pilot ? 'Lax' : 'Strict';
@@ -409,6 +416,22 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
           return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
+        }
+        if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
+          const match = /^\/cases(?:\/([^/]+)(?:\/counter\/([^/]+))?)?$/.exec(path);
+          let id: string | undefined, pathId: string | undefined;
+          try {
+            id = match?.[1] && decodeURIComponent(match[1]);
+            pathId = match?.[2] && decodeURIComponent(match[2]);
+          } catch {
+            match && (id = '\u0000');
+          }
+          if (match && !match[1]) return html(res, 200, renderCaseIndex(await caseFiles.list()));
+          const file = match && id ? await caseFiles.read(id) : undefined;
+          if (file && 'error' in file) return html(res, 422, renderCaseError(file));
+          if (file && !match![2]) return html(res, 200, renderCase(file.id, file.case));
+          const sheet = file && pathId ? renderCounter(file.id, file.case, pathId) : undefined;
+          if (sheet) return html(res, 200, sheet);
         }
         const asset = assets.get(path);
         if (asset) {

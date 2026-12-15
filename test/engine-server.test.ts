@@ -38,7 +38,7 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
 
 type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number };
+type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number; casesDir?: string };
 
 async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
   let n = 0;
@@ -62,7 +62,7 @@ async function opened(stores?: Stores) {
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -941,4 +941,51 @@ test('offer searches stop at the allowance, count failures, and fail as tool err
   assert.equal((await call('case_find_offers', { caseId })).data.error, 'allowance_used');
   const plain = await opened();
   assert.equal((await plain.call('case_find_offers', { caseId: plain.caseId })).data.error, 'not_configured');
+});
+
+// Saving a case for the local case page.
+test('a saved case is a valid case file with its store checks and no code references, and the case page shows it', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { parseCase } = await import('../src/engine/load.ts');
+  const { startApp } = await import('./fixtures/http.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stores = { checkStore: async () => ({ verdict: 'VERIFIED_OK' as const, workingCount: 2, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }) };
+  const session = await connect(stores, undefined, undefined, { checkout: checkoutStub().checkout, casesDir: dir });
+  const caseId = (await session.call('case_open', { item, context })).data.caseId;
+  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  await session.call('case_check_stores', { caseId, pathIds: ['best-buy'] });
+  await session.call('case_check_codes', { caseId, pathId: 'best-buy' });
+  const { data, isError } = await session.call('case_save', { caseId });
+  assert.equal(isError, false);
+  assert.deepEqual(data, { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` });
+  const text = readFileSync(join(dir, `${caseId}.json`), 'utf8');
+  assert.doesNotMatch(text, /synthetic-ref-a|codeRef|code_ref/);
+  assert.doesNotMatch(text, /reveal\?/);
+  const saved = parseCase(text);
+  // The code check ran after the store check, so its newer store record is the one kept.
+  assert.deepEqual(saved.platform?.stores?.['best-buy.example'], { check: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' });
+  const app = await startApp(t, { mode: 'fixture', deals: { async lookup() { throw new Error('no provider call'); }, async report() { throw new Error('no provider call'); } }, cases: { dir } });
+  const page = await (await app.request(`/cases/${caseId}`)).text();
+  assert.match(page, /SimplyCodes: 2 working codes/);
+  // Saving again replaces the file with the case as it now stands.
+  await session.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  await session.call('case_save', { caseId });
+  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
+});
+
+test('saving needs a cases directory, and a case id that is not a plain file name is refused', async () => {
+  const plain = await opened();
+  assert.equal((await plain.call('case_save', { caseId: plain.caseId })).data.error, 'not_configured');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const server = createCaseServer({ newId: () => '../escape', casesDir: mkdtempSync(join(tmpdir(), 'saved-cases-')) });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const caseId = ((await client.callTool({ name: 'case_open', arguments: { item, context } })).structuredContent as any).caseId;
+  assert.equal(((await client.callTool({ name: 'case_save', arguments: { caseId } })).structuredContent as any).error, 'invalid_input');
 });

@@ -37,6 +37,7 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | `TAVILY_API_KEY` | Tavily credential for the purchase-case server's policy search (`npm run engine`, local only). Unset, the `case_find_policy` tool is refused and the other tools work | none | **yes** |
 | `PERPLEXITY_API_KEY` | Perplexity credential for the purchase-case server's offer search (`case_find_offers`, local only). The offer search uses the first key set: this one, then `TAVILY_API_KEY`, then `SERPER_API_KEY` as a shopping search. With none, that tool is refused and the other tools work | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
+| [`CASES_DIR`](#cases_dir) | Directory of purchase-case files for the local case pages and `case_save` | none (case pages off) | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
 | [`PILOT_MODE`](#pilot_mode) | Turns pilot mode on | off | no |
@@ -116,6 +117,14 @@ See [provider access](provider-access.md) for how to get and protect a key.
   The step uses the Claude CLI's own login. No API key from the server's environment is passed to it, so an `ANTHROPIC_API_KEY` set for the server is not used or billed. The CLI receives only `HOME`, `PATH`, `USER` and `LANG`, and, when set, the proxy variables `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (in upper or lower case), the certificate variables `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, and the configuration variables `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `TMPDIR`.
 
 Hosted, pilot and container settings keep automatic research off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
+
+### `CASES_DIR`
+
+The directory the local case pages read purchase-case files from, and where the purchase-case server's `case_save` tool writes them. Unset or empty, the case pages do not exist and `case_save` answers `not_configured`.
+
+- The pages run on a loopback server only. The server refuses to start with `CASES_DIR` in the hosted, pilot or container profile, and when the directory does not exist.
+- Each `<name>.json` file is one case, at `/cases/<name>`. A name is letters, digits, `-` and `_`.
+- A case file can hold the shopper's postal code and the sellers they chose. `cases/` at the repository root is ignored by git, so `CASES_DIR=cases` keeps case files out of commits.
 
 ### `PUBLIC_HOST`
 

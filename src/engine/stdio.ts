@@ -1,6 +1,7 @@
 // Runs the purchase-case server over stdio, for an assistant on the operator's own machine.
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createLiveDeals } from '../deals/live.ts';
+import { caseSettings } from '../case-settings.ts';
 import { offerSourceFor } from './offers.ts';
 import { createTavilyPolicySource } from './policy.ts';
 import { createCaseServer } from './server.ts';
@@ -23,4 +24,6 @@ const policy = process.env.TAVILY_API_KEY?.trim() ? createTavilyPolicySource(pro
 // The offer search uses the first search key set: Perplexity, then Tavily, then Serper's shopping search.
 const offers = offerSourceFor(process.env)?.source;
 // The capped code check and outcome reports go through the same SimplyCodes connection as store checks.
-await createCaseServer({ stores, checkout: stores, policy, truth, offers }).connect(new StdioServerTransport());
+// case_save writes to the same directory the local case page reads.
+const casesDir = caseSettings(process.env, true)?.dir;
+await createCaseServer({ stores, checkout: stores, policy, truth, offers, casesDir }).connect(new StdioServerTransport());

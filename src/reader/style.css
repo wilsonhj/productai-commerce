@@ -751,3 +751,69 @@ h1 {
 @media (max-width: 32rem) {
   .research-actions button { width: 100%; }
 }
+
+/* Local purchase-case pages. */
+.case { max-width: 64rem; padding-block-end: 3rem; }
+.case h1 { margin-bottom: .35rem; }
+.case h2 { margin: 2rem 0 .6rem; font-size: 1.15rem; }
+.case > p.muted { margin: .2rem 0; }
+.case-label {
+  padding: .2rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 700;
+}
+.case-decision {
+  margin-block-start: 1.5rem;
+  padding: .2rem 1.4rem 1rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-inline-start: .35rem solid var(--mark);
+  border-radius: .7rem;
+}
+.case-decision h2 { margin-top: 1rem; }
+.case-decision p:not(.muted) { margin: .35rem 0; font-size: 1.1rem; }
+.case-decision p.muted { margin-top: .9rem; font-size: .9rem; }
+.case-table-wrap { overflow-x: auto; }
+.case-table { width: 100%; min-width: 44rem; border-collapse: collapse; background: var(--paper); border: 1px solid var(--line); border-radius: .7rem; }
+.case-table th, .case-table td { padding: .7rem .8rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
+.case-table thead th { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.case-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
+.case-table tr.ranked th { border-inline-start: .3rem solid var(--art-lit); }
+.case-table tr.provisional th { border-inline-start: .3rem solid var(--mark); }
+.case-table tr.held :is(th, td) { color: var(--muted); }
+.case-table .total { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.case-table .way, .case-table .credit { display: block; margin-top: .2rem; color: var(--muted); font-size: .85rem; font-weight: 400; white-space: normal; }
+.counter-link { display: block; margin-top: .35rem; font-size: .9rem; }
+.case-list, .case-sources { padding-inline-start: 1.2rem; }
+.case-list li, .case-sources li { margin-block: .4rem; }
+.case-sources { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.source-kind { color: var(--ink); font-weight: 600; }
+.counter-ask { font-size: 1.4rem; font-weight: 700; }
+.counter-sheet .case { max-width: 44rem; }
+
+/* On a narrow screen each way to buy becomes a card, with its labels beside the values. */
+@media (max-width: 40rem) {
+  .case-table, .case-table tbody, .case-table tr, .case-table th, .case-table td { display: block; min-width: 0; }
+  .case-table { background: none; border: 0; }
+  .case-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .case-table tr { margin-block-end: .8rem; background: var(--paper); border: 1px solid var(--line); border-radius: .7rem; }
+  .case-table th, .case-table td { border: 0; padding: .45rem .9rem; }
+  .case-table th { padding-top: .8rem; }
+  .case-table td:empty { display: none; }
+  .case-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .8rem; font-weight: 600; }
+  .case-table tr.ranked, .case-table tr.provisional { border-inline-start-width: .3rem; }
+  .case-table tr.ranked { border-inline-start-color: var(--art-lit); }
+  .case-table tr.provisional { border-inline-start-color: var(--mark); }
+  .case-table tr.ranked th, .case-table tr.provisional th { border-inline-start: 0; }
+}
+
+@media print {
+  :root { color-scheme: light; --canvas: #fff; --paper: #fff; --ink: #000; --muted: #333; --line: #999; }
+  .no-print, .masthead { display: none; }
+  .case-decision, .case-table { border-color: #999; }
+  .case a { color: #000; }
+  .case-sources a::after { content: " (" attr(href) ")"; }
+}

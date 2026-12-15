@@ -1,0 +1,262 @@
+// Server-rendered pages for a purchase case read from a local file: the decision first, one row per
+// way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
+// no outside call and never show the case's postal code.
+import { priceMatchFacts } from '../engine/brief.ts';
+import { compareCase } from '../engine/case.ts';
+import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
+import type { CaseFile } from '../cases.ts';
+import type { StoreCheck } from '../contract.ts';
+import { escapeHtml } from './client.js';
+
+const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
+
+function shell(title: string, body: string, extraClass = ''): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)} | Product.ai</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="layout${extraClass}">
+    <header class="masthead">${wordmark}<span class="case-label">Local case</span></header>
+    <main class="case">
+${body}
+    </main>
+  </div>
+</body>
+</html>`;
+}
+
+function money(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
+  } catch {
+    return `${currency} ${(cents / 100).toFixed(2)}`;
+  }
+}
+
+function day(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const time = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
+  return Number.isNaN(time) ? null : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time);
+}
+
+/** A list read as prose: "the fee", "the fee and tax", "the fee, plan and tax". */
+function joined(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+/** Only an http or https address becomes a link; anything else is shown as nothing. */
+function link(url: string | null, label: string): string {
+  if (!url || !/^https?:\/\//i.test(url)) return escapeHtml(label);
+  return `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+}
+
+const sourceNames: Record<string, string> = {
+  shopper: 'Shopper', page: 'Seller page', search: 'Search result', truth_graph: 'Axioms.ai Truth Graph', simplycodes: 'SimplyCodes', policy: 'Seller policy',
+};
+const channelNames: Record<Path['channel'], string> = { direct: 'Direct', education: 'Education price', price_match: 'Price match', import: 'Import' };
+const conditionNames: Record<string, string> = { open_box: 'Open box', refurbished: 'Refurbished', used: 'Used', unspecified: 'Condition not stated' };
+
+function wayToBuy(c: PurchaseCase, p: Path): string {
+  const competitor = p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
+  const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
+  const condition = conditionNames[p.offered.variant.condition];
+  // A listing's own identifier is shown only where it differs from the item's.
+  const partNumber = p.offered.mpn && p.offered.mpn !== c.item.mpn ? `part number ${p.offered.mpn}` : '';
+  return [way, condition, partNumber].filter(Boolean).join(', ');
+}
+
+function stockText(c: PurchaseCase, p: Path): string {
+  const { stock, method, place } = p.fulfilment;
+  const observed = day(p.fulfilment.evidence ? c.evidence[p.fulfilment.evidence]?.observedAt : null);
+  const what = stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
+    : stock === 'orderable' ? (method === 'pickup' ? `Can be ordered for pickup${place ? ` at ${place}` : ''}` : 'Can be ordered for delivery')
+    : stock === 'sold_out' ? 'Sold out' : 'Stock not checked';
+  return observed && stock !== 'unknown' ? `${what}, observed ${observed}` : what;
+}
+
+function statusText(c: PurchaseCase, a: Assessment, rank: number, provisional: boolean): string {
+  if (a.ranked) return rank === 0 ? 'First choice' : rank === 1 ? 'Fallback' : `Ranked ${rank + 1}`;
+  if (provisional) return `Until checkout confirms the ${joined(a.estimated)}`;
+  switch (a.reason) {
+    case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
+    case 'sold_out': return 'Sold out';
+    case 'alternative': return 'A different item or condition';
+    case 'unresolved': return 'Not yet shown to be the same item';
+    case 'pending': return 'Waiting for the seller to approve it';
+    case 'unknown_eligibility': return 'Eligibility not confirmed';
+    case 'missing_line': return `Missing: ${a.missing.join(', ')}`;
+    case 'unsupported': return 'Imports and other currencies are not compared yet';
+    default: return 'Not ranked';
+  }
+}
+
+/** The part of a path's credit taken at checkout and the part paid later, when both are known. */
+function creditText(a: Assessment, currency: string): string {
+  if (!a.creditCents) return '';
+  if (a.totalCents == null) return `${money(a.creditCents, currency)} credit`;
+  if (a.outOfPocketCents == null) return `${money(a.creditCents, currency)} credit, not yet confirmed`;
+  const atCheckout = a.totalCents - a.outOfPocketCents;
+  const later = a.creditCents - atCheckout;
+  const parts = [
+    atCheckout > 0 ? `${money(a.outOfPocketCents, currency)} at checkout after a ${money(atCheckout, currency)} credit taken in the same transaction` : '',
+    later > 0 ? `${money(later, currency)} credit, paid later` : '',
+  ].filter(Boolean);
+  return parts.join('; ');
+}
+
+function storeText(check: StoreCheck | null | undefined): string {
+  if (check === undefined) return '';
+  // A failed or missing check says nothing about codes, so it is never shown as zero.
+  if (check === null) return 'SimplyCodes: no store record';
+  const tested = day(check.lastTestedAt);
+  const stale = check.stale ? ' (may be out of date)' : '';
+  if (check.verdict === 'UNTESTED') return 'SimplyCodes has no claim either way for this store';
+  if (check.verdict === 'VERIFIED_OK' && check.workingCount) {
+    return `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tested ? `, last tested ${tested}` : ''}${stale}`;
+  }
+  return `SimplyCodes: no working codes in its last checks${tested ? `, last tested ${tested}` : ''}${stale}`;
+}
+
+function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): string[] {
+  const currency = c.context.currency;
+  const seller = (id: string) => c.paths.find(p => p.id === id)!.seller;
+  const lines: string[] = [];
+  const [first, fallback] = result.ranked;
+  if (first) {
+    lines.push(`Buy from ${seller(first.path)} for ${money(first.totalCents as number, currency)}.`);
+    if (fallback && result.savingCents != null) {
+      lines.push(`Fallback: ${seller(fallback.path)} at ${money(fallback.totalCents as number, currency)}, ${money(result.savingCents, currency)} more.`);
+    } else {
+      lines.push('No other total is confirmed, so there is no fallback yet.');
+    }
+    const credit = creditText(first, currency);
+    if (credit) lines.push(`${credit}.`);
+    return lines;
+  }
+  const leader = result.provisional[0];
+  if (leader) {
+    lines.push('No total is confirmed yet.');
+    lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${joined(leader.estimated)}.`);
+    const credit = creditText(leader, currency);
+    if (credit) lines.push(`${credit}.`);
+    return lines;
+  }
+  lines.push('No way to buy can be ranked yet. Each row below says what is missing.');
+  return lines;
+}
+
+export function renderCaseIndex(files: CaseFile[]): string {
+  const rows = files.map(file => 'case' in file
+    ? `<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.case.item.name)}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span></li>`
+    : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
+  return shell('Purchase cases', `      <h1>Purchase cases</h1>
+      <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
+      ${files.length ? `<ul class="case-list">\n${rows}\n</ul>` : '<p>No case files yet.</p>'}`);
+}
+
+export function renderCaseError(file: { id: string; error: string }): string {
+  return shell('Case file cannot be read', `      <nav class="index-nav"><a class="index-link" href="/cases">All cases</a></nav>
+      <h1>This case file cannot be read</h1>
+      <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
+}
+
+export function renderCase(id: string, c: PurchaseCase): string {
+  const result = compareCase(c);
+  const currency = c.context.currency;
+  const all = [...result.ranked, ...result.unranked];
+  const provisional = new Set(result.provisional.map(a => a.path));
+  const stores = c.platform?.stores ?? {};
+  const checked = c.paths.some(p => stores[p.domain] !== undefined);
+  // Confirmed totals in rank order, then provisional ones in their order, then the rest as the file lists them.
+  const order = [...result.ranked.map(a => a.path), ...result.provisional.map(a => a.path)];
+  const position = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length + c.paths.findIndex(p => p.id === id));
+  const rows = [...c.paths].sort((a, b) => position(a.id) - position(b.id)).map(p => {
+    const a = all.find(entry => entry.path === p.id)!;
+    const rank = result.ranked.findIndex(entry => entry.path === p.id);
+    const counter = p.channel === 'price_match' && p.matches && a.reason !== 'excluded'
+      ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
+    return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
+          <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
+          <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, currency))}</span></td>
+          <td data-label="Status">${escapeHtml(statusText(c, a, rank, provisional.has(p.id)))}${counter}</td>
+          <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
+          <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
+        </tr>`;
+  }).join('\n');
+  const sources = Object.values(c.evidence).map(e => `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${link(e.url, e.text.slice(0, 300))}</li>`).join('\n');
+  const variant = [c.item.mpn ? `Part number ${c.item.mpn}` : '', c.item.gtin ? `GTIN ${c.item.gtin}` : '',
+    conditionNames[c.item.variant.condition] ?? 'New', c.item.variant.configuration ?? '', c.item.variant.voltage ?? '', c.item.variant.region ?? '']
+    .filter(Boolean).join(' · ');
+  const where = [c.context.destination.region, c.context.destination.country].filter(Boolean).join(', ');
+  return shell(c.item.name, `      <nav class="index-nav"><a class="index-link" href="/cases">All cases</a></nav>
+      <h1>${escapeHtml(c.item.name)}</h1>
+      <p class="muted">${escapeHtml(variant)}</p>
+      <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
+      <section class="case-decision" aria-labelledby="decision-heading">
+        <h2 id="decision-heading">Decision</h2>
+        ${decisionText(c, result).map(line => `<p>${escapeHtml(line)}</p>`).join('\n        ')}
+        <p class="muted">Totals are cash due, including tax, shipping and fees. Credits are shown beside a total and never taken off it. A difference is stated only between two confirmed totals.</p>
+      </section>
+      <section aria-labelledby="paths-heading">
+        <h2 id="paths-heading">Every way to buy</h2>
+        <div class="case-table-wrap">
+        <table class="case-table">
+          <thead><tr><th scope="col">Seller and way to buy</th><th scope="col">Cash total</th><th scope="col">Status</th><th scope="col">Stock</th><th scope="col">Store codes</th></tr></thead>
+          <tbody>
+${rows}
+          </tbody>
+        </table>
+        </div>
+        ${checked ? '<p class="muted">Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>' : ''}
+      </section>
+      <section aria-labelledby="sources-heading">
+        <h2 id="sources-heading">Sources</h2>
+        <ul class="case-sources">
+${sources}
+        </ul>
+      </section>`);
+}
+
+/** A printable sheet for one price-match path, or undefined when the path is not a price match to a recorded path. */
+export function renderCounter(id: string, c: PurchaseCase, pathId: string): string | undefined {
+  const p = c.paths.find(path => path.id === pathId);
+  const facts = p && priceMatchFacts(c, p);
+  if (!p || !facts) return undefined;
+  const competitorPath = c.paths.find(path => path.id === p.matches)!;
+  const currency = c.context.currency;
+  const ask = facts.netItemCents == null ? `Match ${facts.competitor}: the competitor's price is not recorded yet` : `Match ${facts.competitor} at ${money(facts.netItemCents, currency)}`;
+  const priced = facts.discountCents && facts.itemCents != null
+    ? `<p>Listed at ${escapeHtml(money(facts.itemCents, currency))}, less a ${escapeHtml(money(facts.discountCents, currency))} discount.</p>` : '';
+  const excluded = (p.eligibility.excludedDates ?? []).map(range => `<li>Not matched ${escapeHtml(day(range.from) ?? range.from)} to ${escapeHtml(day(range.to) ?? range.to)}</li>`).join('');
+  const policySources = p.eligibility.evidence ? Object.values(c.evidence).filter(e => e.id === p.eligibility.evidence) : [];
+  const listing = (list: { source: string; url: string | null; observedAt: string; text?: string }[]) => list.map(e =>
+    `<li>${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}${e.url ? `: ${link(e.url, e.url)}` : ''}</li>`).join('');
+  return shell(`Price match request: ${c.item.name}`, `      <nav class="index-nav no-print"><a class="index-link" href="/cases/${encodeURIComponent(id)}">Back to the case</a></nav>
+      <h1>Price match request</h1>
+      <p class="counter-ask">${escapeHtml(ask)}</p>
+      <section aria-labelledby="item-heading">
+        <h2 id="item-heading">The item</h2>
+        <p>${escapeHtml(c.item.name)}</p>
+        <p>${facts.mpn ? `Part number ${escapeHtml(facts.mpn)}` : 'No part number recorded for the competitor'} · ${escapeHtml(conditionNames[competitorPath.offered.variant.condition] ?? 'New')}</p>
+      </section>
+      <section aria-labelledby="competitor-heading">
+        <h2 id="competitor-heading">The competitor</h2>
+        <p>${escapeHtml(facts.competitor)} (${escapeHtml(facts.competitorDomain)})</p>
+        ${priced}
+        <p>${escapeHtml(stockText(c, competitorPath))}</p>
+        <ul class="case-sources">${listing(facts.sources)}</ul>
+      </section>
+      <section aria-labelledby="policy-heading">
+        <h2 id="policy-heading">${escapeHtml(p.seller)}'s rule</h2>
+        <p>${escapeHtml(p.eligibility.rule ?? 'No rule recorded')}</p>
+        ${p.eligibility.effectiveOn ? `<p class="muted">In effect from ${escapeHtml(day(p.eligibility.effectiveOn) ?? p.eligibility.effectiveOn)}.</p>` : ''}
+        ${excluded ? `<ul>${excluded}</ul>` : ''}
+        ${policySources.length ? `<ul class="case-sources">${listing(policySources)}</ul>` : ''}
+      </section>
+      <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet');
+}

@@ -47,6 +47,10 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the check, renders the answer, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
+| [`../src/case-settings.ts`](../src/case-settings.ts) | `caseSettings`: reads `CASES_DIR` and refuses it outside the local profile. | `node:fs`, `node:path` |
+| [`../src/cases.ts`](../src/cases.ts) | `caseStore`: lists and reads purchase-case files in that directory, by plain file name only. | `node:fs`, `engine/load.ts` |
+| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. It makes no outside call. | `engine/case.ts`, `engine/brief.ts`, `reader/client.js` (`escapeHtml`) |
+| [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 

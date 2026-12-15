@@ -44,6 +44,13 @@ The original wording of these rules is in the [reader, server and provider contr
 - An offer is shown as recently tested, never as a saving on the cart. A negative names the channels it covers, and an out-of-date negative is no claim either way.
 - An outcome is reported once, only for an offer that case was served, and a report that fails is never sent again.
 
+## What a case page may show
+
+- Case pages are local only and read case files from `CASES_DIR`; they make no outside call. `src/reader/case.ts`; `test/case-page.test.ts`.
+- The decision leads. A first choice, a fallback and a difference come only from confirmed totals; with only estimates, the page names the provisional leader and the lines checkout must confirm, and states no saving.
+- Credits are shown beside a total, never taken off it. A failed store check is never shown as zero codes, and a store check is shown with the store-level scope sentence.
+- The postal code never appears on a page, including the printable price-match sheet.
+
 ## What category guidance may be used
 
 - Text sent to the Truth Graph is shown first and sent only when that exact text is approved. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
