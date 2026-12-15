@@ -186,6 +186,17 @@ test('an amount written with space or dot thousands, or a comma decimal, is not 
   assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 99900]);
 });
 
+test('an amount whose explicit currency disagrees with the case currency gives no price', async () => {
+  const canada = { ...query, country: 'CA', currency: 'CAD' };
+  const texts = ['Price US$1,499.00', 'C$1,499.00 in stock', 'CA$1,499.00', '$1,499.00 USD', '$1,499.00 CAD', 'USD $1,499.00', 'NT$1,499.00'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example.ca/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(canada);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, 149900, 149900, null, 149900, null, null]);
+  // In the United States the same explicit prefix agrees, and is kept.
+  const us = await createWebOfferSource('example-only', { fetch: webStub([page({ content: 'Price US$1,499.00' })]).fetch }).find(query);
+  assert.equal(us[0].priceCents, 149900);
+});
+
 test('the web source keeps no price from a page on another country\'s domain', async () => {
   const pages = [page({ url: 'https://www.shop.example.ca/p/esp-900xl' }), page({ url: 'https://shop-b.example/p/esp-900xl' }), page({ url: 'https://shop.co.uk/p/esp-900xl' }), page({ url: 'https://tools.io/p/esp-900xl' })];
   const us = await createWebOfferSource('example-only', { fetch: webStub(pages).fetch }).find(query);

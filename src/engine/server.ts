@@ -338,9 +338,10 @@ export function createCaseServer(options: {
     const c = caseOf(caseId);
     const p = pathOf(c, pathId);
     if (!options.policy) throw new ToolError('not_configured', 'this server has no policy search; start it with a search key');
-    // Refuse a seller that is not a host name before anything is counted or sent.
+    // Refuse a seller that is not a host name before anything is counted or sent. The refusal does not
+    // repeat the domain: it can hold a full address with a private query.
     const host = sellerHost(p.domain);
-    if (!host) throw invalid(`case_find_policy: path "${pathId}" has domain "${p.domain.slice(0, 80)}", which is not a seller's own host name such as "bestbuy.com"`);
+    if (!host) throw invalid(`case_find_policy: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
     // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
@@ -375,7 +376,7 @@ export function createCaseServer(options: {
     const p = pathOf(c, pathId);
     if (!options.checkout) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
     const host = sellerHost(p.domain);
-    if (!host) throw invalid(`case_check_codes: path "${pathId}" has domain "${p.domain.slice(0, 80)}", which is not a seller's own host name such as "bestbuy.com"`);
+    if (!host) throw invalid(`case_check_codes: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
     // A lookup that fails after it was sent still counts: the provider may have counted it.
     checkoutLookupsLeft--;
