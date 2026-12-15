@@ -211,3 +211,14 @@ test('a case refused for its shape names where it first departs, and is told the
   assert.deepEqual(validateCase(one), { at: 'case.paths[2].channel', problems: ['case.paths[2].channel'] });
   assert.equal(validateCase(JSON.parse(text)), null);
 });
+
+test('a case file whose evidence link carries a query or fragment is refused, so no private query is loaded', () => {
+  for (const url of ['https://bestbuy.example/site/p?session=example-only', 'https://bestbuy.example/site/p#token=example-only', 'ftp://bestbuy.example/site/p']) {
+    const value = JSON.parse(text);
+    value.evidence['e-notes'].url = url;
+    assert.throws(() => parseCase(JSON.stringify(value)), /e-notes: evidence url must be http or https with no query or fragment/, url);
+  }
+  const clean = JSON.parse(text);
+  clean.evidence['e-notes'].url = 'https://bestbuy.example/site/p';
+  assert.doesNotThrow(() => parseCase(JSON.stringify(clean)));
+});
