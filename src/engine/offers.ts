@@ -179,7 +179,9 @@ const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per wee
 function singlePrice(text: string, symbol: string | null): number | null {
   if (!symbol) return null;
   const found = new Set<number>();
-  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)/g)) {
+  // The amount must end where its digits end: a further digit group after a comma, dot or space
+  // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
+  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
     const before = text.slice(Math.max(0, match.index - 24), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
     if (qualifiedBefore.test(before) || qualifiedAfter.test(after)) return null;

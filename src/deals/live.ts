@@ -113,11 +113,16 @@ export function createLiveDeals(
         const page = await client.request({ method: 'tools/list', params: cursor ? { cursor } : undefined },
           ListToolsResultSchema, { signal });
         for (const tool of page.tools) tools.add(tool.name);
-        if (tools.has(lookupTool) && tools.has(reportTool)) return { client, transport, tools };
+        // Keep paging until the optional verification tool turns up too, so a store
+        // check never reads a tool on a later page as unlisted.
+        if (tools.has(lookupTool) && tools.has(reportTool) && tools.has(verificationTool)) {
+          return { client, transport, tools };
+        }
         cursor = page.nextCursor;
         if (cursor && seenCursors.has(cursor)) throw new DealsError(502, 'unavailable');
         if (cursor) seenCursors.add(cursor);
       } while (cursor);
+      if (tools.has(lookupTool) && tools.has(reportTool)) return { client, transport, tools };
       throw new DealsError(403, 'access');
     } catch (error) {
       // Use a separate deadline so an abandoned discovery can still send DELETE.

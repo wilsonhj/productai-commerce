@@ -27,8 +27,10 @@ type ToolResponse = { result: unknown; sse?: boolean } | { error: { code: number
 
 function transportStub(
   reply: (call: ToolCall, signal: AbortSignal | null | undefined) => ToolResponse | Response | Promise<ToolResponse | Response>,
-  advertised = [lookupTool, reportTool],
+  advertised: string[] | string[][] = [lookupTool, reportTool],
 ) {
+  // A list of lists is served as tools/list pages linked by cursors.
+  const pages = Array.isArray(advertised[0]) ? advertised as string[][] : [advertised as string[]];
   const methods: string[] = [];
   const calls: ToolCall[] = [];
   const stream = Promise.withResolvers<void>();
@@ -66,8 +68,10 @@ function transportStub(
     assert.equal(headers.get('mcp-session-id'), 'example-session');
     if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
     if (request.method === 'tools/list') {
-      return send({ result: { tools: advertised.map(name => ({ name, inputSchema: { type: 'object' },
-        outputSchema: { type: 'object' } })) } });
+      const index = request.params?.cursor ? Number(String(request.params.cursor).slice('page-'.length)) : 0;
+      const next = index + 1 < pages.length ? { nextCursor: `page-${index + 1}` } : {};
+      return send({ result: { tools: pages[index].map(name => ({ name, inputSchema: { type: 'object' },
+        outputSchema: { type: 'object' } })), ...next } });
     }
     assert.equal(request.method, 'tools/call');
     calls.push(request.params);
@@ -1287,6 +1291,16 @@ test('a standalone store check that is malformed or withheld is null, and one th
   const deals = createLiveDeals('example-only', { fetch: unlisted.fetch });
   assert.equal(await deals.checkStore('example.com'), null);
   assert.deepEqual(unlisted.calls, []);
+  await deals.close?.();
+});
+
+test('a store check finds the verification tool on a later tools/list page', async () => {
+  const stub = transportStub(call => call.name === verificationTool ? structured(verification()) : structured(checkout()),
+    [[lookupTool, reportTool], [verificationTool]]);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  assert.deepEqual(await deals.checkStore('example.com'), expectedStore);
+  assert.deepEqual(stub.calls, [{ name: verificationTool, arguments: { merchant: 'example.com' } }]);
+  assert.equal(stub.methods.filter(m => m === 'tools/list').length, 2);
   await deals.close?.();
 });
 
