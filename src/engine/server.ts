@@ -237,25 +237,29 @@ export function createCaseServer(options: {
     if (!options.stores) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
     const kept = storeChecks.get(caseId) ?? new Map<string, StoreRecord>();
     storeChecks.set(caseId, kept);
-    const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null }>();
+    // Keyed by the seller's normalized host, so one seller spelled two ways is asked once.
+    const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null; checkedAt?: string }>();
     let stopped: { reason: 'rate_limited'; retryAfterSeconds: number | null } | null = null;
     const results = [];
     for (const p of paths) {
+      const seller = sellerHost(p.domain) ?? p.domain.trim().toLowerCase();
       // One request per seller: a second path at the same seller reuses this action's answer.
-      if (!stopped && !asked.has(p.domain)) {
+      if (!stopped && !asked.has(seller)) {
         try {
-          const store = await options.stores.checkStore(p.domain);
-          asked.set(p.domain, { status: store ? 'checked' : 'no_record', store });
-          kept.set(p.domain, { check: store, checkedAt: now().toISOString() });
+          const store = await options.stores.checkStore(seller);
+          asked.set(seller, { status: store ? 'checked' : 'no_record', store, checkedAt: now().toISOString() });
         } catch (error) {
           if (error instanceof DealsError && error.code === 'rate_limited') {
             stopped = { reason: 'rate_limited', retryAfterSeconds: error.retryAfterSeconds ?? null };
           } else {
-            asked.set(p.domain, { status: 'failed', store: null });
+            asked.set(seller, { status: 'failed', store: null });
           }
         }
       }
-      results.push({ pathId: p.id, domain: p.domain, ...(asked.get(p.domain) ?? { status: 'not_checked' as const, store: null }) });
+      const answer = asked.get(seller);
+      // Each path keeps the answer under its own domain, so its brief and the saved case find it.
+      if (answer?.checkedAt) kept.set(p.domain, { check: answer.store, checkedAt: answer.checkedAt });
+      results.push({ pathId: p.id, domain: p.domain, ...(answer ? { status: answer.status, store: answer.store } : { status: 'not_checked' as const, store: null }) });
     }
     return {
       caseId, source: 'SimplyCodes', results, stopped,
@@ -506,10 +510,19 @@ export function createCaseServer(options: {
     }
     // A product link stays in the claim so the provider can fetch the record, without its query string.
     let insecure = false;
-    const text = (claim as string).trim().replace(/\bhttps?:\/\/[^\s<>"')]+/gi, found => {
-      const trailing = found.match(/[.,;:!?]+$/)?.[0] ?? '';
+    // A link runs to the next space. Sentence punctuation after it, and a closing bracket it never
+    // opened, are put back after the rebuilt link; everything from the query on is dropped.
+    const text = (claim as string).trim().replace(/\bhttps?:\/\/\S+/gi, found => {
+      let core = found, trailing = '';
+      for (;;) {
+        const last = core.at(-1) ?? '';
+        const unopened = last === ')' && core.split('(').length < core.split(')').length;
+        if (!/[.,;:!?'"]/.test(last) && !unopened) break;
+        trailing = last + trailing;
+        core = core.slice(0, -1);
+      }
       let parsed: URL;
-      try { parsed = new URL(found.slice(0, found.length - trailing.length)); } catch { insecure = true; return found; }
+      try { parsed = new URL(core); } catch { insecure = true; return found; }
       if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
       return parsed.origin + parsed.pathname + trailing;
     });

@@ -850,3 +850,30 @@ test('an unknown eligibility needs no rule, and any other state is refused witho
   assert.equal(bare.data.error, 'invalid_case');
   assert.match(bare.data.message, /needs rule, evidence and effectiveOn/);
 });
+
+test('a claim link loses its whole query even when its path has an apostrophe or a bracket', async () => {
+  const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub);
+  for (const [claim, expected] of [
+    ["Rated 18 hours: https://retailer.example/manufacturer's-laptop?session=example-only", "Rated 18 hours: https://retailer.example/manufacturer's-laptop"],
+    ['Rated 18 hours (see https://retailer.example/p?session=example-only).', 'Rated 18 hours (see https://retailer.example/p).'],
+    ['Rated 18 hours: https://retailer.example/laptop_(2026)?ref=abc#specs', 'Rated 18 hours: https://retailer.example/laptop_(2026)'],
+  ]) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.claim, expected, claim);
+    assert.doesNotMatch(data.claim, /session|ref=|#specs/);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
+test('two paths at the same seller, spelled differently, get one store check', async () => {
+  const asked: string[] = [];
+  const { call, caseId } = await opened({ checkStore: async (domain: string) => { asked.push(domain); return { verdict: 'VERIFIED_OK' as const, workingCount: 1, lastTestedAt: null, stale: false }; } });
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000, { domain: 'bestbuy.example' }) });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 290000, 23000, { domain: ' BESTBUY.EXAMPLE ' }) });
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'best-buy-match'] });
+  assert.deepEqual(asked, ['bestbuy.example']);
+  assert.deepEqual(data.results.map((r: any) => [r.pathId, r.status]), [['best-buy', 'checked'], ['best-buy-match', 'checked']]);
+  // Each path's brief shows the answer, whichever spelling it uses.
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.storeCheck.workingCount, 1);
+});
