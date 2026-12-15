@@ -193,6 +193,13 @@ test('a qualifier before a currency-prefixed amount still keeps the amount from 
   assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, 149900]);
 });
 
+test('a qualifier after a currency-coded amount still keeps the amount from being the price', async () => {
+  const texts = ['Price $1,499.00 USD per month', '$1,499.00 USD off today', '$62.46 USD for 24 months', 'Price $1,499.00 USD in stock'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, 149900]);
+});
+
 test('an amount whose explicit currency disagrees with the case currency gives no price', async () => {
   const canada = { ...query, country: 'CA', currency: 'CAD' };
   const texts = ['Price US$1,499.00', 'C$1,499.00 in stock', 'CA$1,499.00', '$1,499.00 USD', '$1,499.00 CAD', 'USD $1,499.00', 'NT$1,499.00'];
