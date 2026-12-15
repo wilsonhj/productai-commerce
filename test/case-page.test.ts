@@ -278,15 +278,19 @@ test('a case marked as example data says so on the list, the case and the printa
 test('case text is escaped and only http and https sources become links', async t => {
   const espresso = fixture('espresso-example.json');
   espresso.paths[0].seller = '<script>alert(1)</script>';
-  espresso.evidence['e-quotes'].url = 'javascript:alert(1)';
   espresso.evidence['e-page'] = { id: 'e-page', source: 'page', url: 'https://kitchen-a.example/p/esp-900xl', observedAt: '2026-12-15T17:00:00Z', text: 'Listing.' };
   espresso.paths[0].offered.evidence = 'e-page';
-  const app = await casesApp(t, { 'espresso.json': espresso });
+  // A source that is not an http or https link is refused when the file is read, so it is never a link.
+  const scripted = structuredClone(espresso);
+  scripted.evidence['e-quotes'].url = 'javascript:alert(1)';
+  const app = await casesApp(t, { 'espresso.json': espresso, 'scripted.json': scripted });
   const { html } = await page(app, '/cases/espresso');
   assert.doesNotMatch(html, /<script>alert/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.doesNotMatch(html, /href="javascript:/i);
   assert.match(html, /href="https:\/\/kitchen-a\.example\/p\/esp-900xl" rel="noopener noreferrer"/);
+  const refused = await page(app, '/cases/scripted');
+  assert.equal(refused.status, 422);
+  assert.doesNotMatch(refused.html, /href="javascript:/i);
 });
 
 test('an unreadable or invalid case file is reported without crashing, and an unknown or unsafe id is not found', async t => {
