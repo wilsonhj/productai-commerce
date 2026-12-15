@@ -1,6 +1,6 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
-import type { StoreCheck } from '../contract.ts';
+import type { Lookup, StoreCheck } from '../contract.ts';
 
 export type EvidenceId = string;
 export type PathId = string;
@@ -47,6 +47,10 @@ export type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
   url: string | null; observedAt: string; text: string;
 };
+/** A seller's last successful SimplyCodes store check on this case. */
+export type StoreRecord = { check: StoreCheck | null; checkedAt: string };
+/** A seller's last code check on this case: a dated summary that cites its evidence entry, never a link or a code reference. */
+export type CodeCheckRecord = { state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId };
 export type PurchaseCase = {
   id: string;
   item: Item;
@@ -58,7 +62,8 @@ export type PurchaseCase = {
   };
   paths: Path[];
   evidence: Record<EvidenceId, Evidence>;
-  platform?: { stores?: Record<string, { check: StoreCheck | null; checkedAt: string }> };
+  // What the case keeps from Axioms.ai calls: store checks by path domain, code checks by seller host.
+  platform?: { stores?: Record<string, StoreRecord>; lookups?: Record<string, CodeCheckRecord> };
 };
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
@@ -117,6 +122,12 @@ function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
+/** The path's lines of one kind and their sum: zero when there are none, null when any amount is unknown. */
+export function pricedLines(p: Path, kind: LineKind): { lines: CostLine[]; cents: number | null } {
+  const lines = p.lines.filter(l => l.kind === kind);
+  return { lines, cents: lines.some(l => l.cents == null) ? null : sum(lines.map(l => l.cents as number)) };
+}
+
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
 function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
@@ -125,10 +136,10 @@ function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: Lin
   const amounts = new Map<LineKind, number>();
   const estimated: LineKind[] = [];
   for (const kind of kinds) {
-    const lines = p.lines.filter(l => l.kind === kind);
-    if (lines.some(l => l.cents == null) || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
+    const { lines, cents } = pricedLines(p, kind);
+    if (cents == null || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
     if (lines.some(l => l.status === 'estimated')) estimated.push(kind);
-    amounts.set(kind, sum(lines.map(l => l.cents as number)));
+    amounts.set(kind, cents);
   }
   if (missing.length) return { cents: null, missing, estimated };
   const charges = sum(kinds.filter(kind => kind !== 'discount').map(kind => amounts.get(kind) ?? 0));
@@ -179,7 +190,8 @@ export function checkCase(c: PurchaseCase): string[] {
   for (const p of c.paths) {
     const refs = [p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence,
       ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
-    for (const ref of refs) if (ref != null && !(ref in c.evidence)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    // Own entries only: `in` would also find toString, constructor and other built-in property names.
+    for (const ref of refs) if (ref != null && !Object.hasOwn(c.evidence, ref)) errors.push(`${p.id}: unknown evidence "${ref}"`);
     if (p.eligibility.state !== 'unknown' && (!p.eligibility.rule?.trim() || !p.eligibility.evidence || !p.eligibility.effectiveOn)) {
       errors.push(`${p.id}: eligibility "${p.eligibility.state}" needs rule, evidence and effectiveOn`);
     }
@@ -202,6 +214,9 @@ export function checkCase(c: PurchaseCase): string[] {
     if (!Number.isSafeInteger(sum(p.lines.map(l => (Number.isSafeInteger(l.cents) ? l.cents as number : 0))))) {
       errors.push(`${p.id}: amounts are too large to total safely`);
     }
+  }
+  for (const [host, lookup] of Object.entries(c.platform?.lookups ?? {})) {
+    if (!Object.hasOwn(c.evidence, lookup.evidence)) errors.push(`platform.lookups.${host}: unknown evidence "${lookup.evidence}"`);
   }
   return errors;
 }

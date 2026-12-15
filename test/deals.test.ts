@@ -239,6 +239,8 @@ test('exposes only sanitized access and rate-limit errors with no automatic tool
     [structured({ error: 'rate_limited', retry_after_seconds: 13 }, true), 429, 'rate_limited', 13],
     [new Response('sensitive context', { status: 429, headers: { 'Retry-After': '41' } }), 429, 'rate_limited', 41],
     [{ error: { code: -32001, message: 'developer_access_required' } }, 403, 'access'],
+    // The SDK's timeout code with its own timeout wording is a timeout, not an access refusal.
+    [{ error: { code: -32001, message: 'Request timed out' } }, 504, 'unavailable'],
     [{ error: { code: -32603, message: 'sensitive context' } }, 502, 'unavailable'],
     [structured(checkout(), true), 502, 'unavailable'],
   ];
