@@ -75,14 +75,15 @@ Every `GET` route also answers `HEAD` with the same status and headers and no bo
 
 ### POST requests
 
-All three API POST routes share these rules.
+All four API POST routes check the method, access grant and origin. The server then checks whether research is enabled before it reads any research request body.
 
 | Requirement | Detail | Failure |
 |---|---|---|
 | Method | `POST` only | `405`, `Allow: POST` |
 | Grant | Hosted and pilot: a valid `access` cookie | `401`, error `access` |
 | `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. A missing header fails. | `403` |
-| Write limit | Pilot only: 30 accepted POSTs per grant in any 60 seconds, counted across all three routes | `429`, error `too_many_requests` |
+| Research availability | Disabled profiles refuse `/api/comparison` even at the pilot write limit | `404` |
+| Write limit | A pilot accepts 30 writes per grant in 60 seconds across offers, outcomes and events | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
 | Body size | At most 4096 bytes | `413` |
 | Body | One JSON object with exactly the keys the route names. No extra keys. | `400` |
@@ -201,9 +202,9 @@ The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
-A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. A preference such as “prefer open-box” can also return other conditions.
+A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions.
 
-Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A discount exclusion alone leaves the deal status at `needs_confirmation`.
+Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language. Expired discounts and exclusions alone leave the status at `needs_confirmation`.
 
 The advisor receives each scoped retailer’s eight evidence statuses, up to 24 in total. Each entry names the merchant, field and status. The shopper can inspect the underlying evidence links in the comparison.
 

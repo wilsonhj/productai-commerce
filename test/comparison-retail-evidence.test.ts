@@ -75,6 +75,9 @@ test('discount exclusions publish no deal on an item or promotions page', async 
     { title: 'Current promotions', link: 'https://example.com/promotions', snippet: 'A coupon cannot be used for this item.' },
     { title: 'Current promotions', link: 'https://example.com/promotions', snippet: 'This item is excluded from the special offer.' },
     { title: newTitle, link: listingUrl, snippet: 'No discount is available. Store pickup is available.' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'Expired discounts.' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'How do coupon discounts work?' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'Use of expired promo codes is prohibited.' },
   ];
   for (const row of cases) {
     await t.test(row.snippet, async () => {

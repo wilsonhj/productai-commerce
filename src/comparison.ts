@@ -97,12 +97,36 @@ function dollars(value: unknown): number | null {
   return amount > 0 && amount <= 100_000_000 ? amount : null;
 }
 
+type KnownCondition = Exclude<ComparisonOption['condition'], 'unspecified'>;
+const conditionPatterns = {
+  open_box: 'open[- ]box',
+  refurbished: 'refurbished|renewed|reconditioned',
+  used: 'used|pre[- ]?owned|second[- ]?hand|like[- ]new',
+  new: 'brand[- ]new|new in box|new condition|new',
+} as const;
+const conditionTerm = String.raw`\b(?:${Object.values(conditionPatterns).join('|')})\b`;
+const conditionTerms = new RegExp(conditionTerm, 'gi');
+const conditionLabels = (Object.keys(conditionPatterns) as KnownCondition[]).map(kind => ({
+  kind, pattern: new RegExp(`^(?:${conditionPatterns[kind]})$`, 'i'),
+}));
+
+function requestedCondition(term: string): KnownCondition {
+  // Only called on tokens from conditionTerms.
+  return conditionLabels.find(label => label.pattern.test(term))!.kind;
+}
+
 function productCondition(value: string): ComparisonOption['condition'] {
-  if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(value)) return 'used';
-  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
-  return 'unspecified';
+  const kinds = new Set<KnownCondition>();
+  for (const match of value.matchAll(conditionTerms)) {
+    const before = value.slice(0, match.index);
+    const after = value.slice(match.index + match[0].length);
+    if (/^used$/i.test(match[0]) && (/\b(?:be|is|are|was|were|when|never)\s+$/i.test(before)
+      || /^\s+(?:to|for|by|as|with)\b/i.test(after) && before.trim())) continue;
+    // A bare "new" in a model name or feature description is not a condition label.
+    if (/^new$/i.test(match[0]) && !(/^(?:\s*\(new\)|\s*new\s*[-–—|:])|(?:[-–—|:]\s*new|\(new\))\s*$/i.test(value))) continue;
+    kinds.add(requestedCondition(match[0]));
+  }
+  return (['open_box', 'refurbished', 'used', 'new'] as const).find(kind => kinds.has(kind)) ?? 'unspecified';
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -119,7 +143,7 @@ function related(title: string, productName: string): boolean {
   if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
   if (/audio interface/i.test(category(productName))) {
     const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
-    return !/\b(?:cables?|power suppl(?:y|ies)|manuals?)\b/.test(mainItem)
+    return !/\b(?:cables?|power suppl(?:y|ies)|manuals?|pdf|user guides?)\b/.test(mainItem)
       && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
@@ -141,22 +165,16 @@ function budget(prompt: string): number | null {
   return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
 }
 
-const conditionTerm = String.raw`\b(?:open[- ]box|used|refurbished|brand[- ]new|new)\b`;
-const conditionTerms = new RegExp(conditionTerm, 'gi');
 const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
-function requestedCondition(term: string): ComparisonOption['condition'] {
-  return /^new$/i.test(term) ? 'new' : productCondition(term);
-}
-
 function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const required = new Set(
+  const required = new Set<ComparisonOption['condition']>(
     [...prompt.matchAll(onlyConditions)].flatMap(match => (match[1] ?? match[2]).match(conditionTerms)!.map(requestedCondition)),
   );
   const excluded = new Set<ComparisonOption['condition']>();
@@ -308,8 +326,14 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
     const mentionsOffer = excerpt.split(/[.!?;]/).some(sentence => {
       const words = normalized(sentence);
-      return !returnWords.test(words) && /\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/.test(words)
-        && !/\b(?:no|not|never|without|cannot|can t|doesn t|isn t|aren t|won t|ineligible|unavailable|except|exclu(?:des?|ded|ding|sions?))\b/.test(words);
+      if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
+      const offer = /\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/.exec(words);
+      if (!offer) return false;
+      const before = words.slice(0, offer.index).trimEnd();
+      const after = words.slice(offer.index + offer[0].length).trimStart();
+      return /\b(?:use|apply|redeem|claim|get|receive|enjoy|take)(?: \w+){0,3}$/.test(before)
+        || /^(?:(?:is|are|now) )*(?:available|offered|active|valid)\b/.test(after)
+        || /\b\d+(?:\.\d+)?\s*%\s*(?:off|discount)\b/i.test(sentence);
     });
     add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
