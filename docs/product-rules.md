@@ -48,7 +48,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - Case pages are local only and read case files from `CASES_DIR`; they make no outside call. `src/reader/case.ts`; `test/case-page.test.ts`.
 - The decision leads. A first choice, a fallback and a difference come only from confirmed totals; with only estimates, the page names the provisional leader and the lines checkout must confirm, and states no saving.
-- Credits are shown beside a total, never taken off it. A failed store check is never shown as zero codes, and a store check is shown with the store-level scope sentence.
+- Credits are shown beside a total, never taken off it, and an estimated credit is labelled as an estimate. A failed store check is never shown as zero codes, and any saved SimplyCodes answer, a store check or a checkout lookup, brings the store-level scope sentence.
 - The postal code never appears on a page, including the printable price-match sheet. Free text in the case that repeats it, such as a source note or a rule, shows `[postal code]` in its place.
 - A case file marked `"example": true` is labelled **Example data** on the case list, the case and the price-match sheet, in the page body so the label prints. A shopper's own case is never marked.
 - The price-match sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.

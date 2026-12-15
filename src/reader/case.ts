@@ -109,15 +109,17 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number, provisional: b
 }
 
 /** The part of a path's credit taken at checkout and the part paid later, when both are known. */
-function creditText(a: Assessment, currency: string): string {
+function creditText(a: Assessment, p: Path, currency: string): string {
   if (!a.creditCents) return '';
-  if (a.totalCents == null) return `${money(a.creditCents, currency)} credit`;
+  // A known left-to-pay amount means every credit taken at checkout is confirmed, so an estimate is one paid later.
+  const estimate = p.lines.some(l => l.kind === 'credit' && l.status === 'estimated') ? ', an estimate' : '';
+  if (a.totalCents == null) return `${money(a.creditCents, currency)} credit${estimate}`;
   if (a.outOfPocketCents == null) return `${money(a.creditCents, currency)} credit, not yet confirmed`;
   const atCheckout = a.totalCents - a.outOfPocketCents;
   const later = a.creditCents - atCheckout;
   const parts = [
     atCheckout > 0 ? `${money(a.outOfPocketCents, currency)} at checkout after a ${money(atCheckout, currency)} credit taken in the same transaction` : '',
-    later > 0 ? `${money(later, currency)} credit, paid later` : '',
+    later > 0 ? `${money(later, currency)} credit, paid later${estimate}` : '',
   ].filter(Boolean);
   return parts.join('; ');
 }
@@ -141,7 +143,8 @@ function storeText(check: StoreCheck | null | undefined): string {
 
 function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): string[] {
   const currency = c.context.currency;
-  const seller = (id: string) => c.paths.find(p => p.id === id)!.seller;
+  const pathOf = (id: string) => c.paths.find(p => p.id === id)!;
+  const seller = (id: string) => pathOf(id).seller;
   const lines: string[] = [];
   const [first, fallback] = result.ranked;
   if (first) {
@@ -151,7 +154,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
     } else {
       lines.push('No other total is confirmed, so there is no fallback yet.');
     }
-    const credit = creditText(first, currency);
+    const credit = creditText(first, pathOf(first.path), currency);
     if (credit) lines.push(`${credit}.`);
     return lines;
   }
@@ -159,7 +162,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
   if (leader) {
     lines.push('No total is confirmed yet.');
     lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${joined(leader.estimated)}.`);
-    const credit = creditText(leader, currency);
+    const credit = creditText(leader, pathOf(leader.path), currency);
     if (credit) lines.push(`${credit}.`);
     return lines;
   }
@@ -188,7 +191,8 @@ export function renderCase(id: string, c: PurchaseCase): string {
   const all = [...result.ranked, ...result.unranked];
   const provisional = new Set(result.provisional.map(a => a.path));
   const stores = c.platform?.stores ?? {};
-  const checked = c.paths.some(p => stores[p.domain] !== undefined);
+  // Any SimplyCodes answer kept in the case, a store check or a checkout lookup, brings the store-level scope sentence.
+  const checked = c.paths.some(p => stores[p.domain] !== undefined) || Object.values(c.evidence).some(e => e.source === 'simplycodes');
   // Confirmed totals in rank order, then provisional ones in their order, then the rest as the file lists them.
   const order = [...result.ranked.map(a => a.path), ...result.provisional.map(a => a.path)];
   const position = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length + c.paths.findIndex(p => p.id === id));
@@ -199,7 +203,7 @@ export function renderCase(id: string, c: PurchaseCase): string {
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
-          <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, currency))}</span></td>
+          <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, a, rank, provisional.has(p.id)))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>

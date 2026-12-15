@@ -114,6 +114,27 @@ test('a store check kept in the case is shown with its date and the store-level 
   assert.doesNotMatch(shown, /0 working codes/);
 });
 
+test('an estimated credit paid later is labelled as an estimate, and the confirmed total is kept', async t => {
+  const espresso = fixture('espresso-example.json');
+  espresso.paths.find((p: { id: string }) => p.id === 'maker-direct').lines.find((l: { kind: string }) => l.kind === 'credit').status = 'estimated';
+  const app = await casesApp(t, { 'espresso.json': espresso });
+  const shown = text((await page(app, '/cases/espresso')).html);
+  assert.match(shown, /Maker direct Direct \$1,890\.27 \$200\.00 credit, paid later, an estimate Fallback/);
+  // With the credit confirmed, it carries no such label.
+  const confirmed = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
+  assert.match(text((await page(confirmed, '/cases/espresso')).html), /\$200\.00 credit, paid later Fallback/);
+});
+
+test('a saved checkout lookup brings the store-level scope sentence even without a store check', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  const scope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
+  const without = await casesApp(t, { 'macbook.json': macbook });
+  assert.doesNotMatch(text((await page(without, '/cases/macbook')).html), scope);
+  macbook.evidence['codes:bestbuy'] = { id: 'codes:bestbuy', source: 'simplycodes', url: null, observedAt: '2026-12-12T18:00:00Z', text: 'SimplyCodes checkout lookup for bestbuy.example: 1 code offer.' };
+  const withLookup = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(withLookup, '/cases/macbook')).html), scope);
+});
+
 test('a positive store check with no count is shown as positive', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.platform = { stores: {

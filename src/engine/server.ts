@@ -56,6 +56,11 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
+/** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
+function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
+  const limits = [claim.condition, claim.qualifier].filter(Boolean).join('; ');
+  return `${claim.state}${limits ? ` (${limits})` : ''}: ${claim.text}${claim.plainTruth ? ` Finding: ${claim.plainTruth}` : ''}`;
+}
 const safeId = /^[\w.:-]{1,120}$/;
 const truthName = 'Axioms.ai Truth Graph';
 
@@ -566,7 +571,8 @@ export function createCaseServer(options: {
       const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
-        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${claim.state}${claim.condition ? ` (${claim.condition})` : ''}: ${claim.text}`) }))) });
+        // When the grade applies and what the provider found travel with it, so a saved case keeps them.
+        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(claimText(claim)) }))) });
       result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
         note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
     }

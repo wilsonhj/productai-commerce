@@ -669,6 +669,22 @@ test('a check is polled by its own case only, not before the provider asked, and
   assert.equal(stub.sent.length, 2);
 });
 
+test('a saved claim grade keeps its qualifier and finding', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { parseCase } = await import('../src/engine/load.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const claim = { ...gradedClaim, state: 'verified' as const, condition: null, qualifier: 'For the base model only.', plainTruth: 'Rated at 22 hours of video playback.' };
+  const stub = truthStub({ check: () => ({ status: 'graded', checkId, claims: [claim] }) });
+  const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
+  assert.equal((await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status, 'graded');
+  await call('case_save', { caseId });
+  const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+  assert.equal(saved.evidence['claim:1.1'].text, 'verified (For the base model only.): Example claim. Finding: Rated at 22 hours of video playback.');
+});
+
 test('new claim checks stop at the allowance; previews and polls do not count', async () => {
   const stub = truthStub({ check: () => ({ status: 'not_covered', reason: 'record not fetched' }) });
   const { call, caseId } = await withTruth(stub, {}, { claimLimit: 1 });
