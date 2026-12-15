@@ -114,6 +114,17 @@ test('percentage-off and save-with-code wording count as offers without a leadin
   }
 });
 
+test('a decimal amount between the offer verb and the offer noun keeps the wording affirmative, and its qualifiers still apply', async t => {
+  for (const [snippet, expected] of [
+    ['Save $20.00 with promo code SAVE20.', 'published'],
+    ['Get $12.50 off with coupon WINTER.', 'published'],
+    ['You cannot save $20.00 with promo code SAVE20.', 'needs_confirmation'],
+    ['Expired: save $20.00 with promo code SAVE20.', 'needs_confirmation'],
+  ] as const) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), expected));
+  }
+});
+
 test('failed coupon attempts and shopper questions are not advertised offers', async t => {
   for (const snippet of ['Unable to apply coupon at checkout.', 'Failed to redeem coupon? Contact support.',
     'Can I use a coupon on clearance items?']) {

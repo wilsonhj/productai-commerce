@@ -301,7 +301,8 @@ function passedEndDate(excerpt: string, nowMs: number): boolean {
 
 const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
 const offerNoun = String.raw`\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b`;
-const offerAction = new RegExp(String.raw`\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: \w+){0,3} ${offerNoun}`);
+// Up to three words between the verb and the offer noun; a decimal amount such as 20.00 is one word.
+const offerAction = new RegExp(String.raw`\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: (?:\d+(?:\.\d+)?|\w+)){0,3} ${offerNoun}`);
 const offerStatus = new RegExp(String.raw`${offerNoun} (?:(?:is|are|now) )*(?:available|offered|active|valid)\b`);
 
 function affirmativeOffer(excerpt: string, nowMs: number): boolean {
