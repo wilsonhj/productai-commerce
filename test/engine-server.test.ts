@@ -985,6 +985,29 @@ test('a saved case is a valid case file with its store checks and no code refere
   assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
 });
 
+test('saved category guidance keeps whether its pack was verified, and the case page shows it', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { parseCase } = await import('../src/engine/load.ts');
+  const { renderCase } = await import('../src/reader/case.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const shown: Record<string, string> = {};
+  for (const verification of ['baseline_unverified', null, 'forged_verified'] as const) {
+    const stub = truthStub({ shelf: () => shelfAnswer({ verification }) });
+    const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
+    assert.equal((await call('case_ground_shelf', { caseId })).data.status, 'ok');
+    await call('case_save', { caseId });
+    const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+    shown[String(verification)] = Object.values(saved.evidence).find(e => e.source === 'truth_graph')!.text;
+    assert.match(renderCase(caseId, saved), new RegExp(shown[String(verification)].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+  assert.equal(shown.baseline_unverified, 'Unverified category guidance: Example law about sustained power.');
+  assert.equal(shown.null, 'Category guidance, verification not stated: Example law about sustained power.');
+  assert.equal(shown.forged_verified, 'Example law about sustained power.');
+});
+
 test('overlapping saves of one case both succeed and leave the later case in a valid file', async t => {
   const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

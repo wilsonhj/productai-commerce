@@ -504,8 +504,11 @@ export function createCaseServer(options: {
     const observedAt = now().toISOString();
     const cite = <T extends { id: string }>(kind: string, entry: T) => ({ evidence: `${kind}:${answer.packId}:${entry.id}`, ...entry });
     const laws = answer.laws.map(law => cite('law', law)), gates = answer.gates.map(gate => cite('gate', gate));
+    // The pack's verification travels with each saved law, so a reopened case still says an unverified pack is one.
+    const qualifier = answer.verification === 'baseline_unverified' ? 'Unverified category guidance: '
+      : answer.verification == null ? 'Category guidance, verification not stated: ' : '';
     const shelf = settle('matched', withEvidence(c, [...laws, ...gates].map(entry => (
-      { id: entry.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(entry.text) }))));
+      { id: entry.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${qualifier}${entry.text}`) }))));
     return {
       caseId: id, status: 'ok', shelf, source: truthName,
       pack: { id: answer.packId, corpusEpoch: answer.corpusEpoch, verification: answer.verification },

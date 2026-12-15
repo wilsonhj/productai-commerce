@@ -57,7 +57,7 @@ The original wording of these rules is in the [reader, server and provider contr
 ## What category guidance may be used
 
 - Text sent to the Truth Graph is shown first and sent only when that exact text is approved. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
-- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such.
+- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such, including in the law's saved evidence text, so the case page shows it too.
 - A claim's grade is a finding only when it is `verified` or `failed_check`. New claim checks are limited to ten per run.
 
 ## What the shopper may report
