@@ -751,3 +751,16 @@ h1 {
 @media (max-width: 32rem) {
   .research-actions button { width: 100%; }
 }
+
+.buying-guide {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+}
+.buying-guide h2 { margin: 0; font-size: 1.15rem; }
+.buying-guide :is(p, ol) { margin: .65rem 0 0; color: var(--muted); }
+.buying-guide ol { padding-inline-start: 1.35rem; }
+.buying-guide li + li { margin-block-start: .45rem; }
+.buying-guide a { font-weight: 650; text-underline-offset: .2em; }
+.comparison .buying-guide { margin-block-start: 1rem; }
