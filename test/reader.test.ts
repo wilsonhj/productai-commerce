@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
-import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
+import { bindClaimCheck, renderClaimFindings, bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { researchForm } from './fixtures/research-form.ts';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
@@ -1121,4 +1122,79 @@ test('a shortlist pick identifies the selected listing when retailers use the sa
   assert.doesNotMatch(visible, /First seller/);
   assert.deepEqual(shortlist.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href),
     ['https://example.org/second']);
+});
+
+test('the local live claim button explains the exact statement sent to Axioms', () => {
+  const page = renderReader(card, 'live', { claims: true });
+  assert.match(page, /This sends the statement under “Why we picked it” to Axioms for review/);
+  assert.match(page, /id="check-claim"[^>]*aria-describedby="claim-notice"[^>]*disabled>Check product claim/);
+  assert.doesNotMatch(renderReader(card, 'live'), /Check product claim/);
+  assert.doesNotMatch(renderReader(card, 'fixture', { claims: true }), /Check product claim/);
+  assert.doesNotMatch(renderReader(card, 'live', { claims: true, pilot: true }), /Check product claim/);
+});
+
+const finding = {
+  text: '<b>Example statement</b>', condition: 'Condition <one>', qualifier: 'Typical use & care.',
+  plainTruth: 'Finding <two>', whatWouldChange: 'Check <three>', reuseUntil: '2030-01-01T00:00:00Z',
+};
+
+test('the reader attributes each finding separately and keeps its escaped qualifications', () => {
+  const html = renderClaimFindings(['verified', 'failed_check', 'checked_not_settled', 'not_covered', 'not_checkable']
+    .map(state => ({ ...finding, state })));
+  assert.equal(html.match(/as verified/g)?.length, 1);
+  assert.match(html, /failed the Axioms check/);
+  assert.match(html, /no conclusive answer/);
+  assert.match(html, /does not cover/);
+  assert.match(html, /could not check/);
+  assert.equal(html.match(/Condition &lt;one&gt;/g)?.length, 5);
+  assert.equal(html.match(/Typical use &amp; care/g)?.length, 5);
+  assert.match(html, /&lt;b&gt;Example statement/);
+  assert.match(html, /Finding &lt;two&gt;/);
+  assert.match(html, /Check &lt;three&gt;/);
+  assert.match(html, /2030-01-01T00:00:00Z/);
+  assert.match(renderClaimFindings([{ ...finding, state: 'verified', reuseUntil: '2001-01-01T00:00:00Z' }]), /out of date/);
+  assert.throws(() => renderClaimFindings([{ ...finding, state: 'invented' }]));
+});
+
+test('claim follow-ups send only the card ID after a click and never poll automatically', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const button = Object.assign(new EventTarget(), { textContent: 'Check product claim', disabled: true });
+  const elements = { '#check-claim': button, '#claim-status': { textContent: '' }, '#claim-results': { innerHTML: '' } };
+  const answers = [
+    Response.json({ mode: 'live', status: 'pending', retryAfterSeconds: 3 }, { status: 202 }),
+    Response.json({ mode: 'live', status: 'graded', claims: [{ ...finding, state: 'verified' }] }),
+    Response.json({ mode: 'live', status: 'refused', reason: 'private' }),
+    Response.json({ mode: 'live', error: 'allowance_used' }, { status: 429 }),
+  ];
+  const request = t.mock.method(globalThis, 'fetch', async () => answers.shift());
+  bindClaimCheck({ querySelector: (selector: keyof typeof elements) => elements[selector], dataset: { cardId: card.id } });
+  assert.equal(request.mock.callCount(), 0);
+  const click = () => button.dispatchEvent(new Event('click'));
+  click();
+  click();
+  await nextTurn();
+  assert.match(elements['#claim-status'].textContent, /3 seconds/);
+  assert.equal(button.disabled, true);
+  t.mock.timers.tick(2999);
+  click();
+  t.mock.timers.tick(1);
+  assert.equal(button.disabled, false);
+  assert.equal(request.mock.callCount(), 1);
+  click();
+  await nextTurn();
+  assert.match(elements['#claim-results'].innerHTML, /Axioms marked this statement as verified/);
+  click();
+  await nextTurn();
+  assert.equal(elements['#claim-results'].innerHTML, '');
+  assert.match(elements['#claim-status'].textContent, /declined/);
+  assert.doesNotMatch(elements['#claim-status'].textContent, /private/);
+  click();
+  await nextTurn();
+  assert.match(elements['#claim-status'].textContent, /used its claim checks/);
+  assert.equal(button.disabled, true);
+  for (const { arguments: [url, init] } of request.mock.calls) {
+    assert.equal(url, '/api/claims/check');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(JSON.parse(init.body), { cardId: card.id });
+  }
 });

@@ -500,7 +500,86 @@ export function bindReturnPrompt(results) {
   });
 }
 
+const claimGrades = {
+  verified: 'Axioms marked this statement as verified.',
+  failed_check: 'This statement failed the Axioms check.',
+  not_checkable: 'Axioms could not check this statement.',
+  checked_not_settled: 'Axioms checked this statement and found no conclusive answer.',
+  not_covered: 'Axioms does not cover this statement.',
+};
+const claimNotices = {
+  not_covered: 'Axioms does not cover this claim.',
+  refused: 'Axioms declined this check.',
+  check_failed: 'Axioms could not complete this check.',
+  budget_deferred: 'Axioms deferred this check. Try again later.',
+  access: 'This account cannot check claims with Axioms.',
+  busy: 'A claim check is in progress. Try again shortly.',
+  allowance_used: 'This server has used its claim checks for now.',
+  rate_limited: 'Axioms is limiting claim checks.',
+  unavailable: 'The claim check is unavailable.',
+};
+
+export function renderClaimFindings(claims) {
+  if (!Array.isArray(claims) || !claims.length) throw new Error('Missing findings');
+  const clock = clockFor(Date.now());
+  const findings = claims.map(claim => {
+    if (!Object.hasOwn(claimGrades, claim.state) || !claim.text || !Number.isFinite(Date.parse(claim.reuseUntil))) {
+      throw new Error('Invalid finding');
+    }
+    const notes = [
+      ['Condition', claim.condition], ['Qualification', claim.qualifier],
+      ['Explanation', claim.plainTruth], ['What could change the finding', claim.whatWouldChange],
+    ].filter(([, value]) => value).map(([label, value]) => `<p><strong>${label}</strong> — ${escapeHtml(value)}</p>`);
+    const timing = Date.parse(claim.reuseUntil) <= clock.now
+      ? 'This finding may be out of date. Axioms allowed reuse until ' : 'Axioms allows reuse until ';
+    return `<li><p>${escapeHtml(claim.text)}</p><strong>${claimGrades[claim.state]}</strong>${notes.join('')}
+      <p class="muted">${timestamp(claim.reuseUntil, '', clock, timing)}</p></li>`;
+  });
+  return `<ol class="offer-list">${findings.join('')}</ol>`;
+}
+
+export function bindClaimCheck(reader) {
+  const button = reader.querySelector('#check-claim');
+  if (!button) return;
+  const status = reader.querySelector('#claim-status');
+  const results = reader.querySelector('#claim-results');
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    results.innerHTML = '';
+    status.textContent = 'Checking with Axioms…';
+    let delay = 0;
+    let exhausted = false;
+    try {
+      const { response, payload } = await post('/api/claims/check', { cardId: reader.dataset.cardId });
+      if (payload?.mode !== 'live') throw new Error('Invalid mode');
+      const state = response.ok ? payload.status : payload.error;
+      if (state === 'graded' && response.ok) {
+        results.innerHTML = renderClaimFindings(payload.claims);
+        status.textContent = 'Axioms assessed the statements below. Check the conditions before relying on each finding.';
+      } else if (state === 'pending' || state === 'rate_limited') {
+        delay = retryDelay(payload.retryAfterSeconds);
+        const message = state === 'pending' ? 'Axioms is still reviewing this claim.' : claimNotices.rate_limited;
+        status.textContent = `${message} Check again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.`;
+      } else {
+        status.textContent = Object.hasOwn(claimNotices, state) ? claimNotices[state] : claimNotices.unavailable;
+      }
+      exhausted = state === 'allowance_used';
+      button.textContent = state === 'pending' ? 'Check pending result' : 'Check product claim';
+    } catch {
+      status.textContent = claimNotices.unavailable;
+    } finally {
+      if (!exhausted) unlockAfter(delay, () => {
+        button.disabled = false;
+        if (delay) status.textContent = 'You can check with Axioms again.';
+      });
+    }
+  });
+}
+
 function initReader(reader) {
+  bindClaimCheck(reader);
   const check = reader.querySelector('#check-offers');
   const status = reader.querySelector('#check-status');
   const results = reader.querySelector('#offer-results');

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createClaimCheck, type ClaimSource } from './claims.ts';
 import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
@@ -19,7 +20,7 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
-  ['/api/comparison', 'comparison'],
+  ['/api/comparison', 'comparison'], ['/api/claims/check', 'claim'],
 ]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
@@ -186,7 +187,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
+export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison, claims }: {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -197,12 +198,15 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
+  claims?: ClaimSource;
 }) {
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
+  if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
+  const checkClaim = claims && createClaimCheck(claims, now);
   let researchActive = false;
   let liveResearchRuns = 0;
   const sameSite = pilot ? 'Lax' : 'Strict';
@@ -237,10 +241,15 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     }
   }
 
-  async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
+  function cardForCheck(input: Input) {
     if (Object.keys(input).length !== 1 || typeof input.cardId !== 'string') throw new InputError(400);
     const card = catalog.get(input.cardId);
     if (!card) throw new InputError(404);
+    return card;
+  }
+
+  async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
+    const card = cardForCheck(input);
     const session = readerSession();
     metrics.count(card.id, 'check');
     const result = await deals.lookup(card);
@@ -407,7 +416,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           readerSession();
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
-          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
+          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
         const asset = assets.get(path);
         if (asset) {
@@ -422,6 +431,14 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
 
       const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
+      if (path === '/api/claims/check') {
+        if (!checkClaim) throw new InputError(404);
+        const result = await checkClaim(cardForCheck(await readInput(req)));
+        if (result.retryAfterSeconds !== undefined) res.setHeader('Retry-After', result.retryAfterSeconds);
+        const status = result.error === 'access' ? 403 : result.error === 'unavailable' ? 502
+          : result.error ? 429 : result.status === 'pending' ? 202 : 200;
+        return reply(status, { mode, ...result });
+      }
       if (path === '/api/comparison') {
         if (!comparison) throw new InputError(404);
         return await researchOptions(comparison, await readInput(req), reply);

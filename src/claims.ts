@@ -1,0 +1,53 @@
+import type { Card } from './contract.ts';
+import { TruthError, type TruthSource } from './engine/truth.ts';
+
+export type ClaimSource = Pick<TruthSource, 'check'>;
+
+// Only fixed, public catalog claims are checked. A pending check belongs to the
+// card, so reloading the page cannot bypass the wait or start a duplicate.
+export function createClaimCheck(source: ClaimSource, now = Date.now) {
+  const pending = new Map<string, { checkId: string; readyAt: number }>();
+  let active = false;
+  let remaining = 10;
+  let limitedUntil = 0;
+
+  return async (card: Card) => {
+    const previous = pending.get(card.id);
+    const time = now();
+    if (remaining === 0) return { error: 'allowance_used' } as const;
+    if (limitedUntil > time) return { error: 'rate_limited', retryAfterSeconds: Math.ceil((limitedUntil - time) / 1000) } as const;
+    if (previous && previous.readyAt > time) {
+      return { status: 'pending', retryAfterSeconds: Math.ceil((previous.readyAt - time) / 1000) } as const;
+    }
+    if (active) return { error: 'busy' } as const;
+    active = true;
+    remaining--;
+    try {
+      const answer = await source.check(previous ? { checkId: previous.checkId } : { claim: card.claim });
+      if (previous && 'checkId' in answer && answer.checkId && previous.checkId !== answer.checkId) {
+        throw new TruthError('unavailable');
+      }
+      if (answer.status === 'pending') {
+        pending.set(card.id, { checkId: answer.checkId, readyAt: now() + answer.retryAfterMs });
+        return { status: 'pending', retryAfterSeconds: Math.ceil(answer.retryAfterMs / 1000) } as const;
+      }
+      pending.delete(card.id);
+      if (answer.status !== 'graded') return { status: answer.status };
+      if (!answer.claims.length) throw new TruthError('unavailable');
+      // Only validated findings go to the browser. Keep provider IDs and diagnostic reasons here.
+      const claims = answer.claims.map(({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil }) =>
+        ({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil }));
+      return { status: 'graded', claims } as const;
+    } catch (error) {
+      if (error instanceof TruthError && error.code === 'rate_limited') {
+        const time = now();
+        const reset = Date.parse(error.resetsAt ?? '');
+        limitedUntil = reset > time ? reset : time + 30_000;
+        return { error: 'rate_limited', retryAfterSeconds: Math.ceil((limitedUntil - time) / 1000) } as const;
+      }
+      return { error: error instanceof TruthError && error.code === 'access' ? 'access' : 'unavailable' } as const;
+    } finally {
+      active = false;
+    }
+  };
+}

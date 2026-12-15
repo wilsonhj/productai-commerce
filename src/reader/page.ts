@@ -41,7 +41,7 @@ const interfaceDrawing = `<svg class="interface-drawing" viewBox="0 64 520 200" 
 </svg>`;
 
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
-export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean; pilot?: boolean } = {}): string {
+export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean; pilot?: boolean; claims?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -77,6 +77,18 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
         </div>
         <div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>
       </article>
+
+      ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
+        <div class="savings-header">
+          <div>
+            <h2 id="claim-heading">Product claim</h2>
+            <p id="claim-notice">This sends the statement under “Why we picked it” to Axioms for review.</p>
+          </div>
+          <button class="action action-retailer" id="check-claim" type="button" aria-describedby="claim-notice" aria-controls="claim-results" disabled>Check product claim</button>
+        </div>
+        <p class="status" id="claim-status" role="status"></p>
+        <div id="claim-results"></div>
+      </section>` : ''}
 
       <section class="savings" aria-labelledby="savings-heading">
         <div class="savings-header">
