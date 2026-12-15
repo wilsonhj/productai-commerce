@@ -1,0 +1,391 @@
+{
+  "id": "espresso-example",
+  "item": {
+    "name": "Dual-boiler espresso machine",
+    "mpn": "ESP-900XL",
+    "shelf": {
+      "slug": "espresso-equipment",
+      "status": "unresolved"
+    },
+    "variant": {
+      "condition": "new",
+      "voltage": "120V"
+    }
+  },
+  "context": {
+    "currency": "USD",
+    "purchaseOn": "2026-12-15",
+    "destination": {
+      "country": "US",
+      "region": "WA"
+    },
+    "withProtection": true
+  },
+  "paths": [
+    {
+      "id": "kitchen-a",
+      "seller": "Kitchen A",
+      "domain": "kitchen-a.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "new",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01"
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "orderable",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 149900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "discount",
+          "cents": 15000,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 13895,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "plan",
+          "cents": 12900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        }
+      ]
+    },
+    {
+      "id": "maker-direct",
+      "seller": "Maker direct",
+      "domain": "maker.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "new",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01"
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "orderable",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 159900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 2500,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 16727,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "plan",
+          "cents": 9900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "credit",
+          "cents": 20000,
+          "status": "confirmed",
+          "evidence": "e-quotes",
+          "redeem": "later"
+        }
+      ]
+    },
+    {
+      "id": "big-box-match",
+      "seller": "Big Box",
+      "domain": "big-box.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "new",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "price_match",
+      "matches": "kitchen-a",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Matches listed competitors except during its holiday sale",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01",
+        "excludedDates": [
+          {
+            "from": "2026-12-10",
+            "to": "2026-12-26"
+          }
+        ]
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "ready",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 134900,
+          "status": "estimated",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 13895,
+          "status": "estimated",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "plan",
+          "cents": 14900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        }
+      ]
+    },
+    {
+      "id": "outlet-open-box",
+      "seller": "Outlet",
+      "domain": "outlet.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "open_box",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01"
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "ready",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 109900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 1500,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 11475,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "plan",
+          "cents": 12900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        }
+      ]
+    },
+    {
+      "id": "club",
+      "seller": "Club",
+      "domain": "club.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "new",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01"
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "sold_out",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 139900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 14410,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "plan",
+          "cents": 9900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        }
+      ]
+    },
+    {
+      "id": "shop-c",
+      "seller": "Shop C",
+      "domain": "shop-c.example",
+      "offered": {
+        "mpn": "ESP-900XL",
+        "variant": {
+          "condition": "new",
+          "voltage": "120V"
+        },
+        "evidence": "e-quotes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-quotes",
+        "effectiveOn": "2026-12-01"
+      },
+      "fulfilment": {
+        "method": "delivery",
+        "stock": "orderable",
+        "evidence": "e-quotes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 141900,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "fee",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        },
+        {
+          "kind": "tax",
+          "cents": 14616,
+          "status": "confirmed",
+          "evidence": "e-quotes"
+        }
+      ]
+    }
+  ],
+  "evidence": {
+    "e-quotes": {
+      "id": "e-quotes",
+      "source": "shopper",
+      "url": null,
+      "observedAt": "2026-12-15T17:00:00Z",
+      "text": "Example data. Invented sellers and amounts for a second kind of purchase: delivery, a discount, a required protection plan and a gift card paid later."
+    }
+  }
+}

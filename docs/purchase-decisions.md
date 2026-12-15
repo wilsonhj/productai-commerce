@@ -1,8 +1,8 @@
 # Guided purchase decisions
 
-The purchase adviser is a repository-local Codex skill. Open this checkout in Codex and ask, “Use $compare-purchase-options to compare these MacBook offers.” Paste retailer links, cart line items or an existing research summary, along with the date and location relevant to the purchase. The first release works with evidence the shopper can obtain today. The publisher card still makes its existing one-store lookup only when the shopper asks.
+The purchase adviser is a repository-local skill for any product. Open this checkout in Codex and ask, “Use $compare-purchase-options to compare these offers.” Paste retailer links, cart line items or an existing research summary, along with the date and location relevant to the purchase. The first release works with evidence the shopper can obtain today. The publisher card still makes its existing one-store lookup only when the shopper asks.
 
-[Skill instructions](../.agents/skills/compare-purchase-options/SKILL.md) · [Black Friday MacBook example](../.agents/skills/compare-purchase-options/references/macbook-us.md)
+[Skill instructions](../.agents/skills/compare-purchase-options/SKILL.md) · [Black Friday MacBook example](../.agents/skills/compare-purchase-options/references/macbook-us.md) · [Espresso machine example](../.agents/skills/compare-purchase-options/references/espresso-us.md)
 
 ## Connect the purchase-case tools
 
@@ -38,7 +38,7 @@ args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
 cwd = "/path/to/productai-commerce"
 ```
 
-With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; `SERPER_API_KEY` enables the offer search across sellers. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
 
 ## From research to a shopper-facing comparison
 

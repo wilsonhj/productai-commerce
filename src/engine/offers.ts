@@ -1,0 +1,128 @@
+// Offer leads: one shopping search for the case item, across whatever sellers the search returns.
+// A lead says where to look. Its price is what a search listing showed, never a confirmed price,
+// and it says nothing about stock, tax or fees.
+import type { Condition } from './case.ts';
+
+export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
+export type OfferLead = {
+  seller: string;
+  // The seller's own host, or null when the listing links to the search provider instead.
+  domain: string | null;
+  title: string; url: string;
+  // A plain amount in the case currency, or null. "From", monthly and other-currency prices are not kept.
+  priceCents: number | null;
+  condition: Condition;
+  // Whether the listing title names the case's part number. Without it the item is not identified.
+  namesPartNumber: boolean;
+};
+export class OfferError extends Error {
+  code: 'access' | 'rate_limited' | 'unavailable';
+  retryAfterSeconds?: number;
+  constructor(code: OfferError['code'], retryAfterSeconds?: number) { super(code); this.code = code; this.retryAfterSeconds = retryAfterSeconds; }
+}
+export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
+
+const endpoint = 'https://google.serper.dev/shopping';
+const responseLimit = 512 * 1024;
+const symbols: Record<string, string[]> = { $: ['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'MXN'], '£': ['GBP'], '€': ['EUR'] };
+const unavailable = () => new OfferError('unavailable');
+
+function clean(value: unknown, limit: number): string {
+  return typeof value === 'string'
+    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
+    : '';
+}
+const alphanumeric = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+function publicLink(value: unknown): URL | null {
+  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\//i.test(value)
+    || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
+  const url = URL.parse(value);
+  if (!url || url.port || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
+    || /(?:^|\.)(?:local|internal|localhost|invalid)$/i.test(url.hostname)) return null;
+  return url;
+}
+
+function priceIn(value: unknown, currency: string): number | null {
+  if (typeof value !== 'string') return null;
+  const match = /^\s*([$£€])\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*$/.exec(value);
+  if (!match || !symbols[match[1]]?.includes(currency)) return null;
+  const cents = Number(match[2].replaceAll(',', '')) * 100 + Number((match[3] ?? '').padEnd(2, '0'));
+  return cents > 0 && cents <= 100_000_000 ? cents : null;
+}
+
+// A condition is read only from words that state it. A title that says nothing is unspecified, never new.
+function conditionIn(title: string): Condition {
+  if (/\bopen[- ]box\b/i.test(title)) return 'open_box';
+  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
+  if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
+  if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
+  return 'unspecified';
+}
+
+export function createShoppingOfferSource(
+  apiKey: string | undefined,
+  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
+): OfferSource {
+  const credential = apiKey?.trim();
+  return {
+    async find({ text, partNumber, country, currency }) {
+      if (!credential) throw new OfferError('access');
+      let response: Response;
+      try {
+        response = await fetchProvider(endpoint, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+          headers: { 'Content-Type': 'application/json', 'X-API-KEY': credential },
+          // The country localises listings and prices. No postal code is ever sent.
+          body: JSON.stringify({ q: text, gl: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : 'us', hl: 'en', num: 20 }),
+        });
+      } catch {
+        throw unavailable();
+      }
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 401 || response.status === 403) throw new OfferError('access');
+        if (response.status === 429) {
+          const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
+          throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
+        }
+        throw unavailable();
+      }
+      let data: unknown;
+      try {
+        const body = await response.text();
+        if (body.length > responseLimit) throw unavailable();
+        data = JSON.parse(body);
+      } catch {
+        throw unavailable();
+      }
+      if (typeof data !== 'object' || data === null || (data as { error?: unknown }).error != null) throw unavailable();
+      const rows = (data as { shopping?: unknown }).shopping;
+      if (!Array.isArray(rows)) throw unavailable();
+
+      const wanted = partNumber ? alphanumeric(partNumber) : '';
+      const perSeller = new Map<string, number>();
+      const leads: OfferLead[] = [];
+      for (const row of rows.slice(0, 40)) {
+        if (typeof row !== 'object' || row === null) continue;
+        const { title: rawTitle, source, price, link } = row as Record<string, unknown>;
+        const title = clean(rawTitle, 180), seller = clean(source, 85);
+        const url = publicLink(link);
+        if (!title || !seller || !url) continue;
+        const key = seller.toLowerCase();
+        const kept = perSeller.get(key) ?? 0;
+        if (kept >= 2) continue;
+        perSeller.set(key, kept + 1);
+        const host = url.hostname.toLowerCase();
+        leads.push({
+          seller, title, url: link as string,
+          domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
+          priceCents: priceIn(price, currency), condition: conditionIn(title),
+          namesPartNumber: wanted.length >= 4 && alphanumeric(title).includes(wanted),
+        });
+        if (leads.length === 8) break;
+      }
+      return leads;
+    },
+  };
+}
