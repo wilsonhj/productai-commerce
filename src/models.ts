@@ -22,7 +22,7 @@ export function catalogSearch(name: string) {
   return undefined;
 }
 
-const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control)\b/i;
+const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|rent(?:al|als|ing)?|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
 const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
@@ -30,6 +30,8 @@ export function conflictingDetails(title: string, detail: string): boolean {
   const text = words(detail);
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
+  // Lens kits often name the focal length without saying "kit" or "lens".
+  if (expected !== 'nord-electro-7-hp' && /\b\d{1,4} ?mm\b/i.test(text)) return true;
   return accessories.test(text) || variants.test(text)
     || cameras.some(([id, pattern]) => id !== expected && pattern.test(text))
     || (expected !== 'nord-electro-7-hp' && hp.test(text));

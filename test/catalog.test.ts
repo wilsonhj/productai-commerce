@@ -114,3 +114,22 @@ test('a partial catalog never sends shoppers to missing cameras', () => {
   const page = renderReader(sony, 'live', { catalog: [sony] });
   assert.doesNotMatch(page, /canon-r6-iii|nikon-z6-iii/);
 });
+
+test('a rental, a lens kit, a memory card and an unavailable listing cannot set a camera body price', async () => {
+  const card = cards.find(row => row.id === 'sony-a7-v')!;
+  const body = 'Sony a7 V';
+  for (const [title, path, snippet] of [
+    [body + ' Rental', 'rental', 'Price $85'],
+    [body + ' 28-70mm', 'item', 'Price $2999'],
+    [body, 'sony-a7-v-28-70-mm', 'Price $2999'],
+    [body, 'item', 'Memory card · Price $59.95'],
+    [body, 'item', 'Price $2999 · Out-of-stock'],
+    [body + ' Sold-Out', 'item', 'Price $2999'],
+  ]) {
+    const adapter = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+      fetch: async () => Response.json({ results: [{ title, url: 'https://example.org/products/' + path, snippet }] }),
+    });
+    const result = await adapter(card, { prompt: '' });
+    assert.equal(result.options.length, 0, title + ' ' + path + ' ' + snippet);
+  }
+});
