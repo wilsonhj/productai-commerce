@@ -119,6 +119,9 @@ export function createShoppingOfferSource(
         const title = clean(rawTitle, 180), seller = clean(source, 85);
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
+        // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
+        const names = wanted.length >= 4 && alphanumeric(title).includes(wanted);
+        if (wanted && !names) continue;
         const key = seller.toLowerCase();
         const kept = perSeller.get(key) ?? 0;
         if (kept >= 2) continue;
@@ -128,7 +131,7 @@ export function createShoppingOfferSource(
           seller, title, url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
           priceCents: priceIn(price, expectedSymbol(country, currency)), condition: conditionIn(title),
-          namesPartNumber: wanted.length >= 4 && alphanumeric(title).includes(wanted),
+          namesPartNumber: names,
         });
         if (leads.length === 8) break;
       }
@@ -137,7 +140,6 @@ export function createShoppingOfferSource(
   };
 }
 
-const webEndpoint = 'https://api.tavily.com/search';
 // Pages that discuss a product rather than sell it. A heuristic: a shop can still file a product page under one of these.
 const articlePath = /\/(?:blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
 
@@ -175,25 +177,39 @@ function singlePrice(text: string, symbol: string | null): number | null {
   return found.size === 1 ? [...found][0] : null;
 }
 
+type WebProvider = {
+  endpoint: string;
+  body(text: string): object;
+  // Status codes that mean the account's plan or balance is used up.
+  limitStatuses: number[];
+  snippetField: 'content' | 'snippet';
+};
+const tavily: WebProvider = {
+  endpoint: 'https://api.tavily.com/search', limitStatuses: [432, 433], snippetField: 'content',
+  body: text => ({ query: `${text} buy price`, max_results: 10, search_depth: 'basic' }),
+};
+const perplexity: WebProvider = {
+  endpoint: 'https://api.perplexity.ai/search', limitStatuses: [402], snippetField: 'snippet',
+  body: text => ({ query: `${text} price`, max_results: 10, max_tokens_per_page: 512 }),
+};
+
 /**
- * Leads from a general web search, for an operator without a shopping-search key. It finds pages that
- * name the part number on a seller's own domain. A search snippet is not a product record: the price is
- * kept only when the snippet shows exactly one, and the seller name is the page's domain.
+ * Leads from a general web search. It finds pages that name the part number on a seller's own domain.
+ * A search snippet is not a product record: the price is kept only when the snippet shows exactly one,
+ * and the seller name is the page's domain.
  */
-export function createWebOfferSource(
-  apiKey: string | undefined,
-  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
-): OfferSource {
+function webOfferSource(provider: WebProvider, apiKey: string | undefined,
+  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000 }: { fetch?: typeof fetch; timeoutMs?: number } = {}): OfferSource {
   const credential = apiKey?.trim();
   return {
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
       let response: Response;
       try {
-        response = await fetchProvider(webEndpoint, {
+        response = await fetchProvider(provider.endpoint, {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` },
-          body: JSON.stringify({ query: `${text} buy price`, max_results: 10, search_depth: 'basic' }),
+          body: JSON.stringify(provider.body(text)),
         });
       } catch {
         throw unavailable();
@@ -201,7 +217,7 @@ export function createWebOfferSource(
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
         if (response.status === 401 || response.status === 403) throw new OfferError('access');
-        if (response.status === 432 || response.status === 433) throw new OfferError('limit_reached');
+        if (provider.limitStatuses.includes(response.status)) throw new OfferError('limit_reached');
         if (response.status === 429) {
           const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
           throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
@@ -224,9 +240,9 @@ export function createWebOfferSource(
       const leads: OfferLead[] = [];
       for (const row of rows.slice(0, 20)) {
         if (typeof row !== 'object' || row === null) continue;
-        const { url: link, title: rawTitle, content } = row as Record<string, unknown>;
-        const url = publicLink(link);
-        const title = clean(rawTitle, 180), snippet = clean(content, 2000);
+        const fields = row as Record<string, unknown>;
+        const url = publicLink(fields.url);
+        const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
         if (!url || !title || articlePath.test(url.pathname)) continue;
         const names = wanted.length >= 4 && alphanumeric(`${title} ${snippet}`).includes(wanted);
         // With a part number to go on, a page that never names it is about something else.
@@ -234,11 +250,35 @@ export function createWebOfferSource(
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);
-        leads.push({ seller: domain, domain, title, url: link as string, priceCents: singlePrice(`${title} ${snippet}`, expectedSymbol(pageCountry(domain), currency) && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null),
-          condition: conditionIn(title), namesPartNumber: names });
+        const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol), condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;
     },
   };
+}
+
+/** Leads from Tavily's web search. */
+export function createWebOfferSource(apiKey: string | undefined, options: { fetch?: typeof fetch; timeoutMs?: number } = {}): OfferSource {
+  return webOfferSource(tavily, apiKey, options);
+}
+
+/** Leads from Perplexity's Search API: ranked pages with snippets, not a generated answer. */
+export function createPerplexityOfferSource(apiKey: string | undefined, options: { fetch?: typeof fetch; timeoutMs?: number } = {}): OfferSource {
+  return webOfferSource(perplexity, apiKey, options);
+}
+
+/**
+ * The offer source the server uses, by which key is set. In a live comparison on an exact part number,
+ * Perplexity's search found the most seller pages naming it, Tavily fewer, and the shopping search none,
+ * so they are tried in that order.
+ */
+export function offerSourceFor(env: Record<string, string | undefined>): { name: 'perplexity' | 'tavily' | 'serper'; source: OfferSource } | undefined {
+  const key = (name: string) => env[name]?.trim() || undefined;
+  const perplexityKey = key('PERPLEXITY_API_KEY'), tavilyKey = key('TAVILY_API_KEY'), serperKey = key('SERPER_API_KEY');
+  if (perplexityKey) return { name: 'perplexity', source: createPerplexityOfferSource(perplexityKey) };
+  if (tavilyKey) return { name: 'tavily', source: createWebOfferSource(tavilyKey) };
+  if (serperKey) return { name: 'serper', source: createShoppingOfferSource(serperKey) };
+  return undefined;
 }

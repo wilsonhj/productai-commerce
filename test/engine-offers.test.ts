@@ -52,10 +52,10 @@ test('condition words in the title are read, and nothing is called new without s
   assert.deepEqual(leads.map(l => l.condition), ['open_box', 'refurbished', 'used', 'new', 'unspecified']);
 });
 
-test('whether a listing names the part number is reported, not assumed', async () => {
+test('with a part number, a shopping listing that does not name it is dropped; without one, listings are kept as unidentified', async () => {
   const { fetch } = stub([row(), row({ title: 'Dual-boiler espresso machine', source: 'B', link: 'https://b.example/p' }), row({ title: 'Machine esp900xl', source: 'C', link: 'https://c.example/p' })]);
   const leads = await createShoppingOfferSource('example-only', { fetch }).find(query);
-  assert.deepEqual(leads.map(l => l.namesPartNumber), [true, false, true]);
+  assert.deepEqual(leads.map(l => [l.seller, l.namesPartNumber]), [['Kitchen A', true], ['C', true]]);
   const none = await createShoppingOfferSource('example-only', { fetch: stub([row()]).fetch }).find({ ...query, partNumber: undefined });
   assert.equal(none[0].namesPartNumber, false);
 });
@@ -93,7 +93,7 @@ test('a search with no usable listing is an empty list, not an error', async () 
 });
 
 // The web-search source: for an operator with a Tavily key and no shopping-search key. Values are invented.
-import { createWebOfferSource } from '../src/engine/offers.ts';
+import { createPerplexityOfferSource, createWebOfferSource, offerSourceFor } from '../src/engine/offers.ts';
 
 const page = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', content: 'In stock online. $1,499.00. Free shipping.', score: 0.9, ...extra });
 function webStub(results: unknown[] | Response) {
@@ -184,4 +184,57 @@ test('the web source keeps no price from a starting, saving, instalment or thres
     prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
   }
   assert.deepEqual(prices, [null, null, null, null, null, null, null, null, null, null, null, 149900, 149900]);
+});
+
+// The Perplexity Search API source. Values are invented.
+const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
+function perplexityStub(results: unknown[] | Response) {
+  const sent: { url: string; headers: Headers; body: any; redirect: unknown }[] = [];
+  const fetch: typeof globalThis.fetch = async (url, init = {}) => {
+    sent.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(String(init.body)), redirect: init.redirect });
+    return results instanceof Response ? results : Response.json({ id: 'x', results });
+  };
+  return { fetch, sent };
+}
+
+test('the Perplexity source sends one search and reads each page that names the part number as a lead', async () => {
+  const { fetch, sent } = perplexityStub([result(), result({ url: 'https://reviews.example/best', title: 'Best machines', snippet: 'Our picks.' })]);
+  const leads = await createPerplexityOfferSource('example-only', { fetch }).find(query);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://api.perplexity.ai/search');
+  assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
+  assert.equal(sent[0].redirect, 'error');
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL price', max_results: 10, max_tokens_per_page: 512 });
+  assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
+    priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
+});
+
+test('the Perplexity source applies the same price, currency and article rules as the other web source', async () => {
+  const { fetch } = perplexityStub([
+    result({ url: 'https://a.example/p/esp-900xl', snippet: 'Was $1,699.00, now $1,499.00.' }),
+    result({ url: 'https://b.example.ca/p/esp-900xl' }),
+    result({ url: 'https://c.example/blog/esp-900xl-review' }),
+    result({ url: 'https://d.example/p/esp-900xl', snippet: 'Model ESP-900XL. $1,549.00' , title: 'Dual-boiler espresso machine' }),
+  ]);
+  const leads = await createPerplexityOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => [l.domain, l.priceCents]), [['a.example', null], ['b.example.ca', null], ['d.example', 154900]]);
+});
+
+test('the Perplexity source reports a refused key, a rate limit, a used-up balance and a broken answer as such', async () => {
+  for (const [response, code, retry] of [
+    [new Response(null, { status: 401 }), 'access'], [new Response(null, { status: 429, headers: { 'retry-after': '15' } }), 'rate_limited', 15],
+    [new Response(null, { status: 402 }), 'limit_reached'], [new Response(null, { status: 500 }), 'unavailable'],
+    [Response.json({ results: 'none' }), 'unavailable'], [new Response('not json'), 'unavailable'],
+  ] as const) {
+    await assert.rejects(createPerplexityOfferSource('example-only', { fetch: perplexityStub(response).fetch }).find(query), failsAs(code, retry), code);
+  }
+  await assert.rejects(createPerplexityOfferSource('').find(query), failsAs('access'));
+});
+
+test('the server picks Perplexity, then Tavily, then the shopping search, by which key is set', () => {
+  assert.equal(offerSourceFor({ PERPLEXITY_API_KEY: 'p', TAVILY_API_KEY: 't', SERPER_API_KEY: 's' })?.name, 'perplexity');
+  assert.equal(offerSourceFor({ TAVILY_API_KEY: 't', SERPER_API_KEY: 's' })?.name, 'tavily');
+  assert.equal(offerSourceFor({ SERPER_API_KEY: 's' })?.name, 'serper');
+  assert.equal(offerSourceFor({ PERPLEXITY_API_KEY: ' ', TAVILY_API_KEY: 't' })?.name, 'tavily');
+  assert.equal(offerSourceFor({}), undefined);
 });

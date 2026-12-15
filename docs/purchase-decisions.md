@@ -38,7 +38,7 @@ args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
 cwd = "/path/to/productai-commerce"
 ```
 
-With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; `SERPER_API_KEY` enables the offer search across sellers as a shopping search; without it the offer search uses `TAVILY_API_KEY`. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
 
 ## From research to a shopper-facing comparison
 
