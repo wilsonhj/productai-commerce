@@ -101,6 +101,17 @@ test('a listing for a different variant is an alternative, not a match', () => {
   assert.equal(find(result, 'micro-center').relation, 'match');
 });
 
+test('a listing that does not state an attribute the item requires is unresolved, not a match', () => {
+  const silent = path('reseller', 270000, 24300);
+  const item = macbook([microCenter(), silent]);
+  item.item.variant.voltage = '120 V';
+  item.paths[0].offered.variant.voltage = '120 V';
+  const result = compareCase(item);
+  assert.equal(find(result, 'reseller').relation, 'unresolved');
+  assert.equal(find(result, 'reseller').ranked, false);
+  assert.deepEqual(result.ranked.map(a => a.path), ['micro-center']);
+});
+
 test('an open-box listing of the same part number is an alternative to a new item', () => {
   const openBox = path('micro-center-open-box', 252000, 22680, { offered: { mpn: MPN, variant: { condition: 'open_box' }, evidence: 'e-page' } });
   const result = compareCase(macbook([microCenter(), openBox]));
