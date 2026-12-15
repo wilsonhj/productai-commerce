@@ -226,7 +226,9 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
-    if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after)) return null;
+    // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
+    const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
+    if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     if (match[1] !== symbol) continue;
