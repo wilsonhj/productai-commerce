@@ -198,6 +198,22 @@ test('updating eligibility changes the comparison', async () => {
   assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
 });
 
+test('a checkout brief says whether the competitor price to match is confirmed, an estimate or unknown', async () => {
+  const { call, caseId } = await opened();
+  const estimated = offer('micro-center', 280000, 25200);
+  estimated.path.lines = estimated.path.lines.map(l => (l.kind === 'item' ? { ...l, status: 'estimated' } : l));
+  await call('case_record_offer', { caseId, ...estimated });
+  await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
+  const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
+  assert.deepEqual([match.priceMatch.netItemCents, match.priceMatch.priceStatus], [280000, 'estimated']);
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.priceStatus, 'confirmed');
+  const unknown = offer('micro-center', 280000, 25200);
+  unknown.path.lines = unknown.path.lines.map(l => (l.kind === 'item' ? { ...l, cents: null, status: 'unknown' } : l));
+  await call('case_record_offer', { caseId, ...unknown });
+  assert.deepEqual((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch.priceStatus, 'unknown');
+});
+
 test('a checkout brief gives the total, the checks to make and a price-match sheet', async () => {
   const { call, caseId } = await opened();
   await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
@@ -208,7 +224,7 @@ test('a checkout brief gives the total, the checks to make and a price-match she
   assert.equal(direct.storeCheck, 'not_checked');
   const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
   const { sources, ...facts } = match.priceMatch;
-  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, discountCents: 0, netItemCents: 280000, stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
+  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, discountCents: 0, netItemCents: 280000, priceStatus: 'confirmed', stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
   assert.deepEqual(sources.map((s: any) => s.id), ['e1']);
 });
 
@@ -254,6 +270,18 @@ async function withSellers(stores: Stores, ...sellers: string[]) {
   for (const id of sellers) await session.call('case_record_offer', { caseId: session.caseId, ...offer(id, 280000, 25200) });
   return session;
 }
+
+test('a store check refuses a path whose domain is not a seller host, before sending any request', async () => {
+  const sent: string[] = [];
+  const stores = { checkStore: async (domain: string) => { sent.push(domain); return working; } };
+  const { call, caseId } = await withSellers(stores, 'best-buy');
+  await call('case_record_offer', { caseId, ...offer('odd', 280000, 25200, { domain: 'https://retailer.example/product?session=example-only' }) });
+  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'odd'] });
+  assert.equal(data.error, 'invalid_input');
+  assert.match(data.message, /path "odd" has a domain that is not a seller's own host name/);
+  assert.doesNotMatch(data.message, /session/);
+  assert.deepEqual(sent, []);
+});
 
 test('store checks run once per named seller, in order, and are kept with the case', async () => {
   const asked: string[] = [];
