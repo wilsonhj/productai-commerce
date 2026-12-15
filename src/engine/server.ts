@@ -13,7 +13,7 @@ import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
-import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
+import { caseMismatch, choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { checkIdPattern, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
@@ -141,7 +141,13 @@ export function createCaseServer(options: {
     return found;
   }
   /** Store the changed case only if the whole record is still valid. */
+  // A case is kept only if it would load back from a file: the file schema's shape and limits, then the case rules.
   function commit(next: PurchaseCase): void {
+    const shape = caseMismatch(next);
+    if (shape) {
+      throw new ToolError('invalid_case', next.paths.length > 40 ? 'case.paths: a case holds at most 40 ways to buy'
+        : `the case would no longer be a valid case file at ${shape}`);
+    }
     const errors = checkCase(next);
     if (errors.length) throw new ToolError('invalid_case', errors.join('; '));
     cases.set(next.id, next);

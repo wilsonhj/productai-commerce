@@ -479,6 +479,15 @@ test('npm run engine reads settings from .env in the working directory', { timeo
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a case holds at most the 40 ways to buy a case file can hold, so every accepted case can be saved and read back', async () => {
+  const { call, caseId } = await opened();
+  for (let i = 1; i <= 40; i++) assert.equal((await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) })).isError, false, `offer ${i}`);
+  const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000) });
+  assert.equal(refused.data.error, 'invalid_case');
+  assert.match(refused.data.message, /case\.paths/);
+  assert.equal((await call('case_compare', { caseId })).data.ranked.length + (await call('case_compare', { caseId })).data.unranked.length, 40);
+});
+
 // Category guidance from the Truth Graph, through a stand-in source. Law text is invented.
 const exampleLaw = { id: 'LAP.L1.1.2', text: 'Example law about sustained power.', tier: 'forged' as const, layer: 'L1' };
 function shelfAnswer(extra: Partial<Extract<ShelfAnswer, { status: 'ok' }>> = {}): ShelfAnswer {
