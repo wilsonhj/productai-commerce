@@ -853,13 +853,22 @@ test('a code check sends one lookup for the one seller and returns the offers in
   assert.ok(!JSON.stringify(data).includes('synthetic-ref-a'));
 });
 
+test('an out-of-date negative code check keeps its freshness and the provider date, so the brief can tell it from a current one', async () => {
+  const stub = checkoutStub(() => codesFound({ state: 'empty', offers: [], freshness: 'stale', evidenceAt: '2026-11-01T00:00:00Z', store: null }));
+  const { call, caseId } = await withCheckout(stub);
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  const { codeCheck } = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.deepEqual([codeCheck.state, codeCheck.freshness, codeCheck.evidenceAt, codeCheck.checkedAt], ['empty', 'stale', '2026-11-01T00:00:00Z', '2026-12-14T02:00:00.000Z']);
+});
+
 test('a code check is kept with the case as dated evidence without any link, and shows in the checkout brief', async () => {
   const stub = checkoutStub();
   const { call, caseId } = await withCheckout(stub);
   assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.codeCheck, 'not_checked');
   await call('case_check_codes', { caseId, pathId: 'best-buy' });
   const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
-  assert.deepEqual(brief.codeCheck, { state: 'offers', offers: 2, channels: ['web'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:best-buy.example:1' });
+  assert.deepEqual(brief.codeCheck, { state: 'offers', offers: 2, channels: ['web'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:best-buy.example:1',
+    freshness: 'measured', evidenceAt: '2026-12-13T18:00:00Z' });
   const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
     eligibility: { state: 'eligible', rule: 'Public price', evidence: 'codes:best-buy.example:1', effectiveOn: '2026-12-01' } });
   assert.equal(cited.isError, false);
