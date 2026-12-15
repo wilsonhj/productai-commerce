@@ -129,6 +129,12 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
 
 /** The part of a path's credit taken at checkout and the part paid later, when both are known. */
 function creditText(a: Assessment, p: Path, currency: string): string {
+  // An unknown credit amount makes the engine's credit total unknown: name it, and still show any confirmed credit.
+  if (a.creditCents == null) {
+    const known = p.lines.filter(l => l.kind === 'credit' && l.cents != null).reduce((sum, l) => sum + (l.cents as number), 0);
+    if (!p.lines.some(l => l.kind === 'credit')) return '';
+    return known > 0 ? `${money(known, currency)} credit, and another credit whose amount is not yet known` : 'Credit amount not yet known';
+  }
   if (!a.creditCents) return '';
   // A known left-to-pay amount means every credit taken at checkout is confirmed, so an estimate is one paid later.
   const estimate = p.lines.some(l => l.kind === 'credit' && l.status === 'estimated') ? ', an estimate' : '';

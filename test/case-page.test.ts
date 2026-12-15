@@ -135,6 +135,18 @@ test('a same-transaction credit larger than the total is not shown as a credit p
   assert.match(row, /\$0\.00 at checkout after a \$3,291\.36 credit taken in the same transaction; the credit is \$708\.64 more than this total/);
 });
 
+test('a credit of unknown amount is named, and a confirmed credit beside it is still shown', async t => {
+  const espresso = fixture('espresso-example.json');
+  const maker = espresso.paths.find((p: { id: string }) => p.id === 'maker-direct');
+  const credit = maker.lines.find((l: { kind: string }) => l.kind === 'credit');
+  Object.assign(credit, { cents: null, status: 'unknown' });
+  const app = await casesApp(t, { 'espresso.json': espresso });
+  assert.match(text((await page(app, '/cases/espresso')).html), /Maker direct Direct \$1,890\.27 Credit amount not yet known Fallback/);
+  maker.lines.push({ ...credit, cents: 5000, status: 'confirmed' });
+  const mixed = await casesApp(t, { 'espresso.json': espresso });
+  assert.match(text((await page(mixed, '/cases/espresso')).html), /Maker direct Direct \$1,890\.27 \$50\.00 credit, and another credit whose amount is not yet known Fallback/);
+});
+
 test('a saved checkout lookup brings the store-level scope sentence even without a store check', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   const scope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
