@@ -122,6 +122,12 @@ function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
+/** The path's lines of one kind and their sum: zero when there are none, null when any amount is unknown. */
+export function pricedLines(p: Path, kind: LineKind): { lines: CostLine[]; cents: number | null } {
+  const lines = p.lines.filter(l => l.kind === kind);
+  return { lines, cents: lines.some(l => l.cents == null) ? null : sum(lines.map(l => l.cents as number)) };
+}
+
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
 function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
@@ -130,10 +136,10 @@ function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: Lin
   const amounts = new Map<LineKind, number>();
   const estimated: LineKind[] = [];
   for (const kind of kinds) {
-    const lines = p.lines.filter(l => l.kind === kind);
-    if (lines.some(l => l.cents == null) || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
+    const { lines, cents } = pricedLines(p, kind);
+    if (cents == null || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
     if (lines.some(l => l.status === 'estimated')) estimated.push(kind);
-    amounts.set(kind, sum(lines.map(l => l.cents as number)));
+    amounts.set(kind, cents);
   }
   if (missing.length) return { cents: null, missing, estimated };
   const charges = sum(kinds.filter(kind => kind !== 'discount').map(kind => amounts.get(kind) ?? 0));

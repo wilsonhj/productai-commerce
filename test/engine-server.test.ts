@@ -637,6 +637,8 @@ test('a claim check shows the text first, strips link queries, and starts only o
   const sentText = 'This model has an OLED panel: https://www.best-buy.example/site/macbook/6534615.p';
   const preview = (await call('case_check_claim', { caseId, claim })).data;
   assert.deepEqual([preview.status, preview.claim], ['preview', sentText]);
+  // Space around the claim is not part of the text to approve.
+  assert.equal((await call('case_check_claim', { caseId, claim: ` ${claim}\n` })).data.claim, sentText);
   assert.deepEqual(stub.sent, []);
   assert.equal((await call('case_check_claim', { caseId, claim, approved: claim })).data.error, 'invalid_input');
   const started = (await call('case_check_claim', { caseId, claim, approved: sentText })).data;
@@ -649,6 +651,13 @@ test('a claim with personal details or a non-https link is refused and sends not
   const { call, caseId } = await withTruth(stub);
   for (const claim of ['Jane at jane@example.com says it lasts 20 hours', 'Rep at 12 Main Street said it is unbinned', 'See http://example.com/specs', 'See https://user:secret@example.com/specs', 'Order 4471002233 includes AppleCare']) {
     assert.equal((await call('case_check_claim', { caseId, claim })).data.error, 'invalid_input', claim);
+  }
+  // A link that is not plain https, including one that does not parse, says so rather than
+  // reading as some other personal detail, and is never previewed with its query.
+  for (const claim of ['See http://example.com/specs', 'See https://exa%zz.example/p?session=example-only']) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.error, 'invalid_input', claim);
+    assert.match(data.message, /plain https link/, claim);
   }
   assert.deepEqual(stub.sent, []);
 });
@@ -906,6 +915,7 @@ test('a claim link loses its whole query even when its path has an apostrophe or
     ["Rated 18 hours: https://retailer.example/manufacturer's-laptop?session=example-only", "Rated 18 hours: https://retailer.example/manufacturer's-laptop"],
     ['Rated 18 hours (see https://retailer.example/p?session=example-only).', 'Rated 18 hours (see https://retailer.example/p).'],
     ['Rated 18 hours: https://retailer.example/laptop_(2026)?ref=abc#specs', 'Rated 18 hours: https://retailer.example/laptop_(2026)'],
+    ["Its label reads 'https://retailer.example/p?session=example-only'.", "Its label reads 'https://retailer.example/p'."],
   ]) {
     const { data } = await call('case_check_claim', { caseId, claim });
     assert.equal(data.claim, expected, claim);
