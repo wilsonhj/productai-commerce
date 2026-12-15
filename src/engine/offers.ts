@@ -197,12 +197,26 @@ function pageCountry(domain: string): string {
 const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
+// Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
+const prefixCurrency: Record<string, string> = {
+  US: 'USD', C: 'CAD', CA: 'CAD', CAN: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', S: 'SGD', SG: 'SGD', HK: 'HKD', MX: 'MXN', MEX: 'MXN',
+};
+const isoCodes = 'USD|CAD|AUD|NZD|SGD|HKD|MXN|EUR|GBP';
+/** The currency an amount is explicitly marked with, '?' for a mark this does not know, or null when unmarked. */
+function markedCurrency(before: string, after: string): string | null {
+  const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1];
+  if (joined) return prefixCurrency[joined.toUpperCase()] ?? '?';
+  const code = new RegExp(`\\b(${isoCodes})\\s*$`, 'i').exec(before)?.[1] ?? new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1];
+  return code ? code.toUpperCase() : null;
+}
+
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
  * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
- * cannot be read for the price to pay.
+ * cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
+ * or "USD") also leaves the text with no price, since the symbol alone would relabel it.
  */
-function singlePrice(text: string, symbol: string | null): number | null {
+function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol) return null;
   const found = new Set<number>();
   // The amount must end where its digits end: a further digit group after a comma, dot or space
@@ -211,6 +225,8 @@ function singlePrice(text: string, symbol: string | null): number | null {
     const before = text.slice(Math.max(0, match.index - 24), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
     if (qualifiedBefore.test(before) || qualifiedAfter.test(after)) return null;
+    const marked = markedCurrency(before, after);
+    if (marked !== null && marked !== currency) return null;
     if (match[1] !== symbol) continue;
     const cents = plainCents(match[2], match[3]);
     if (cents != null) found.add(cents);
@@ -270,7 +286,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (seen.has(domain)) continue;
         seen.add(domain);
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol), condition: conditionIn(title), namesPartNumber: names });
+        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol, currency), condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;
