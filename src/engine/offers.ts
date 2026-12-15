@@ -190,20 +190,29 @@ function singlePrice(text: string, symbol: string | null): number | null {
   return found.size === 1 ? [...found][0] : null;
 }
 
+const tavilyCountries: Record<string, string> = {
+  US: 'united states', CA: 'canada', MX: 'mexico', GB: 'united kingdom', IE: 'ireland', AU: 'australia', NZ: 'new zealand',
+  SG: 'singapore', HK: 'hong kong', DE: 'germany', FR: 'france', ES: 'spain', IT: 'italy', NL: 'netherlands', BE: 'belgium',
+  AT: 'austria', PT: 'portugal', FI: 'finland', GR: 'greece', LU: 'luxembourg',
+};
 type WebProvider = {
   endpoint: string;
-  body(text: string): object;
+  // The request body. `country` is an ISO 3166-1 alpha-2 code.
+  body(text: string, country: string): object;
   // Status codes that mean the account's plan or balance is used up.
   limitStatuses: number[];
   snippetField: 'content' | 'snippet';
 };
 const tavily: WebProvider = {
   endpoint: 'https://api.tavily.com/search', limitStatuses: [432, 433], snippetField: 'content',
-  body: text => ({ query: `${text} buy price`, max_results: 10, search_depth: 'basic' }),
+  // Tavily boosts results from a country it names in lower case; a code it has no name for is left out.
+  body: (text, country) => ({ query: `${text} buy price`, max_results: 10, search_depth: 'basic',
+    ...(tavilyCountries[country.toUpperCase()] ? { country: tavilyCountries[country.toUpperCase()] } : {}) }),
 };
 const perplexity: WebProvider = {
   endpoint: 'https://api.perplexity.ai/search', limitStatuses: [402], snippetField: 'snippet',
-  body: text => ({ query: `${text} price`, max_results: 10, max_tokens_per_page: 512 }),
+  body: (text, country) => ({ query: `${text} price`, max_results: 10, max_tokens_per_page: 512,
+    ...(/^[A-Za-z]{2}$/.test(country) ? { country: country.toUpperCase() } : {}) }),
 };
 
 /**
@@ -222,7 +231,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         response = await fetchProvider(provider.endpoint, {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` },
-          body: JSON.stringify(provider.body(text)),
+          body: JSON.stringify(provider.body(text, country)),
         });
       } catch {
         throw unavailable();
