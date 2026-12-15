@@ -53,7 +53,7 @@ test('comparison mode protects hosted access and the fixture never enables an ad
   assert.equal(comparisonSettings({}, 'live', true), undefined);
   assert.equal(comparisonSettings({ COMPARISON_MODE: 'off' }, 'fixture', true), undefined);
   assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'fixture', true), /matching DEALS_MODE/);
-  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'live', true), /SERPER_API_KEY/);
+  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'live', true), /PERPLEXITY_API_KEY/);
   assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'fixture' }, 'fixture', false), /loopback/);
   assert.throws(() => comparisonSettings({ COMPARISON_AI: 'claude' }, 'fixture', true), /requires COMPARISON_MODE=live/);
 });

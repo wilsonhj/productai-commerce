@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { comparisonSettings } from '../src/comparison-settings.ts';
+import { createLiveComparison } from '../src/comparison.ts';
+import type { Card } from '../src/contract.ts';
+
+const card: Card = {
+  id: 'test', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Fixture claim.',
+  sourceUrl: 'https://us.example.org/products/scarlett-2i2',
+  retailerUrl: 'https://www.example.com/Focusrite/Scarlett-2i2-Gen-4-123.gc', merchant: 'example.com',
+};
+const alternative = 'https://www.example.net/store/detail/Solo--scarlett-solo';
+const retailers = new Map([['second', 'example.org'], ['third', 'example.net']]);
+const now = () => Date.parse('2026-01-01T00:00:00.000Z');
+const item = { url: card.retailerUrl, title: card.productName, snippet: 'Price: $149.99. In stock.' };
+
+test('live research requires the selected key and never switches providers or enables Claude by default', async t => {
+  const live = (env: NodeJS.ProcessEnv) => comparisonSettings({ COMPARISON_MODE: 'live', ...env }, 'live', true)!;
+  assert.throws(() => live({ SERPER_API_KEY: 'unused' }), /PERPLEXITY_API_KEY/);
+  assert.throws(() => live({ PERPLEXITY_API_KEY: '  ' }), /PERPLEXITY_API_KEY/);
+  assert.throws(() => live({ COMPARISON_PROVIDER: 'serper', PERPLEXITY_API_KEY: 'unused' }), /SERPER_API_KEY/);
+  assert.throws(() => live({ COMPARISON_PROVIDER: 'unknown' }), /COMPARISON_PROVIDER must be perplexity or serper/);
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(url);
+    return Response.json({ results: [], shopping: [], organic: [] });
+  });
+  const keys = { SERPER_API_KEY: 'unused', PERPLEXITY_API_KEY: 'unused' };
+  const fixture = comparisonSettings(keys, 'fixture', true)!;
+  assert.equal((await fixture.lookup(card, { prompt: '' })).mode, 'fixture');
+  const comparison = live(keys);
+  assert.equal(comparison.recommend, undefined);
+  assert.equal(calls.length, 0);
+  await comparison.lookup(card, { prompt: '' });
+  assert.deepEqual(calls.splice(0), Array(3).fill('https://api.perplexity.ai/search'));
+  await live({ ...keys, COMPARISON_PROVIDER: 'serper' }).lookup(card, { prompt: '' });
+  assert.deepEqual(calls.map(url => new URL(url).hostname), Array(3).fill('google.serper.dev'));
+});
+
+test('Perplexity sends only catalog queries, filters and a scoped policy query and projects bounded evidence', async () => {
+  const calls: Request[] = [];
+  const compare = createLiveComparison('test-only', { now, retailers, fetch: async (url, init) => {
+    calls.push(new Request(url, init));
+    return Response.json({ results: calls.length === 3 ? [
+      { title: 'Returns', url: 'https://example.net/returns', snippet: 'Returns accepted within 14 days.' },
+      { title: 'Returns', url: 'https://unknown.example/returns', snippet: 'Returns accepted.' },
+    ] : [
+      item,
+      { title: 'Scarlett Solo USB Audio Interface', url: alternative, snippet: 'US$99.50 USD · Add to cart' },
+      { title: 'Scarlett 2i2 | Example', url: card.sourceUrl, snippet: 'Standalone interface. Bundles from $300.' },
+      { ...item, url: 'https://example.com/products/expensive', snippet: 'Price $229' },
+      { ...item, title: 'Used Scarlett 2i2', url: 'https://example.com/products/used', snippet: '$119' },
+    ] });
+  } });
+  const result = await compare(card, { prompt: 'Private note. Under $200. No used. Warranty?', zip: '90401' });
+  assert.equal(calls.length, 3);
+  const queries: string[] = [];
+  for (const request of calls) {
+    assert.equal(request.url, 'https://api.perplexity.ai/search');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.redirect, 'error');
+    assert.equal(request.headers.get('authorization'), 'Bearer test-only');
+    assert.equal(request.headers.get('content-type'), 'application/json');
+    assert.equal(request.headers.has('x-api-key'), false);
+    const body = await request.json();
+    assert.deepEqual(body, { query: body.query, country: 'US', max_results: 12 });
+    assert.doesNotMatch(body.query, /Private|used|test-only/i);
+    queries.push(body.query);
+  }
+  assert.match(queries[0], /^Focusrite Scarlett 2i2 4th Generation price USD/);
+  assert.match(queries[1], /^USB audio interface under \$200\.00 price USD/);
+  assert.equal(queries.filter(query => query.includes('90401')).length, 1);
+  assert.equal(queries[2], '(site:example.com OR site:example.net OR site:example.org) warranty returns shipping policy store pickup 90401');
+  assert.deepEqual(result.options.map(row => [row.merchant, row.relation, row.priceCents, row.url]), [
+    ['example.com', 'matching_title', 14999, card.retailerUrl], ['example.net', 'alternative', 9950, alternative],
+  ]);
+  assert.ok(result.options.every(row => row.observedAt === '2026-01-01T00:00:00.000Z'));
+  assert.deepEqual(result.evidence.filter(row => row.status === 'published').map(row => [row.field, row.url]), [
+    ['online_availability', card.retailerUrl], ['returns', 'https://example.net/returns'], ['product_page', card.sourceUrl],
+  ]);
+  assert.match(result.notice, /Perplexity Search/);
+  assert.doesNotMatch(JSON.stringify(result), /14 days|Bundles|test-only|Private|unknown\.example/);
+});
+
+function search(results: unknown[], prompt = '') {
+  let calls = 0;
+  return createLiveComparison('test-only', {
+    now, retailers, fetch: async () => Response.json({ results: ++calls === 1 ? results : [] }),
+  })(card, { prompt });
+}
+
+test('direct product pages remain useful when no single USD price is supported', async () => {
+  for (const snippet of ['See retailer for price.', '$100 / mo.', 'C$169', '$119 CAD', '$100–150', '$109 to 139',
+    '$119.999', '$0', '$100. Was $150.', 'Free shipping over $50.', 'Save $50.', 'From $50.', 'List price: $149.',
+    'Price: $99. Member discount.', 'Used. $100.', 'Choose a variant. Price: $120.', 'Price: $129. More bundles below.',
+    'Scarlett Solo. Price $149.', 'Gen 3. Price $149.', '4 payments of $99', 'US $399.00 or £388.00', 'CAD $450',
+    'Shipping · $10.00', 'Extended warranty | $25.00', 'Free delivery over · $35', 'USB cable · $9.99',
+    'Shipping fee · $10', 'Price: $99. Sold out.', 'Scarlett 2i2 Studio. Price: $199', 'Price: $99. Backordered.', 'Deposit · $40', 'Protection plan. Price: $20.',
+    'Price: $129. ' + 'x'.repeat(800) + ' $149.']) {
+    const result = await search([{ ...item, snippet, price: '$1', source: 'other', link: 'https://other.example' }]);
+    assert.deepEqual(result.options, [], snippet);
+    const pages = result.evidence.filter(row => row.status === 'published');
+    assert.deepEqual(pages.map(row => [row.field, row.url]), [['product_page', card.retailerUrl]], snippet);
+    assert.doesNotMatch(JSON.stringify(result), /\$/);
+  }
+  const wrongGeneration = await search([{ ...item, title: 'Scarlett 2i2', snippet: '3rd generation Scarlett 2i2. Price: $129' }]);
+  assert.deepEqual(wrongGeneration.options, []);
+  const disallowed = await search([{ ...item, snippet: 'Used. Price: $100.' }], 'Avoid used.');
+  assert.ok(!disallowed.evidence.some(row => row.url));
+  const conflicting = await search([item, { ...item, snippet: '$150.00' }]);
+  assert.deepEqual(conflicting.options, []);
+  assert.equal(conflicting.evidence.find(row => row.field === 'product_page')?.url, item.url);
+});
+
+test('only relevant standalone items at direct retailer destinations qualify as sources', async () => {
+  for (const title of ['Studio Bundle', 'Starter Kit', 'with Microphone', 'Replacement Cable', 'USB case', '+ Headphones',
+    'Variants', 'Reviews', 'Accessory Pack', 'Scarlett Solo', 'Gen 3']) {
+    const result = await search([{ ...item, title: `${card.productName} ${title}` }]);
+    assert.deepEqual(result.options, [], title);
+    assert.ok(!result.evidence.some(row => row.url), title);
+  }
+  const urls = ['https://example.com/', 'https://example.com/search', 'https://example.com/blog/products/scarlett',
+    'https://example.com/products/bundle', 'https://example.com/products/open-box', 'https://example.com/products/item?variant=other',
+    'https://example.com/redirect', 'https://example.com.other.example/products/scarlett',
+    'https://user@example.com/products/scarlett', 'https://other.example.com/products/scarlett',
+    'http://example.com/products/scarlett', 'https://example.com:8080/products/scarlett'];
+  const result = await search(urls.map(url => ({ ...item, url })));
+  assert.deepEqual(result.options, []);
+  assert.ok(!result.evidence.some(row => row.url));
+  const malformed = await search([null, 'bad', { ...item, title: 10 }, { ...item, snippet: [] }, { ...item, url: {} }]);
+  assert.deepEqual(malformed.options, []);
+  assert.ok(!malformed.evidence.some(row => row.url));
+});
+
+test('refusals, malformed and oversized responses fail closed without fallback, retries or raw details', async () => {
+  let count = 0;
+  const compare = createLiveComparison('test-only', { now, fetch: async (_url, init) => {
+    assert.ok(init?.signal instanceof AbortSignal);
+    count++;
+    if (count === 1) return Response.json({ error: 'private', results: [item] });
+    if (count === 2) return Response.json({ results: [item], filler: 'x'.repeat(524288) });
+    return new Response('private', { status: 429 });
+  } });
+  await assert.rejects(compare(card, { prompt: '' }), { message: 'Comparison provider unavailable' });
+  assert.equal(count, 3);
+  const partial = await createLiveComparison('test-only', { now, fetch: async () => {
+    if (++count === 4) return Response.json({ results: [item] });
+    if (count === 5) return Response.json({ results: {} });
+    return new Response('private');
+  } })(card, { prompt: '' });
+  assert.equal(partial.options.length, 1);
+  assert.match(partial.notice, /Some live sources were unavailable/);
+  assert.doesNotMatch(JSON.stringify(partial), /private/);
+});

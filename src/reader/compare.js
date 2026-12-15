@@ -194,9 +194,9 @@ function listingGroup(document, title, rows, mode) {
   return section;
 }
 
-function evidenceGroup(document, evidence, mode) {
+function evidenceGroup(document, evidence, mode, pages = false) {
   const section = researchElement(document, 'section', 'research-group');
-  section.append(researchElement(document, 'h3', '', 'Retailer evidence'));
+  section.append(researchElement(document, 'h3', '', pages ? 'Check current prices' : 'Retailer evidence'));
   if (!evidence.length) {
     section.append(researchElement(document, 'p', 'muted', 'Retailer-specific details need confirmation.'));
     return section;
@@ -205,12 +205,12 @@ function evidenceGroup(document, evidence, mode) {
   for (const fact of evidence) {
     const item = researchElement(document, 'li', 'research-listing');
     const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
-    item.append(researchElement(document, 'h4', '', [fact.merchant, field].filter(Boolean).join(' · ')),
+    item.append(researchElement(document, 'h4', '', pages ? fact.merchant : [fact.merchant, field].filter(Boolean).join(' · ')),
       // No retailer published the example text, so example data may not carry that heading.
-      researchElement(document, 'p', 'muted', fact.status !== 'published' ? 'Needs confirmation'
+      researchElement(document, 'p', 'muted', pages ? 'Price and stock unconfirmed' : fact.status !== 'published' ? 'Needs confirmation'
         : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
       researchElement(document, 'p', '', fact.text));
-    const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
+    const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
     if (anchor) item.append(anchor);
     list.append(item);
   }
@@ -242,9 +242,13 @@ function renderResearch(results, answer) {
     if (picks.childElementCount) decision.append(picks);
     results.append(decision);
   }
-  results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
-    listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode),
-    evidenceGroup(document, answer.evidence, answer.mode));
+  const pages = answer.evidence.filter(row => row.field === 'product_page');
+  if (rows.length || !pages.length) {
+    results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
+      listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode));
+  }
+  if (pages.length) results.append(evidenceGroup(document, pages, answer.mode, true));
+  results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));
 }
 
 export function initAutomaticComparison(form, request = globalThis.fetch) {

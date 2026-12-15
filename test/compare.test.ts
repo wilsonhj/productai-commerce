@@ -248,3 +248,18 @@ test('an answer whose listings or evidence are not objects is unreadable, not un
     assert.equal(harness.results.children.length, 0);
   }
 });
+
+test('product links lead the research results when there is no reliable listing price', async () => {
+  const url = 'https://shop.example.com/products/interface';
+  const view = researchForm(async () => Response.json({
+    mode: 'live', options: [], evidence: [
+      { merchant: 'shop.example.com', field: 'returns', status: 'needs_confirmation', text: 'Check return terms.' },
+      { merchant: 'shop.example.com', field: 'product_page', status: 'published', text: 'Interface', url },
+    ],
+  }), 'live');
+  await view.submit();
+  const nodes = view.results.descendants;
+  assert.deepEqual(nodes.filter(el => el.tag === 'h3').map(el => el.textContent), ['Check current prices', 'Retailer evidence']);
+  assert.ok(nodes.some(el => el.tag === 'a' && el.attrs.href === url && el.textContent === 'Open product page'));
+  assert.ok(!nodes.some(el => el.textContent === 'Published by retailer'));
+});

@@ -17,11 +17,13 @@ flowchart LR
     check --> adapter["Deals adapter"]
     adapter --> fixture["Example answer"]
     adapter --> live["SimplyCodes over MCP"]
+    card -->|"Check product claim on local live"| claim["POST /api/claims/check"]
+    claim --> truth["Axioms claim check"]
     card -->|"Compare buying options"| compare["GET /cards/:id/compare"]
     compare --> worksheet["Browser quote ranking"]
     compare -->|"Local research only"| research["POST /api/comparison"]
     research --> sample["Example listings"]
-    research --> serper["Serper search"]
+    research --> search["Perplexity Search or selected Serper search"]
     research -->|"Live, with listings"| advisor["Optional Claude shortlist"]
 ```
 
@@ -37,8 +39,8 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 
 | File | Responsibility | Depends on |
 |---|---|---|
-| [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp`: the HTTP server. Host check, method check, access gate, routing, body parsing, the four API POST handlers, error mapping and the request log line. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `reader/page.ts`. Reads the browser assets once at load. |
+| [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
+| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, five API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
 | [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Two cards ship, both for the same store. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
@@ -50,11 +52,14 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/deals/cache.ts`](../src/deals/cache.ts) | `cachedDeals`: wraps an adapter. Reuses the last answer per store, shares in-flight calls, stamps `checkedAt`, marks `reused`. | `deals/result.ts`, `contract.ts` (types) |
 | [`../src/deals/budget.ts`](../src/deals/budget.ts) | `PilotBudget`: counts outbound provider requests and feedback reports against fixed limits. | `contract.ts` |
 | [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
-| [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the check, renders the answer, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
+| [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
+| [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
+| [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
+| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
-| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `contract.ts` (types) |
+| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `perplexity.ts`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types) |
 
@@ -62,17 +67,25 @@ The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
 ## Request lifecycle
 
+### Local product claim checks
+
+On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
+
+Only one claim call runs at once. The ten attempts per start include follow-ups. Results preserve each statement’s grade, conditions and reuse deadline. They have no effect on store offers or worksheet totals.
+
 ### Local buying-options research
 
-The comparison page adds a separate explicit `POST /api/comparison` when enabled on a loopback listener. The route uses the same host, origin, method and JSON checks as the existing card actions. It resolves the product from the server catalog. The server-side research adapter uses fixed Serper endpoints and returns bounded listing and retailer-evidence fields. The optional local Claude advisor selects from those listing IDs and validated reasons. It can fail independently of the research response.
+The [comparison route](api.md#post-apicomparison) resolves the product from the server catalog. Fixture mode stays offline. Live research uses Perplexity Search by default or Serper when selected. One action makes up to two product and category searches and one policy query scoped to at most three retailers. Only the policy query includes the optional ZIP.
 
-The fixture mode calls neither Serper nor Claude. A live action runs up to two Shopping queries and one published-policy search across up to three eligible retailers. Live research is disabled in the hosted and preview profiles, limited to one concurrent action and 20 actions per server start. Neither the input nor provider payload is logged. The manual worksheet continues to compute shopper-entered checkout totals in the browser. [Comparison validation guide](comparison-validation.md)
+A relevant Perplexity product page can supply a link without a price. Priced listings need one clear USD amount. The advisor runs only when enabled and listings exist. It receives the prompt, a shortlist and at most 27 evidence statuses. Invalid advisor output leaves the research intact.
+
+Research is local only, with one live action at a time and 20 per start. The server logs neither inputs nor provider payloads. The worksheet computes shopper-entered totals in the browser. [Comparison validation guide](comparison-validation.md)
 
 ```mermaid
 sequenceDiagram
     participant B as Browser
     participant C as Commerce
-    participant S as Serper
+    participant S as Selected search provider
     participant A as Claude advisor
     B->>C: POST /api/comparison
     C->>C: Check card, prompt and optional ZIP
@@ -81,7 +94,7 @@ sequenceDiagram
     else Local live research
         C->>C: Check concurrency and allowance
         C->>S: Product and category queries
-        S-->>C: Shopping listings
+        S-->>C: Search snippets or Shopping listings
         C->>C: Filter by price, condition and relevance
         opt Retailer scope available
             C->>S: Search scoped retailer pages
@@ -105,7 +118,7 @@ Every request passes the same checks in the same order. The order below is the o
 |---|---|---|---|
 | 1 | **Host.** The `Host` header must be the allowed host for the profile. | All requests | `403` JSON `invalid_request`. This response is sent before step 2, so it carries no security headers. |
 | 2 | **Response headers.** Sets `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Adds `Strict-Transport-Security: max-age=31536000` in the hosted and pilot profiles. | All requests that pass step 1 | Does not stop a request. |
-| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` is answered first: `303` to `/` with `Cache-Control: no-store`. The four API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
+| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` returns `303` to `/` with `Cache-Control: no-store`. The five API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
 | 4 | **Health.** `/health` answers here. | `/health` | `200 {"status":"ok"}`. Never gated. |
 | 5 | **Pilot entry.** `POST /pilot/access` is handled here. A correct passphrase from a browser that already holds a valid grant keeps that grant and uses no place under `PILOT_GRANT_LIMIT`. | Pilot only | See [API: `POST /pilot/access`](api.md#post-pilotaccess). |
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
@@ -113,7 +126,8 @@ Every request passes the same checks in the same order. The order below is the o
 | 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. |
 | 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
-| 10a | **Research.** Disabled research exits before the pilot write limit and body parsing. Enabled local research reads JSON and calls `researchOptions`. | `POST /api/comparison` | `404` if disabled, otherwise the [research response](api.md#post-apicomparison). |
+| 10a | **Claim.** Check availability, read the card ID and call `checkClaim`. | `POST /api/claims/check` | `404` if disabled, otherwise the [claim response](api.md#post-apiclaimscheck). |
+| 10b | **Research.** Disabled research exits before the pilot write limit and body parsing. Enabled local research reads JSON and calls `researchOptions`. | `POST /api/comparison` | `404` if disabled, otherwise the [research response](api.md#post-apicomparison). |
 | 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across offer checks, outcomes and events. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
 | 12 | **Body.** `Content-Type` must be `application/json`. The body must be at most 4096 bytes and parse as a JSON object. | `POST` | `415`, `413` or `400` JSON `invalid_request`. |
 | 13 | **Handler.** `checkOffers`, `recordOutcome` or `countClick`. Each first checks that the object has exactly the expected keys and types. | `POST` | `400` or `404` JSON `invalid_request`, or the handler's own response. |
@@ -233,18 +247,19 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 
 **No key.** If the key is missing or blank, every call fails with `403 access` before any request is sent. Outside a pilot the server still starts in this state.
 
-**Session reuse.** The adapter keeps one MCP session for the whole process. Nothing is sent at startup. The first lookup or report opens the session, and every later call reuses it.
+**Session reuse.** The deals adapter shares one MCP session across store checks and reports. Nothing is sent at startup. The first lookup or report opens the session, and every later call reuses it.
 
 - The open runs under its own abort signal, not under the deadline of the call that started it. A second call that arrives during the open waits for the same open.
 - Each waiting call gives up at its own deadline. When the last waiter gives up, the open is aborted and the next call starts a fresh one.
-- Opening means: connect, require a session id from the provider (`502 unavailable` without one), then page through `tools/list` until both tools are seen. If the list ends without both tools the call fails with `403 access`. A repeated cursor fails with `502 unavailable`.
-- A failed open releases the session it negotiated: one `DELETE`, bounded by one second, then a local close.
-- If the provider answers `404` to a POST, the session is treated as lost. That call fails with `502 unavailable` and the next call opens a new session. Nothing is retried.
+- The provider must issue a session ID. Discovery reads `tools/list` until it finds both checkout and reporting. A missing session ID, repeated cursor or need for an eleventh page fails with `502 unavailable`. A list ending without both required tools fails with `403 access`.
+- Checkout starts before any extra pages for optional store verification. The session runs that optional search once, even if it fails. Both stages together read at most ten pages. An optional discovery failure leaves a successful checkout usable with `store: null`.
+- A failed open normally releases its negotiated session with one `DELETE` bounded by one second, then closes locally.
+- A POST `404` or closed MCP connection retires the lost session without `DELETE` or replay. Calls already using it can finish before local cleanup. The next required call opens a fresh session.
 - `close()` ends the session with one `DELETE`, bounded by one second.
 
 **Timeouts.** Each lookup and each report has one deadline, 10 seconds by default. `server.ts` does not change it. The deadline covers waiting for the session and the tool call itself. When it passes, the HTTP request is aborted and the call fails with `504 unavailable`. No MCP `notifications/cancelled` request follows, so a timed-out tool call sends nothing further. The one exception is a session that is still being opened when the deadline passes: once the provider has issued a session id, the server ends that session with one `DELETE`, under its own one-second deadline, and in a pilot that `DELETE` counts against the allowance. Every outbound request runs under a deadline: one made outside any deadline is refused unsent with `504 unavailable`. In a live pilot, a report's one deadline also covers any wait for a feedback place. The SDK's own reconnection is turned off (`maxRetries: 0`).
 
-**What a cold lookup sends.** On the first check after startup the tests record these requests to the endpoint:
+**What a cold lookup sends.** With one discovery page, the first check after startup sends these requests.
 
 | Order | Request | Carries |
 |---|---|---|
@@ -255,7 +270,7 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 | 5 | `POST` `tools/call` | `name: axioms_resolve_checkout`, `arguments: { merchant, limit: 3 }` |
 | 6 | `POST` `tools/call` | `name: get_merchant_verification`, `arguments: { merchant }`. Sent only when discovery listed the tool, and always after request 5. |
 
-A warm lookup sends requests 5 and 6. Shutdown adds one `DELETE`. The merchant is the card's `merchant` field from the catalog. The lookup sends nothing about the shopper, the card or the product.
+Additional required discovery pages precede request 5. Optional discovery pages follow request 5. A warm lookup sends request 5 and, when available, request 6. Shutdown adds one `DELETE`. The merchant is the card's `merchant` field from the catalog. The lookup sends nothing about the shopper, the card or the product.
 
 The SDK starts request 3 without waiting for it, so it can overlap request 4. The tests do not assert their relative order. The request list rests on tests that run SDK version 1.32.2 against a stub. It has not been confirmed against the live provider in this guide. See [provider access](provider-access.md) for observed costs.
 
@@ -305,7 +320,7 @@ Only three fields are shown: the verdict, `working_count` and `last_verified_at`
 
 A live pilot gives the live adapter a `PilotBudget(limit, feedbackLimit)` built from `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT`. Fixture pilots and non-pilot servers have no budget.
 
-- **What is counted.** Every outbound HTTP request to the provider, counted just before it is sent: `initialize`, the initialized notification, the standing `GET`, `tools/list`, each `tools/call`, the closing `DELETE` and any other request the SDK makes. A cold lookup therefore costs six and a warm one two, or one fewer each when the provider does not list the store check tool. The checkout request is always dispatched first, so with one request left the checkout gets it and the store check becomes `store: null`.
+- **What is counted.** The budget counts every outbound HTTP request immediately before dispatch, including setup, the standing `GET`, each `tools/list` and `tools/call`, and the closing `DELETE`. With one discovery page, a cold lookup costs six and a warm one two, or one fewer each when the provider does not list the store check tool. Each additional page costs one more request. The checkout request is always dispatched first, so with one request left the checkout gets it and the store check becomes `store: null`.
 - **When it is exhausted.** The request is not sent and the call fails with `429 pilot_budget_exhausted`. A limit of zero prevents even initialization.
 - **A failed request still counts.** A request the provider throttles has been sent, so it is spent.
 - **A reused answer costs nothing.** It never reaches the live adapter.
@@ -338,14 +353,17 @@ sequenceDiagram
             P-->>L: Session id
             L->>P: POST notifications/initialized
             L->>P: GET standing stream
-            L->>P: POST tools/list
-            P-->>L: Tool names
+            L->>P: POST tools/list until both required tools appear
+            P-->>L: Tool names and optional cursor
         end
         par Checkout starts first
             L->>P: POST tools/call axioms_resolve_checkout with merchant and limit 3
             P-->>L: Checkout envelope
             L->>L: Validate and map within the 10 second deadline
         and Optional verification on the same session
+            opt More pages and verification still unknown
+                L->>P: Continue tools/list within ten pages total
+            end
             opt Store check tool listed and budget available
                 L->>P: POST tools/call get_merchant_verification with merchant
                 P-->>L: Verification record or an empty store check on failure
@@ -516,7 +534,7 @@ flowchart TD
     W -- "hosted, any other path" --> E401H["401 access page"]
 ```
 
-"API route" here means `/api/offers/check`, `/api/outcomes`, `/api/events` and `/api/metrics`.
+The API routes are `/api/offers/check`, `/api/claims/check`, `/api/comparison`, `/api/outcomes`, `/api/events` and `/api/metrics`.
 
 ## In-memory state
 
@@ -532,7 +550,9 @@ The server writes nothing to disk. This table lists everything it holds and what
 | Stored answers and in-flight calls | `cachedDeals` | Up to `LOOKUP_CACHE_SECONDS` each | Empty. The next check for each store calls the provider. |
 | Hold after a provider rate limit | `createLiveDeals` | Until the longest delay the provider asked for has passed, 30 seconds for a rate limit without one | Gone. The next check calls the provider. |
 | Pilot budget counters | `PilotBudget` | Until the process ends | Zero spent. The full `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT` apply again, whatever was spent before. |
-| The MCP session | `createLiveDeals` | Until closed or lost | Closed with a `DELETE` on a clean shutdown. The next call opens a new one, which costs the session setup requests again. |
+| Claim session, pending IDs, retry times and allowance | `createLiveTruth`, `createClaimCheck` | Pending IDs until a result, session until close or failure, allowance until restart | Cleared |
+| Live research allowance | `createApp` | Until restart | Reset to 20 |
+| The deals MCP session | `createLiveDeals` | Until closed or lost | Closed with a `DELETE` on a clean shutdown. The next call opens a new one, which costs the session setup requests again. |
 
 Two things are not server state:
 
@@ -557,9 +577,9 @@ Listening on http://<address>:<port> (<mode>[, hosted as https://<PUBLIC_HOST>])
 
 | Field | Content |
 |---|---|
-| `operation` | `lookup` for `/api/offers/check`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
+| `operation` | `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
 | `durationMs` | Whole milliseconds from the start of the handler to the reply |
-| `state` | The lookup state, the receipt status or the error code. `counted` for an accepted click. `ok` for a metrics read. |
+| `state` | The lookup state, claim status, receipt status or error code. `counted` for an accepted click. `ok` for successful research or a metrics read. |
 | `status` | The HTTP status |
 
 Example lines:
@@ -590,6 +610,9 @@ The application's own code makes no other logging calls. The SDK client and Stre
 |---|---|
 | Metrics | The start time, and a count per card id and event name. No address, cookie, session or user agent. |
 | Provider lookup | The store's domain and `limit: 3`, with the provider key in the `Authorization` header. |
+| Claim check | The displayed catalog statement or the pending check ID sent to Axioms. |
+| Search | Product and category terms, recognized filters and scoped policy terms. Optional ZIP for pickup. |
+| Optional Claude advisor | Product, prompt, selected listing fields and evidence statuses. |
 | Provider report | The store's domain, the code reference and the outcome, with the same header. |
 | Click beacon from the browser | The card id and the event name. |
 | Browser cookies | `reader`: a random UUID. `access`: a random grant id. Both `HttpOnly`. |

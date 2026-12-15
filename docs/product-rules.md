@@ -19,11 +19,18 @@ The original wording of these rules is in the [reader, server and provider contr
 | Example data is always labelled. | An illustration must never pass for a provider answer. | Fixture mode sets the **Example data** label and the wording "SimplyCodes demonstration with example data". | Any fixture page. |
 | Illustrative examples stay offline. | Example offers on a public address can be mistaken for real ones. | Fixture runs are local, on the Docker host's loopback address, or behind the access link or pilot passphrase for a rehearsal: the Docker preview is published on loopback only. The server refuses to start on Vercel (`VERCEL=1`). | Review any deployment plan against this rule before publishing. |
 
+## What a product claim check means
+
+- Only a local live server with an Axioms key offers **Check product claim**. The shopper sees the catalog statement and who receives it before choosing to send it. The browser supplies only the card ID.
+- Axioms can grade individual statements. Keep each finding with its condition, qualifier, explanation and reuse deadline. A grade on one statement cannot establish the whole recommendation, the current price or stock.
+- A pending result requires another click after the wait. The server holds the check ID and enforces a separate ten-call allowance. [Claim tests](../test/claims.test.ts) and [reader tests](../test/reader.test.ts) cover this flow.
+
 ## What local research may show
 
-- One explicit research submission looks up the server catalog product and a related category. The lookup has a separate per-process allowance and uses fixed provider endpoints.
+- One live submission searches for the catalog product, a related category and retailer policies. It uses Perplexity Search by default or Serper when selected. Each run uses just one provider.
+- Perplexity prices require a direct product page at an approved retailer and a single clear USD amount. An ambiguous price can leave a product link for manual review. Never rank an unpriced source or infer a checkout total.
 - Search prices describe listings alongside their source and observation time. Exact variant, condition, pickup, live inventory, tax, and delivery need matching retailer evidence. The manual checkout worksheet only ranks totals the shopper enters and confirms.
-- Live research and the optional model are local opt-ins. The ZIP scopes retailer searches. The optional Claude advisor receives the entered priorities and a bounded shortlist. Fixture research uses labelled examples and zero external calls.
+- Live research and the optional model are local opt-ins. Only the policy query receives the optional ZIP for pickup research. The search provider receives catalog terms and recognized preferences. The shopper’s full prompt stays out of search queries. The optional Claude advisor receives the entered priorities and a bounded shortlist. Fixture research uses labelled examples and zero external calls.
 - Tests: "research starts only on submit, sends the expected fields, and renders safe attributed listings" in `test/compare.test.ts` asserts the request body is exactly `cardId`, `prompt` and an optional `zip`, so no worksheet total leaves the browser. The research states and their wording are tested in `test/reader.test.ts` (the `research ...` tests) and listed in [the validation guide](testing-and-validation.md).
 
 ## What the shopper may report
@@ -46,7 +53,7 @@ The original wording of these rules is in the [reader, server and provider contr
 - Calls are attributed to the developer's own key. Keys are personal and are never shared. See [provider access](provider-access.md).
 - One merchant lookup per shopper action, with no automatic retry of a quota-limited call. After the provider rate-limits a lookup, the server sends no lookup until the provider's delay has passed, or for 30 seconds when it gave none (`lookupMerchant` in `src/deals/live.ts`). The publisher card keeps this on every profile: `POST /api/offers/check` names one catalog merchant.
 - The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) specifies a local-only exception that is not implemented. One explicit action there may call `get_merchant_verification` for at most six named sellers, one merchant per request, and must stop the rest of that action when a call is rate-limited. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, and the checkout hold is armed only by a rate-limited `axioms_resolve_checkout`.
-- A provider-suggested endpoint is never followed automatically.
+- A provider-suggested endpoint is never followed automatically. Deals discovery reads at most ten pages per session. Checkout starts before any extra search for optional verification. Losing a session never replays a lookup or report.
 - SimplyCodes attribution is displayed with every answer, and "SimplyCodes may earn a commission" beside outbound offer links in live mode.
 
 ## What the card does not do

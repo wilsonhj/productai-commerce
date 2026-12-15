@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
+import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -10,7 +11,7 @@ export type ComparisonOption = {
 };
 export type ComparisonEvidence = {
   merchant: string;
-  field: 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
+  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
   status: 'published' | 'needs_confirmation';
   text: string; url: string | null;
 };
@@ -33,7 +34,7 @@ const retailerDomains = new Map([
   ['rei', 'rei.com'], ['reverb', 'reverb.com'], ['sweetwater', 'sweetwater.com'],
   ['target', 'target.com'], ['the home depot', 'homedepot.com'], ['walmart', 'walmart.com'],
 ]);
-const unknowns: Record<ComparisonEvidence['field'], string> = {
+const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, string> = {
   online_availability: 'Confirm that this exact item is available to order.',
   pickup: 'Confirm pickup and stock with the selected store.',
   delivery: 'Confirm shipping cost and arrival date for the item and destination.',
@@ -189,8 +190,9 @@ function preferences(input: ComparisonRequest) {
       preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
     }
   }
-  function accepts(priceCents: number, kind: ComparisonOption['condition']): boolean {
-    return (budgetCents === null || priceCents <= budgetCents) && (!required.size || required.has(kind)) && !excluded.has(kind);
+  function accepts(priceCents: number | null, kind: ComparisonOption['condition']): boolean {
+    return (priceCents === null || budgetCents === null || priceCents <= budgetCents)
+      && (!required.size || required.has(kind)) && !excluded.has(kind);
   }
   for (const kind of excluded) preferred.delete(kind);
   const labels = [...required].filter(kind => !excluded.has(kind)).map(kind => kind.replace('_', ' '));
@@ -245,7 +247,8 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
 
 type MerchantScope = { domain: string; options: ComparisonOption[] };
 
-function merchantScopes(card: Card, options: ComparisonOption[], retailers: ReadonlyMap<string, string>): MerchantScope[] {
+function merchantScopes(card: Card, options: ComparisonOption[], retailers: ReadonlyMap<string, string>,
+  pages: ReadonlyMap<string, ComparisonEvidence> = new Map()): MerchantScope[] {
   const scopes = new Map<string, MerchantScope>();
   const primary = publicLink(card.retailerUrl);
   if (primary && officialHost(primary, card.merchant)) {
@@ -259,6 +262,10 @@ function merchantScopes(card: Card, options: ComparisonOption[], retailers: Read
     const scope = scopes.get(domain) ?? { domain, options: [] };
     scope.options.push(option);
     scopes.set(domain, scope);
+  }
+  for (const domain of pages.keys()) {
+    if (scopes.size >= limit) break;
+    if (!scopes.has(domain)) scopes.set(domain, { domain, options: [] });
   }
   return [...scopes.values()];
 }
@@ -371,7 +378,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       && !/\b(?:return shipping|shipping on (?:your |a )?return|ship it back)\b/.test(terms),
     'The retailer describes shipping terms. Confirm the cost and arrival date for the destination.');
   }
-  return (Object.keys(unknowns) as ComparisonEvidence['field'][]).map(field => policy.get(field)
+  return (Object.keys(unknowns) as (keyof typeof unknowns)[]).map(field => policy.get(field)
     ?? { merchant: scope.domain, field, status: 'needs_confirmation', text: unknowns[field], url: null });
 }
 
@@ -414,7 +421,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
     delivery: 'Example data. A sample shipping policy describes delivery options. Confirm a real price and date at checkout.',
     returns: 'Example data. A sample return policy shows where conditions and fees would appear.',
   };
-  const evidence: ComparisonEvidence[] = (Object.keys(unknowns) as ComparisonEvidence['field'][]).map(field =>
+  const evidence: ComparisonEvidence[] = (Object.keys(unknowns) as (keyof typeof unknowns)[]).map(field =>
     field === 'delivery' || field === 'returns'
       ? { merchant: 'example.com', field, status: 'published', text: examples[field], url: `https://example.com/sample-${field}` }
       : { merchant: 'example.com', field, status: 'needs_confirmation', text: unknowns[field], url: null });
@@ -424,53 +431,110 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
   };
 };
 
+// Keep search results separate from structured Shopping rows. In particular,
+// never consume provider-supplied merchant, price or link fields here.
+function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
+  retailers: ReadonlyMap<string, string>) {
+  const pages = new Map<string, ComparisonEvidence>();
+  const items = new Map<string, { title: string; source: string; link: string; price?: string; snippet: string }>();
+  const domains = new Set([card.merchant, ...retailers.values()]);
+  for (const row of rows) {
+    if (!object(row) || typeof row.url !== 'string' || typeof row.title !== 'string' || row.title.length > 180
+      || typeof row.snippet !== 'string' || row.snippet.length > 8192) continue;
+    const url = publicLink(row.url);
+    if (!url) continue;
+    const domain = url.hostname.replace(/^(?:www|us)\./, '');
+    if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
+    const title = retailerPageTitle(text(row.title, 180), domain);
+    if (!standalone(title, url.pathname) || !related(title, card.productName)) continue;
+    const condition = productCondition(title);
+    const pathCondition = productCondition(url.pathname);
+    if (!intent.accepts(null, condition) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
+    const snippetCondition = productCondition(row.snippet);
+    if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
+    const price = snippetCondition === 'unspecified' || snippetCondition === condition
+      ? snippetPrice(title, url.pathname, row.snippet) : undefined;
+    const previous = items.get(url.href);
+    if (previous) {
+      if (previous.title !== title || dollars(previous.price) !== dollars(price)) previous.price = undefined;
+      continue;
+    }
+    items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet });
+  }
+  for (const item of items.values()) {
+    if (dollars(item.price) || pages.has(item.source)) continue;
+    pages.set(item.source, {
+      merchant: item.source, field: 'product_page', status: 'published', url: item.link,
+      text: `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
+    });
+  }
+  return { listings: [...items.values()], pages };
+}
+
 export function createLiveComparison(
   key: string, {
-    fetch: fetchProvider = globalThis.fetch, now = Date.now, retailers = retailerDomains,
-  }: { fetch?: typeof fetch; now?: () => number; retailers?: ReadonlyMap<string, string> } = {},
+    provider = 'perplexity', fetch: fetchProvider = globalThis.fetch, now = Date.now, retailers: sellers = retailerDomains,
+  }: { provider?: 'perplexity' | 'serper'; fetch?: typeof fetch; now?: () => number; retailers?: ReadonlyMap<string, string> } = {},
 ): ComparisonAdapter {
   const credential = key.trim();
+  const perplexity = provider === 'perplexity';
+  const retailers = perplexity ? new Map([...sellers.values()].map(domain => [normalized(domain), domain])) : sellers;
   return async (card, input) => {
     if (!credential) {
       const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, [], now()));
       return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
     }
     const intent = preferences(input);
-    const product = text(card.productName, 120).replace(/[^\p{L}\d\s-]/gu, ' ');
+    const product = text(card.productName, 120).replace(/[^\p{L}\d-]+/gu, ' ').trim();
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const exact = [product, intent.condition].filter(Boolean).join(' ');
-    const alternatives = `${category(card.productName)} ${intent.condition}${price}`.trim();
+    const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;
     const policy = intent.zip ? `${intent.policy} store pickup ${intent.zip}` : intent.policy;
     const signal = AbortSignal.timeout(TIMEOUT_MS);
 
-    async function query(endpoint: string, q: string, field: 'shopping' | 'organic', deadline: AbortSignal): Promise<unknown[]> {
+    async function query(q: string, kind: 'shopping' | 'organic', deadline: AbortSignal): Promise<unknown[]> {
+      const endpoint = perplexity ? perplexitySearch : kind === 'shopping' ? SHOPPING : SEARCH;
       const response = await fetchProvider(endpoint, {
         method: 'POST', redirect: 'error', signal: deadline,
-        headers: { 'Content-Type': 'application/json', 'X-API-KEY': credential },
-        body: JSON.stringify({ q, gl: 'us', hl: 'en', num: 12 }),
+        headers: perplexity ? { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` }
+          : { 'Content-Type': 'application/json', 'X-API-KEY': credential },
+        body: JSON.stringify(perplexity ? { query: q, country: 'US', max_results: 12 } : { q, gl: 'us', hl: 'en', num: 12 }),
       });
       const data = await boundedJson(response);
+      const field = perplexity ? 'results' : kind;
       if (!object(data) || data.error != null || !Array.isArray(data[field])) throw new Error('Invalid comparison response');
-      return data[field].slice(0, 24);
+      const rows: unknown[] = data[field].slice(0, perplexity ? 12 : 24);
+      if (!perplexity || kind === 'shopping') return rows;
+      return rows.filter(object).map(({ title, snippet, url }) => ({ title, snippet, link: url }));
     }
 
     const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
     const searches = [...new Set([exact, alternatives])].filter(Boolean)
-      .map(q => query(SHOPPING, q, 'shopping', shoppingSignal));
+      .map(q => query(perplexity ? `${q} price USD buy ${productSites}` : q, 'shopping', shoppingSignal));
     const shopping = await Promise.allSettled(searches);
     const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-    const options = optionsFrom(found, card, new Date(now()).toISOString(), intent.accepts, retailers);
-    const scopes = merchantScopes(card, options, retailers);
+    const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
+    const options = optionsFrom(products?.listings ?? found, card, new Date(now()).toISOString(), intent.accepts, retailers);
+    const scopes = merchantScopes(card, options, retailers, products?.pages);
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
     const [research] = scopes.length
-      ? await Promise.allSettled([query(SEARCH, `${scopeQuery} ${policy}`, 'organic', signal)]) : [];
+      ? await Promise.allSettled([query(`${scopeQuery} ${policy}`, 'organic', signal)]) : [];
     if (shopping.every(result => result.status === 'rejected') && research?.status !== 'fulfilled') {
       throw new Error('Comparison provider unavailable');
     }
-    const evidence = scopes.flatMap(scope => evidenceFor(scope, research?.status === 'fulfilled' ? research.value : [], now()));
-    let notice = 'Google Shopping listing prices can change. Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';
-    if (!options.length) notice = `No usable live listings were found. ${notice}`;
+    const sources = research?.status === 'fulfilled' ? research.value : [];
+    const evidenceRows = products ? [...sources, ...products.listings] : sources;
+    const evidence = scopes.flatMap(scope => {
+      const page = products?.pages.get(scope.domain);
+      const facts = evidenceFor(scope, evidenceRows, now());
+      return page ? [page, ...facts] : facts;
+    });
+    let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')
+      + ' Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';
+    if (!options.length) notice = evidence.some(row => row.field === 'product_page')
+      ? 'Perplexity Search found product pages. Check prices and availability directly with each seller.'
+      : `No usable live listings were found. ${notice}`;
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
       notice = `Some live sources were unavailable. ${notice}`;
     }

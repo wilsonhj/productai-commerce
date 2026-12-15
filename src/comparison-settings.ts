@@ -14,11 +14,14 @@ export function comparisonSettings(env: NodeJS.ProcessEnv, mode: SourceMode, loc
   if (research === 'off') return undefined;
   if (!local || research !== mode) throw new Error('Research requires loopback and COMPARISON_MODE matching DEALS_MODE');
   if (research === 'fixture') return { mode: research, lookup: fixtureComparison };
-  const key = env.SERPER_API_KEY?.trim();
-  if (!key) throw new Error('SERPER_API_KEY is required for live comparison');
+  const provider = env.COMPARISON_PROVIDER || 'perplexity';
+  if (provider !== 'perplexity' && provider !== 'serper') throw new Error('COMPARISON_PROVIDER must be perplexity or serper');
+  const setting = provider === 'perplexity' ? 'PERPLEXITY_API_KEY' : 'SERPER_API_KEY';
+  const key = env[setting]?.trim();
+  if (!key) throw new Error(`${setting} is required for live comparison`);
   return {
     mode: research,
-    lookup: createLiveComparison(key),
+    lookup: createLiveComparison(key, { provider }),
     ...(ai === 'claude' ? { recommend: createComparisonAdvisor() } : {}),
   };
 }

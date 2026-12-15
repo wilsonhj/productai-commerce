@@ -54,7 +54,7 @@ Expected output of `npm run check`:
 > tsc --noEmit && node --check src/reader/client.js
 ```
 
-Expected output of `npm test`, shortened:
+Shortened `npm test` output from the December 6 run follows. Current totals include additional tests.
 
 ```
 > productai-commerce@0.1.0 test
@@ -87,13 +87,15 @@ Node's total includes subtests. The JSON lines mixed into the output are request
 4. `npm run check`
 5. `npm test`
 
-CI needs no secret and makes no provider call. It does not build the Docker image, run `scripts/validate-fixture.sh` or open a browser. Do those by hand with sections 4 and 7.
+The separate [fixture workflow](../.github/workflows/fixture-validation.yml) checks hosted and pilot access over loopback HTTPS, builds the Docker preview, runs `scripts/validate-fixture.sh` and tests browser journeys in Chromium. Both workflows use offline fixtures and need no provider key.
 
 ## 2. Test suite map
 
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
+| `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
+| `test/comparison-perplexity.test.ts` | 5 | none | Search selection, prompt privacy, price evidence, product links and malformed responses. |
 | `test/deals.test.ts` | 66 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
 | `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
@@ -101,11 +103,11 @@ CI needs no secret and makes no provider call. It does not build the Docker imag
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 55 | none | The page HTML and the browser script's rendering functions, run in Node without a browser: wording for each state and error, escaping of provider text, links, offer terms, dates and time zones, the reuse line, the feedback form, click counting. |
+| `test/reader.test.ts` | 66 | none | Page HTML, claim findings and manual follow-ups, research states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 14 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
-| `test/session.test.ts` | 7 | none | The shared MCP session: calls that arrive while it is opening, per-call deadlines, an abandoned open, the standing event stream, bounded cleanup. Uses real timers and is the slowest file (about 2.3 s). |
+| `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
 | `test/fixtures/http.ts` | helper | | Starts the application on a free loopback port and sends requests to it. See section 3. |
 | `test/fixtures/checkout.ts` | helper | | Synthetic provider answers and the results the application should map them to. See section 3. |
 
@@ -423,7 +425,7 @@ Run these in a second terminal, in order.
    {"operation":"metrics","durationMs":0,"state":"ok","status":200}
    ```
 
-   Only the four API routes are logged. Page views, the stylesheet, the script and `/health` are not.
+   The server logs API operations only. Page views, assets and `/health` produce no log line.
 
 ### 4.3 Negative checks
 
@@ -1095,7 +1097,7 @@ Live mode spends the account's daily allowance. Never run it from a test, a scri
 
 5. Compare the page with 6.3.
 
-6. Stop the server with Ctrl-C when finished. Stopping ends the provider session, which is one more provider request.
+6. Stop the server with Ctrl-C when finished. Allow one closing request per open provider session with a session ID.
 
 Do not send feedback as a test. "Send feedback" writes a report about a real offer to the provider. The [product rules](product-rules.md) allow it only for an outcome the shopper actually saw at a checkout.
 
@@ -1139,7 +1141,25 @@ A code-free store offer row says "Not tested" and never takes feedback.
 
 Freshness: when the provider marks evidence stale, "Offer evidence may be out of date." appears above the offers and "May be out of date" beside Last verified. When it reports no freshness, "Freshness not reported" appears beside Last verified.
 
+### Product claim checks
+
+Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
+
+For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
+
+| State | What to expect |
+|---|---|
+| Waiting | “Checking with Axioms…” appears and the button is disabled. |
+| `pending` | A wait in seconds appears. After the delay, **Check pending result** becomes usable. Only a new click sends another request. |
+| `graded` | Check each statement separately. Look for a verified, failed, inconclusive, uncheckable or uncovered finding, its conditions, qualifications, explanation and reuse deadline when supplied. An expired deadline carries a warning. |
+| `refused`, `not_covered`, `check_failed` or `budget_deferred` | The message describes the outcome. Earlier findings are cleared. |
+| `busy` or `rate_limited` | Wait for the current check to finish or the displayed delay to pass. No automatic retry occurs. |
+| `allowance_used` | The button stays disabled after the server has used its ten attempts. |
+| `access` or `unavailable` | Access or availability is reported without provider diagnostics. Store savings and the retailer link remain usable. |
+
 ### Buying-options research
+
+Use the [research walkthrough](comparison-validation.md) to verify the default Perplexity Search path and explicit Serper selection. With Perplexity, a relevant product page can remain available without a price. Check that an ambiguous amount never becomes a listing or enters the worksheet.
 
 The research form on the worksheet page (`/cards/<id>/compare`) has its own states. The wording comes from `src/reader/compare.js`, and `test/reader.test.ts` checks each state offline with a fake form. Every failure state ends with the button usable again and the results area not busy. When a repeat search with the same prompt and ZIP fails, the previous results stay visible and the status identifies them as coming from the previous search. A changed prompt or ZIP clears the earlier results.
 
@@ -1203,12 +1223,12 @@ How many provider requests a check sends, from `src/deals/live.ts` and the reque
 
 | Action | Provider requests |
 |---|---|
-| First check after start | 6 with one discovery page: four setup requests, checkout and optional store verification. Checkout alone costs 5. |
+| First store check after start | With one discovery page, 6 requests cover setup, checkout and optional verification. Checkout alone costs 5. Add one per extra discovery page, up to ten pages total. |
 | A later fresh check while the session is open | 2 when store verification is advertised, otherwise 1 |
 | A reused check | 0 |
 | A check during the hold after a provider rate limit | 0 |
 | A check that times out | Only the requests already sent, with no cancellation request. If the session was still being opened and the provider had issued a session id, one more: the `DELETE` that ends that session. |
-| Stopping the server | 1, to end the session |
+| Stopping the server | 1 per open session with a session ID |
 
 So one cold lookup is several requests, not one. Count them all against the allowance.
 
