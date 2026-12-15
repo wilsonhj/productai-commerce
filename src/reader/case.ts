@@ -11,21 +11,34 @@ import { escapeHtml } from './client.js';
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 /**
- * The page with every standalone occurrence of the case's postal code replaced, so free text that repeats
- * it (a source note, a rule) or a link address cannot show it. Separators inside the code may vary, and case does not matter.
+ * A text with every standalone occurrence of the postal code replaced. Separators inside the code may be a
+ * space, hyphen, plus or their URL encodings, so a link address hides it too; case does not matter.
  */
-function withheld(html: string, postalCode: string | undefined): string {
+function redact(value: string, postalCode: string | undefined): string {
   const code = postalCode?.trim();
-  if (!code || code.replace(/[\s-]/g, '').length < 3) return html;
-  // A separator inside the code may be written as a space, hyphen, plus or their URL encodings, so a link address hides it too.
+  if (!code || code.replace(/[\s-]/g, '').length < 3) return value;
   const pattern = code.split(/[\s-]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
-  return html.replace(new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
+  return value.replace(new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
+}
+
+// The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
+// domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage']);
+function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
+  if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
+    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode) : withheldFrom(entry, postalCode)]));
+}
+/** The case as the pages show it: the postal code withheld from every free-text field. */
+function withheldCase(c: PurchaseCase): PurchaseCase {
+  return withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
 }
 
 const exampleLabel = '<span class="fixture-label">Example data</span>';
 
-function shell(title: string, body: string, extraClass = '', c?: PurchaseCase): string {
-  return withheld(`<!doctype html>
+function shell(title: string, body: string, extraClass = ''): string {
+  return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -41,7 +54,7 @@ ${body}
     </main>
   </div>
 </body>
-</html>`, c?.context.destination.postalCode);
+</html>`;
 }
 
 function money(cents: number, currency: string): string {
@@ -63,9 +76,9 @@ function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/** Only an http or https address becomes a link; anything else is shown as nothing. */
+/** Only an http or https address becomes a link. One that held the postal code is shown as its label alone. */
 function link(url: string | null, label: string): string {
-  if (!url || !/^https?:\/\//i.test(url)) return escapeHtml(label);
+  if (!url || !/^https?:\/\//i.test(url) || url.includes('[postal code]')) return escapeHtml(label);
   return `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
 }
 
@@ -145,15 +158,18 @@ function storeText(check: StoreCheck | null | undefined): string {
   if (check === null) return 'SimplyCodes: no store record';
   const tested = day(check.lastTestedAt);
   const stale = check.stale ? ' (may be out of date)' : '';
-  if (check.verdict === 'UNTESTED') return 'SimplyCodes has no claim either way for this store';
-  if (check.verdict === 'VERIFIED_OK' && check.workingCount) {
-    return `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tested ? `, last tested ${tested}` : ''}${stale}`;
+  const tail = `${tested ? `, last tested ${tested}` : ''}${stale}`;
+  // Each verdict keeps its own wording: a positive one stays positive whatever its count, as on the card.
+  switch (check.verdict) {
+    case 'UNTESTED': return 'SimplyCodes has no claim either way for this store';
+    case 'VERIFIED_OK': return check.workingCount == null ? `SimplyCodes: codes listed as working${tail}`
+      : `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tail}`;
+    case 'CONFIDENT_NO': return `SimplyCodes: no working codes in its last checks${tail}`;
+    default: {
+      const unreachable: never = check.verdict;
+      return unreachable;
+    }
   }
-  // A positive verdict without a count is still positive.
-  if (check.verdict === 'VERIFIED_OK' && check.workingCount == null) {
-    return `SimplyCodes: codes listed as working${tested ? `, last tested ${tested}` : ''}${stale}`;
-  }
-  return `SimplyCodes: no working codes in its last checks${tested ? `, last tested ${tested}` : ''}${stale}`;
 }
 
 function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): string[] {
@@ -187,7 +203,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
-    ? withheld(`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.case.item.name)}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`, file.case.context.destination.postalCode)
+    ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(redact(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
     : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
@@ -200,8 +216,10 @@ export function renderCaseError(file: { id: string; error: string }): string {
       <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
 }
 
-export function renderCase(id: string, c: PurchaseCase): string {
-  const result = compareCase(c);
+export function renderCase(id: string, original: PurchaseCase): string {
+  // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
+  const result = compareCase(original);
+  const c = withheldCase(original);
   const currency = c.context.currency;
   const all = [...result.ranked, ...result.unranked];
   const provisional = new Set(result.provisional.map(a => a.path));
@@ -256,11 +274,12 @@ ${rows}
         <ul class="case-sources">
 ${sources}
         </ul>
-      </section>`, '', c);
+      </section>`);
 }
 
 /** A printable sheet for one price-match path, or undefined when the path is not a price match to a recorded path. */
-export function renderCounter(id: string, c: PurchaseCase, pathId: string): string | undefined {
+export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
+  const c = withheldCase(original);
   const p = c.paths.find(path => path.id === pathId);
   const facts = p && priceMatchFacts(c, p);
   if (!p || !facts) return undefined;
@@ -298,5 +317,5 @@ export function renderCounter(id: string, c: PurchaseCase, pathId: string): stri
         ${excluded ? `<ul>${excluded}</ul>` : ''}
         ${policySources.length ? `<ul class="case-sources">${listing(policySources)}</ul>` : ''}
       </section>
-      <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet', c);
+      <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet');
 }

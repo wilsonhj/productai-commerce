@@ -158,6 +158,17 @@ test('a positive store check with no count is shown as positive', async t => {
   assert.equal(shown.match(/no working codes/g)?.length, 1);
 });
 
+test('a positive store check that counts zero codes keeps the positive wording', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: 0, lastTestedAt: '2026-12-05T03:48:04Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes: 0 working codes, last tested Dec 5, 2026/);
+  assert.doesNotMatch(shown, /no working codes/);
+});
+
 test('a price-match path links to a counter page with the competitor, part number, price and dated stock', async t => {
   const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
   const { html } = await page(app, '/cases/macbook');
@@ -219,6 +230,32 @@ test('a postal code with a space is withheld in a link address too, however the 
     const { html } = await page(app, path);
     assert.doesNotMatch(html, /sw1a(?:\s|%20|\+|-)*1aa/i, path);
   }
+});
+
+test('withholding a postal code leaves page links, dates and amounts alone', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'AU', postalCode: '2026' };
+  macbook.evidence['e-notes'].text = 'Delivery quote for 2026.';
+  const app = await casesApp(t, { 'macbook-2026-12-12.json': macbook });
+  const list = await page(app, '/cases');
+  assert.match(list.html, /href="\/cases\/macbook-2026-12-12"/);
+  const { html } = await page(app, '/cases/macbook-2026-12-12');
+  assert.match(html, /href="\/cases\/macbook-2026-12-12\/counter\/bb-match"/);
+  assert.match(text(html), /Buying on Dec 12, 2026/);
+  assert.match(text(html), /Delivery quote for \[postal code\]\./);
+  assert.equal((await page(app, '/cases/macbook-2026-12-12/counter/bb-match')).status, 200);
+  assert.match(text((await page(app, '/cases/macbook-2026-12-12/counter/bb-match')).html), /Purchase date Dec 12, 2026/);
+});
+
+test('a source link whose address holds the postal code is shown as text, not as a link', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/92780';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const { html } = await page(app, '/cases/macbook');
+  assert.doesNotMatch(html, /92780/);
+  assert.doesNotMatch(html, /href="[^"]*postal code/);
+  assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes/);
 });
 
 test('a case marked as example data says so on the list, the case and the printable sheet, and a shopper case does not', async t => {
