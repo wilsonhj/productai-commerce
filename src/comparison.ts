@@ -263,7 +263,8 @@ function merchantScopes(card: Card, options: ComparisonOption[], retailers: Read
   return [...scopes.values()];
 }
 
-const titleLabel = 'open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new';
+// The same words the prompt matcher knows, as they appear once a title is normalized.
+const titleLabel = Object.keys(promptConditions).join('|');
 const conditionLabel = new RegExp(`^(?:${titleLabel}) | (?:${titleLabel})$`, 'g');
 
 function itemTitle(value: string, condition: ComparisonOption['condition']): string {
