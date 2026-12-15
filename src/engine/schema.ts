@@ -114,29 +114,46 @@ const storeRecordSchema = obj({
   })),
   checkedAt: str('ISO date and time of the check'),
 });
-const caseSchema = obj({
-  id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, 40),
+const lookupRecordSchema = obj({
+  state: choice('offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'),
+  offers: { type: 'number' }, channels: list({ type: 'string', maxLength: 40 }, 10),
+  checkedAt: str('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
 });
+/** The most ways to buy one case file holds. */
+export const maxPaths = 40;
+const caseSchema = obj({
+  id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, maxPaths),
+});
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const notDate = (value: string) => Number.isNaN(Date.parse(value));
+const badStore = (entry: unknown) => {
+  if (mismatch(entry, storeRecordSchema, 'store') !== null) return true;
+  const { check, checkedAt } = entry as { check: { workingCount: number | null; lastTestedAt: string | null } | null; checkedAt: string };
+  return notDate(checkedAt) || (check !== null && ((check.workingCount !== null && (!Number.isSafeInteger(check.workingCount) || check.workingCount < 0))
+    || (check.lastTestedAt !== null && notDate(check.lastTestedAt))));
+};
+const badLookup = (entry: unknown) => {
+  if (mismatch(entry, lookupRecordSchema, 'lookup') !== null) return true;
+  const { offers, checkedAt } = entry as { offers: number; checkedAt: string };
+  return !Number.isSafeInteger(offers) || offers < 0 || notDate(checkedAt);
+};
 
 /** Why a parsed JSON value is not a purchase case, or null. The evidence map is checked entry by entry. */
 export function caseMismatch(value: unknown): string | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'case must be an object';
-  const { evidence, platform, ...rest } = value as Record<string, unknown>;
-  const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isRecord(value)) return 'case must be an object';
+  const { evidence, platform, ...rest } = value;
   if (platform !== undefined) {
-    if (!isRecord(platform) || Object.keys(platform).some(key => key !== 'stores')) return 'case.platform may hold only stores';
-    const stores = platform.stores;
-    const badRecord = (entry: unknown) => {
-      if (mismatch(entry, storeRecordSchema, 'store') !== null) return true;
-      const { check, checkedAt } = entry as { check: { workingCount: number | null; lastTestedAt: string | null } | null; checkedAt: string };
-      return Number.isNaN(Date.parse(checkedAt)) || (check !== null && ((check.workingCount !== null && (!Number.isSafeInteger(check.workingCount) || check.workingCount < 0))
-        || (check.lastTestedAt !== null && Number.isNaN(Date.parse(check.lastTestedAt)))));
-    };
-    if (stores !== undefined && (!isRecord(stores) || Object.values(stores).some(badRecord))) {
+    if (!isRecord(platform) || Object.keys(platform).some(key => key !== 'stores' && key !== 'lookups')) return 'case.platform may hold only stores and lookups';
+    const { stores, lookups } = platform;
+    if (stores !== undefined && (!isRecord(stores) || Object.values(stores).some(badStore))) {
       return 'case.platform.stores must map each seller domain to a dated store check';
     }
+    if (lookups !== undefined && (!isRecord(lookups) || Object.values(lookups).some(badLookup))) {
+      return 'case.platform.lookups must map each seller host to a dated code check';
+    }
   }
-  if (typeof evidence !== 'object' || evidence === null || Array.isArray(evidence)) return 'case.evidence must be an object';
+  if (!isRecord(evidence)) return 'case.evidence must be an object';
   for (const [id, entry] of Object.entries(evidence)) {
     const problem = mismatch(entry, evidenceSchema, `case.evidence.${id}`);
     if (problem) return problem;

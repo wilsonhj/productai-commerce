@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { compareCase } from '../src/engine/case.ts';
 import type { PurchaseCase } from '../src/engine/case.ts';
-import { parseCase } from '../src/engine/load.ts';
+import { parseCase, validateCase } from '../src/engine/load.ts';
+import { checkoutBrief } from '../src/engine/server.ts';
 
 // A real purchase on 2026-12-12, from the shopper's notes (not verified prices). Seller domains are
 // reserved example domains. In the file, tax and the recycling fee are estimates everywhere except the
@@ -155,4 +156,58 @@ test('a case file may carry stored store checks, keyed by seller domain', () => 
     withStores.platform = { stores };
     assert.throws(() => parseCase(JSON.stringify(withStores)), /case\.platform\.stores/, JSON.stringify(stores));
   }
+});
+
+const codeCheck = { state: 'scoped_negative', offers: 0, channels: ['web', 'app'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:bestbuy.example:1' };
+function withChecks() {
+  const c = JSON.parse(text);
+  c.evidence[codeCheck.evidence] = { id: codeCheck.evidence, source: 'simplycodes', url: null, observedAt: codeCheck.checkedAt, text: 'SimplyCodes checkout lookup for bestbuy.example.' };
+  c.platform = {
+    stores: { 'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' } },
+    lookups: { 'bestbuy.example': codeCheck },
+  };
+  return c;
+}
+
+test('a case file may carry stored code checks, keyed by seller host, each citing its evidence', () => {
+  assert.deepEqual(parseCase(JSON.stringify(withChecks())).platform!.lookups!['bestbuy.example'], codeCheck);
+  for (const lookup of [{ ...codeCheck, state: 'maybe' }, { ...codeCheck, offers: -1 }, { ...codeCheck, offers: 1.5 }, { ...codeCheck, checkedAt: 'recently' },
+    { ...codeCheck, channels: ['x'.repeat(41)] }, { ...codeCheck, codeRef: 'synthetic-ref' }, { ...codeCheck, link: 'https://bestbuy.example/' }]) {
+    const c = withChecks();
+    c.platform.lookups['bestbuy.example'] = lookup;
+    assert.throws(() => parseCase(JSON.stringify(c)), /case\.platform\.lookups/, JSON.stringify(lookup));
+  }
+  const dangling = withChecks();
+  delete dangling.evidence[codeCheck.evidence];
+  assert.throws(() => parseCase(JSON.stringify(dangling)), /platform\.lookups\.bestbuy\.example: unknown evidence "codes:bestbuy\.example:1"/);
+  const other = withChecks();
+  other.platform.notes = {};
+  assert.throws(() => parseCase(JSON.stringify(other)), /case\.platform may hold only stores and lookups/);
+});
+
+test('a checkout brief for a saved case shows the store and code checks the case file carries', () => {
+  const brief = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'bb-direct') as Record<string, unknown>;
+  assert.deepEqual(brief.storeCheck, { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false });
+  assert.equal(brief.storeCheckedAt, '2026-12-14T02:00:00.000Z');
+  assert.deepEqual(brief.codeCheck, codeCheck);
+  const unchecked = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'mc-tustin') as Record<string, unknown>;
+  assert.deepEqual([unchecked.storeCheck, unchecked.storeCheckedAt, unchecked.codeCheck], ['not_checked', null, 'not_checked']);
+});
+
+test('a case refused for its shape names where it first departs, and is told the path limit only when that is the problem', () => {
+  const many = JSON.parse(text);
+  many.paths = Array.from({ length: 41 }, (_, i) => ({ ...many.paths[0], id: `path-${i}` }));
+  assert.deepEqual(validateCase(many), { at: 'case.paths', problems: ['case.paths: a case holds at most 40 ways to buy'] });
+  assert.throws(() => parseCase(JSON.stringify(many)), /Invalid purchase case: case\.paths: a case holds at most 40 ways to buy/);
+  // An earlier problem is the one reported, even with too many paths.
+  many.evidence['e-notes'].url = 5;
+  many.item.variant.condition = 'mint';
+  assert.deepEqual(validateCase(many), { at: 'case.evidence.e-notes.url', problems: ['case.evidence.e-notes.url'] });
+  many.evidence['e-notes'].url = null;
+  assert.deepEqual(validateCase(many), { at: 'case.item.variant.condition', problems: ['case.item.variant.condition'] });
+  // A path that is wrong inside a short list is named by its place, without the limit.
+  const one = JSON.parse(text);
+  one.paths[2].channel = 'auction';
+  assert.deepEqual(validateCase(one), { at: 'case.paths[2].channel', problems: ['case.paths[2].channel'] });
+  assert.equal(validateCase(JSON.parse(text)), null);
 });

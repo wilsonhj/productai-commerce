@@ -1,6 +1,6 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
-import type { StoreCheck } from '../contract.ts';
+import type { Lookup, StoreCheck } from '../contract.ts';
 
 export type EvidenceId = string;
 export type PathId = string;
@@ -47,6 +47,10 @@ export type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
   url: string | null; observedAt: string; text: string;
 };
+/** A seller's last successful SimplyCodes store check on this case. */
+export type StoreRecord = { check: StoreCheck | null; checkedAt: string };
+/** A seller's last code check on this case: a dated summary that cites its evidence entry, never a link or a code reference. */
+export type CodeCheckRecord = { state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId };
 export type PurchaseCase = {
   id: string;
   item: Item;
@@ -58,7 +62,8 @@ export type PurchaseCase = {
   };
   paths: Path[];
   evidence: Record<EvidenceId, Evidence>;
-  platform?: { stores?: Record<string, { check: StoreCheck | null; checkedAt: string }> };
+  // What the case keeps from Axioms.ai calls: store checks by path domain, code checks by seller host.
+  platform?: { stores?: Record<string, StoreRecord>; lookups?: Record<string, CodeCheckRecord> };
 };
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
@@ -202,6 +207,9 @@ export function checkCase(c: PurchaseCase): string[] {
     if (!Number.isSafeInteger(sum(p.lines.map(l => (Number.isSafeInteger(l.cents) ? l.cents as number : 0))))) {
       errors.push(`${p.id}: amounts are too large to total safely`);
     }
+  }
+  for (const [host, lookup] of Object.entries(c.platform?.lookups ?? {})) {
+    if (!Object.hasOwn(c.evidence, lookup.evidence)) errors.push(`platform.lookups.${host}: unknown evidence "${lookup.evidence}"`);
   }
   return errors;
 }

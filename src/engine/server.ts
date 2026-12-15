@@ -6,14 +6,15 @@ import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
-import type { Card, Outcome, StoreCheck } from '../contract.ts';
-import { projectCheckout } from '../deals/result.ts';
+import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
+import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { checkCase, compareCase, relationOf } from './case.ts';
-import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
+import { compareCase, relationOf } from './case.ts';
+import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
+import { validateCase } from './load.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
-import { caseMismatch, choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
+import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { checkIdPattern, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
@@ -88,15 +89,93 @@ const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema
 
 /** The one outside source this part uses: the SimplyCodes store check, with no checkout lookup. */
 export type StoreSource = { checkStore(domain: string): Promise<StoreCheck | null> };
-type StoreRecord = { check: StoreCheck | null; checkedAt: string };
 /** The capped checkout lookup for one seller, and the report of a shopper's real attempt. */
 export type CheckoutSource = {
   lookupMerchant(domain: string): Promise<MerchantLookup>;
   report(merchant: string, codeRef: string, outcome: Outcome): Promise<void>;
 };
-type CodeRecord = { state: MerchantLookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: string };
 // The provider's reference for a served offer stays here; a client holds only the offer id.
 type ServedOffer = { caseId: string; domain: string; codeRef: string | null; state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access'; outcome?: Outcome };
+
+/** The channels a code check names, as many and as long as the case keeps. */
+const checkedChannels = (shown: ProviderLookup) => shown.channels.slice(0, 10).map(channel => channel.slice(0, 40));
+const noClaim = 'SimplyCodes has no claim either way for this store.';
+/** What a code check found, in words that claim no more than SimplyCodes did. */
+function codeSummary(shown: ProviderLookup): string {
+  const stale = shown.freshness === 'stale';
+  switch (shown.state) {
+    case 'offers': return `SimplyCodes lists ${shown.offers.length} offer${shown.offers.length === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`;
+    case 'unresolved': return 'SimplyCodes does not list this store.';
+    case 'untested':
+    case 'withheld': return noClaim;
+    // An out-of-date negative is no claim at all.
+    case 'empty': return stale ? noClaim : 'SimplyCodes lists no code offers for this store right now.';
+    case 'scoped_negative': return stale ? noClaim
+      : `SimplyCodes found no offers in the channels it checked: ${checkedChannels(shown).join(', ')}. That does not mean no code exists.`;
+    default: { const unhandled: never = shown.state; throw new Error(`no summary for code check state ${String(unhandled)}`); }
+  }
+}
+/** The record kept under a key of a platform map, never one inherited from Object.prototype. */
+const own = <T>(records: Record<string, T> | undefined, key: string): T | undefined => (records && Object.hasOwn(records, key) ? records[key] : undefined);
+
+function pathOf(c: PurchaseCase, id: string): Path {
+  const found = c.paths.find(p => p.id === id);
+  if (!found) throw new ToolError('not_found', `no path "${id}" in case "${c.id}"`);
+  return found;
+}
+
+/**
+ * For the path the shopper chose: the total, the sources behind it, the seller's store and code checks
+ * as the case keeps them, and for a price match the facts to show at the counter. It reads the case only.
+ */
+export function checkoutBrief(c: PurchaseCase, pathId: string): object {
+  const caseId = c.id;
+  const p = pathOf(c, pathId);
+  const result = compareCase(c);
+  const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
+  if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported') {
+    throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
+  }
+  const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
+  const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
+  const sourcesFor = (ids: (string | undefined)[]) => Object.values(c.evidence).filter(e => ids.includes(e.id))
+    .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
+  // The competitor's price is unknown unless every item line is known and there is at least one.
+  const itemCents = (path: Path) => {
+    const items = path.lines.filter(l => l.kind === 'item');
+    return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
+  };
+  // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
+  const discountCents = (path: Path) => {
+    const discounts = path.lines.filter(l => l.kind === 'discount');
+    return discounts.every(l => l.cents != null) ? discounts.reduce((sum, l) => sum + (l.cents as number), 0) : null;
+  };
+  const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
+  return {
+    caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
+    totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
+    // What is left to pay after credits taken in the same transaction, and the lines that are still estimates.
+    outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated,
+    ranked: assessed.ranked, reason: assessed.reason,
+    // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
+    storeCheck: own(c.platform?.stores, p.domain)?.check ?? 'not_checked',
+    storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
+    // The seller's last code check on this case, if the shopper asked for one.
+    codeCheck: own(c.platform?.lookups, sellerHost(p.domain) ?? '') ?? 'not_checked',
+    sources: sourcesFor([...cited]),
+    priceMatch: matched ? {
+      competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
+      // The price to match is the competitor's price after its own recorded discounts.
+      discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
+      stock: matched.fulfilment.stock,
+      // Which store or delivery the competitor's stock observation is for.
+      method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
+      observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
+      // The competitor's own listing, price and stock sources, to show at the counter.
+      sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
+    } : null,
+  };
+}
 
 export function createCaseServer(options: {
   newId?: () => string; stores?: StoreSource; now?: () => Date;
@@ -107,7 +186,6 @@ export function createCaseServer(options: {
   // Each checkout lookup counts against the provider's daily cap, so one process sends only a few.
   let checkoutLookupsLeft = options.checkoutLimit ?? 5;
   let checkoutLookups = 0;
-  const codeChecks = new Map<string, Map<string, CodeRecord>>();
   const served = new Map<string, ServedOffer>();
   // New claim checks are bounded per process; previews and polls are not counted.
   let claimChecksLeft = options.claimLimit ?? 10;
@@ -118,8 +196,6 @@ export function createCaseServer(options: {
   let policySearchesLeft = options.policyLimit ?? 10;
   let policySearches = 0;
   const now = options.now ?? (() => new Date());
-  // Store checks are kept beside the case, by case id then seller domain.
-  const storeChecks = new Map<string, Map<string, StoreRecord>>();
   const newId = options.newId ?? (() => `case-${randomUUID()}`);
   const cases = new Map<string, PurchaseCase>();
 
@@ -135,22 +211,18 @@ export function createCaseServer(options: {
     if (!found) throw new ToolError('not_found', `no case "${id}"`);
     return found;
   }
-  function pathOf(c: PurchaseCase, id: string): Path {
-    const found = c.paths.find(p => p.id === id);
-    if (!found) throw new ToolError('not_found', `no path "${id}" in case "${c.id}"`);
-    return found;
-  }
-  /** Store the changed case only if the whole record is still valid. */
-  // A case is kept only if it would load back from a file: the file schema's shape and limits, then the case rules.
+  /** Store the changed case only if it would load back from a case file: the same gate a file passes. */
   function commit(next: PurchaseCase): void {
-    const shape = caseMismatch(next);
-    if (shape) {
-      throw new ToolError('invalid_case', next.paths.length > 40 ? 'case.paths: a case holds at most 40 ways to buy'
-        : `the case would no longer be a valid case file at ${shape}`);
+    const invalid = validateCase(next);
+    if (invalid) {
+      throw new ToolError('invalid_case', invalid.at === null ? invalid.problems.join('; ')
+        : `the case would no longer be a valid case file at ${invalid.problems[0]}`);
     }
-    const errors = checkCase(next);
-    if (errors.length) throw new ToolError('invalid_case', errors.join('; '));
     cases.set(next.id, next);
+  }
+  /** The case with one more store check, under the path's own domain, so its brief and the saved case find it. */
+  function withStore(c: PurchaseCase, domain: string, record: StoreRecord): PurchaseCase {
+    return { ...c, platform: { ...c.platform, stores: { ...c.platform?.stores, [domain]: record } } };
   }
   function withEvidence(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
     const merged = { ...c.evidence };
@@ -187,52 +259,7 @@ export function createCaseServer(options: {
     },
     case_checkout_brief(args) {
       const { caseId, pathId } = need(args, 'case_checkout_brief');
-      const c = caseOf(caseId);
-      const p = pathOf(c, pathId);
-      const result = compareCase(c);
-      const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
-      if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported') {
-        throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
-      }
-      const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
-      const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
-      const sourcesFor = (ids: (string | undefined)[]) => Object.values(c.evidence).filter(e => ids.includes(e.id))
-        .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
-      // The competitor's price is unknown unless every item line is known and there is at least one.
-      const itemCents = (path: Path) => {
-        const items = path.lines.filter(l => l.kind === 'item');
-        return items.length && items.every(l => l.cents != null) ? items.reduce((sum, l) => sum + (l.cents as number), 0) : null;
-      };
-      // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
-      const discountCents = (path: Path) => {
-        const discounts = path.lines.filter(l => l.kind === 'discount');
-        return discounts.every(l => l.cents != null) ? discounts.reduce((sum, l) => sum + (l.cents as number), 0) : null;
-      };
-      const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
-      return {
-        caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
-        totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
-        // What is left to pay after credits taken in the same transaction, and the lines that are still estimates.
-        outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated,
-        ranked: assessed.ranked, reason: assessed.reason,
-        // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
-        storeCheck: storeChecks.get(caseId)?.get(p.domain)?.check ?? 'not_checked',
-        storeCheckedAt: storeChecks.get(caseId)?.get(p.domain)?.checkedAt ?? null,
-        // The seller's last code check on this case, if the shopper asked for one.
-        codeCheck: codeChecks.get(caseId)?.get(sellerHost(p.domain) ?? '') ?? 'not_checked',
-        sources: sourcesFor([...cited]),
-        priceMatch: matched ? {
-          competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
-          // The price to match is the competitor's price after its own recorded discounts.
-          discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
-          stock: matched.fulfilment.stock,
-          // Which store or delivery the competitor's stock observation is for.
-          method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
-          observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
-          // The competitor's own listing, price and stock sources, to show at the counter.
-          sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
-        } : null,
-      };
+      return checkoutBrief(caseOf(caseId), pathId);
     },
   };
 
@@ -241,8 +268,6 @@ export function createCaseServer(options: {
     const c = caseOf(caseId);
     const paths = (pathIds as string[]).map(id => pathOf(c, id));
     if (!options.stores) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
-    const kept = storeChecks.get(caseId) ?? new Map<string, StoreRecord>();
-    storeChecks.set(caseId, kept);
     // Keyed by the seller's normalized host, so one seller spelled two ways is asked once.
     const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null; checkedAt?: string }>();
     let stopped: { reason: 'rate_limited'; retryAfterSeconds: number | null } | null = null;
@@ -263,8 +288,8 @@ export function createCaseServer(options: {
         }
       }
       const answer = asked.get(seller);
-      // Each path keeps the answer under its own domain, so its brief and the saved case find it.
-      if (answer?.checkedAt) kept.set(p.domain, { check: answer.store, checkedAt: answer.checkedAt });
+      // Each path keeps the answer under its own domain. The case is read again: it may have changed during the call.
+      if (answer?.checkedAt) commit(withStore(caseOf(caseId), p.domain, { check: answer.store, checkedAt: answer.checkedAt }));
       results.push({ pathId: p.id, domain: p.domain, ...(answer ? { status: answer.status, store: answer.store } : { status: 'not_checked' as const, store: null }) });
     }
     return {
@@ -327,19 +352,11 @@ export function createCaseServer(options: {
       const code = error instanceof DealsError && error.code !== 'pilot_budget_exhausted' ? error.code : 'unavailable';
       throw new ToolError(code, `the code check for ${host} did not complete${error instanceof DealsError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
-    // Links are served only for the seller's own site and SimplyCodes, exactly as the provider gave them.
-    const card: Card = { id: p.id, productName: c.item.name, claim: '', sourceUrl: `https://${host}/`,
-      retailerUrl: `https://${host.startsWith('www.') ? host.slice(4) : `www.${host}`}/`, merchant: host };
-    const shown = projectCheckout(card, answer);
-    const channels = shown.channels.slice(0, 10).map(channel => channel.slice(0, 40));
-    const noClaim = 'SimplyCodes has no claim either way for this store.';
-    const stale = shown.freshness === 'stale';
-    const summary = shown.state === 'offers' ? `SimplyCodes lists ${shown.offers.length} offer${shown.offers.length === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`
-      : shown.state === 'unresolved' ? 'SimplyCodes does not list this store.'
-      // An out-of-date negative is no claim at all.
-      : shown.state === 'untested' || shown.state === 'withheld' || stale ? noClaim
-      : shown.state === 'empty' ? 'SimplyCodes lists no code offers for this store right now.'
-      : `SimplyCodes found no offers in the channels it checked: ${channels.join(', ')}. That does not mean no code exists.`;
+    // Links are served only for the seller's own site, with or without "www.", and SimplyCodes, exactly as the provider gave them.
+    const apex = host.startsWith('www.') ? host.slice(4) : host;
+    const shown = permitLinks(answer, [host, apex, `www.${apex}`]);
+    const channels = checkedChannels(shown);
+    const summary = codeSummary(shown);
     const checkedAt = now().toISOString();
     const evidence = `codes:${host}:${lookup}`;
     const offers = shown.offers.map((offer, index) => {
@@ -349,17 +366,14 @@ export function createCaseServer(options: {
         percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn, canReport: offer.codeRef != null };
     });
     const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
-    // The case keeps the dated result, never a link or a code reference.
+    // The case keeps the dated result, never a link or a code reference. It is read again: it may have changed during the call.
     const current = caseOf(caseId);
-    commit({ ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]) });
-    const kept = codeChecks.get(caseId) ?? new Map<string, CodeRecord>();
-    codeChecks.set(caseId, kept);
-    kept.set(host, { state: shown.state, offers: offers.length, channels, checkedAt, evidence });
-    if (shown.store) {
-      const stores = storeChecks.get(caseId) ?? new Map<string, StoreRecord>();
-      storeChecks.set(caseId, stores);
-      stores.set(p.domain, { check: shown.store, checkedAt });
-    }
+    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence };
+    const recorded: PurchaseCase = {
+      ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]),
+      platform: { ...current.platform, lookups: { ...current.platform?.lookups, [host]: codeCheck } },
+    };
+    commit(shown.store ? withStore(recorded, p.domain, { check: shown.store, checkedAt }) : recorded);
     const hasLinks = Boolean(shown.checkoutLink) || offers.some(offer => offer.link) || deals.some(deal => deal.link);
     return {
       caseId, pathId, domain: host, source: 'SimplyCodes', state: shown.state, evidence, checkedAt, evidenceAt: shown.evidenceAt, freshness: shown.freshness, channels,

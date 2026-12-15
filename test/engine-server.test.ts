@@ -484,8 +484,18 @@ test('a case holds at most the 40 ways to buy a case file can hold, so every acc
   for (let i = 1; i <= 40; i++) assert.equal((await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) })).isError, false, `offer ${i}`);
   const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000) });
   assert.equal(refused.data.error, 'invalid_case');
-  assert.match(refused.data.message, /case\.paths/);
+  assert.match(refused.data.message, /case\.paths: a case holds at most 40 ways to buy/);
   assert.equal((await call('case_compare', { caseId })).data.ranked.length + (await call('case_compare', { caseId })).data.unranked.length, 40);
+});
+
+test('a case update refused for an earlier problem names that problem, not the path limit', async () => {
+  const { call, caseId } = await opened();
+  for (let i = 1; i <= 40; i++) await call('case_record_offer', { caseId, ...offer(`seller-${i}`, 300000, 24000) });
+  // The link fits the argument limit, but its stored, percent-encoded path does not fit a case file.
+  const long = { ...evidence('e-long', `https://seller-41.example/${'é'.repeat(400)}`) };
+  const refused = await call('case_record_offer', { caseId, ...offer('seller-41', 300000, 24000), evidence: [evidence('e1'), long] });
+  assert.equal(refused.data.error, 'invalid_case');
+  assert.equal(refused.data.message, 'the case would no longer be a valid case file at case.evidence.e-long.url');
 });
 
 // Category guidance from the Truth Graph, through a stand-in source. Law text is invented.
@@ -762,6 +772,17 @@ test('a code check is kept with the case as dated evidence without any link, and
   assert.deepEqual([source.source, source.url], ['simplycodes', null]);
 });
 
+test('a code check for a www seller serves links to its bare domain too, and to no other host', async () => {
+  const stub = checkoutStub(() => codesFound({ merchant: 'www.best-buy.example', checkoutLink: 'https://best-buy.example/cart',
+    offers: [{ ...codesFound().offers[0], destination: 'https://shop.best-buy.example/offer' }] }));
+  const session = await connect(undefined, undefined, undefined, { checkout: stub.checkout });
+  const caseId = (await session.call('case_open', { item, context })).data.caseId;
+  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000, { domain: 'www.best-buy.example' }) });
+  const { data } = await session.call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(data.checkoutLink, 'https://best-buy.example/cart');
+  assert.equal(data.offers[0].link, null);
+});
+
 test('a scoped negative names the channels it covers and never says no codes exist', async () => {
   const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', channels: ['web', 'app'], offers: [], checkoutLink: null }));
   const { call, caseId } = await withCheckout(stub);
@@ -781,6 +802,24 @@ test('a store check that found no working codes does not stand in for the code c
   assert.deepEqual(stub.lookups, []);
   assert.equal((await call('case_check_codes', { caseId, pathId: 'best-buy' })).data.state, 'offers');
   assert.deepEqual(stub.lookups, ['best-buy.example']);
+});
+
+test('an offer recorded while a store or code check is in flight is kept, and so is the check', async () => {
+  const gate = Promise.withResolvers<void>();
+  const stores = { checkStore: async () => { await gate.promise; return working; } };
+  const stub = checkoutStub(() => codesFound());
+  const slow: CheckoutSource = { ...stub.checkout, async lookupMerchant(domain) { await gate.promise; return stub.checkout.lookupMerchant(domain); } };
+  const { call, caseId } = await withCheckout({ checkout: slow }, {}, stores);
+  const storeCheck = call('case_check_stores', { caseId, pathIds: ['best-buy'] });
+  const codeCheck = call('case_check_codes', { caseId, pathId: 'best-buy' });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  gate.resolve();
+  assert.equal((await storeCheck).isError, false);
+  assert.equal((await codeCheck).isError, false);
+  assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.equal(brief.codeCheck.state, 'offers');
+  assert.deepEqual(brief.storeCheck, codesFound().store);
 });
 
 test('code checks stop at the allowance, count failures, and send nothing when refused or not configured', async () => {

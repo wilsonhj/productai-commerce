@@ -163,8 +163,17 @@ function offerLinkKind(action: unknown, reveal: string | null): NonNullable<Prov
   }
 }
 
-export function projectCheckout(card: Card, { providerExpiry: _providerExpiry, ...answer }: MerchantLookup): ProviderLookup {
-  const hosts = new Set([card.merchant.toLowerCase(), new URL(card.retailerUrl).hostname, 'simplycodes.com', 'www.simplycodes.com']);
+/** The read as served for a card: links only to the card's own store and SimplyCodes. */
+export function projectCheckout(card: Card, answer: MerchantLookup): ProviderLookup {
+  return permitLinks(answer, [card.merchant, new URL(card.retailerUrl).hostname]);
+}
+
+/**
+ * The read with every link whose host is not one of the allowed hosts or SimplyCodes removed. A
+ * permitted link is served exactly as the provider gave it.
+ */
+export function permitLinks({ providerExpiry: _providerExpiry, ...answer }: MerchantLookup, allowedHosts: string[]): ProviderLookup {
+  const hosts = new Set([...allowedHosts.map(host => host.toLowerCase()), 'simplycodes.com', 'www.simplycodes.com']);
   // Offline examples use their own reserved merchant on all cards.
   if (answer.mode === 'fixture') hosts.add(answer.merchant.toLowerCase());
   function permitted(link: string | null): string | null {
