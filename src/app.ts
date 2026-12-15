@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createClaimCheck, type ClaimSource } from './claims.ts';
-import { retailerPlan } from './retailer-snapshots.ts';
+import { hasRetailerLookup } from './retailer-snapshots.ts';
 import type { RetailerSnapshot } from './retailer-snapshots.ts';
 import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
@@ -423,7 +423,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
-            retailers: comparison?.snapshots ? retailerPlan(page.card.id) : undefined,
+            retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
           }));
           return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
@@ -451,7 +451,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       if (path === '/api/retailers/check') {
         if (mode !== 'live' || !comparison?.snapshots) throw new InputError(404);
         const card = cardForCheck(await readInput(req));
-        if (!retailerPlan(card.id).automatic) throw new InputError(404);
+        if (!hasRetailerLookup(card.id)) throw new InputError(404);
         if (checkingRetailers) return reply(429, { mode, error: 'busy' });
         if (retailerRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
         retailerRuns++;

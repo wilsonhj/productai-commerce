@@ -160,7 +160,7 @@ No provider call is made. The page shows the recommendation, the source link and
 
 ### Retailer prices and stock
 
-The worksheet renders manual seller links immediately for Sony and Canon. Other supported cards offer a separate action. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
 
 ```mermaid
 sequenceDiagram

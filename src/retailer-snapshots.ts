@@ -24,9 +24,20 @@ function sources(cardId: string): Source[] {
   switch (card.id) {
     case 'scarlett-2i2': return [us(card.retailerUrl, '1500000401653'), us(card.sourceUrl, 'MOSC0033')];
     case 'scarlett-solo': return [us(card.retailerUrl, '1500000401654'), us(card.sourceUrl, 'MOSC0032')];
-    case 'sony-a7-v': return camera('sony-alpha-a7-v-mirrorless-camera/p/isoa7m5');
-    case 'canon-r6-iii': return camera('canon-eos-r6-mark-iii-mirrorless-camera-body-only/p/car6m3');
-    case 'nikon-z6-iii': return camera('nikon-z6iii-mirrorless-camera/p/nkz6m3', '1890');
+    case 'sony-a7-v': return [
+      ...camera('sony-alpha-a7-v-mirrorless-camera/p/isoa7m5'),
+      us('https://procam.com/products/sony-a7-v-mirrorless-camera', 'ILCE7M5/B'),
+      us('https://www.glazerscamera.com/products/sony-a7v-body', '32317'),
+    ];
+    case 'canon-r6-iii': return [
+      ...camera('canon-eos-r6-mark-iii-mirrorless-camera-body-only/p/car6m3'),
+      us('https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera', '7084C002'),
+      us('https://www.pictureline.com/products/canon-eos-r6-mark-iii-mirrorless-camera-body', '7084C002'),
+    ];
+    case 'nikon-z6-iii': return [
+      ...camera('nikon-z6iii-mirrorless-camera/p/nkz6m3', '1890'),
+      us('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890'),
+    ];
     case 'nord-electro-7-hp': return [
       us(card.retailerUrl, '1500000477627'),
       { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', currency: 'GBP', sku: 'NOR0055' },
@@ -37,10 +48,8 @@ function sources(cardId: string): Source[] {
   }
 }
 
-// Show link-only groups immediately, without spending a lookup.
-export function retailerPlan(cardId: string) {
-  const rows = sources(cardId);
-  return { automatic: rows.some(row => row.sku), links: rows.map(row => row.url) };
+export function hasRetailerLookup(cardId: string): boolean {
+  return sources(cardId).some(row => row.sku);
 }
 
 async function readPage(url: URL, fetchProvider: typeof fetch): Promise<string> {
@@ -83,9 +92,9 @@ function matchesSku(value: unknown, sku: string): boolean {
   return value === sku || (Number.isSafeInteger(value) && String(value) === sku);
 }
 
-// Accept one matching Product and its own single Offer. Ignore recommendations,
+// Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
-function offerFields(html: string, sku: string, microdata: boolean): Fields | undefined {
+function offerFields(html: string, sku: string, microdata: boolean, repeated: boolean): Fields | undefined {
   const meta = new Map<string, string>();
   const products: Fields[] = [];
   const tags = /<!--[\s\S]*?(?:-->|$)|<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)|<(meta|link)\b([^>]*)>/gi;
@@ -107,11 +116,19 @@ function offerFields(html: string, sku: string, microdata: boolean): Fields | un
     }
   }
   if (microdata) return meta.size === 4 && meta.get('sku') === sku ? Object.fromEntries(meta) : undefined;
-  if (products.length !== 1) return;
-  const offers = products[0].offers;
-  const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
-  if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
-  return offer;
+  // PROCAM emits two representations of the same offer. A different field
+  // in either copy or an array of variants makes the observation ambiguous.
+  if (products.length > (repeated ? 2 : 1)) return;
+  let result: Fields | undefined;
+  for (const product of products) {
+    const offers = product.offers;
+    const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
+    if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
+    if (result && (cents(result.price) !== cents(offer.price) || result.priceCurrency !== offer.priceCurrency
+      || result.availability !== offer.availability)) return;
+    result = offer;
+  }
+  return result;
 }
 
 function cents(price: unknown): number | null {
@@ -131,7 +148,7 @@ export async function retailerSnapshots(cardId: string, fetchProvider = globalTh
     if (!source.sku || url.protocol !== 'https:' || url.search || url.hash || url.username || url.password) return row;
     try {
       const html = await readPage(url, fetchProvider);
-      const offer = offerFields(html, source.sku, source.microdata ?? false);
+      const offer = offerFields(html, source.sku, source.microdata ?? false, url.hostname === 'procam.com');
       if (offer?.priceCurrency !== source.currency) return row;
       row.priceCents = cents(offer.price);
       if (offer.availability === 'https://schema.org/InStock' || offer.availability === 'http://schema.org/InStock') row.stock = 'in_stock';

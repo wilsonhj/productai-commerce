@@ -199,7 +199,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
   automatic?: boolean;
   provider?: 'perplexity' | 'serper';
   advisor?: boolean;
-  retailers?: { automatic: boolean; links: string[] };
+  retailers?: boolean;
 } = {}): string {
   const provider = options.provider === 'serper' ? 'Serper' : 'Perplexity Search';
   const product = escapeHtml(card.productName);
@@ -224,14 +224,12 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
           <div class="research-results"></div>
         </form>
       </section>
-      ${options.retailers?.links.length && mode === 'live' ? `<section class="buying-research" aria-labelledby="retailer-heading">
+      ${options.retailers && mode === 'live' ? `<section class="buying-research" aria-labelledby="retailer-heading">
         <h2 id="retailer-heading">Retailer prices and stock</h2>
-        ${options.retailers.automatic ? `<p>Read public product pages where available. Open the seller links to confirm the model, delivery and checkout total. Prices in different currencies stay separate.</p>
+        <p>Read public product pages where available. Open the seller links to confirm the model, delivery and checkout total. Prices in different currencies stay separate.</p>
         <button type="button" disabled id="check-retailers" class="action action-check" data-card-id="${escapeHtml(card.id)}" aria-controls="retailer-results">Check retailer pages</button>
         <p id="retailer-status" role="status"></p>
-        <ul class="research-list" id="retailer-results"></ul>` : `<p>Check price and availability directly at these sellers. Each link opens in a new tab.</p>
-        <ul class="research-list">${options.retailers.links.map(url =>
-          `<li><a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(new URL(url).hostname.replace(/^www\./, ''))}</a></li>`).join('')}</ul>`}
+        <ul class="research-list" id="retailer-results"></ul>
       </section>` : ''}
       <h2>Compare your checkout quotes</h2>` : '';
   return `<!doctype html>

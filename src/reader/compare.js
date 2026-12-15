@@ -323,7 +323,9 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
 export function renderRetailers(list, rows) {
   const doc = list.ownerDocument;
   const items = [];
-  for (const row of rows) {
+  // Bring observations above manual links without ranking different currencies.
+  const observed = row => Boolean(row.priceCents || row.stock !== 'unknown');
+  for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !['USD', 'GBP', 'EUR'].includes(row.currency)) continue;
     const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
@@ -332,7 +334,7 @@ export function renderRetailers(list, rows) {
       : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
-    if ((row.priceCents || row.stock !== 'unknown') && Number.isFinite(Date.parse(row.checkedAt))) {
+    if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
     }
     items.push(item);

@@ -95,7 +95,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
 | `test/catalog.test.ts` | 6 | none | Camera bodies, keyboard variants, links, incorrect models and accessory conflicts. |
-| `test/retailer-snapshots.test.ts` | 7 | none | Fixed product URLs, exact SKU, currencies, missing metadata and bounded responses. |
+| `test/retailer-snapshots.test.ts` | 8 | none | Fixed product URLs, exact SKU, currencies, missing metadata and bounded responses. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
@@ -1170,7 +1170,7 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 
 | Action or state | Expected result |
 |---|---|
-| Load a live research page | No seller read. Sony and Canon show manual links. The research form identifies the provider and optional ZIP sharing. |
+| Load a live research page | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
 | Select **Check retailer pages** | Clear the old results and disable the button while the server checks. |
 | One or more observations | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
 | No usable metadata | Keep the links. Prompt the shopper to check the price and stock at the seller. |

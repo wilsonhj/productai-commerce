@@ -153,11 +153,7 @@ test('only an explicit same-origin local request checks the catalog sellers, nev
       snapshots: async id => { calls.push(id); return []; },
     },
   });
-  const manual = await (await app.request('/cards/sony-a7-v/compare')).text();
-  assert.match(manual, /Check price and availability directly/);
-  assert.match(manual, /adorama/);
-  assert.doesNotMatch(manual, /Check retailer pages/);
-  await readJson(await app.post('/api/retailers/check', { cardId: 'sony-a7-v' }), 404);
+  assert.match(await (await app.request('/cards/sony-a7-v/compare')).text(), /Check retailer pages/);
   assert.match(await (await app.request('/cards/nord-electro-7-hp/compare')).text(), /Check retailer pages/);
   await readJson(await app.post('/api/retailers/check', { cardId, url: 'https://example.com' }), 400);
   await readJson(await app.post('/api/retailers/check', { cardId: 'missing' }), 404);

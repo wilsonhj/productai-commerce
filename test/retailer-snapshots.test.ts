@@ -27,16 +27,18 @@ test('only fetch reviewed URLs, keeping manual camera links and unknown cards of
   }
   for (const id of ['sony-a7-v', 'canon-r6-iii', 'nikon-z6-iii']) {
     const rows = await retailerSnapshots(id, get);
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, id === 'nikon-z6-iii' ? 4 : 5);
     assert.equal(rows[0].merchant, 'bhphotovideo.com');
     assert.equal(rows[1].merchant, 'adorama.com');
     assert.ok(rows.every(row => row.currency === 'USD' && Number.isFinite(Date.parse(row.checkedAt))));
     for (const row of rows) {
-      if (row.merchant === 'nikonusa.com') assert.equal(row.priceCents, 199995);
+      if (row.merchant === 'nikonusa.com' || (row.merchant === 'procam.com' && id === 'nikon-z6-iii')) assert.equal(row.priceCents, 199995);
       else assert.deepEqual([row.stock, row.priceCents], ['unknown', null]);
     }
   }
-  assert.deepEqual(urls, ['https://www.nikonusa.com/p/z6iii/1890']);
+  assert.deepEqual(urls.map(url => new URL(url).hostname), [
+    'procam.com', 'www.glazerscamera.com', 'procam.com', 'www.pictureline.com', 'www.nikonusa.com', 'procam.com',
+  ]);
 });
 
 test('Nord sources start in parallel with anonymous GETs and preserve each local currency', async () => {
@@ -91,7 +93,7 @@ test('reject unrelated products, duplicate quotes, mismatched currencies and amb
   for (const text of [
     ld(product('18900')), ld(product(['1890'])), ld(product('1890', { priceCurrency: 'CAD' })),
     ld(product('1890', { sku: '1891' })), ld(product('1890', { '@type': 'AggregateOffer' })),
-    ld({ ...p, offers: [p.offers, p.offers] }), ld(p) + ld(p), `<!-- ${ld(p)} -->`, '<script type="application/ld+json">{bad}</script>',
+    ld({ ...p, offers: [p.offers, p.offers] }), ld(p) + ld(product('1890', { price: '2000' })), `<!-- ${ld(p)} -->`, '<script type="application/ld+json">{bad}</script>',
   ]) {
     const rows = await retailerSnapshots('nikon-z6-iii', async () => html(text));
     assert.ok(rows.every(row => row.priceCents === null && row.stock === 'unknown'));
@@ -134,5 +136,21 @@ test('ignore broken unrelated metadata and recognize either schema.org identifie
   for (const availability of ['http://schema.org/InStock', 'https://schema.org/InStock']) {
     const rows = await retailerSnapshots(nord, async () => html(broken + ld(product('1500000477627', { availability }))));
     assert.deepEqual([rows[0].priceCents, rows[0].stock], [17995, 'in_stock']);
+  }
+});
+
+test('camera sellers require the body SKU and repeated single offers must agree on all displayed facts', async () => {
+  for (const [id, body, second] of [['sony-a7-v', 'ILCE7M5/B', '32317'], ['canon-r6-iii', '7084C002', '7084C002']]) {
+    const rows = await retailerSnapshots(id, async url => html(String(url).includes('procam.com')
+      ? ld(product(body, { price: '2599.00' })) + ld(product(body, { sku: body, price: 2599 }))
+      : ld(product(second))));
+    assert.deepEqual(rows.slice(3).map(r => r.priceCents), [259900, 17995]);
+    const first = ld(product(body));
+    for (const extra of [{ price: 10 }, { sku: 'kit' }, { priceCurrency: 'CAD' }, { availability: 'https://schema.org/OutOfStock' }]) {
+      const mixed = await retailerSnapshots(id, async () => html(first + ld(product(body, extra))));
+      assert.ok(mixed.every(r => r.priceCents === null && r.stock === 'unknown'));
+    }
+    const kit = await retailerSnapshots(id, async () => html(ld(product(body + '-KIT'))));
+    assert.ok(kit.every(r => r.priceCents === null));
   }
 });

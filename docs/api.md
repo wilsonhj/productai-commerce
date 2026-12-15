@@ -222,7 +222,7 @@ Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local li
 
 A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows and failed reads leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
 
-Disabled profiles, unknown cards and cards with only manual links return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
+Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 
 ### `POST /api/comparison`
 

@@ -214,17 +214,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await page.goto(local + '/cards/' + id + '/compare');
       await page.locator('#automatic-comparison:visible').waitFor();
       assert.match(await page.locator('#research-privacy').innerText(), /Perplexity Search.*ZIP/);
-      assert.equal(reads, 0);
-      if (id === 'sony-a7-v') {
-        assert.equal(await page.locator('#check-retailers').count(), 0);
-        await page.getByRole('link', { name: 'adorama.com' }).waitFor();
-      } else {
-        await page.locator('#check-retailers:enabled').click();
-        await page.getByText(/Listed out of stock/).waitFor();
-        assert.match(await page.locator('#retailer-results').innerText(), /EUR\s2,400/);
-        assert.equal(await rows.first().getByLabel('Checkout total').inputValue(), '');
-        assert.equal(reads, 1);
-      }
+      const previous = id === 'sony-a7-v' ? 0 : 1;
+      assert.equal(reads, previous);
+      await page.locator('#check-retailers:enabled').click();
+      await page.getByText(/Listed out of stock/).waitFor();
+      assert.match(await page.locator('#retailer-results').innerText(), /EUR\s2,400/);
+      assert.equal(await rows.first().getByLabel('Checkout total').inputValue(), '');
+      assert.equal(reads, previous + 1);
       await audit(page, false);
     }
     assert.deepEqual(errors, []);

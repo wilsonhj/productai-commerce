@@ -20,7 +20,7 @@ Live store savings and product claim checks use separate Axioms.ai MCP sessions.
 
 **Find buying options** sends up to three requests to the selected search provider. Only the retailer policy query includes an optional ZIP. Search and the optional Claude advisor have separate usage terms. See [configuration](configuration.md#comparison_mode).
 
-**Check retailer pages** uses anonymous HTTPS GETs to fixed catalog URLs for the Nord, Nikon and Scarlett cards. Each request has a six-second deadline and a 4 MiB response limit. The server sends no credentials, shopper fields or cookies and follows no redirects. A page can block access or omit usable structured data. Follow the seller link to verify a price or availability. See [supported cards and limits](api.md#post-apiretailerscheck).
+**Check retailer pages** uses anonymous HTTPS GETs to fixed catalog URLs for all six cards. Each request has a six-second deadline and a 4 MiB response limit. The server sends no credentials, shopper fields or cookies and follows no redirects. A page can block access or omit usable structured data. Follow the seller link to verify a price or availability. See [supported cards and limits](api.md#post-apiretailerscheck).
 
 Three provider facts shape store savings.
 
