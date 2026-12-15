@@ -10,118 +10,14 @@ import { checkCase, compareCase, relationOf } from './case.ts';
 import type { Eligibility, Evidence, Path, PurchaseCase } from './case.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
+import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
+import type { Schema } from './schema.ts';
 
 class ToolError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
 }
 const invalid = (message: string) => new ToolError('invalid_input', message);
-
-// One definition per argument: it is published to clients as the tool's JSON Schema and it is
-// what the server validates against, so the two cannot drift apart.
-type Schema = {
-  type?: 'object' | 'string' | 'number' | 'boolean' | 'array' | 'null'; anyOf?: Schema[];
-  properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false;
-  items?: Schema; minItems?: number; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
-  description?: string;
-};
-const str = (description?: string): Schema => ({ type: 'string', minLength: 1, maxLength: 500, ...(description ? { description } : {}) });
-const choice = (...values: string[]): Schema => ({ type: 'string', enum: values });
-const day = (description: string): Schema => ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
-const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
-const nullable = (schema: Schema): Schema => ({ anyOf: [schema, { type: 'null' }] });
-/** An object with exactly these keys; a key ending in "?" is optional. */
-function obj(fields: Record<string, Schema>, description?: string): Schema {
-  const entries = Object.entries(fields);
-  return {
-    type: 'object', ...(description ? { description } : {}),
-    properties: Object.fromEntries(entries.map(([key, value]) => [key.replace(/\?$/, ''), value])),
-    required: entries.filter(([key]) => !key.endsWith('?')).map(([key]) => key),
-    additionalProperties: false,
-  };
-}
-
-/** The first place the value departs from the schema, or null when it fits. */
-function mismatch(value: unknown, schema: Schema, at: string): string | null {
-  if (schema.anyOf) return schema.anyOf.some(option => mismatch(value, option, at) === null) ? null : at;
-  switch (schema.type) {
-    case 'null': return value === null ? null : at;
-    case 'boolean': return typeof value === 'boolean' ? null : at;
-    case 'number': return typeof value === 'number' ? null : at;
-    case 'string':
-      if (typeof value !== 'string' || (schema.enum && !schema.enum.includes(value))) return at;
-      if (schema.minLength != null && value.trim().length < schema.minLength) return at;
-      if (schema.maxLength != null && value.length > schema.maxLength) return at;
-      return schema.pattern && !new RegExp(schema.pattern).test(value) ? at : null;
-    case 'array': {
-      if (!Array.isArray(value) || (schema.maxItems != null && value.length > schema.maxItems)) return at;
-      if (schema.minItems != null && value.length < schema.minItems) return at;
-      for (const [index, entry] of value.entries()) {
-        const found = mismatch(entry, schema.items ?? {}, `${at}[${index}]`);
-        if (found) return found;
-      }
-      return null;
-    }
-    case 'object': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) return at;
-      const record = value as Record<string, unknown>, properties = schema.properties ?? {};
-      const extra = Object.keys(record).find(key => !Object.hasOwn(properties, key));
-      if (extra) return `${at}.${extra}`;
-      for (const [key, child] of Object.entries(properties)) {
-        if (record[key] === undefined) { if (schema.required?.includes(key)) return `${at}.${key}`; continue; }
-        const found = mismatch(record[key], child, `${at}.${key}`);
-        if (found) return found;
-      }
-      return null;
-    }
-    default: return null;
-  }
-}
-
-const variant = obj({
-  'region?': str(), 'voltage?': str(), 'configuration?': str(),
-  condition: choice('new', 'open_box', 'refurbished', 'used', 'unspecified'),
-}, 'Use "unspecified" when a listing does not state its condition; never guess "new".');
-const itemSchema = obj({
-  name: str(), 'mpn?': str('Manufacturer part number'), 'gtin?': str(), variant,
-  shelf: obj({ slug: str('Truth Graph category slug, such as "laptops"'), status: choice('matched', 'unresolved') }),
-}, 'The item the shopper wants.');
-const contextSchema = obj({
-  currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
-  purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
-  destination: obj({ country: str(), 'region?': str(), 'postalCode?': str() }),
-  withProtection: { type: 'boolean', description: 'Whether an optional protection plan counts in the ranking' },
-});
-const eligibilitySchema = obj({
-  state: choice('eligible', 'excluded', 'pending', 'unknown'), rule: str(), evidence: str('Id of an evidence entry'),
-  effectiveOn: day('The date the rule takes effect, YYYY-MM-DD'),
-  'excludedDates?': list(obj({ from: day('First excluded day'), to: day('Last excluded day') }), 20),
-});
-const lineSchema = obj({
-  kind: choice('item', 'discount', 'shipping', 'fee', 'duty', 'tax', 'plan', 'adaptation', 'credit'),
-  cents: nullable({ type: 'number', description: 'Nonnegative integer cents; null when unknown, never zero for unknown' }),
-  status: choice('confirmed', 'estimated', 'unknown'), evidence: str('Id of an evidence entry'),
-  'observed?': obj({ cents: { type: 'number' }, currency: str(), rate: { type: 'number' }, rateEvidence: str() }),
-  'redeem?': choice('same_transaction', 'later'),
-  'at?': str('Credit lines only: the domain of the seller that takes the credit'),
-});
-const pathSchema = obj({
-  id: str(), seller: str(), domain: str(),
-  offered: obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.'),
-  channel: choice('direct', 'education', 'price_match', 'import'), 'matches?': str('For a price match: the id of the path being matched'),
-  eligibility: eligibilitySchema,
-  fulfilment: obj({
-    method: choice('pickup', 'delivery'), 'place?': str(), 'window?': str(),
-    stock: choice('ready', 'orderable', 'sold_out', 'unknown'), 'evidence?': str('Required unless stock is "unknown"'),
-  }),
-  lines: list(lineSchema, 40),
-}, 'One way to buy the item. item, shipping, fee and tax lines are needed for a total; give an explicit 0 for a known zero.');
-const evidenceSchema = obj({
-  id: str(), source: choice('shopper', 'page', 'search', 'truth_graph', 'simplycodes', 'policy'),
-  url: nullable({ type: 'string', maxLength: 2000, description: 'http or https; stored without its query string' }),
-  observedAt: str('ISO date and time the fact was observed'), text: str(),
-});
-const evidenceList = list(evidenceSchema, 40);
 
 /** A stored link keeps its origin and path only: no query, no fragment, no credentials. */
 function storedUrl(url: string | null): string | null {

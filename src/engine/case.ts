@@ -66,9 +66,9 @@ export type Assessment = {
   totalCents: number | null;
   missing: LineKind[];
   creditCents: number | null;   // null when a credit line's amount is unknown
-  // The cash total less credits redeemed in the same transaction; null when either is unknown.
+  // The cash total less confirmed credits redeemed in the same transaction; null when either is not known for sure.
   outOfPocketCents: number | null;
-  estimated: LineKind[];        // the counted lines whose amounts are estimates
+  estimated: LineKind[];        // the counted lines, and same-transaction credits, whose amounts are estimates
   ranked: boolean;
   reason: Reason | null;
 };
@@ -154,11 +154,13 @@ function assess(c: PurchaseCase, p: Path): Assessment {
     : total.estimated.length ? 'estimated'
     : null;
   const atCheckout = credits.filter(l => l.redeem === 'same_transaction' && (l.at == null || same(l.at, p.domain)));
-  const outOfPocketCents = total.cents == null || atCheckout.some(l => l.cents == null) ? null
+  // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
+  const outOfPocketCents = total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
+  const estimated = atCheckout.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
     path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
-    estimated: total.estimated.sort(), ranked: reason == null, reason,
+    estimated: estimated.sort(), ranked: reason == null, reason,
   };
 }
 

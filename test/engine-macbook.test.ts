@@ -125,3 +125,22 @@ test('an unknown trade-in amount never wins a tie on cash', () => {
   }));
   assert.deepEqual(result.provisional.map(a => [a.path, a.outOfPocketCents]).slice(0, 2), [['mc-tustin', 329136], ['bb-match', null]]);
 });
+
+test('a case file with an unrecognised choice is refused, not read as eligible', () => {
+  const broken = JSON.parse(text);
+  broken.paths[1].eligibility.state = 'exclude';
+  assert.throws(() => parseCase(JSON.stringify(broken)), /Invalid purchase case: .*paths\[1\]\.eligibility\.state/);
+});
+
+test('an estimated trade-in does not break a confirmed tie, and is named as an estimate', () => {
+  const result = compareCase(macbook(c => {
+    for (const p of c.paths) for (const l of p.lines) if (l.status === 'estimated') l.status = 'confirmed';
+    c.paths.find(p => p.id === 'bb-match')!.lines.find(l => l.kind === 'credit')!.status = 'estimated';
+    c.paths.find(p => p.id === 'mc-tustin')!.id = 'a-mc-tustin';
+    c.paths.find(p => p.id === 'bb-match')!.matches = 'a-mc-tustin';
+  }));
+  assert.equal(result.first, 'a-mc-tustin');
+  const match = result.ranked.find(a => a.path === 'bb-match')!;
+  assert.equal(match.outOfPocketCents, null);
+  assert.deepEqual(match.estimated, ['credit']);
+});
