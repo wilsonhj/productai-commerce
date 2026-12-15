@@ -10,7 +10,7 @@ import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './c
 import type { ComparisonDecision } from './comparison-ai.ts';
 import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
-import { renderCase, renderCaseError, renderCaseIndex, renderCounter } from './reader/case.ts';
+import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
@@ -418,20 +418,8 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
           return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
         }
         if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
-          const match = /^\/cases(?:\/([^/]+)(?:\/counter\/([^/]+))?)?$/.exec(path);
-          let id: string | undefined, pathId: string | undefined;
-          try {
-            id = match?.[1] && decodeURIComponent(match[1]);
-            pathId = match?.[2] && decodeURIComponent(match[2]);
-          } catch {
-            match && (id = '\u0000');
-          }
-          if (match && !match[1]) return html(res, 200, renderCaseIndex(await caseFiles.list()));
-          const file = match && id ? await caseFiles.read(id) : undefined;
-          if (file && 'error' in file) return html(res, 422, renderCaseError(file));
-          if (file && !match![2]) return html(res, 200, renderCase(file.id, file.case));
-          const sheet = file && pathId ? renderCounter(file.id, file.case, pathId) : undefined;
-          if (sheet) return html(res, 200, sheet);
+          const casePage = await renderCaseRequest(caseFiles, path);
+          if (casePage) return html(res, casePage.status, casePage.html);
         }
         const asset = assets.get(path);
         if (asset) {

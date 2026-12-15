@@ -301,6 +301,16 @@ test('an unreadable or invalid case file is reported without crashing, and an un
   for (const path of ['/cases/missing', '/cases/.hidden', '/cases/a%00b']) assert.equal((await page(app, path)).status, 404, path);
 });
 
+test('a badly encoded case or path id, or an extra path segment, is not found and does not crash', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
+  for (const path of ['/cases/%E0%A4%A', '/cases/macbook/counter/%E0%A4%A', '/cases/macbook/extra', '/cases/macbook/counter/bb-match/more', '/cases/macbook/counter/']) {
+    assert.equal((await page(app, path)).status, 404, path);
+  }
+  assert.equal((await page(app, '/cases/macbook/counter/bb-match')).status, 200);
+  // Ids are percent-decoded before they are looked up.
+  assert.equal((await page(app, '/cases/mac%62ook/counter/bb%2Dmatch')).status, 200);
+});
+
 test('a case file outside the cases directory cannot be reached', async t => {
   const outer = mkdtempSync(join(tmpdir(), 'cases-outer-'));
   t.after(() => rmSync(outer, { recursive: true, force: true }));

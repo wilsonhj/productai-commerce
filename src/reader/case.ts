@@ -2,9 +2,9 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { compareCase } from '../engine/case.ts';
+import { compareCase, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
-import type { CaseFile } from '../cases.ts';
+import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
 
@@ -136,8 +136,7 @@ function creditText(a: Assessment, p: Path, currency: string): string {
   if (a.outOfPocketCents == null) return `${money(a.creditCents, currency)} credit, not yet confirmed`;
   // Which credits are taken at checkout and which are paid later comes from each line's own terms, as in the engine.
   const credits = p.lines.filter(l => l.kind === 'credit');
-  const takenHere = (l: Path['lines'][number]) => l.redeem === 'same_transaction'
-    && (l.at == null || l.at.trim().toLowerCase() === p.domain.trim().toLowerCase());
+  const takenHere = (l: Path['lines'][number]) => takenAtCheckout(l, p);
   const amount = (lines: Path['lines']) => lines.reduce((total, l) => total + (l.cents ?? 0), 0);
   const applied = a.totalCents - a.outOfPocketCents;
   const excess = amount(credits.filter(takenHere)) - applied;
@@ -318,4 +317,28 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
         ${policySources.length ? `<ul class="case-sources">${listing(policySources)}</ul>` : ''}
       </section>
       <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet');
+}
+
+/**
+ * The page for a request under /cases, or undefined when there is none, which the server answers with 404:
+ * the list at /cases, a case at /cases/<id> (422 when its file is not a valid case) and a price-match
+ * sheet at /cases/<id>/counter/<path id>. An id that is not plain or not percent-decodable finds nothing.
+ */
+export async function renderCaseRequest(caseFiles: CaseStore, path: string): Promise<{ status: number; html: string } | undefined> {
+  const match = /^\/cases(?:\/([^/]+)(?:\/counter\/([^/]+))?)?$/.exec(path);
+  if (!match) return undefined;
+  if (match[1] === undefined) return { status: 200, html: renderCaseIndex(await caseFiles.list()) };
+  let id: string, pathId: string | undefined;
+  try {
+    id = decodeURIComponent(match[1]);
+    pathId = match[2] === undefined ? undefined : decodeURIComponent(match[2]);
+  } catch {
+    return undefined;
+  }
+  const file = await caseFiles.read(id);
+  if (!file) return undefined;
+  if ('error' in file) return { status: 422, html: renderCaseError(file) };
+  if (pathId === undefined) return { status: 200, html: renderCase(file.id, file.case) };
+  const sheet = renderCounter(file.id, file.case, pathId);
+  return sheet === undefined ? undefined : { status: 200, html: sheet };
 }
