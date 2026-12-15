@@ -264,7 +264,7 @@ Content-Type: text/javascript; charset=utf-8
 | `/cases/<name>` | `200` with the case: the decision first, one row per way to buy in ranking order, and the sources. `422` when the file is not a valid case, with the reason. `404` when there is no such file or the name is not a plain file name. |
 | `/cases/<name>/counter/<path>` | `200` with a printable price-match sheet for a price-match path: the competitor, part number, price, dated stock observation and the seller's rule. `404` for any other path. |
 
-The pages never show the case's postal code. A source becomes a link only when its address is `http` or `https`. A difference between two sellers is stated only between two confirmed totals.
+The pages never show the case's postal code, even where the case's own text repeats it. A case file with `"example": true` is labelled **Example data** on all three pages. A source becomes a link only when its address is `http` or `https`. A difference between two sellers is stated only between two confirmed totals.
 
 ### `GET /health`
 

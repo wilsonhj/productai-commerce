@@ -10,8 +10,21 @@ import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
-function shell(title: string, body: string, extraClass = ''): string {
-  return `<!doctype html>
+/**
+ * The page with every standalone occurrence of the case's postal code replaced, so free text that repeats
+ * it (a source note, a rule) cannot show it. Spaces inside the code may vary, and case does not matter.
+ */
+function withheld(html: string, postalCode: string | undefined): string {
+  const code = postalCode?.trim();
+  if (!code || code.replace(/[\s-]/g, '').length < 3) return html;
+  const pattern = code.split(/[\s-]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s-]*');
+  return html.replace(new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
+}
+
+const exampleLabel = '<span class="fixture-label">Example data</span>';
+
+function shell(title: string, body: string, extraClass = '', c?: PurchaseCase): string {
+  return withheld(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -27,7 +40,7 @@ ${body}
     </main>
   </div>
 </body>
-</html>`;
+</html>`, c?.context.destination.postalCode);
 }
 
 function money(cents: number, currency: string): string {
@@ -119,6 +132,10 @@ function storeText(check: StoreCheck | null | undefined): string {
   if (check.verdict === 'VERIFIED_OK' && check.workingCount) {
     return `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tested ? `, last tested ${tested}` : ''}${stale}`;
   }
+  // A positive verdict without a count is still positive.
+  if (check.verdict === 'VERIFIED_OK' && check.workingCount == null) {
+    return `SimplyCodes: codes listed as working${tested ? `, last tested ${tested}` : ''}${stale}`;
+  }
   return `SimplyCodes: no working codes in its last checks${tested ? `, last tested ${tested}` : ''}${stale}`;
 }
 
@@ -152,7 +169,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
-    ? `<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.case.item.name)}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span></li>`
+    ? withheld(`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.case.item.name)}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`, file.case.context.destination.postalCode)
     : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
@@ -194,6 +211,7 @@ export function renderCase(id: string, c: PurchaseCase): string {
     .filter(Boolean).join(' · ');
   const where = [c.context.destination.region, c.context.destination.country].filter(Boolean).join(', ');
   return shell(c.item.name, `      <nav class="index-nav"><a class="index-link" href="/cases">All cases</a></nav>
+      ${c.example ? `<p>${exampleLabel}</p>` : ''}
       <h1>${escapeHtml(c.item.name)}</h1>
       <p class="muted">${escapeHtml(variant)}</p>
       <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
@@ -219,7 +237,7 @@ ${rows}
         <ul class="case-sources">
 ${sources}
         </ul>
-      </section>`);
+      </section>`, '', c);
 }
 
 /** A printable sheet for one price-match path, or undefined when the path is not a price match to a recorded path. */
@@ -229,7 +247,9 @@ export function renderCounter(id: string, c: PurchaseCase, pathId: string): stri
   if (!p || !facts) return undefined;
   const competitorPath = c.paths.find(path => path.id === p.matches)!;
   const currency = c.context.currency;
-  const ask = facts.netItemCents == null ? `Match ${facts.competitor}: the competitor's price is not recorded yet` : `Match ${facts.competitor} at ${money(facts.netItemCents, currency)}`;
+  const ask = facts.netItemCents == null ? `Match ${facts.competitor}: the competitor's price is not recorded yet`
+    : facts.priceStatus === 'estimated' ? `Match ${facts.competitor} at ${money(facts.netItemCents, currency)}, an estimate: confirm the competitor's price before asking`
+    : `Match ${facts.competitor} at ${money(facts.netItemCents, currency)}`;
   const priced = facts.discountCents && facts.itemCents != null
     ? `<p>Listed at ${escapeHtml(money(facts.itemCents, currency))}, less a ${escapeHtml(money(facts.discountCents, currency))} discount.</p>` : '';
   const excluded = (p.eligibility.excludedDates ?? []).map(range => `<li>Not matched ${escapeHtml(day(range.from) ?? range.from)} to ${escapeHtml(day(range.to) ?? range.to)}</li>`).join('');
@@ -237,6 +257,7 @@ export function renderCounter(id: string, c: PurchaseCase, pathId: string): stri
   const listing = (list: { source: string; url: string | null; observedAt: string; text?: string }[]) => list.map(e =>
     `<li>${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}${e.url ? `: ${link(e.url, e.url)}` : ''}</li>`).join('');
   return shell(`Price match request: ${c.item.name}`, `      <nav class="index-nav no-print"><a class="index-link" href="/cases/${encodeURIComponent(id)}">Back to the case</a></nav>
+      ${c.example ? `<p>${exampleLabel}</p>` : ''}
       <h1>Price match request</h1>
       <p class="counter-ask">${escapeHtml(ask)}</p>
       <section aria-labelledby="item-heading">
@@ -258,5 +279,5 @@ export function renderCounter(id: string, c: PurchaseCase, pathId: string): stri
         ${excluded ? `<ul>${excluded}</ul>` : ''}
         ${policySources.length ? `<ul class="case-sources">${listing(policySources)}</ul>` : ''}
       </section>
-      <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet');
+      <p class="muted">Purchase date ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)}. The store decides whether to match; this sheet records what was observed and when.</p>`, ' counter-sheet', c);
 }

@@ -115,7 +115,8 @@ const storeRecordSchema = obj({
   checkedAt: str('ISO date and time of the check'),
 });
 const caseSchema = obj({
-  id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, 40),
+  id: str(), 'example?': { type: 'boolean', description: 'true for illustrative example data, never for a shopper\'s own case' },
+  item: itemSchema, context: contextSchema, paths: list(pathSchema, 40),
 });
 
 /** Why a parsed JSON value is not a purchase case, or null. The evidence map is checked entry by entry. */

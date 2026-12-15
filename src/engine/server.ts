@@ -3,7 +3,7 @@
 // guidance, the capped code check and outcome reports.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
-import { rename, writeFile } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -381,6 +381,8 @@ export function createCaseServer(options: {
     };
   };
 
+  // Saves of one case run one after another, in the order they were asked for.
+  const saving = new Map<string, Promise<void>>();
   handlers.case_save = async args => {
     const { caseId } = need(args, 'case_save');
     const c = caseOf(caseId);
@@ -393,12 +395,25 @@ export function createCaseServer(options: {
     const errors = checkCase(record);
     if (errors.length) throw new ToolError('invalid_case', errors.join('; '));
     const file = `${caseId}.json`;
-    const temporary = join(options.casesDir, `.${file}.${process.pid}.tmp`);
+    const dir = options.casesDir;
+    // The case as it stands now, written after any earlier save of it finishes.
+    const text = JSON.stringify(record, null, 2) + '\n';
+    const write = (saving.get(caseId) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      // Each save has its own temporary file, so a rename only ever publishes one whole snapshot.
+      const temporary = join(dir, `.${file}.${randomUUID()}.tmp`);
+      try {
+        await writeFile(temporary, text, { flag: 'wx' });
+        await rename(temporary, join(dir, file));
+      } catch {
+        await rm(temporary, { force: true }).catch(() => {});
+        throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
+      }
+    });
+    saving.set(caseId, write);
     try {
-      await writeFile(temporary, JSON.stringify(record, null, 2) + '\n', { flag: 'w' });
-      await rename(temporary, join(options.casesDir, file));
-    } catch {
-      throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
+      await write;
+    } finally {
+      if (saving.get(caseId) === write) saving.delete(caseId);
     }
     return { caseId, file, page: `/cases/${caseId}` };
   };

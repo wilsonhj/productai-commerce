@@ -189,7 +189,7 @@ test('a checkout brief gives the total, the checks to make and a price-match she
   assert.equal(direct.storeCheck, 'not_checked');
   const match = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data;
   const { sources, ...facts } = match.priceMatch;
-  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, discountCents: 0, netItemCents: 280000, stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
+  assert.deepEqual(facts, { competitor: 'micro-center', competitorDomain: 'micro-center.example', mpn: MPN, itemCents: 280000, discountCents: 0, netItemCents: 280000, priceStatus: 'confirmed', stock: 'ready', method: 'pickup', place: null, observedAt: '2026-12-01T17:40:00Z' });
   assert.deepEqual(sources.map((s: any) => s.id), ['e1']);
 });
 
@@ -974,6 +974,26 @@ test('a saved case is a valid case file with its store checks and no code refere
   await session.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
   await session.call('case_save', { caseId });
   assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
+});
+
+test('overlapping saves of one case both succeed and leave the later case in a valid file', async t => {
+  const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { parseCase } = await import('../src/engine/load.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'saved-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const session = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const caseId = (await session.call('case_open', { item, context })).data.caseId;
+  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const results = await Promise.all([
+    session.call('case_save', { caseId }),
+    session.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) }),
+    session.call('case_save', { caseId }),
+  ]);
+  for (const result of [results[0], results[2]]) assert.equal(result.isError, false, JSON.stringify(result.data));
+  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
+  assert.deepEqual(readdirSync(dir), [`${caseId}.json`], 'no temporary file is left behind');
 });
 
 test('saving needs a cases directory, and a case id that is not a plain file name is refused', async () => {

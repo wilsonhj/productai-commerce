@@ -114,6 +114,19 @@ test('a store check kept in the case is shown with its date and the store-level 
   assert.doesNotMatch(shown, /0 working codes/);
 });
 
+test('a positive store check with no count is shown as positive', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: null, lastTestedAt: '2026-12-05T03:48:04Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+    'microcenter.example': { check: { verdict: 'CONFIDENT_NO', workingCount: 0, lastTestedAt: '2026-11-17T00:00:00Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes: codes listed as working, last tested Dec 5, 2026/);
+  assert.match(shown, /SimplyCodes: no working codes in its last checks, last tested Nov 17, 2026/);
+  assert.equal(shown.match(/no working codes/g)?.length, 1);
+});
+
 test('a price-match path links to a counter page with the competitor, part number, price and dated stock', async t => {
   const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
   const { html } = await page(app, '/cases/macbook');
@@ -130,11 +143,56 @@ test('a price-match path links to a counter page with the competitor, part numbe
   for (const path of ['/cases/macbook/counter/mc-tustin', '/cases/macbook/counter/nowhere']) assert.equal((await page(app, path)).status, 404, path);
 });
 
+test('the price-match sheet marks the competitor price as an estimate until it is confirmed', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
+  line.status = 'estimated';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
+  assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
+  assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
+});
+
 test('the postal code never appears on a page', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination.postalCode = '92780';
   const app = await casesApp(t, { 'macbook.json': macbook });
   for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+});
+
+test('the postal code is withheld even where free text in the case repeats it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination.postalCode = '92780';
+  macbook.evidence['e-notes'].text = 'Checkout tax quote for ZIP 92780.';
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.rule = `${bb.eligibility.rule} Local stores near 92780 only.`;
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    const { html } = await page(app, path);
+    assert.doesNotMatch(html, /92780/, path);
+  }
+  assert.match(text((await page(app, '/cases/macbook')).html), /Checkout tax quote for ZIP \[postal code\]\./);
+  // A number that only contains the code's digits is left alone.
+  macbook.evidence['e-notes'].text = 'Order 1927805 placed.';
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 placed\./);
+});
+
+test('a case marked as example data says so on the list, the case and the printable sheet, and a shopper case does not', async t => {
+  const example = fixture('macbook-2026-12-12.json');
+  assert.equal(example.example, true, 'the fixture is marked as example data');
+  const shopper = structuredClone(example);
+  delete shopper.example;
+  const app = await casesApp(t, { 'example.json': example, 'shopper.json': shopper });
+  const list = (await page(app, '/cases')).html;
+  assert.match(list, /href="\/cases\/example">[^<]*<\/a>[^\n]*Example data/);
+  assert.doesNotMatch(list.split('\n').find(line => line.includes('href="/cases/shopper"')) ?? '', /Example data/);
+  for (const path of ['/cases/example', '/cases/example/counter/bb-match']) {
+    // In the page body, not only the header, which print hides.
+    const main = (await page(app, path)).html.split('<main')[1];
+    assert.match(main, /Example data/, path);
+  }
+  for (const path of ['/cases/shopper', '/cases/shopper/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /Example data/, path);
 });
 
 test('case text is escaped and only http and https sources become links', async t => {

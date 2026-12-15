@@ -49,6 +49,8 @@ export type Evidence = {
 };
 export type PurchaseCase = {
   id: string;
+  // Illustrative example data, such as a test fixture; pages label it. Never set for a shopper's own case.
+  example?: boolean;
   item: Item;
   context: {
     currency: string;

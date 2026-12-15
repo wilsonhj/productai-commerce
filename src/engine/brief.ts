@@ -6,6 +6,8 @@ export type PriceMatchFacts = {
   competitor: string; competitorDomain: string; mpn: string | null;
   // The competitor's item price, its recorded discounts and the price to match; null when any amount is unknown.
   itemCents: number | null; discountCents: number | null; netItemCents: number | null;
+  // Whether the price to match rests only on confirmed lines, on at least one estimate, or is unknown.
+  priceStatus: 'confirmed' | 'estimated' | 'unknown';
   stock: Path['fulfilment']['stock'];
   // Which store or delivery the competitor's stock observation is for.
   method: Path['fulfilment']['method']; place: string | null;
@@ -33,9 +35,12 @@ export function priceMatchFacts(c: PurchaseCase, p: Path): PriceMatchFacts | nul
   const itemCents = knownSum(matched.lines, 'item', null);
   // Discounts on the competitor's offer: zero when there are none, unknown when any amount is.
   const discountCents = knownSum(matched.lines, 'discount', 0);
+  const netItemCents = itemCents == null || discountCents == null ? null : itemCents - discountCents;
+  const priced = matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount');
   return {
     competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null,
-    itemCents, discountCents, netItemCents: itemCents == null || discountCents == null ? null : itemCents - discountCents,
+    itemCents, discountCents, netItemCents,
+    priceStatus: netItemCents == null ? 'unknown' : priced.some(l => l.status !== 'confirmed') ? 'estimated' : 'confirmed',
     stock: matched.fulfilment.stock, method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
     observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
     sources: sourcesFor(c, [matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
