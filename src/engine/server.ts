@@ -454,7 +454,9 @@ export function createCaseServer(options: {
     // The question is built from the item and short product terms, never from free prose.
     const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
     const { condition, configuration } = c.item.variant;
-    const attributes = [condition === 'unspecified' ? null : condition.replace('_', '-'), configuration ? tidy(configuration) : null].filter(Boolean);
+    // A configuration the item name already states is not repeated.
+    const stated = configuration && !tidy(c.item.name).toLowerCase().includes(tidy(configuration).toLowerCase()) ? tidy(configuration) : null;
+    const attributes = [condition === 'unspecified' ? null : condition.replace('_', '-'), stated].filter(Boolean);
     const question = `${tidy(c.item.name)}${attributes.length ? ` (${attributes.join(', ')})` : ''}. Weighing: ${(terms as string[]).map(tidy).filter(Boolean).join(', ')}.`;
     const detail = personalDetail(question, c.context.destination.postalCode);
     if (detail) throw invalid(`case_consult: the item name or a term looks like it carries ${detail}; use product terms only`);

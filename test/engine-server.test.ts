@@ -850,3 +850,12 @@ test('an unknown eligibility needs no rule, and any other state is refused witho
   assert.equal(bare.data.error, 'invalid_case');
   assert.match(bare.data.message, /needs rule, evidence and effectiveOn/);
 });
+
+test('a consult question does not repeat a configuration the item name already states', async () => {
+  const stub = truthStub();
+  const named = { ...item, name: 'MacBook Pro 16-inch, M5 Pro, 24GB memory', variant: { condition: 'new', configuration: 'M5 Pro, 24GB memory' } };
+  const { call, caseId } = await withTruth(stub, { item: named });
+  assert.equal((await call('case_consult', { caseId, terms: ['battery life'] })).data.question, 'MacBook Pro 16-inch, M5 Pro, 24GB memory (new). Weighing: battery life.');
+  const other = await withTruth(stub, { item: { ...item, variant: { condition: 'new', configuration: '48GB memory' } } });
+  assert.equal((await other.call('case_consult', { caseId: other.caseId, terms: ['battery life'] })).data.question, 'MacBook Pro 16-inch (new, 48GB memory). Weighing: battery life.');
+});
