@@ -182,6 +182,15 @@ function assess(c: PurchaseCase, p: Path): Assessment {
 /** Reasons the record cannot be compared; an empty list means it is valid. */
 export function checkCase(c: PurchaseCase): string[] {
   const errors: string[] = [];
+  // A link is kept only as its origin and path: a query or fragment can carry a private session or token,
+  // and a case file must not bring one in that the tools would have dropped.
+  for (const [id, e] of Object.entries(c.evidence)) {
+    if (e.url == null) continue;
+    const url = URL.parse(e.url);
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash || e.url.includes('?') || e.url.includes('#')) {
+      errors.push(`${id}: evidence url must be http or https with no query or fragment`);
+    }
+  }
   const ids = new Set<string>();
   for (const p of c.paths) {
     if (ids.has(p.id)) errors.push(`${p.id}: duplicate path id`);
