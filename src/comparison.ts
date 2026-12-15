@@ -97,35 +97,14 @@ function dollars(value: unknown): number | null {
   return amount > 0 && amount <= 100_000_000 ? amount : null;
 }
 
-type KnownCondition = Exclude<ComparisonOption['condition'], 'unspecified'>;
-const conditionPatterns = {
-  open_box: 'open[- ]box',
-  refurbished: 'refurbished|renewed|reconditioned',
-  used: 'used|pre[- ]?owned|second[- ]?hand|like[- ]new',
-  new: 'brand[- ]new|new in box|new condition|new',
-} as const;
-const conditionTerm = String.raw`\b(?:${Object.values(conditionPatterns).join('|')})\b`;
-const conditionTerms = new RegExp(conditionTerm, 'gi');
-const conditionLabels = (Object.keys(conditionPatterns) as KnownCondition[]).map(kind => ({
-  kind, pattern: new RegExp(`^(?:${conditionPatterns[kind]})$`, 'i'),
-}));
-
-function requestedCondition(term: string): KnownCondition {
-  // Only called on tokens from conditionTerms.
-  return conditionLabels.find(label => label.pattern.test(term))!.kind;
-}
-
 function productCondition(value: string): ComparisonOption['condition'] {
-  const kinds = new Set<KnownCondition>();
-  for (const match of value.matchAll(conditionTerms)) {
-    const before = value.slice(0, match.index);
-    // "can be used with", "when used with" describe compatibility; "never used" is a seller's claim, not a label.
-    if (/^used$/i.test(match[0]) && /\b(?:be|when|never)\s+$/i.test(before)) continue;
-    // A bare "new" in a model name or feature description is not a condition label.
-    if (/^new$/i.test(match[0]) && !(/^(?:\s*\(new\)|\s*new\s*[-–—|:])|(?:[-–—|:]\s*new|\(new\))\s*$/i.test(value))) continue;
-    kinds.add(requestedCondition(match[0]));
-  }
-  return (['open_box', 'refurbished', 'used', 'new'] as const).find(kind => kinds.has(kind)) ?? 'unspecified';
+  if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
+  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
+  // Ignore the verb in "can be used with" without losing a separate "Used" label.
+  const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
+  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(labels)) return 'used';
+  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
+  return 'unspecified';
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -164,6 +143,20 @@ function budget(prompt: string): number | null {
   return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
 }
 
+// A shopper can request "new" even though the same word in a model name proves nothing.
+const promptConditions: Record<string, ComparisonOption['condition']> = {
+  'open box': 'open_box',
+  refurbished: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
+  used: 'used', preowned: 'used', 'pre owned': 'used', secondhand: 'used', 'second hand': 'used', 'like new': 'used',
+  'brand new': 'new', 'new in box': 'new', 'new condition': 'new', new: 'new',
+};
+const conditionTerm = String.raw`\b(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
+const conditionTerms = new RegExp(conditionTerm, 'gi');
+
+function requestedCondition(term: string) {
+  return promptConditions[term.toLowerCase().replaceAll('-', ' ')];
+}
+
 const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
@@ -174,7 +167,7 @@ function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
   const required = new Set<ComparisonOption['condition']>(
-    [...prompt.matchAll(onlyConditions)].flatMap(match => (match[1] ?? match[2]).match(conditionTerms)!.map(requestedCondition)),
+    [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
   );
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
@@ -270,7 +263,8 @@ function merchantScopes(card: Card, options: ComparisonOption[], retailers: Read
   return [...scopes.values()];
 }
 
-const conditionLabel = /^(?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new) | (?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new)$/g;
+const titleLabel = 'open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new';
+const conditionLabel = new RegExp(`^(?:${titleLabel}) | (?:${titleLabel})$`, 'g');
 
 function itemTitle(value: string, condition: ComparisonOption['condition']): string {
   const name = titleKey(value);
@@ -304,6 +298,22 @@ function passedEndDate(excerpt: string, nowMs: number): boolean {
   return false;
 }
 
+const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
+const offerNoun = String.raw`\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b`;
+const offerAction = new RegExp(String.raw`\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: \w+){0,3} ${offerNoun}`);
+const offerStatus = new RegExp(String.raw`${offerNoun} (?:(?:is|are|now) )*(?:available|offered|active|valid)\b`);
+
+function affirmativeOffer(excerpt: string, nowMs: number): boolean {
+  if (passedEndDate(excerpt, nowMs)) return false;
+  // Keep the sentence terminator for questions and keep decimal percentages with their qualifiers.
+  return excerpt.split(/(?<=[!?;])|(?<=\.)(?!\d)/).some(sentence => {
+    if (sentence.endsWith('?')) return false;
+    const words = sentence.toLowerCase().replace(/[^\p{L}\d%.]+/gu, ' ').trim();
+    if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
+    return /\b\d+(?:\.\d+)? *% *(?:off|discount)\b/.test(words) || offerAction.test(words) || offerStatus.test(words);
+  });
+}
+
 function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
@@ -331,7 +341,6 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     const isPolicy = /^(?:(?:our|customer|store|in store|order|domestic|online|curbside|sales) )*(?:polic(?:y|ies)|returns?|refunds?|exchanges?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(heading);
     const isPromotion = /^(?:(?:current|online|store|weekly|exclusive) )?(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)(?: (?:and|deals?|promotions?|coupons?|discounts?|offers?|terms|policy))*$/.test(heading);
     if (!isItem && (condition !== 'unspecified' || (!isPolicy && !isPromotion))) continue;
-    const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
     const returnsContext = returnWords.test(surface);
     function add(field: ComparisonEvidence['field'], available: boolean, copy: string): void {
       if (available && !policy.has(field)) {
@@ -344,20 +353,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       'The retailer publishes warranty information. Confirm product and seller eligibility.');
     add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
-    // A question or a failed attempt is not an advertised offer; a snippet with a passed end date is stale.
-    const mentionsOffer = !passedEndDate(excerpt, nowMs) && (excerpt.match(/[^.!?;]+[.!?;]?/g) ?? []).some(sentence => {
-      if (sentence.trimEnd().endsWith('?')) return false;
-      const words = normalized(sentence);
-      if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|can t|doesn t|don t|isn t|aren t|won t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
-      if (/\b\d+(?:\.\d+)?\s*%\s*(?:off|discount)\b/i.test(sentence)) return true;
-      return [...words.matchAll(/\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/g)].some(offer => {
-        const before = words.slice(0, offer.index).trimEnd();
-        const after = words.slice(offer.index + offer[0].length).trimStart();
-        return /\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: \w+){0,3}$/.test(before)
-          || /^(?:(?:is|are|now) )*(?:available|offered|active|valid)\b/.test(after);
-      });
-    });
-    add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
+    add('deals', !returnsContext && (isPromotion || isItem) && affirmativeOffer(excerpt, nowMs),
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability. Confirm current online stock on that page.');

@@ -133,3 +133,15 @@ test('a used label after the product name still filters used listings, and "neve
     assert.equal(options.length, condition === 'used' ? 0 : 1, title);
   }
 });
+
+test('bare new in the prompt requires a condition label in the listing', async () => {
+  const titles = ['New Scarlett Solo USB audio interface', 'Scarlett Solo USB audio interface - New'];
+  const { options } = await compareTitles(titles, 'New only');
+  assert.deepEqual(options.map(option => option.title), [titles[1]]);
+});
+
+test('a compatibility phrase does not erase a separate used label', async () => {
+  const title = 'Used Scarlett Solo USB audio interface that can be used with Mac';
+  const { options } = await compareTitles([title], 'Used only');
+  assert.deepEqual(options.map(option => option.title), [title]);
+});

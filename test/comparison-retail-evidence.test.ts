@@ -137,3 +137,16 @@ test('an offer whose end date with a year has passed by more than a day publishe
     await t.test(snippet, async () => assert.equal(await promotionDeal(snippet, now), expected));
   }
 });
+
+test('decimal discounts stay with their sentence, including exclusions and questions', async () => {
+  for (const [snippet, expected] of [
+    ['Expired: 12.5% off all interfaces.', 'needs_confirmation'],
+    ['We cannot offer 12.5% off all interfaces.', 'needs_confirmation'],
+    ['Can I get 12.5% off?', 'needs_confirmation'],
+    ['Take 12.5% off all interfaces.', 'published'],
+    ['Expired: 12.5% off. Get an extra coupon today.', 'published'],
+    ['Use a coupon for 12.5% off. Offer ends 2025-12-01.', 'needs_confirmation'],
+  ] as const) {
+    assert.equal(await promotionDeal(snippet, () => Date.UTC(2026, 11, 15)), expected, snippet);
+  }
+});
