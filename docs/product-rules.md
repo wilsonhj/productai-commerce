@@ -31,6 +31,12 @@ The original wording of these rules is in the [reader, server and provider contr
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
+## What category guidance may be used
+
+- Text sent to the Truth Graph is shown first and sent only when that exact text is approved. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
+- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such.
+- A claim's grade is a finding only when it is `verified` or `failed_check`. New claim checks are limited to ten per run.
+
 ## What the shopper may report
 
 | Rule | Why | Where it is kept |

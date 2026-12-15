@@ -9,6 +9,8 @@ import type { StoreCheck } from '../src/contract.ts';
 import { PolicyError } from '../src/engine/policy.ts';
 import type { PolicySource } from '../src/engine/policy.ts';
 import { createCaseServer } from '../src/engine/server.ts';
+import { TruthError } from '../src/engine/truth.ts';
+import type { ClaimAnswer, ShelfAnswer, TruthSource } from '../src/engine/truth.ts';
 
 const MPN = 'MX4Q3LL/A';
 const item = { name: 'MacBook Pro 16-inch', mpn: MPN, shelf: { slug: 'laptops', status: 'matched' }, variant: { condition: 'new' } };
@@ -32,9 +34,11 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
 
 type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number) {
+type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date };
+
+async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
   let n = 0;
-  const server = createCaseServer({ newId: () => `case-${++n}`, stores, policy, policyLimit, now: () => new Date('2026-12-14T02:00:00Z') });
+  const server = createCaseServer({ newId: () => `case-${++n}`, stores, policy, policyLimit, now: () => new Date('2026-12-14T02:00:00Z'), ...extra });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -54,7 +58,7 @@ async function opened(stores?: Stores) {
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -471,4 +475,193 @@ test('npm run engine reads settings from .env in the working directory', { timeo
     });
     assert.match(err, /local profile only/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Category guidance from the Truth Graph, through a stand-in source. Law text is invented.
+const exampleLaw = { id: 'LAP.L1.1.2', text: 'Example law about sustained power.', tier: 'forged' as const, layer: 'L1' };
+function shelfAnswer(extra: Partial<Extract<ShelfAnswer, { status: 'ok' }>> = {}): ShelfAnswer {
+  return { status: 'ok', category: 'laptops', resolvedBy: 'slug', packId: 'pack_v1_laptops_0001', corpusEpoch: '2026-12-03', verification: 'baseline_unverified',
+    laws: [exampleLaw], gates: [], unaddressedTerms: ['open-box'], liveKinds: ['prices and deals'], ...extra };
+}
+function truthStub(answers: { shelf?: (category: string) => ShelfAnswer; check?: (input: { claim: string; category?: string } | { checkId: string }) => ClaimAnswer } = {}) {
+  const sent: unknown[] = [];
+  const shelf = answers.shelf ?? (() => shelfAnswer());
+  const truth: TruthSource = {
+    async consult(category, question) { sent.push({ tool: 'consult', category, question }); return shelf(category); },
+    async ground(category) { sent.push({ tool: 'ground', category }); return shelf(category); },
+    async check(input) { sent.push({ tool: 'check', ...input }); return (answers.check ?? (() => ({ status: 'not_covered', reason: null })))(input); },
+  };
+  return { truth, sent };
+}
+async function withTruth(stub: { truth: TruthSource }, opened: { item?: Record<string, unknown>; context?: Record<string, unknown> } = {}, extra: Extra = {}) {
+  const session = await connect(undefined, undefined, undefined, { truth: stub.truth, ...extra });
+  const { data } = await session.call('case_open', { item: opened.item ?? item, context: opened.context ?? context });
+  return { ...session, caseId: data.caseId as string };
+}
+const question = 'MacBook Pro 16-inch (new). Weighing: battery life, sustained compute.';
+
+test('a consult first shows the exact text it would send, and sends nothing', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  const { data, isError } = await call('case_consult', { caseId, terms: ['battery life', 'sustained compute'] });
+  assert.equal(isError, false);
+  assert.deepEqual([data.status, data.shelf, data.question], ['preview', 'laptops', question]);
+  assert.deepEqual(stub.sent, []);
+});
+
+test('an approved consult sends the shelf and that text only, and keeps each law as dated evidence', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  const { data, isError } = await call('case_consult', { caseId, terms: ['battery life', 'sustained compute'], approved: question });
+  assert.equal(isError, false);
+  assert.deepEqual(stub.sent, [{ tool: 'consult', category: 'laptops', question }]);
+  assert.deepEqual(data, {
+    caseId, status: 'ok', shelf: { slug: 'laptops', status: 'matched' }, source: 'Axioms.ai Truth Graph',
+    pack: { id: 'pack_v1_laptops_0001', corpusEpoch: '2026-12-03', verification: 'baseline_unverified' },
+    laws: [{ evidence: 'law:pack_v1_laptops_0001:LAP.L1.1.2', ...exampleLaw }], gates: [],
+    unaddressedTerms: ['open-box'], liveKinds: ['prices and deals'],
+    note: 'Laws are category background for weighing trade-offs. They are not facts about this product, its price or its stock. This shelf has not been through the provider\'s verification, so treat its laws as unverified.',
+  });
+  // A recorded rule can cite the law.
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
+    eligibility: { state: 'eligible', rule: 'Public price', evidence: 'law:pack_v1_laptops_0001:LAP.L1.1.2', effectiveOn: '2026-12-01' } });
+  assert.equal(cited.isError, false);
+});
+
+test('a consult whose approved text is not the exact preview is refused and sends nothing', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  const { data } = await call('case_consult', { caseId, terms: ['battery life'], approved: question });
+  assert.equal(data.error, 'invalid_input');
+  assert.deepEqual(stub.sent, []);
+});
+
+test('a consult term or item name with personal details is refused without repeating it', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });
+  for (const term of ['for Jane Doe, 12 Main Street', 'mail jane@example.com', 'call 714 555 0100', 'order 4471002233', 'see https://example.com/x', 'ship to sw1a1aa', 'my name is Jane']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+    assert.ok(!data.message.includes(term), term);
+  }
+  const named = await withTruth(stub, { item: { ...item, name: 'MacBook for Dr. Jane Doe' } });
+  assert.equal((await named.call('case_consult', { caseId: named.caseId, terms: ['battery'] })).data.error, 'invalid_input');
+  assert.deepEqual(stub.sent, []);
+  // Ordinary product terms pass.
+  const ok = await call('case_consult', { caseId, terms: ['24GB memory', '1 TB drive', 'M5 Pro 18-core', 'best way to run local AI models'] });
+  assert.equal(ok.data.status, 'preview');
+});
+
+test('a shelf reached by alias gives no laws until the shopper confirms or corrects it', async () => {
+  const stub = truthStub({ shelf: category => (category === 'keyboards'
+    ? shelfAnswer({ category: 'computer-keyboards', resolvedBy: 'alias' }) : shelfAnswer({ category })) });
+  const piano = { name: 'Nord Stage 4 88', mpn: 'NS4-88', shelf: { slug: 'keyboards', status: 'matched' }, variant: { condition: 'new' } };
+  const { call, caseId } = await withTruth(stub, { item: piano });
+  const first = (await call('case_ground_shelf', { caseId })).data;
+  assert.deepEqual([first.status, first.shelf, first.resolvedShelf, first.resolvedBy, first.laws], ['confirm_shelf', { slug: 'keyboards', status: 'unresolved' }, 'computer-keyboards', 'alias', undefined]);
+  // Nothing from the wrong shelf was kept.
+  await call('case_record_offer', { caseId, ...offer('store', 300000, 24000, { offered: { mpn: 'NS4-88', variant: { condition: 'new' }, evidence: 'e1' } }) });
+  const cited = await call('case_check_eligibility', { caseId, pathId: 'store', evidence: [],
+    eligibility: { state: 'eligible', rule: 'x', evidence: 'law:pack_v1_laptops_0001:LAP.L1.1.2', effectiveOn: '2026-12-01' } });
+  assert.equal(cited.data.error, 'invalid_case');
+  const corrected = (await call('case_ground_shelf', { caseId, shelf: 'stage-pianos' })).data;
+  assert.deepEqual([corrected.status, corrected.shelf, corrected.laws.length], ['ok', { slug: 'stage-pianos', status: 'matched' }, 1]);
+  assert.deepEqual(stub.sent, [{ tool: 'ground', category: 'keyboards' }, { tool: 'ground', category: 'stage-pianos' }]);
+});
+
+test('an answer that does not say how the shelf was reached is treated as unconfirmed', async () => {
+  const stub = truthStub({ shelf: () => shelfAnswer({ resolvedBy: null }) });
+  const { call, caseId } = await withTruth(stub);
+  assert.equal((await call('case_ground_shelf', { caseId })).data.status, 'confirm_shelf');
+});
+
+test('an uncovered shelf names nearby shelves and leaves the case shelf unresolved', async () => {
+  const stub = truthStub({ shelf: () => ({ status: 'not_covered', reason: 'shelf_not_served', nearestShelves: ['laptops', 'tv-displays'] }) });
+  const { call, caseId } = await withTruth(stub);
+  const { data, isError } = await call('case_ground_shelf', { caseId });
+  assert.equal(isError, false);
+  assert.deepEqual(data, { caseId, status: 'not_covered', shelf: { slug: 'laptops', status: 'unresolved' }, reason: 'shelf_not_served', nearestShelves: ['laptops', 'tv-displays'],
+    note: 'No category guidance is available for this shelf. A nearby shelf applies only if the shopper confirms it; pass it as "shelf".' });
+});
+
+test('a case shelf that is not a slug is never sent', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub, { item: { ...item, shelf: { slug: 'Laptops for Jane', status: 'matched' } } });
+  assert.equal((await call('case_ground_shelf', { caseId })).data.error, 'invalid_input');
+  assert.equal((await call('case_ground_shelf', { caseId, shelf: 'Not A Slug' })).data.error, 'invalid_input');
+  assert.deepEqual(stub.sent, []);
+});
+
+test('guidance that fails or is not configured is a tool error, never an empty answer', async () => {
+  for (const [error, code] of [[new TruthError('rate_limited', '2026-12-16T00:00:00Z'), 'rate_limited'], [new TruthError('access'), 'access'], [new Error('boom'), 'unavailable']] as const) {
+    const truth: TruthSource = { consult: async () => { throw error; }, ground: async () => { throw error; }, check: async () => { throw error; } };
+    const { call, caseId } = await withTruth({ truth });
+    const result = await call('case_ground_shelf', { caseId });
+    assert.deepEqual([result.isError, result.data.error], [true, code]);
+  }
+  const { call, caseId } = await opened();
+  for (const [tool, args] of [['case_ground_shelf', {}], ['case_consult', { terms: ['battery'] }], ['case_check_claim', { claim: 'x is y' }]] as const) {
+    assert.equal((await call(tool, { caseId, ...args })).data.error, 'not_configured', tool);
+  }
+});
+
+const checkId = 'chk_' + 'a'.repeat(32);
+const gradedClaim = { index: 0, text: 'Example claim.', state: 'checked_not_settled' as const, plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' };
+
+test('a claim check shows the text first, strips link queries, and starts only once approved', async () => {
+  const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub);
+  const claim = 'This model has an OLED panel: https://www.best-buy.example/site/macbook/6534615.p?skuId=6534615&ref=abc#specs';
+  const sentText = 'This model has an OLED panel: https://www.best-buy.example/site/macbook/6534615.p';
+  const preview = (await call('case_check_claim', { caseId, claim })).data;
+  assert.deepEqual([preview.status, preview.claim], ['preview', sentText]);
+  assert.deepEqual(stub.sent, []);
+  assert.equal((await call('case_check_claim', { caseId, claim, approved: claim })).data.error, 'invalid_input');
+  const started = (await call('case_check_claim', { caseId, claim, approved: sentText })).data;
+  assert.deepEqual([started.status, started.checkId, started.retryAfterMs], ['pending', checkId, 3000]);
+  assert.deepEqual(stub.sent, [{ tool: 'check', claim: sentText, category: 'laptops' }]);
+});
+
+test('a claim with personal details or a non-https link is refused and sends nothing', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  for (const claim of ['Jane at jane@example.com says it lasts 20 hours', 'Rep at 12 Main Street said it is unbinned', 'See http://example.com/specs', 'See https://user:secret@example.com/specs', 'Order 4471002233 includes AppleCare']) {
+    assert.equal((await call('case_check_claim', { caseId, claim })).data.error, 'invalid_input', claim);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
+test('a check is polled by its own case only, not before the provider asked, and its grades become evidence', async () => {
+  let clock = Date.parse('2026-12-14T02:00:00Z');
+  const stub = truthStub({ check: input => ('checkId' in input ? { status: 'graded', checkId, claims: [gradedClaim] } : { status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub, {}, { now: () => new Date(clock) });
+  assert.equal((await call('case_check_claim', { caseId, checkId })).data.error, 'not_found');
+  await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
+  const early = (await call('case_check_claim', { caseId, checkId })).data;
+  assert.deepEqual([early.status, early.retryAfterMs], ['pending', 3000]);
+  assert.equal(stub.sent.length, 1);
+  clock += 3000;
+  const { data } = await call('case_check_claim', { caseId, checkId });
+  assert.deepEqual(stub.sent[1], { tool: 'check', checkId });
+  assert.deepEqual(data, {
+    caseId, status: 'graded', checkId, source: 'Axioms.ai Truth Graph',
+    claims: [{ evidence: 'claim:1.1', ...gradedClaim }],
+    note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.',
+  });
+  const other = await withTruth(stub);
+  assert.equal((await other.call('case_check_claim', { caseId: other.caseId, checkId })).data.error, 'not_found');
+  // A finished check answers from the case without another call.
+  assert.equal((await call('case_check_claim', { caseId, checkId })).data.status, 'graded');
+  assert.equal(stub.sent.length, 2);
+});
+
+test('new claim checks stop at the allowance; previews and polls do not count', async () => {
+  const stub = truthStub({ check: () => ({ status: 'not_covered', reason: 'record not fetched' }) });
+  const { call, caseId } = await withTruth(stub, {}, { claimLimit: 1 });
+  await call('case_check_claim', { caseId, claim: 'Claim one.' });
+  const first = (await call('case_check_claim', { caseId, claim: 'Claim one.', approved: 'Claim one.' })).data;
+  assert.deepEqual([first.status, first.reason], ['not_covered', 'record not fetched']);
+  assert.equal((await call('case_check_claim', { caseId, claim: 'Claim two.', approved: 'Claim two.' })).data.error, 'allowance_used');
+  assert.equal(stub.sent.length, 1);
 });

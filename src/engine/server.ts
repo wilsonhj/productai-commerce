@@ -1,5 +1,5 @@
 // The local MCP server over the purchase case. The five core case tools make no outside call.
-// Two explicit-action tools do, only when called: store checks and policy search.
+// The explicit-action tools do, only when called: store checks, policy search and category guidance.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -12,6 +12,8 @@ import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
+import { checkIdPattern, shelfSlug, TruthError } from './truth.ts';
+import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
 
 class ToolError extends Error {
   code: string;
@@ -27,6 +29,27 @@ function storedUrl(url: string | null): string | null {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw invalid('evidence url must be http or https');
   return parsed.origin + parsed.pathname;
 }
+
+/**
+ * The kind of personal detail a text seems to carry, or null. Text sent to the Truth Graph may be
+ * stored by the provider, so it carries product terms only. This catches common patterns; it cannot
+ * recognise a bare name, which is why the shopper also sees the exact text before it is sent.
+ */
+function personalDetail(text: string, postalCode: string | undefined): string | null {
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(text)) return 'an email address';
+  if (/\bhttps?:\/\/|\bwww\./i.test(text)) return 'a link';
+  if (/\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b/.test(text)) return 'a phone number';
+  if (/\d{7,}/.test(text)) return 'an account, order or other long number';
+  if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|apt|suite)\b/i.test(text)) return 'a street address';
+  if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
+  const squeeze = (value: string) => value.toLowerCase().replace(/[\s-]/g, '');
+  if (postalCode && squeeze(postalCode).length >= 3 && squeeze(text).includes(squeeze(postalCode))) return 'the postal code';
+  return null;
+}
+/** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
+const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
+const safeId = /^[\w.:-]{1,120}$/;
+const truthName = 'Axioms.ai Truth Graph';
 
 const caseId = str('The id case_open returned'), pathId = str('The id of a recorded path');
 const tools = [
@@ -44,6 +67,15 @@ const tools = [
     inputSchema: obj({ caseId, pathIds: { type: 'array', items: pathId, minItems: 1, maxItems: 6 } }) },
   { name: 'case_find_policy', description: 'Outside call, only on the shopper\'s explicit request: one web search for one seller\'s own policy page on one topic. Keeps up to three pages from the seller\'s own site as dated evidence that an eligibility rule can cite. It finds pages; it does not decide whether a rule applies.',
     inputSchema: obj({ caseId, pathId, topic: choice('price_match', 'returns', 'warranty') }) },
+  { name: 'case_consult', description: 'Outside call, only on the shopper\'s explicit request: ask the Axioms.ai Truth Graph which category trade-offs bear on the decision. Give short product terms (attributes and what is being weighed), never personal details. The first call sends nothing and returns the exact question text; show it to the shopper, then call again with that text as "approved". Laws are category background, not facts about this product, price or stock. If the shelf was not reached by its exact slug, no laws are returned until the shopper confirms or corrects it with "shelf".',
+    inputSchema: obj({ caseId, terms: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 60 }, minItems: 1, maxItems: 8 },
+      'approved?': { type: 'string', minLength: 1, maxLength: 600, description: 'The exact question text a previous call returned, once the shopper has seen it' },
+      'shelf?': str('A category slug the shopper confirmed or corrected, such as "laptops"') }) },
+  { name: 'case_ground_shelf', description: 'Outside call, only on the shopper\'s explicit request: load the Axioms.ai Truth Graph pack for the case\'s shelf, with its pack id, date and verification status. Sends only the category slug. Call once before recommending a model. A shelf not reached by its exact slug returns no laws until the shopper confirms or corrects it with "shelf".',
+    inputSchema: obj({ caseId, 'shelf?': str('A category slug the shopper confirmed or corrected, such as "laptops"') }) },
+  { name: 'case_check_claim', description: 'Outside call, only on the shopper\'s explicit request: ask the Axioms.ai Truth Graph to grade one claim the shopper brings, such as a label, an advert or something a sales rep said. For a product-spec claim put the product\'s https link inside the claim. The first call with "claim" sends nothing and returns the exact text (links lose their query strings); show it to the shopper, then call again with that text as "approved". Grading is not instant: a pending answer gives a checkId to poll with after the stated wait. Pass either "claim" or "checkId".',
+    inputSchema: obj({ caseId, 'claim?': { type: 'string', minLength: 1, maxLength: 2000 }, 'approved?': { type: 'string', minLength: 1, maxLength: 2000 },
+      'checkId?': { type: 'string', pattern: checkIdPattern.source, description: 'The id a pending answer returned' } }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -54,7 +86,13 @@ type StoreRecord = { check: StoreCheck | null; checkedAt: string };
 export function createCaseServer(options: {
   newId?: () => string; stores?: StoreSource; now?: () => Date;
   policy?: PolicySource; policyLimit?: number;
+  truth?: TruthSource; claimLimit?: number;
 } = {}): Server {
+  // New claim checks are bounded per process; previews and polls are not counted.
+  let claimChecksLeft = options.claimLimit ?? 10;
+  let claimChecks = 0;
+  type ClaimRecord = { number: number; notBefore: number; final?: object };
+  const claims = new Map<string, Map<string, ClaimRecord>>();
   // Each policy search costs a search credit, so one process sends a bounded number.
   let policySearchesLeft = options.policyLimit ?? 10;
   let policySearches = 0;
@@ -228,6 +266,150 @@ export function createCaseServer(options: {
       caseId, pathId, domain: host, topic, status: pages.length ? 'found' : 'none_found', pages,
       note: 'These are the seller\'s own pages as found by search. Read the page for the rule that applies on the purchase date before relying on it.',
     };
+  };
+
+  function truthSource(): TruthSource {
+    if (!options.truth) throw new ToolError('not_configured', 'this server has no Truth Graph access; start it with a provider key');
+    return options.truth;
+  }
+  async function asked<T>(what: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      const code = error instanceof TruthError ? error.code : 'unavailable';
+      throw new ToolError(code, `${what} did not complete${error instanceof TruthError && error.resetsAt ? `; the allowance resets at ${error.resetsAt}` : ''}`);
+    }
+  }
+  /** The slug to send: the shopper's confirmed shelf when given, else the case's own. Free text is never sent. */
+  function shelfToSend(c: PurchaseCase, tool: string, confirmed?: string): string {
+    const slug = (confirmed ?? c.item.shelf.slug).trim();
+    if (slug.length > 80 || !shelfSlug.test(slug)) {
+      throw invalid(`${tool}: the shelf must be a category slug such as "laptops"; pass the shelf the shopper confirmed as "shelf"`);
+    }
+    return slug;
+  }
+  /** Laws inform the case only from a shelf reached by its exact slug; anything else waits for the shopper. */
+  function shelfResult(id: string, slug: string, answer: ShelfAnswer): object {
+    const c = caseOf(id);
+    const settle = (status: 'matched' | 'unresolved', evidence = c.evidence) => {
+      commit({ ...c, item: { ...c.item, shelf: { slug, status } }, evidence });
+      return { slug, status };
+    };
+    if (answer.status === 'refused') return { caseId: id, status: 'refused', shelf: c.item.shelf, reason: answer.reason };
+    if (answer.status === 'not_covered') {
+      return { caseId: id, status: 'not_covered', shelf: settle('unresolved'), reason: answer.reason, nearestShelves: answer.nearestShelves,
+        note: 'No category guidance is available for this shelf. A nearby shelf applies only if the shopper confirms it; pass it as "shelf".' };
+    }
+    if (answer.resolvedBy !== 'slug' || answer.category !== slug) {
+      return { caseId: id, status: 'confirm_shelf', shelf: settle('unresolved'), resolvedShelf: answer.category, resolvedBy: answer.resolvedBy,
+        note: `The provider read "${slug}" as the shelf "${answer.category}". Show the shopper that shelf by name; no guidance is given until they confirm it or correct it, passed as "shelf".` };
+    }
+    if (!safeId.test(answer.packId) || [...answer.laws, ...answer.gates].some(entry => !safeId.test(entry.id))) throw new ToolError('unavailable', 'the guidance answer could not be used');
+    const observedAt = now().toISOString();
+    const cite = <T extends { id: string }>(kind: string, entry: T) => ({ evidence: `${kind}:${answer.packId}:${entry.id}`, ...entry });
+    const laws = answer.laws.map(law => cite('law', law)), gates = answer.gates.map(gate => cite('gate', gate));
+    const shelf = settle('matched', withEvidence(c, [...laws, ...gates].map(entry => (
+      { id: entry.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(entry.text) }))));
+    return {
+      caseId: id, status: 'ok', shelf, source: truthName,
+      pack: { id: answer.packId, corpusEpoch: answer.corpusEpoch, verification: answer.verification },
+      laws, gates, unaddressedTerms: answer.unaddressedTerms, liveKinds: answer.liveKinds,
+      note: 'Laws are category background for weighing trade-offs. They are not facts about this product, its price or its stock.'
+        + (answer.verification === 'baseline_unverified' ? ' This shelf has not been through the provider\'s verification, so treat its laws as unverified.'
+          : answer.verification == null ? ' The provider did not say whether this shelf is verified.' : ''),
+    };
+  }
+
+  handlers.case_ground_shelf = async args => {
+    const { caseId, shelf } = need(args, 'case_ground_shelf');
+    const c = caseOf(caseId);
+    const truth = truthSource();
+    const slug = shelfToSend(c, 'case_ground_shelf', shelf);
+    return shelfResult(caseId, slug, await asked('the shelf lookup', () => truth.ground(slug)));
+  };
+
+  handlers.case_consult = async args => {
+    const { caseId, terms, approved, shelf } = need(args, 'case_consult');
+    const c = caseOf(caseId);
+    const truth = truthSource();
+    const slug = shelfToSend(c, 'case_consult', shelf);
+    // The question is built from the item and short product terms, never from free prose.
+    const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
+    const { condition, configuration } = c.item.variant;
+    const attributes = [condition === 'unspecified' ? null : condition.replace('_', '-'), configuration ? tidy(configuration) : null].filter(Boolean);
+    const question = `${tidy(c.item.name)}${attributes.length ? ` (${attributes.join(', ')})` : ''}. Weighing: ${(terms as string[]).map(tidy).filter(Boolean).join(', ')}.`;
+    const detail = personalDetail(question, c.context.destination.postalCode);
+    if (detail) throw invalid(`case_consult: the item name or a term looks like it carries ${detail}; use product terms only`);
+    if (question.length > 500) throw invalid('case_consult: the question is longer than 500 characters; use fewer or shorter terms');
+    if (approved === undefined) {
+      return { caseId, status: 'preview', shelf: slug, question,
+        note: 'Nothing was sent. Show the shopper this exact text, then call again with it as "approved". The provider may keep the text for up to 30 days.' };
+    }
+    if (approved !== question) throw invalid('case_consult: "approved" is not the exact question text; call without it to see the text');
+    return shelfResult(caseId, slug, await asked('the consult', () => truth.consult(slug, question)));
+  };
+
+  function claimResult(id: string, record: ClaimRecord, polled: string | null, answer: ClaimAnswer): object {
+    const kept = claims.get(id) ?? new Map<string, ClaimRecord>();
+    claims.set(id, kept);
+    if (answer.status === 'pending') {
+      kept.set(answer.checkId, { ...record, notBefore: now().getTime() + answer.retryAfterMs });
+      return { caseId: id, status: 'pending', checkId: answer.checkId, retryAfterMs: answer.retryAfterMs, note: 'Not graded yet. Call again with this checkId after the wait.' };
+    }
+    const checkId = polled ?? (answer.status === 'graded' ? answer.checkId : null);
+    let result: object;
+    if (answer.status !== 'graded') {
+      result = { caseId: id, status: answer.status, checkId, reason: answer.reason, note: 'The claim was not graded. This says nothing for or against it.' };
+    } else {
+      const observedAt = now().toISOString();
+      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
+      const c = caseOf(id);
+      commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
+        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${claim.state}: ${claim.text}`) }))) });
+      result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
+        note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
+    }
+    if (checkId) kept.set(checkId, { ...record, final: result });
+    return result;
+  }
+
+  handlers.case_check_claim = async args => {
+    const { caseId, claim, approved, checkId } = need(args, 'case_check_claim');
+    const c = caseOf(caseId);
+    const truth = truthSource();
+    if ((claim === undefined) === (checkId === undefined)) throw invalid('case_check_claim: pass either "claim" to start a check or "checkId" to poll one');
+    if (checkId !== undefined) {
+      const record = claims.get(caseId)?.get(checkId);
+      if (!record) throw new ToolError('not_found', 'this case started no check with that id');
+      if (record.final) return record.final;
+      const wait = record.notBefore - now().getTime();
+      if (wait > 0) return { caseId, status: 'pending', checkId, retryAfterMs: wait, note: 'Not graded yet. Call again with this checkId after the wait.' };
+      return claimResult(caseId, record, checkId, await asked('the claim check', () => truth.check({ checkId })));
+    }
+    // A product link stays in the claim so the provider can fetch the record, without its query string.
+    let insecure = false;
+    const text = (claim as string).trim().replace(/\bhttps?:\/\/[^\s<>"')]+/gi, found => {
+      const trailing = found.match(/[.,;:!?]+$/)?.[0] ?? '';
+      let parsed: URL;
+      try { parsed = new URL(found.slice(0, found.length - trailing.length)); } catch { insecure = true; return found; }
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
+      return parsed.origin + parsed.pathname + trailing;
+    });
+    if (insecure) throw invalid('case_check_claim: a link in the claim must be a plain https link');
+    const detail = personalDetail(text.replace(/\bhttps:\/\/\S+/gi, ' '), c.context.destination.postalCode);
+    if (detail) throw invalid(`case_check_claim: the claim looks like it carries ${detail}; state the product claim only`);
+    if (approved === undefined) {
+      return { caseId, status: 'preview', claim: text,
+        note: 'Nothing was sent. Show the shopper this exact text, then call again with it as "approved". The provider may keep the text for up to 30 days.' };
+    }
+    if (approved !== text) throw invalid('case_check_claim: "approved" is not the exact claim text; call without it to see the text');
+    if (claimChecksLeft <= 0) throw new ToolError('allowance_used', 'this server has used its claim checks; restart it to check again');
+    // A check that fails after it was sent still counts.
+    claimChecksLeft--;
+    const record = { number: ++claimChecks, notBefore: 0 };
+    const slug = c.item.shelf.slug;
+    const category = c.item.shelf.status === 'matched' && slug.length <= 80 && shelfSlug.test(slug) ? slug : undefined;
+    return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 
   const server = new Server({ name: 'productai-purchase-case', version: '0.1.0' }, { capabilities: { tools: {} } });
