@@ -19,6 +19,8 @@ npm start
 
 Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2) or [browse the catalog](http://127.0.0.1:3000/). Look for **Example data**. Page loads make zero provider calls.
 
+Try the [Sony a7 V](http://127.0.0.1:3000/cards/sony-a7-v) to compare camera bodies, or open the [Nord Electro 7 HP](http://127.0.0.1:3000/cards/nord-electro-7-hp) to see which costs to include when buying overseas.
+
 ## Build with Commerce
 
 [Choose a task in the documentation index](docs/README.md#start-with-a-task) to find the right guide and tests.
@@ -33,7 +35,7 @@ Put `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` in the ignored `.local.env` file. 
 DEALS_MODE=live COMPARISON_MODE=live node --env-file=.local.env src/server.ts
 ```
 
-Open a recommendation, choose **Compare buying options** and select **Find buying options**. Check the model, seller, stock and full checkout cost at the retailer. Only totals you confirm in the worksheet count toward a decision. You complete any purchase yourself.
+Open a recommendation, choose **Compare buying options** and select **Find buying options**. For supported products, **Check retailer pages** reads public prices and stock in the seller’s currency. Sony and Canon show links for a manual check. Confirm the model, seller, availability and delivered cost at the retailer. Only totals you confirm in the worksheet count toward a decision. You complete any purchase yourself.
 
 [Provider access](docs/provider-access.md) · [Use Serper instead or enable the optional Claude shortlist](docs/configuration.md#comparison_mode)
 

@@ -2,7 +2,7 @@ name: Fixture validation
 
 on:
   push:
-    branches: [main, codex/perplexity-research]
+    branches: [main]
   pull_request:
 
 permissions:

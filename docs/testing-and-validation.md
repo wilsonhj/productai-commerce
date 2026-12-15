@@ -94,9 +94,16 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
+| `test/catalog.test.ts` | 6 | none | Camera bodies, keyboard variants, links, incorrect models and accessory conflicts. |
+| `test/retailer-snapshots.test.ts` | 7 | none | Fixed product URLs, exact SKU, currencies, missing metadata and bounded responses. |
+| `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
+| `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
+| `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
+| `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
+| `test/engine-case.test.ts` | 28 | none | Offline case comparisons. |
 | `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
 | `test/comparison-perplexity.test.ts` | 5 | none | Search selection, prompt privacy, price evidence, product links and malformed responses. |
-| `test/deals.test.ts` | 66 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
+| `test/deals.test.ts` | 70 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
 | `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
@@ -104,7 +111,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
 | `test/reader.test.ts` | 66 | none | Page HTML, claim findings and manual follow-ups, research states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
-| `test/compare.test.ts` | 14 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
+| `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
@@ -321,7 +328,7 @@ Run these in a second terminal, in order.
    href="/cards/scarlett-solo"
    ```
 
-   The shipped catalog has two cards, so `/` is an index. With a catalog of one card, `/` shows that card.
+   The shipped catalog has six cards, so `/` is an index. With a catalog of one card, `/` shows that card.
 
 4. Open a card page, keeping the `reader` cookie it sets.
 
@@ -1156,6 +1163,18 @@ For a manual live check with your own key, open a local live recommendation. Rea
 | `busy` or `rate_limited` | Wait for the current check to finish or the displayed delay to pass. No automatic retry occurs. |
 | `allowance_used` | The button stays disabled after the server has used its ten attempts. |
 | `access` or `unavailable` | Access or availability is reported without provider diagnostics. Store savings and the retailer link remain usable. |
+
+### Retailer checks
+
+The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes using local doubles. The [HTTP tests](../test/comparison-http.test.ts) cover the allowance and same-origin requirement.
+
+| Action or state | Expected result |
+|---|---|
+| Load a live research page | No seller read. Sony and Canon show manual links. The research form identifies the provider and optional ZIP sharing. |
+| Select **Check retailer pages** | Clear the old results and disable the button while the server checks. |
+| One or more observations | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
+| No usable metadata | Keep the links. Prompt the shopper to check the price and stock at the seller. |
+| Busy, allowance used or network failure | Explain the problem, restore the button and leave manual comparison available. |
 
 ### Buying-options research
 

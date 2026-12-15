@@ -15,6 +15,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
 | [`/api/claims/check`](#post-apiclaimscheck) | `POST` | Check the displayed product claim | Live on loopback with an Axioms key | Disabled | Disabled |
+| [`/api/retailers/check`](#post-apiretailerscheck) | `POST` | Read selected product pages | Live research on loopback, supported cards only | Disabled | Disabled |
 | [`/api/comparison`](#post-apicomparison) | `POST` | Research buying options | When enabled on loopback | Disabled | Disabled |
 | [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant |
 | [`/api/events`](#post-apievents) | `POST` | Count a link click | Open | Grant | Grant |
@@ -76,14 +77,14 @@ Every `GET` route also answers `HEAD` with the same status and headers and no bo
 
 ### POST requests
 
-All five API POST routes check the method, access grant and origin. Claim checks and research also require an enabled local profile.
+All six API POST routes check the method, access grant and origin. Claim checks and research also require an enabled local profile.
 
 | Requirement | Detail | Failure |
 |---|---|---|
 | Method | `POST` only | `405`, `Allow: POST` |
 | Grant | Hosted and pilot: a valid `access` cookie | `401`, error `access` |
 | `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. A missing header fails. | `403` |
-| Feature availability | Disabled profiles refuse `/api/comparison` and `/api/claims/check` even at the pilot write limit | `404` |
+| Feature availability | Disabled profiles refuse `/api/comparison`, `/api/retailers/check` and `/api/claims/check` even at the pilot write limit | `404` |
 | Write limit | A pilot accepts 30 writes per grant in 60 seconds across offers, outcomes and events | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
 | Body size | At most 4096 bytes | `413` |
@@ -113,7 +114,7 @@ Two error responses are not JSON: the text `Not found` with `404` for an unknown
 
 ### `GET /`
 
-**Purpose.** Shows the card when the catalog holds one card. Shows the card index when it holds several. The shipped catalog in [`../src/cards.ts`](../src/cards.ts) holds two cards, so `/` is the index.
+**Purpose.** Shows the card when the catalog holds one card. Shows the card index when it holds several. The shipped catalog in [`../src/cards.ts`](../src/cards.ts) holds six cards, so `/` is the index.
 
 **Profiles.** All. Hosted and pilot need a grant.
 
@@ -214,6 +215,14 @@ Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, 
 A follow-up needs a new click with the same body. Early clicks return the remaining wait without contacting Axioms. The server holds the provider ID per card and never returns it. One check can run at a time. The ten-call allowance per server start includes follow-ups and failed attempts. Logs use `claim`.
 
 The [usual request checks](#post-requests) apply. Unknown cards and disabled checks return `404` after access and origin checks. Extra fields such as `claim` or `checkId` return `400` on the enabled route.
+
+### `POST /api/retailers/check`
+
+Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s source list](../src/retailer-snapshots.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
+
+A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows and failed reads leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+
+Disabled profiles, unknown cards and cards with only manual links return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 
 ### `POST /api/comparison`
 
@@ -854,7 +863,7 @@ The [demo runbook](demo-runbook.md) walks through the same steps in a browser.
 
 ## Error codes
 
-The table covers common errors and store savings. See [claim checks](#post-apiclaimscheck) and [buying research](#post-apicomparison) for their additional errors and retry behavior.
+The table covers common errors and store savings. See [claim checks](#post-apiclaimscheck), [retailer checks](#post-apiretailerscheck) and [buying research](#post-apicomparison) for their additional errors and retry behavior.
 
 | `error` | Status | Meaning | `retryAfterSeconds` | What the shopper reads after a check |
 |---|---|---|---|---|

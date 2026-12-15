@@ -96,7 +96,7 @@ In fixture mode the page carries an **Example data** label and no provider reque
 | Invalid | `LOOKUP_CACHE_SECONDS must be a whole number of seconds, 0 or more` |
 | Needed by | Optional in every profile. It applies in fixture mode too. |
 
-A provider-stated lifetime can end an answer sooner. Errors are never stored. Answers are keyed by store, so two cards for the same store share one answer. Both shipped cards name `guitarcenter.com`.
+A provider-stated lifetime can end an answer sooner. Errors are never stored. Answers are keyed by store, so two cards for the same store share one answer. The two Scarlett cards and the Nord share `guitarcenter.com`. The three cameras share `bhphotovideo.com`.
 
 ### `AXIOMS_API_KEY`
 

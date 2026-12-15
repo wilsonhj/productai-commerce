@@ -20,6 +20,8 @@ flowchart LR
     card -->|"Check product claim on local live"| claim["POST /api/claims/check"]
     claim --> truth["Axioms claim check"]
     card -->|"Compare buying options"| compare["GET /cards/:id/compare"]
+    compare -->|"Local live, on request"| stock["POST /api/retailers/check"]
+    stock --> pages["Fixed product URLs and SKUs"]
     compare --> worksheet["Browser quote ranking"]
     compare -->|"Local research only"| research["POST /api/comparison"]
     research --> sample["Example listings"]
@@ -40,9 +42,9 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, five API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `reader/page.ts`. Reads the browser assets once at load. |
+| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
-| [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Two cards ship, both for the same store. | `contract.ts` (types) |
+| [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
@@ -57,9 +59,11 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
+| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. | None |
+| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
 | [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
-| [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
-| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `perplexity.ts`, `contract.ts` (types) |
+| [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
+| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types) |
 
@@ -118,7 +122,7 @@ Every request passes the same checks in the same order. The order below is the o
 |---|---|---|---|
 | 1 | **Host.** The `Host` header must be the allowed host for the profile. | All requests | `403` JSON `invalid_request`. This response is sent before step 2, so it carries no security headers. |
 | 2 | **Response headers.** Sets `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Adds `Strict-Transport-Security: max-age=31536000` in the hosted and pilot profiles. | All requests that pass step 1 | Does not stop a request. |
-| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` returns `303` to `/` with `Cache-Control: no-store`. The five API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
+| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` returns `303` to `/` with `Cache-Control: no-store`. The six API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
 | 4 | **Health.** `/health` answers here. | `/health` | `200 {"status":"ok"}`. Never gated. |
 | 5 | **Pilot entry.** `POST /pilot/access` is handled here. A correct passphrase from a browser that already holds a valid grant keeps that grant and uses no place under `PILOT_GRANT_LIMIT`. | Pilot only | See [API: `POST /pilot/access`](api.md#post-pilotaccess). |
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
@@ -127,7 +131,8 @@ Every request passes the same checks in the same order. The order below is the o
 | 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
 | 10a | **Claim.** Check availability, read the card ID and call `checkClaim`. | `POST /api/claims/check` | `404` if disabled, otherwise the [claim response](api.md#post-apiclaimscheck). |
-| 10b | **Research.** Disabled research exits before the pilot write limit and body parsing. Enabled local research reads JSON and calls `researchOptions`. | `POST /api/comparison` | `404` if disabled, otherwise the [research response](api.md#post-apicomparison). |
+| 10b | **Retailer pages.** Require local live mode and a supported card. | `POST /api/retailers/check` | [Retailer response and limits](api.md#post-apiretailerscheck) |
+| 10c | **Research.** Disabled research exits before the pilot write limit and body parsing. Enabled local research reads JSON and calls `researchOptions`. | `POST /api/comparison` | `404` if disabled, otherwise the [research response](api.md#post-apicomparison). |
 | 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across offer checks, outcomes and events. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
 | 12 | **Body.** `Content-Type` must be `application/json`. The body must be at most 4096 bytes and parse as a JSON object. | `POST` | `415`, `413` or `400` JSON `invalid_request`. |
 | 13 | **Handler.** `checkOffers`, `recordOutcome` or `countClick`. Each first checks that the object has exactly the expected keys and types. | `POST` | `400` or `404` JSON `invalid_request`, or the handler's own response. |
@@ -152,6 +157,30 @@ Notes on the order:
 7. In the browser, `client.js` enables the "Check store savings" button. The button is rendered `disabled`, and a `<noscript>` note covers browsers without JavaScript.
 
 No provider call is made. The page shows the recommendation, the source link and the retailer link without one.
+
+### Retailer prices and stock
+
+The worksheet renders manual seller links immediately for Sony and Canon. Other supported cards offer a separate action. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+
+```mermaid
+sequenceDiagram
+    actor Shopper
+    participant B as Worksheet
+    participant C as Local server
+    participant R as Approved retailer pages
+    Shopper->>B: Check retailer pages
+    B->>C: POST /api/retailers/check with card ID
+    C->>C: Validate card and check allowance
+    par Each configured SKU
+        C->>R: Anonymous HTTPS GET
+        R-->>C: Product metadata or failure
+    end
+    C->>C: Check model SKU, currency and availability
+    C-->>B: Observations and seller links
+    B-->>Shopper: Show original currencies and stock
+    Shopper->>B: Enter and confirm delivered USD quotes
+    B->>B: Compare confirmed totals locally
+```
 
 ### A buying-options comparison
 
