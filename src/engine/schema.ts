@@ -75,8 +75,10 @@ export const contextSchema = obj({
   withProtection: { type: 'boolean', description: 'Whether an optional protection plan counts in the ranking' },
 });
 export const eligibilitySchema = obj({
-  state: choice('eligible', 'excluded', 'pending', 'unknown'), rule: str(), evidence: str('Id of an evidence entry'),
-  effectiveOn: day('The date the rule takes effect, YYYY-MM-DD'),
+  // "unknown" needs no rule, evidence or date. Every other state needs all three; the case check enforces that.
+  state: choice('eligible', 'excluded', 'pending', 'unknown'), 'rule?': str('Required unless state is "unknown"'),
+  'evidence?': str('Id of an evidence entry. Required unless state is "unknown"'),
+  'effectiveOn?': day('The date the rule takes effect, YYYY-MM-DD. Required unless state is "unknown"'),
   'excludedDates?': list(obj({ from: day('First excluded day'), to: day('Last excluded day') }), 20),
 });
 export const lineSchema = obj({
@@ -105,6 +107,13 @@ export const evidenceSchema = obj({
 });
 export const evidenceList = list(evidenceSchema, 40);
 
+const storeRecordSchema = obj({
+  check: nullable(obj({
+    verdict: choice('VERIFIED_OK', 'CONFIDENT_NO', 'UNTESTED'), workingCount: nullable({ type: 'number' }),
+    lastTestedAt: nullable(str()), stale: { type: 'boolean' },
+  })),
+  checkedAt: str('ISO date and time of the check'),
+});
 const caseSchema = obj({
   id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, 40),
 });
@@ -114,12 +123,17 @@ export function caseMismatch(value: unknown): string | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'case must be an object';
   const { evidence, platform, ...rest } = value as Record<string, unknown>;
   const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-  // Stored platform results are kept as recorded; only their container shape is checked here.
   if (platform !== undefined) {
     if (!isRecord(platform) || Object.keys(platform).some(key => key !== 'stores')) return 'case.platform may hold only stores';
     const stores = platform.stores;
-    if (stores !== undefined && (!isRecord(stores) || Object.values(stores).some(v => v !== null && !isRecord(v)))) {
-      return 'case.platform.stores must map each seller domain to a store check or null';
+    const badRecord = (entry: unknown) => {
+      if (mismatch(entry, storeRecordSchema, 'store') !== null) return true;
+      const { check, checkedAt } = entry as { check: { workingCount: number | null; lastTestedAt: string | null } | null; checkedAt: string };
+      return Number.isNaN(Date.parse(checkedAt)) || (check !== null && ((check.workingCount !== null && (!Number.isSafeInteger(check.workingCount) || check.workingCount < 0))
+        || (check.lastTestedAt !== null && Number.isNaN(Date.parse(check.lastTestedAt)))));
+    };
+    if (stores !== undefined && (!isRecord(stores) || Object.values(stores).some(badRecord))) {
+      return 'case.platform.stores must map each seller domain to a dated store check';
     }
   }
   if (typeof evidence !== 'object' || evidence === null || Array.isArray(evidence)) return 'case.evidence must be an object';

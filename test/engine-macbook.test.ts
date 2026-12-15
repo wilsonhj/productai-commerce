@@ -147,8 +147,12 @@ test('an estimated trade-in does not break a confirmed tie, and is named as an e
 
 test('a case file may carry stored store checks, keyed by seller domain', () => {
   const withStores = JSON.parse(text);
-  withStores.platform = { stores: { 'bestbuy.example': null } };
-  assert.equal(parseCase(JSON.stringify(withStores)).platform!.stores!['bestbuy.example'], null);
-  withStores.platform = { stores: ['bestbuy.example'] };
-  assert.throws(() => parseCase(JSON.stringify(withStores)), /case\.platform\.stores/);
+  const record = { check: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' };
+  withStores.platform = { stores: { 'bestbuy.example': record, 'microcenter.example': { check: null, checkedAt: '2026-12-14T02:00:00.000Z' } } };
+  assert.deepEqual(parseCase(JSON.stringify(withStores)).platform!.stores!['bestbuy.example'], record);
+  for (const stores of [['bestbuy.example'], { 'bestbuy.example': null }, { 'bestbuy.example': { check: null } }, { 'bestbuy.example': { check: null, checkedAt: 'recently' } },
+    { 'bestbuy.example': { ...record, check: { ...record.check, verdict: 'PROBABLY' } } }, { 'bestbuy.example': { ...record, check: { ...record.check, workingCount: -1 } } }]) {
+    withStores.platform = { stores };
+    assert.throws(() => parseCase(JSON.stringify(withStores)), /case\.platform\.stores/, JSON.stringify(stores));
+  }
 });

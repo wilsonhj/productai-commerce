@@ -840,3 +840,13 @@ test('an out-of-date negative makes no claim either way, and out-of-date offers 
   const offers = await withCheckout(checkoutStub(() => codesFound({ freshness: 'stale' })));
   assert.match((await offers.call('case_check_codes', { caseId: offers.caseId, pathId: 'best-buy' })).data.summary, /2 offers.*may be out of date/);
 });
+
+test('an unknown eligibility needs no rule, and any other state is refused without one', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const unknown = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [], eligibility: { state: 'unknown' } });
+  assert.deepEqual(unknown.data, { caseId, pathId: 'best-buy', ranked: false, reason: 'unknown_eligibility' });
+  const bare = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [], eligibility: { state: 'eligible' } });
+  assert.equal(bare.data.error, 'invalid_case');
+  assert.match(bare.data.message, /needs rule, evidence and effectiveOn/);
+});
