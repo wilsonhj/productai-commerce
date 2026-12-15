@@ -22,7 +22,7 @@ flowchart LR
     compare -->|"Local research only"| research["POST /api/comparison"]
     research --> sample["Example listings"]
     research --> serper["Serper search"]
-    serper --> advisor["Optional Claude shortlist"]
+    research -->|"Live, with listings"| advisor["Optional Claude shortlist"]
 ```
 
 | Follow the flow | Source |

@@ -41,8 +41,8 @@ sequenceDiagram
 
 ## Trace a report
 
-- [src/app.ts:240-254](../../src/app.ts#L240-L254) issues a token only for an eligible live offer when feedback is enabled. [src/reader/client.js](../../src/reader/client.js) waits for the reader’s choice.
-- [src/feedback.ts](../../src/feedback.ts) binds that token to the reader session, card, merchant and internal offer reference. A different reader or expired token gets an unavailable response. An overlapping submission gets a conflict.
+- `checkOffers` in [src/app.ts](../../src/app.ts) issues a token only for an eligible live offer when feedback is enabled. [src/reader/client.js](../../src/reader/client.js) waits for the reader’s choice.
+- [src/feedback.ts](../../src/feedback.ts) binds that token to the reader session, card, merchant and internal offer reference. A different reader or expired token gets an unavailable response. An overlapping submission gets a conflict, and so does a different outcome sent after one has been recorded. Only the same outcome sent again returns the saved receipt.
 - [src/deals/budget.ts](../../src/deals/budget.ts) can stop a pilot report before dispatch. [src/deals/live.ts](../../src/deals/live.ts) verifies the receipt. If delivery is uncertain, Commerce reports `unknown` and avoids another write.
 
 Receipts live in process memory. Restarting the server invalidates outstanding tokens. A repeated completed report does not raise the recorded feedback count.

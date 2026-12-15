@@ -11,9 +11,9 @@ The tour uses example data and on-screen captions. It shows the manual worksheet
 | 0:00 | Decide whether the $219 offer is the better buy. | You need the total and a delivery deadline. |
 | 0:04 | Open the [Scarlett 2i2 card](http://127.0.0.1:3000/cards/scarlett-2i2). | The two mic preamps explain the recommendation. Follow the manufacturer link to check the specs. |
 | 0:09 | Choose **Check store savings**. | One of two example offers passed its last test. A store result cannot confirm this particular cart. |
-| 0:15 | Choose **Compare buying options**. Enter $219 for Seller A and $229 for Seller B. | Include all required charges. Set both statuses to **Exact item, available at this price**. Leave extra protection off. |
-| 0:24 | Choose **Compare quotes**. | Seller A has the lower confirmed total by $10. |
-| 0:29 | Change A’s status to **Unavailable by my deadline**. | The worksheet updates automatically. B is the only confirmed quote. |
+| 0:15 | Choose **Compare buying options**. Enter $219 for Example Seller A and $229 for Example Seller B. | Include all required charges. Set both statuses to **Exact item, available at this price**. Leave extra protection off. |
+| 0:24 | Choose **Compare quotes**. | The result reads `Example Seller A has the lowest confirmed total at $219.00. Example Seller B is $229.00 ($10.00 more).` |
+| 0:29 | Change A’s status to **Unavailable by my deadline**. | The worksheet updates automatically. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` |
 | 0:35 | Start a local copy with Node 24. | After installation, the example works without a provider or model key. |
 
 **Privacy tip.** The quote calculation happens in this page. Reloading clears your entries. The optional research form sends its own prompt and optional ZIP to the server, so leave personal details out of that prompt.

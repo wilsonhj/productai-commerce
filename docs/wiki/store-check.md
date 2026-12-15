@@ -49,9 +49,9 @@ sequenceDiagram
 
 ## What to check
 
-- **Identity.** The two included cards share a merchant. Resolve it in [src/cards.ts](../../src/cards.ts) and follow the request into [src/app.ts:240-254](../../src/app.ts#L240-L254).
+- **Identity.** The two included cards share a merchant. Resolve it in [src/cards.ts](../../src/cards.ts) and follow the request into `checkOffers` in [src/app.ts](../../src/app.ts).
 - **Freshness.** [src/deals/cache.ts](../../src/deals/cache.ts) shares an in-flight lookup. Only a stored response gets `reused: true`. The default local lifetime is 900 seconds, capped by the provider’s expiry.
-- **Failure.** [src/deals/live.ts:236-260](../../src/deals/live.ts#L236-L260) keeps checkout evidence when optional verification fails. A checkout error still fails the check. [src/deals/result.ts](../../src/deals/result.ts) filters the response before [src/reader/client.js](../../src/reader/client.js) displays it.
+- **Failure.** `lookupMerchant` in [src/deals/live.ts](../../src/deals/live.ts) keeps checkout evidence when optional verification fails. A checkout error still fails the check. [src/deals/result.ts](../../src/deals/result.ts) filters the response before [src/reader/client.js](../../src/reader/client.js) displays it.
 
 A past test describes the store. Only checkout can establish whether the selected item qualifies.
 

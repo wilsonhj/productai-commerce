@@ -39,7 +39,7 @@ sequenceDiagram
 | Extra protection selected | Every ranked quote needs a plan amount. Zero is valid for a free plan. |
 | Same lowest total | The worksheet names the tied sellers. |
 
-[The page template](../../src/reader/page.ts) supplies the form. [src/reader/compare.js:18-63](../../src/reader/compare.js#L18-L63) calculates in integer cents. [src/reader/compare.js:74-120](../../src/reader/compare.js#L74-L120) updates a displayed decision on a committed change, keeping half-typed numbers out of the ranking.
+[The page template](../../src/reader/page.ts) supplies the form. `compareQuotes` in [src/reader/compare.js](../../src/reader/compare.js) calculates in integer cents. `bindResultUpdates` and `initComparison` in the same file update a displayed decision on a committed change, keeping half-typed numbers out of the ranking.
 
 A retailer-link click can send an event through [src/reader/client.js](../../src/reader/client.js). The quote values stay in the tab. Reloading starts a new worksheet.
 

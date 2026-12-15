@@ -22,8 +22,8 @@ Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2)
 ## Try the decision in the video
 
 1. Choose **Check store savings**. One of the two example offers passed its last checkout test. The check covers the store. Confirm that the product qualifies before counting any discount.
-2. Choose **Compare buying options**. Scroll to **Compare your checkout quotes**. Enter Seller A at **$219** and Seller B at **$229**, including tax, shipping and fees. For each, select **Exact item, available at this price**.
-3. Choose **Compare quotes**. A wins by **$10**. Change A to **Unavailable by my deadline**. B becomes the only confirmed option. The totals stay in this tab.
+2. Choose **Compare buying options**. Scroll to **Compare your checkout quotes**. Enter Example Seller A at **$219** and Example Seller B at **$229**, including tax, shipping and fees. For each, select **Exact item, available at this price**.
+3. Choose **Compare quotes**. The result reads `Example Seller A has the lowest confirmed total at $219.00. Example Seller B is $229.00 ($10.00 more).` Change A to **Unavailable by my deadline**. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` The totals stay in this tab.
 
 Want to explore listings first? On the local comparison page, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
 

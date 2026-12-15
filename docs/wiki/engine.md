@@ -37,16 +37,16 @@ sequenceDiagram
 
 ## Work through an example
 
-Run `node --test test/engine-case.test.ts`. The [first test](../../test/engine-case.test.ts#L48-L55) compares three example laptop quotes. The first two totals are 305,200 and 310,500 cents. The engine returns a gap of 5,300 cents, or **$53**.
+Run `node --test test/engine-case.test.ts`. The first test, [“eligible matching paths with confirmed totals are ranked by cash total”](../../test/engine-case.test.ts), compares three example laptop quotes. The first two totals are 305,200 and 310,500 cents. The engine returns a gap of 5,300 cents, or **$53**.
 
 [The data model](../../src/engine/case.ts) distinguishes the item, purchase date, destination, purchase paths and their supporting evidence. A case may also carry store checks defined by [src/contract.ts](../../src/contract.ts).
 
 | Question | Function |
 |---|---|
-| Do the evidence references and amounts make sense? | [checkCase](../../src/engine/case.ts#L150-L181) catches inconsistent or missing references, duplicate path IDs and invalid amounts. |
-| Is this the same item? | [relationOf](../../src/engine/case.ts#L85-L101) compares identifiers, condition and required variants. |
-| Is the path rankable? | [assess](../../src/engine/case.ts#L128-L147) separates unsupported imports, exclusions, sold-out items, uncertain eligibility and incomplete or estimated costs. |
-| What wins? | [compareCase](../../src/engine/case.ts#L184-L198) ranks cash totals. Credits stay separate. A single ranked path has no fallback or calculated saving. |
+| Do the evidence references and amounts make sense? | [`checkCase`](../../src/engine/case.ts) catches inconsistent or missing references, duplicate path IDs and invalid amounts. |
+| Is this the same item? | [`relationOf`](../../src/engine/case.ts) compares identifiers, condition and required variants. |
+| Is the path rankable? | [`assess`](../../src/engine/case.ts) separates unsupported imports, exclusions, sold-out items, uncertain eligibility and incomplete or estimated costs. |
+| What wins? | [`compareCase`](../../src/engine/case.ts) ranks cash totals. Credits stay separate. A single ranked path has no fallback or calculated saving. |
 
 The caller supplies the evidence. This library neither checks inventory online nor places an order. The broader [platform proposal](../../docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md) describes future integrations.
 
