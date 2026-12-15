@@ -16,7 +16,7 @@ export type OfferLead = {
   namesPartNumber: boolean;
 };
 export class OfferError extends Error {
-  code: 'access' | 'rate_limited' | 'unavailable';
+  code: 'access' | 'rate_limited' | 'limit_reached' | 'unavailable';
   retryAfterSeconds?: number;
   constructor(code: OfferError['code'], retryAfterSeconds?: number) { super(code); this.code = code; this.retryAfterSeconds = retryAfterSeconds; }
 }
@@ -120,6 +120,88 @@ export function createShoppingOfferSource(
           priceCents: priceIn(price, currency), condition: conditionIn(title),
           namesPartNumber: wanted.length >= 4 && alphanumeric(title).includes(wanted),
         });
+        if (leads.length === 8) break;
+      }
+      return leads;
+    },
+  };
+}
+
+const webEndpoint = 'https://api.tavily.com/search';
+// Pages that discuss a product rather than sell it. A heuristic: a shop can still file a product page under one of these.
+const articlePath = /\/(?:blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
+
+/** The one plain price a page's text shows in the case currency, or null when it shows none or several. */
+function singlePrice(text: string, currency: string): number | null {
+  const found = new Set<number>();
+  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(\s*(?:\/|per |a )\s*mo(?:nth)?\b)?/gi)) {
+    if (match[4] || !symbols[match[1]]?.includes(currency)) continue;
+    const cents = Number(match[2].replaceAll(',', '')) * 100 + Number(match[3] ?? '0');
+    if (cents > 0 && cents <= 100_000_000) found.add(cents);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
+/**
+ * Leads from a general web search, for an operator without a shopping-search key. It finds pages that
+ * name the part number on a seller's own domain. A search snippet is not a product record: the price is
+ * kept only when the snippet shows exactly one, and the seller name is the page's domain.
+ */
+export function createWebOfferSource(
+  apiKey: string | undefined,
+  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
+): OfferSource {
+  const credential = apiKey?.trim();
+  return {
+    async find({ text, partNumber, currency }) {
+      if (!credential) throw new OfferError('access');
+      let response: Response;
+      try {
+        response = await fetchProvider(webEndpoint, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` },
+          body: JSON.stringify({ query: `${text} buy price`, max_results: 10, search_depth: 'basic' }),
+        });
+      } catch {
+        throw unavailable();
+      }
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 401 || response.status === 403) throw new OfferError('access');
+        if (response.status === 432 || response.status === 433) throw new OfferError('limit_reached');
+        if (response.status === 429) {
+          const wait = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
+          throw new OfferError('rate_limited', Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : undefined);
+        }
+        throw unavailable();
+      }
+      let data: unknown;
+      try {
+        const body = await response.text();
+        if (body.length > responseLimit) throw unavailable();
+        data = JSON.parse(body);
+      } catch {
+        throw unavailable();
+      }
+      const rows = typeof data === 'object' && data !== null ? (data as { results?: unknown }).results : undefined;
+      if (!Array.isArray(rows)) throw unavailable();
+
+      const wanted = partNumber ? alphanumeric(partNumber) : '';
+      const seen = new Set<string>();
+      const leads: OfferLead[] = [];
+      for (const row of rows.slice(0, 20)) {
+        if (typeof row !== 'object' || row === null) continue;
+        const { url: link, title: rawTitle, content } = row as Record<string, unknown>;
+        const url = publicLink(link);
+        const title = clean(rawTitle, 180), snippet = clean(content, 2000);
+        if (!url || !title || articlePath.test(url.pathname)) continue;
+        const names = wanted.length >= 4 && alphanumeric(`${title} ${snippet}`).includes(wanted);
+        // With a part number to go on, a page that never names it is about something else.
+        if (wanted && !names) continue;
+        const domain = url.hostname.toLowerCase().replace(/^www\./, '');
+        if (seen.has(domain)) continue;
+        seen.add(domain);
+        leads.push({ seller: domain, domain, title, url: link as string, priceCents: singlePrice(`${title} ${snippet}`, currency), condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;

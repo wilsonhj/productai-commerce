@@ -883,12 +883,12 @@ test('an offer search sends the item name, part number, country and currency onc
   assert.equal(isError, false);
   assert.deepEqual(stub.asked, [{ text: 'MacBook Pro 16-inch MX4Q3LL/A', partNumber: MPN, country: 'US', currency: 'USD' }]);
   assert.deepEqual(data, {
-    caseId, status: 'found', source: 'web shopping search', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
+    caseId, status: 'found', source: 'web search', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
     leads: [
       { evidence: 'lead:1.1', seller: 'Kitchen A', domain: 'kitchen-a.example', title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.kitchen-a.example/p/1?utm=1&session=abc', priceCents: 299900, condition: 'unspecified', namesPartNumber: true },
       { evidence: 'lead:1.2', seller: 'Shop B', domain: null, title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.google.com/shopping/product/9', priceCents: null, condition: 'unspecified', namesPartNumber: false },
     ],
-    note: 'These are leads from one shopping search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. Before recording a seller, confirm the part number, condition and price on the seller\'s own page or cart; until then record its price as estimated. A lead without a seller domain needs the seller\'s own site found first.',
+    note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
   });
   // No path was recorded.
   assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);

@@ -35,7 +35,7 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`COMPARISON_MODE`](#comparison_mode) | Local automatic buying-options research | `fixture` on local fixture, `off` otherwise | no |
 | [`SERPER_API_KEY`](#comparison_mode) | Serper credential for live comparison | none | **yes** |
 | `TAVILY_API_KEY` | Tavily credential for the purchase-case server's policy search (`npm run engine`, local only). Unset, the `case_find_policy` tool is refused and the other tools work | none | **yes** |
-| `SERPER_API_KEY` (purchase-case server) | The same Serper credential also enables the purchase-case server's offer search (`case_find_offers`, local only). Unset, that tool is refused and the other tools work | none | **yes** |
+| `SERPER_API_KEY` (purchase-case server) | The same Serper credential also enables the purchase-case server's offer search (`case_find_offers`, local only), as a shopping search. Unset, the offer search falls back to a general web search with `TAVILY_API_KEY`; with neither key that tool is refused and the other tools work | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |

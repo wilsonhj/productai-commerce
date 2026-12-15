@@ -91,3 +91,64 @@ test('a refused key, a rate limit and a broken answer are reported as such, and 
 test('a search with no usable listing is an empty list, not an error', async () => {
   assert.deepEqual(await createShoppingOfferSource('example-only', { fetch: stub([]).fetch }).find(query), []);
 });
+
+// The web-search source: for an operator with a Tavily key and no shopping-search key. Values are invented.
+import { createWebOfferSource } from '../src/engine/offers.ts';
+
+const page = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', content: 'In stock online. $1,499.00. Free shipping.', score: 0.9, ...extra });
+function webStub(results: unknown[] | Response) {
+  const sent: { url: string; headers: Headers; body: any; redirect: unknown }[] = [];
+  const fetch: typeof globalThis.fetch = async (url, init = {}) => {
+    sent.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(String(init.body)), redirect: init.redirect });
+    return results instanceof Response ? results : Response.json({ results });
+  };
+  return { fetch, sent };
+}
+
+test('the web source sends one search and turns each page that names the part number into a lead on its own domain', async () => {
+  const { fetch, sent } = webStub([page(), page({ url: 'https://reviews.example/best-espresso', title: 'Best espresso machines', content: 'Our picks from $499.' })]);
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://api.tavily.com/search');
+  assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
+  assert.equal(sent[0].redirect, 'error');
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy price', max_results: 10, search_depth: 'basic' });
+  assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
+    priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
+});
+
+test('the web source keeps a price only when the page text shows exactly one', async () => {
+  const texts = ['$1,499.00', 'Was $1,699.00, now $1,499.00. Save $200.00.', 'Pay $62.46/mo for 24 months', 'No price here', '£1,499.00', '$1,499.00 and again $1,499.00'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [149900, null, null, null, null, 149900]);
+});
+
+test('the web source drops articles and repeats, keeps one lead per domain, and reads the part number from the text too', async () => {
+  const { fetch } = webStub([
+    page({ url: 'https://deals.example/2026/05/14/esp-900xl-all-time-low', title: 'ESP-900XL hits all-time low' }),
+    page({ url: 'https://shop.example/blog/esp-900xl-review', title: 'ESP-900XL review' }),
+    page({ url: 'https://www.kitchen-a.example/p/esp-900xl' }), page({ url: 'https://kitchen-a.example/p/esp-900xl-bundle' }),
+    page({ url: 'https://b.example/p/1', title: 'Dual-boiler espresso machine', content: 'Model ESP-900XL. $1,549.00' }),
+    page({ url: 'http://insecure.example/p' }), page({ url: 'https://c.example/p', title: 7 }), 'text', null,
+  ]);
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => [l.domain, l.namesPartNumber]), [['kitchen-a.example', true], ['b.example', true]]);
+});
+
+test('without a part number the web source returns pages as unidentified leads', async () => {
+  const { fetch } = webStub([page()]);
+  const [lead] = await createWebOfferSource('example-only', { fetch }).find({ ...query, partNumber: undefined });
+  assert.equal(lead.namesPartNumber, false);
+});
+
+test('the web source reports a refused key, a rate limit, a used-up plan and a broken answer as such', async () => {
+  for (const [response, code, retry] of [
+    [new Response(null, { status: 401 }), 'access'], [new Response(null, { status: 429, headers: { 'retry-after': '20' } }), 'rate_limited', 20],
+    [new Response(null, { status: 432 }), 'limit_reached'], [new Response(null, { status: 433 }), 'limit_reached'], [new Response(null, { status: 500 }), 'unavailable'],
+    [Response.json({ results: 'none' }), 'unavailable'], [new Response('not json'), 'unavailable'],
+  ] as const) {
+    await assert.rejects(createWebOfferSource('example-only', { fetch: webStub(response).fetch }).find(query), failsAs(code, retry), code);
+  }
+  await assert.rejects(createWebOfferSource(undefined).find(query), failsAs('access'));
+});

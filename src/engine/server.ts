@@ -85,7 +85,7 @@ const tools = [
     inputSchema: obj({ caseId, pathId }) },
   { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
-  { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one shopping search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. Record a seller with case_record_offer only after its own page or cart confirms the part number, condition and price.',
+  { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
     inputSchema: obj({ caseId }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
@@ -429,8 +429,8 @@ export function createCaseServer(options: {
       }))) });
     }
     return {
-      caseId, status: leads.length ? 'found' : 'none_found', source: 'web shopping search', query: text, currency: c.context.currency, leads,
-      note: 'These are leads from one shopping search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. Before recording a seller, confirm the part number, condition and price on the seller\'s own page or cart; until then record its price as estimated. A lead without a seller domain needs the seller\'s own site found first.',
+      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', query: text, currency: c.context.currency, leads,
+      note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
     };
   };
 

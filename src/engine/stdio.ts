@@ -1,7 +1,7 @@
 // Runs the purchase-case server over stdio, for an assistant on the operator's own machine.
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createLiveDeals } from '../deals/live.ts';
-import { createShoppingOfferSource } from './offers.ts';
+import { createShoppingOfferSource, createWebOfferSource } from './offers.ts';
 import { createTavilyPolicySource } from './policy.ts';
 import { createCaseServer } from './server.ts';
 import { createLiveTruth } from './truth.ts';
@@ -21,6 +21,8 @@ const truth = key ? createLiveTruth(key) : undefined;
 // Policy search needs the operator's own search key.
 const policy = process.env.TAVILY_API_KEY?.trim() ? createTavilyPolicySource(process.env.TAVILY_API_KEY) : undefined;
 // The offer search uses the same search key as the app's research route.
-const offers = process.env.SERPER_API_KEY?.trim() ? createShoppingOfferSource(process.env.SERPER_API_KEY) : undefined;
+// Without it, the Tavily key runs a general web search for pages that name the part number instead.
+const offers = process.env.SERPER_API_KEY?.trim() ? createShoppingOfferSource(process.env.SERPER_API_KEY)
+  : process.env.TAVILY_API_KEY?.trim() ? createWebOfferSource(process.env.TAVILY_API_KEY) : undefined;
 // The capped code check and outcome reports go through the same SimplyCodes connection as store checks.
 await createCaseServer({ stores, checkout: stores, policy, truth, offers }).connect(new StdioServerTransport());
