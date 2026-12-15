@@ -107,13 +107,21 @@ export const evidenceList = list(evidenceSchema, 40);
 
 const caseSchema = obj({
   id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, 40),
-  'platform?': { type: 'object' },
 });
 
 /** Why a parsed JSON value is not a purchase case, or null. The evidence map is checked entry by entry. */
 export function caseMismatch(value: unknown): string | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'case must be an object';
-  const { evidence, ...rest } = value as Record<string, unknown>;
+  const { evidence, platform, ...rest } = value as Record<string, unknown>;
+  const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  // Stored platform results are kept as recorded; only their container shape is checked here.
+  if (platform !== undefined) {
+    if (!isRecord(platform) || Object.keys(platform).some(key => key !== 'stores')) return 'case.platform may hold only stores';
+    const stores = platform.stores;
+    if (stores !== undefined && (!isRecord(stores) || Object.values(stores).some(v => v !== null && !isRecord(v)))) {
+      return 'case.platform.stores must map each seller domain to a store check or null';
+    }
+  }
   if (typeof evidence !== 'object' || evidence === null || Array.isArray(evidence)) return 'case.evidence must be an object';
   for (const [id, entry] of Object.entries(evidence)) {
     const problem = mismatch(entry, evidenceSchema, `case.evidence.${id}`);

@@ -144,3 +144,11 @@ test('an estimated trade-in does not break a confirmed tie, and is named as an e
   assert.equal(match.outOfPocketCents, null);
   assert.deepEqual(match.estimated, ['credit']);
 });
+
+test('a case file may carry stored store checks, keyed by seller domain', () => {
+  const withStores = JSON.parse(text);
+  withStores.platform = { stores: { 'bestbuy.example': null } };
+  assert.equal(parseCase(JSON.stringify(withStores)).platform!.stores!['bestbuy.example'], null);
+  withStores.platform = { stores: ['bestbuy.example'] };
+  assert.throws(() => parseCase(JSON.stringify(withStores)), /case\.platform\.stores/);
+});
