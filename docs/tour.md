@@ -1,6 +1,6 @@
 # From a recommendation to a checkout decision
 
-[Run Commerce](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Developer wiki](wiki/README.md)
+[Run Commerce](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Architecture](architecture.md)
 
 ## Follow the demo
 
@@ -15,6 +15,8 @@ The tour uses example data and on-screen captions. It shows the manual worksheet
 | 0:24 | Choose **Compare quotes**. | The result reads `Example Seller A has the lowest confirmed total at $219.00. Example Seller B is $229.00 ($10.00 more).` |
 | 0:29 | Change A’s status to **Unavailable by my deadline**. | The worksheet updates automatically. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` |
 | 0:35 | Start a local copy with Node 24. | After installation, the example works without a provider or model key. |
+
+**Explore listings first.** On the local comparison page, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
 
 **Privacy tip.** The quote calculation happens in this page. Reloading clears your entries. The optional research form sends its own prompt and optional ZIP to the server, so leave personal details out of that prompt.
 

@@ -1,6 +1,6 @@
 # Product.ai Commerce documentation
 
-[Run the app](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Five sequence diagrams](wiki/README.md)
+[Run the app](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Architecture](architecture.md)
 
 ## Start with a task
 
@@ -8,8 +8,8 @@
 |---|---|
 | Compare two real checkout totals in my browser | [Follow the example](tour.md#follow-the-demo) |
 | Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
-| Understand a store check or research request | [Developer wiki](wiki/README.md) and [local API example](tour.md#check-the-api-locally) |
-| Work on the purchase decision engine | [Trace an offline case](wiki/engine.md) and [run the tests](../test/engine-case.test.ts) |
+| Understand a store check or research request | [Request lifecycle](architecture.md#request-lifecycle) and [local API example](tour.md#check-the-api-locally) |
+| Work on the purchase decision engine | [Purchase cases](architecture.md#purchase-cases) and [run the tests](../test/engine-case.test.ts) |
 | Rehearse a pilot | [Deployment profiles](deployment.md) and [operator runbook](milestone-three/pilot-runbook.md) |
 
 Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The purchase-case library runs separately. The proposals below describe potential integrations and business experiments.
@@ -36,7 +36,7 @@ Start with the guide that matches what you are doing.
 
 - The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
 - The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
-- Use the [40-second walkthrough](tour.md) for a first demo and the [developer wiki](wiki/README.md) for implementation details.
+- Use the [40-second walkthrough](tour.md) for a first demo and the [architecture guide](architecture.md) for implementation details.
 
 If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
 

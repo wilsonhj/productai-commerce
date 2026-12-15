@@ -4,7 +4,7 @@ Help readers check store offers and compare the **price they can actually pay**.
 
 [![Watch the 40-second demo. A delivery deadline changes which of two checkout quotes wins.](docs/media/commerce-tour.png)](docs/media/commerce-tour.mp4)
 
-[Watch the demo](docs/media/commerce-tour.mp4) · [Follow the steps in text](docs/tour.md) · [Explore five sequence diagrams](docs/wiki/README.md) · [API reference](docs/api.md)
+[Watch the demo](docs/media/commerce-tour.mp4) · [Follow the steps in text](docs/tour.md#follow-the-demo) · [API reference](docs/api.md)
 
 ## Run it
 
@@ -19,23 +19,9 @@ npm start
 
 Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2) or [browse both cards](http://127.0.0.1:3000/). Look for **Example data**. Page loads make zero provider calls.
 
-## Try the decision in the video
-
-1. Choose **Check store savings**. One of the two example offers passed its last checkout test. The check covers the store. Confirm that the product qualifies before counting any discount.
-2. Choose **Compare buying options**. Scroll to **Compare your checkout quotes**. Enter Example Seller A at **$219** and Example Seller B at **$229**, including tax, shipping and fees. For each, select **Exact item, available at this price**.
-3. Choose **Compare quotes**. The result reads `Example Seller A has the lowest confirmed total at $219.00. Example Seller B is $229.00 ($10.00 more).` Change A to **Unavailable by my deadline**. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` The totals stay in this tab.
-
-Want to explore listings first? On the local comparison page, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
-
 ## Build with Commerce
 
-| Goal | Start here |
-|---|---|
-| Publish a recommendation | [Add a card](docs/tour.md#add-a-recommendation) with a sourced claim, a retailer URL and an exact merchant domain. |
-| Follow one request | [Trace the store check](docs/wiki/store-check.md) or [trace listing research](docs/wiki/research.md). |
-| Change the worksheet | [Check the ranking rules](docs/wiki/quotes.md) and run `node --test test/compare.test.ts`. |
-| Evaluate structured purchases | [Explore the offline engine](docs/wiki/engine.md). It runs separately from the browser worksheet. |
-| Try a controlled pilot | Read [provider access](docs/provider-access.md), [configuration](docs/configuration.md) and [deployment](docs/deployment.md). |
+Pick a task in the [documentation index](docs/README.md#start-with-a-task): compare two checkout totals, add a sourced recommendation, follow a store check or research request, work on the purchase-case library, or rehearse a pilot.
 
 Local research can use Serper and an optional Claude shortlist. Live store checks use SimplyCodes through the Axioms MCP service. Both require explicit configuration. Hosted and pilot profiles retain the manual worksheet and disable automatic research. The server keeps state in memory and refuses Vercel startup.
 
