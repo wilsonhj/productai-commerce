@@ -926,6 +926,9 @@ test('a live store check names SimplyCodes, states its finding and date, and sit
 
   const plural = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, workingCount: 3 } }).html;
   assert.match(plural, /3 codes listed as working/);
+  const noneWorking = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, workingCount: 0 } }).html;
+  assert.match(noneWorking, /Store check by SimplyCodes:<\/strong> 0 codes listed as working · Last tested/);
+  assert.doesNotMatch(noneWorking, /<strong>Store check by SimplyCodes:<\/strong> Codes listed as working/);
   const negative = renderLookup({ ...exampleLookup, mode: 'live', store: { ...store, verdict: 'CONFIDENT_NO', workingCount: 0 } }).html;
   assert.match(negative, /Store check by SimplyCodes:<\/strong> Codes tested and not working · Last tested/);
   const untested = renderLookup({ ...exampleLookup, mode: 'live', store: { verdict: 'UNTESTED', workingCount: null, lastTestedAt: null, stale: true } }).html;
