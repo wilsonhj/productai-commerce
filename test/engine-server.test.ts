@@ -945,6 +945,23 @@ test('a claim link loses its whole query even when its path has an apostrophe or
   assert.deepEqual(stub.sent, []);
 });
 
+test('a claim link glued to a word, or written with a stray or backward slash, still loses its whole query', async () => {
+  const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub);
+  for (const [claim, expected] of [
+    ['Rated 18 hours, listed athttps://retailer.example/p?session=example-only', 'Rated 18 hours, listed athttps://retailer.example/p'],
+    ['Rated 18 hours: link_https://retailer.example/p?session=example-only', 'Rated 18 hours: link_https://retailer.example/p'],
+    ['Rated 18 hours: https:/retailer.example/p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+    ['Rated 18 hours: https:\\\\retailer.example\\p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+  ]) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.claim, expected, claim);
+    await call('case_check_claim', { caseId, claim, approved: data.claim });
+  }
+  assert.equal(stub.sent.length, 4);
+  for (const sent of stub.sent) assert.doesNotMatch(JSON.stringify(sent), /session/);
+});
+
 test('two paths at the same seller, spelled differently, get one store check', async () => {
   const asked: string[] = [];
   const { call, caseId } = await opened({ checkStore: async (domain: string) => { asked.push(domain); return { verdict: 'VERIFIED_OK' as const, workingCount: 1, lastTestedAt: null, stale: false }; } });
