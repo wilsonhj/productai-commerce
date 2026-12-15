@@ -32,6 +32,6 @@ jobs:
           docker build -t commerce-fixture .
           docker run -d --name commerce-fixture -p 127.0.0.1:3000:3000 commerce-fixture
           trap 'docker rm -f commerce-fixture' EXIT
-          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/health
+          curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/health
           bash scripts/validate-fixture.sh
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node --test --test-name-pattern=Chromium scripts/validation/fixture.mjs
