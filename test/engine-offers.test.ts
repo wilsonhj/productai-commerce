@@ -166,6 +166,13 @@ test('a dollar price is kept only when the case currency is the dollar of the co
     .find({ ...query, country: 'DE', currency: 'EUR' })).map(l => l.priceCents), [null, 149900]);
 });
 
+test('an amount written with space or dot thousands, or a comma decimal, is not read as a smaller price', async () => {
+  const texts = ['€1 499,00', '€1\u00a0499,00', '€1\u202f499', '€1.499,00', '€499,00', '€1,499.00', '€999 2-day delivery'];
+  const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example.de/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find({ ...query, country: 'DE', currency: 'EUR' });
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 99900]);
+});
+
 test('the web source keeps no price from a page on another country\'s domain', async () => {
   const pages = [page({ url: 'https://www.shop.example.ca/p/esp-900xl' }), page({ url: 'https://shop-b.example/p/esp-900xl' }), page({ url: 'https://shop.co.uk/p/esp-900xl' }), page({ url: 'https://tools.io/p/esp-900xl' })];
   const us = await createWebOfferSource('example-only', { fetch: webStub(pages).fetch }).find(query);
