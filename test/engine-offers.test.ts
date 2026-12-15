@@ -142,6 +142,19 @@ test('without a part number the web source returns pages as unidentified leads',
   assert.equal(lead.namesPartNumber, false);
 });
 
+test('a rate limit asking for more than an hour is capped at an hour, and an unreadable wait gives none, in both kinds of source', async () => {
+  for (const [header, retry] of [['99999', 3600], ['soon', undefined]] as const) {
+    const limited = () => new Response(null, { status: 429, headers: { 'retry-after': header } });
+    await assert.rejects(createShoppingOfferSource('example-only', { fetch: stub(limited()).fetch }).find(query), failsAs('rate_limited', retry), header);
+    await assert.rejects(createWebOfferSource('example-only', { fetch: webStub(limited()).fetch }).find(query), failsAs('rate_limited', retry), header);
+  }
+});
+
+test('a listing price with one decimal digit is read as tens of cents', async () => {
+  const leads = await createShoppingOfferSource('example-only', { fetch: stub([row({ price: '$1,499.5' })]).fetch }).find(query);
+  assert.equal(leads[0].priceCents, 149950);
+});
+
 test('the web source reports a refused key, a rate limit, a used-up plan and a broken answer as such', async () => {
   for (const [response, code, retry] of [
     [new Response(null, { status: 401 }), 'access'], [new Response(null, { status: 429, headers: { 'retry-after': '20' } }), 'rate_limited', 20],
