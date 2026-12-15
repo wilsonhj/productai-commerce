@@ -192,6 +192,9 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
       competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
       // The price to match is the competitor's price after its own recorded discounts.
       discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
+      // Whether the price to match rests only on confirmed lines, on at least one estimate, or is unknown.
+      priceStatus: net(itemCents(matched), discountCents(matched)) == null ? 'unknown'
+        : matched.lines.some(l => (l.kind === 'item' || l.kind === 'discount') && l.status !== 'confirmed') ? 'estimated' : 'confirmed',
       stock: matched.fulfilment.stock,
       // Which store or delivery the competitor's stock observation is for.
       method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
@@ -293,12 +296,16 @@ export function createCaseServer(options: {
     const c = caseOf(caseId);
     const paths = (pathIds as string[]).map(id => pathOf(c, id));
     if (!options.stores) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
+    // Every seller must be a host name before anything is sent: a domain holding a full address, with
+    // its query, must never reach the provider. The refusal does not repeat the domain.
+    const notHost = paths.find(p => !sellerHost(p.domain));
+    if (notHost) throw invalid(`case_check_stores: path "${notHost.id}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     // Keyed by the seller's normalized host, so one seller spelled two ways is asked once.
     const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null; checkedAt?: string }>();
     let stopped: { reason: 'rate_limited'; retryAfterSeconds: number | null } | null = null;
     const results = [];
     for (const p of paths) {
-      const seller = sellerHost(p.domain) ?? p.domain.trim().toLowerCase();
+      const seller = sellerHost(p.domain) as string;
       // One request per seller: a second path at the same seller reuses this action's answer.
       if (!stopped && !asked.has(seller)) {
         try {
