@@ -609,6 +609,17 @@ test('a consult whose approved text is not the exact preview is refused and send
   assert.deepEqual(stub.sent, []);
 });
 
+test('a consult term with a link glued to a word, or written with one or a backward slash, is refused as a link', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  for (const term of ['seexhttps://example.com/x', 'link_https:/example.com/x', 'at http:\\\\example.com\\x']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+    assert.match(data.message, /a link/, term);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
 test('a consult term or item name with personal details is refused without repeating it', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });
@@ -1063,6 +1074,23 @@ test('a claim link loses its whole query even when its path has an apostrophe or
     assert.doesNotMatch(data.claim, /session|ref=|#specs/);
   }
   assert.deepEqual(stub.sent, []);
+});
+
+test('a claim link glued to a word, or written with a stray or backward slash, still loses its whole query', async () => {
+  const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
+  const { call, caseId } = await withTruth(stub);
+  for (const [claim, expected] of [
+    ['Rated 18 hours, listed athttps://retailer.example/p?session=example-only', 'Rated 18 hours, listed athttps://retailer.example/p'],
+    ['Rated 18 hours: link_https://retailer.example/p?session=example-only', 'Rated 18 hours: link_https://retailer.example/p'],
+    ['Rated 18 hours: https:/retailer.example/p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+    ['Rated 18 hours: https:\\\\retailer.example\\p?session=example-only', 'Rated 18 hours: https://retailer.example/p'],
+  ]) {
+    const { data } = await call('case_check_claim', { caseId, claim });
+    assert.equal(data.claim, expected, claim);
+    await call('case_check_claim', { caseId, claim, approved: data.claim });
+  }
+  assert.equal(stub.sent.length, 4);
+  for (const sent of stub.sent) assert.doesNotMatch(JSON.stringify(sent), /session/);
 });
 
 test('two paths at the same seller, spelled differently, get one store check', async () => {

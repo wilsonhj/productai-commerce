@@ -46,7 +46,8 @@ function storedUrl(url: string | null): string | null {
  */
 function personalDetail(text: string, postalCode: string | undefined): string | null {
   if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(text)) return 'an email address';
-  if (/\bhttps?:\/\/|\bwww\./i.test(text)) return 'a link';
+  // A link starts at http: or https: and a slash or backslash, even glued to a word, as a URL parser reads it.
+  if (/https?:[/\\]|\bwww\./i.test(text)) return 'a link';
   if (/\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b/.test(text)) return 'a phone number';
   if (/\d{7,}/.test(text)) return 'an account, order or other long number';
   if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|apt|suite)\b/i.test(text)) return 'a street address';
@@ -57,14 +58,15 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 }
 
 /**
- * The claim as it would be sent: trimmed, with each link kept to its origin and path. A link runs
- * to the next space. Sentence punctuation after it, and a closing bracket it never opened, are put
- * back after the rebuilt link; everything from the query on is dropped. `insecure` when a link is
- * not a plain https link, so the claim must not be sent.
+ * The claim as it would be sent: trimmed, with each link kept to its origin and path. A link starts
+ * at "http:" or "https:" and a slash or backslash, even glued to the word before it, since a URL
+ * parser reads all of those as a link; it runs to the next space. Sentence punctuation after it, and
+ * a closing bracket it never opened, are put back after the rebuilt link; everything from the query
+ * on is dropped. `insecure` when a link is not a plain https link, so the claim must not be sent.
  */
 function publicClaimText(claim: string): { text: string; insecure: boolean } {
   let insecure = false;
-  const text = claim.trim().replace(/\bhttps?:\/\/\S+/gi, found => {
+  const text = claim.trim().replace(/https?:[/\\]\S*/gi, found => {
     let core = found, trailing = '';
     for (;;) {
       const last = core.at(-1) ?? '';
@@ -613,7 +615,7 @@ export function createCaseServer(options: {
     // A product link stays in the claim so the provider can fetch the record, without its query string.
     const { text, insecure } = publicClaimText(claim as string);
     if (insecure) throw invalid('case_check_claim: a link in the claim must be a plain https link');
-    const detail = personalDetail(text.replace(/\bhttps:\/\/\S+/gi, ' '), c.context.destination.postalCode);
+    const detail = personalDetail(text.replace(/https:\/\/\S+/gi, ' '), c.context.destination.postalCode);
     if (detail) throw invalid(`case_check_claim: the claim looks like it carries ${detail}; state the product claim only`);
     if (approved === undefined) {
       return { caseId, status: 'preview', claim: text,
