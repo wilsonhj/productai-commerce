@@ -1,6 +1,8 @@
 # Demo runbook
 
-For the Holiday Shopping MCP Hackathon on Sunday, December 6, 2026. All times are Pacific. The same steps work for any later demo; only the schedule changes.
+For a first look, use the [40-second example](media/commerce-tour.mp4) or [follow it step by step](tour.md). The event schedule and live-provider requirements below apply to the original hackathon.
+
+For the Holiday Shopping MCP Hackathon on Sunday, December 6, 2026. All times are Pacific.
 
 ## The schedule and the rules of the room
 

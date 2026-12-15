@@ -9,6 +9,12 @@ The server reads every setting from environment variables, once, at startup. All
 
 For step-by-step instructions, see the [deployment guide](deployment.md). For where each rule is enforced, see the [architecture](architecture.md).
 
+## Local credentials
+
+`npm start` and `npm run dev` load `.env` when present. To keep keys in a separate file, put `AXIOMS_API_KEY` and any optional `SERPER_API_KEY` in `.local.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`.
+
+Run `node --env-file=.local.env src/server.ts` to load that file explicitly. Adding keys alone leaves the server in fixture mode. See [provider access](provider-access.md) before enabling live calls.
+
 ## Profiles
 
 A profile is a combination of settings. The server has no profile switch; it works the profile out from what is set.
