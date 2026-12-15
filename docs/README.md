@@ -1,4 +1,44 @@
-# Product.ai commerce applications
+# Product.ai Commerce documentation
+
+[Run the app](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Five sequence diagrams](wiki/README.md)
+
+## Start with a task
+
+| I want to… | Read this |
+|---|---|
+| Compare two real checkout totals in my browser | [Follow the example](tour.md#follow-the-demo) |
+| Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
+| Understand a store check or research request | [Developer wiki](wiki/README.md) and [local API example](tour.md#check-the-api-locally) |
+| Work on the purchase decision engine | [Trace an offline case](wiki/engine.md) and [run the tests](../test/engine-case.test.ts) |
+| Rehearse a pilot | [Deployment profiles](deployment.md) and [operator runbook](milestone-three/pilot-runbook.md) |
+
+Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The purchase-case library runs separately. The proposals below describe potential integrations and business experiments.
+
+## Reference guides for the publisher card
+
+Start with the guide that matches what you are doing.
+
+| Guide | Use it to |
+|---|---|
+| [Demo runbook](demo-runbook.md) | Revisit the original December 6 hackathon pitch. |
+| [Testing and validation](testing-and-validation.md) | Run the automated tests, validate a build by hand and sign off a release. |
+| [Comparison validation](comparison-validation.md) | Independently test and adversarially review the automatic buying-options feature. |
+| [Architecture](architecture.md) | Learn the modules, the request lifecycle, the access profiles and the security properties. |
+| [API reference](api.md) | Look up a route, a request body, a response field or an error code. |
+| [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
+| [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, or as a controlled pilot. |
+| [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
+| [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
+| [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
+| [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
+
+### How the guides fit together
+
+- The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
+- The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
+- Use the [40-second walkthrough](tour.md) for a first demo and the [developer wiki](wiki/README.md) for implementation details.
+
+If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
 
 ## Post-hackathon revenue pilots
 
@@ -19,32 +59,6 @@ The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-en
 The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milestone-three/pilot-runbook.md) cover the December 6 hackathon and the decision to start production work. The [Milestone 1 plan](milestone-one/README.md) and [Milestone 2 results](milestone-two/plan.md) document the earlier releases.
 
 **Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
-
-## Reference guides for the publisher card
-
-Start with the guide that matches what you are doing.
-
-| Guide | Use it to |
-|---|---|
-| [Demo runbook](demo-runbook.md) | Present the card at the December 6 hackathon, or any later demo. |
-| [Testing and validation](testing-and-validation.md) | Run the automated tests, validate a build by hand and sign off a release. |
-| [Comparison validation](comparison-validation.md) | Independently test and adversarially review the automatic buying-options feature. |
-| [Architecture](architecture.md) | Learn the modules, the request lifecycle, the access profiles and the security properties. |
-| [API reference](api.md) | Look up a route, a request body, a response field or an error code. |
-| [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
-| [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, as a pilot or as a container preview. |
-| [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
-| [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
-| [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
-| [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
-
-### How the guides fit together
-
-- The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
-- The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
-- The **demo runbook** is the short path through all of it for a presenter.
-
-If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
 
 ## Investment decision
 

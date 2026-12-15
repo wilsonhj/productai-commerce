@@ -1,5 +1,7 @@
 # Architecture
 
+[Sequence diagrams and code walkthroughs](wiki/README.md) · [Try the fixture API](tour.md#check-the-api-locally)
+
 The publisher card serves a sourced recommendation, a store-savings check and a buying-options worksheet. One Node process serves HTML and browser scripts, applies the access profile and handles provider calls. Node 24 runs the TypeScript directly, and server state lives in memory until restart.
 
 Read the [API reference](api.md) for routes and responses, the [configuration guide](configuration.md) for settings, the [deployment guide](deployment.md) for setup and the [product rules](product-rules.md) for shopper-facing guarantees.
@@ -17,6 +19,10 @@ flowchart LR
     adapter --> live["SimplyCodes over MCP"]
     card -->|"Compare buying options"| compare["GET /cards/:id/compare"]
     compare --> worksheet["Browser quote ranking"]
+    compare -->|"Local research only"| research["POST /api/comparison"]
+    research --> sample["Example listings"]
+    research --> serper["Serper search"]
+    serper --> advisor["Optional Claude shortlist"]
 ```
 
 | Follow the flow | Source |
@@ -47,6 +53,15 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the check, renders the answer, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
+
+### Research and purchase decisions
+
+| Module | Responsibility |
+|---|---|
+| [Comparison settings](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. |
+| [Search adapter](../src/comparison.ts) | Filters listings and maps retailer evidence. [Sequence diagram](wiki/research.md) |
+| [Advisor](../src/comparison-ai.ts) | Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. |
+| [Purchase cases](../src/engine/case.ts) | Validates and ranks structured cases independently of the HTTP server and browser. [Engine diagram](wiki/engine.md) |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -169,7 +184,7 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 
 ### Layer 2: the live MCP client
 
-`createLiveDeals(apiKey, { fetch, timeoutMs, budget })` talks to one endpoint and two tools. All three names are constants in [`../src/deals/live.ts`](../src/deals/live.ts).
+`createLiveDeals(apiKey, { fetch, timeoutMs, budget })` uses two required tools and one optional verification tool. The endpoint and tool names are constants in [`../src/deals/live.ts`](../src/deals/live.ts).
 
 | Item | Value |
 |---|---|
@@ -177,6 +192,7 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 | Transport | MCP Streamable HTTP, through `StreamableHTTPClientTransport` from the SDK |
 | Lookup tool | `axioms_resolve_checkout` |
 | Report tool | `report_code_outcome` |
+| Optional store check | `get_merchant_verification` when discovered |
 | Credential | `AXIOMS_API_KEY`, trimmed, sent as `Authorization: Bearer <key>` |
 | Client name sent at initialization | `productai-commerce`, version `0.1.0` |
 
@@ -548,7 +564,7 @@ The server sends `Referrer-Policy: no-referrer` on its responses. The one except
 | Cookies are out of reach of scripts and other sites | `HttpOnly` and `SameSite` always. `Secure` whenever the site has an HTTPS origin. | `readerSession`, `createGate.issue` |
 | Only the expected host is served | The `Host` header is compared with the profile's allowed host before anything else. | `allowedHost` |
 | Cross-site writes are refused | Every POST must carry an `Origin` header equal to the expected origin. A missing or `null` origin fails. The pilot passphrase form has the same check. | Steps 5 and 10 of the pipeline |
-| Request bodies are bounded | The body is read in chunks and abandoned once it passes 4096 bytes (`413`). The media type must match (`415`). The JSON must be an object with exactly the expected keys (`400`). | `readBody`, `readInput`, the three handlers |
+| Request bodies are bounded | The body is read in chunks and abandoned once it passes 4096 bytes (`413`). The media type must match (`415`). The JSON must be an object with exactly the expected keys (`400`). | `readBody`, `readInput`, the API handlers |
 | The browser cannot choose the store | The check body carries a card id only. The merchant comes from the catalog. Extra keys are refused. | `checkOffers` |
 | Redirects stay on this site | After the access link, the redirect goes to the request path only if it is a plain path of letters, digits and `. _ ~ -` segments. Otherwise it goes to `/`. After the passphrase form, `returnTo` must be `/` or the exact path of a catalog card. | `plainPath`, `pilotPaths` |
 | Provider links are validated | A destination must start with `https://`, contain no whitespace, backslash or control character, have no user part and no port, and parse as a URL. Its host must then be exactly one of: the card's merchant, the host of the card's retailer URL, `simplycodes.com` or `www.simplycodes.com`. A fixture answer may also link to its own example merchant. A link that fails becomes `null`. The offer or deal is kept and shown without a link. | `destinationHost`, `safeHttps`, `projectCheckout` in `result.ts` |
