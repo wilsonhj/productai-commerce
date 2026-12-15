@@ -56,7 +56,7 @@ function category(id: string) {
 
 const matchPolicy = '<a href="https://www.guitarcenter.com/pages/low-price-guarantee" target="_blank" rel="noopener noreferrer">Guitar Center’s Low Price Guarantee (opens in a new tab)</a>';
 
-function buyingGuide(id: string) {
+function buyingGuide(id: string, available: Card[]) {
   if (id === nord) return `<aside class="buying-guide" aria-labelledby="guide-heading">
           <h2 id="guide-heading">Check the HP version</h2>
           <p>Look for “7 HP” or “7HP” and Kawai hammer action on the seller’s page. Both 73-key versions span six octaves.</p>
@@ -64,7 +64,7 @@ function buyingGuide(id: string) {
         </aside>`;
   const camera = cameraBodies.get(id);
   if (!camera) return `<div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>`;
-  const alternatives = catalog.filter(card => cameraBodies.has(card.id) && card.id !== id);
+  const alternatives = available.filter(card => cameraBodies.has(card.id) && card.id !== id);
   return `<aside class="buying-guide" aria-labelledby="guide-heading">
           <h2 id="guide-heading">Compare camera bodies</h2>
           <p>Look for model <strong>${camera.model}</strong> without a lens. If you switch systems, include the cost of replacing your lenses.</p>
@@ -88,7 +88,7 @@ function quoteGuide(id: string) {
 }
 
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
-export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean; pilot?: boolean; claims?: boolean } = {}): string {
+export function renderReader(card: Card, mode: SourceMode, options: { catalog?: Card[]; index?: boolean; pilot?: boolean; claims?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -122,7 +122,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
             <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
           </div>
         </div>
-        ${buyingGuide(id)}
+        ${buyingGuide(id, options.catalog ?? catalog)}
       </article>
 
       ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
@@ -195,7 +195,13 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
 </html>`;
 }
 
-export function renderComparison(card: Card, mode: SourceMode, options: { automatic?: boolean } = {}): string {
+export function renderComparison(card: Card, mode: SourceMode, options: {
+  automatic?: boolean;
+  provider?: 'perplexity' | 'serper';
+  advisor?: boolean;
+  retailers?: { automatic: boolean; links: string[] };
+} = {}): string {
+  const provider = options.provider === 'serper' ? 'Serper' : 'Perplexity Search';
   const product = escapeHtml(card.productName);
   const research = options.automatic ? `
       <section class="buying-research" aria-labelledby="buying-research-heading">
@@ -207,10 +213,10 @@ export function renderComparison(card: Card, mode: SourceMode, options: { automa
           <label>What matters to you?
             <textarea name="prompt" maxlength="600" rows="3" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(('Compare listings and alternatives for ' + card.productName + '.').slice(0, 600))}</textarea>
           </label>
-          ${mode === 'live' ? '<p class="research-privacy muted" id="research-privacy">When AI is enabled, Claude receives the priorities you enter. Leave out personal details.</p>' : ''}
+          ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details.</p>` : ''}
           <div class="research-actions">
             <label>US ZIP (optional)
-              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{5}" maxlength="5">
+              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${mode === 'live' ? ' aria-describedby="research-privacy"' : ''} pattern="[0-9]{5}" maxlength="5">
             </label>
             <button class="action action-check" type="submit">Find buying options</button>
           </div>
@@ -218,6 +224,15 @@ export function renderComparison(card: Card, mode: SourceMode, options: { automa
           <div class="research-results"></div>
         </form>
       </section>
+      ${options.retailers?.links.length && mode === 'live' ? `<section class="buying-research" aria-labelledby="retailer-heading">
+        <h2 id="retailer-heading">Retailer prices and stock</h2>
+        ${options.retailers.automatic ? `<p>Read public product pages where available. Open the seller links to confirm the model, delivery and checkout total. Prices in different currencies stay separate.</p>
+        <button type="button" disabled id="check-retailers" class="action action-check" data-card-id="${escapeHtml(card.id)}" aria-controls="retailer-results">Check retailer pages</button>
+        <p id="retailer-status" role="status"></p>
+        <ul class="research-list" id="retailer-results"></ul>` : `<p>Check price and availability directly at these sellers. Each link opens in a new tab.</p>
+        <ul class="research-list">${options.retailers.links.map(url =>
+          `<li><a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(new URL(url).hostname.replace(/^www\./, ''))}</a></li>`).join('')}</ul>`}
+      </section>` : ''}
       <h2>Compare your checkout quotes</h2>` : '';
   return `<!doctype html>
 <html lang="en">

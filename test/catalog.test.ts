@@ -60,3 +60,57 @@ test('Nord guidance distinguishes the 73-key models and keeps a proposed match u
     assert.match(worksheet, /<option value="pending">Needs confirmation/);
   }
 });
+
+import { createLiveComparison, fixtureComparison } from '../src/comparison.ts';
+
+test('new categories isolate camera bodies and the HP keyboard from accessories and near matches', async () => {
+  for (const [id, title, other, site] of [
+    ['sony-a7-v', 'Sony a7 V Mirrorless Camera Body', 'Sony a7 IV Mirrorless Camera Body', 'adorama.com'],
+    ['canon-r6-iii', 'Canon EOS R6 Mark III Body Only', 'Canon EOS R6 Mark II', 'adorama.com'],
+    ['nikon-z6-iii', 'Nikon Z6III Mirrorless Camera', 'Nikon Z6 II Camera', 'adorama.com'],
+    ['nord-electro-7-hp', 'Nord Electro 7HP 73-Key Stage Piano', 'Nord Electro 7 73 Stage Piano', 'sweetwater.com'],
+  ]) {
+    const card = cards.find(row => row.id === id)!;
+    const queries: string[] = [];
+    const adapter = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+      fetch: async (_url, init) => {
+        queries.push(JSON.parse(String(init?.body)).query);
+        return Response.json({ results: queries.length > 1 ? [] : [title, other, title + ' battery', title + ' kit'].map((name, i) =>
+          ({ title: name, url: 'https://example.org/products/item-' + i, snippet: 'Price: $1999.99' })) });
+      },
+    });
+    const result = await adapter(card, { prompt: '' });
+    assert.equal(result.options.length, 1, id);
+    assert.equal(result.options[0].relation, 'matching_title', id);
+    assert.equal(result.options[0].title, title);
+    assert.ok(queries[0].includes('site:' + site));
+    assert.doesNotMatch(queries[0], /focusrite/);
+    const demo = await fixtureComparison(card, { prompt: '' });
+    assert.ok(demo.options[0].priceCents > 100000);
+  }
+});
+
+test('camera cages, mismatched URLs and accessory or conflicting model snippets cannot set the body price', async () => {
+  const card = cards.find(row => row.id === 'sony-a7-v')!;
+  const make = (title: string, path: string, snippet = 'Price $89.00') =>
+    ({ title, url: 'https://example.org/products/' + path, snippet });
+  const adapter = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+    fetch: async () => Response.json({ results: [
+      make('Sony a7 V Camera Cage', 'cage'), make('Sony A7V', 'canon-eos-r6-mark-iii'),
+      make('Sony a7 V', 'sony-a7-iv'), make('Sony a7 V', 'body', 'Nikon Z6 III · Price $1999'),
+      make('Sony a7 V', 'sony', 'Extra battery · Price $69.95'),
+      make('Sony ILCE-7M5/B', 'body-only', 'Price $2698'),
+      make('Canon EOS R6 Mark III', 'canon', 'Price $2599'),
+    ] }),
+  });
+  const result = await adapter(card, { prompt: '' });
+  assert.deepEqual(result.options.map(o => [o.priceCents, o.relation]).sort(),
+    [[259900, 'alternative'], [269800, 'matching_title']]);
+  assert.ok(result.evidence.every(row => !row.url?.includes('canon-eos') && !row.url?.includes('cage')));
+});
+
+test('a partial catalog never sends shoppers to missing cameras', () => {
+  const sony = cards.find(card => card.id === 'sony-a7-v')!;
+  const page = renderReader(sony, 'live', { catalog: [sony] });
+  assert.doesNotMatch(page, /canon-r6-iii|nikon-z6-iii/);
+});

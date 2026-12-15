@@ -319,7 +319,61 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
   form.hidden = false;
 }
 
+// Prices here are observations only. Never fill a checkout quote or confirm eligibility.
+export function renderRetailers(list, rows) {
+  const doc = list.ownerDocument;
+  const items = [];
+  for (const row of rows) {
+    const link = researchLink(doc, row.url, 'View at ' + row.merchant);
+    if (!link || !['USD', 'GBP', 'EUR'].includes(row.currency)) continue;
+    const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
+    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
+      ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
+      : 'Check price at seller';
+    const item = researchElement(doc, 'li', 'research-listing');
+    item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
+    if ((row.priceCents || row.stock !== 'unknown') && Number.isFinite(Date.parse(row.checkedAt))) {
+      item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
+    }
+    items.push(item);
+  }
+  list.replaceChildren(...items);
+}
+
+function bindRetailers(button) {
+  const status = document.querySelector('#retailer-status');
+  const list = document.querySelector('#retailer-results');
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    list.replaceChildren();
+    status.textContent = 'Checking retailer pages…';
+    try {
+      const response = await fetch('/api/retailers/check', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cardId: button.dataset.cardId }),
+      });
+      const result = await response.json();
+      if (response.status === 429) {
+        status.textContent = result.error === 'busy' ? 'A check is in progress.' : 'The retailer check allowance has been used.';
+        return;
+      }
+      if (!response.ok || result.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
+      renderRetailers(list, result.retailers);
+      status.textContent = result.retailers.some(row => row.priceCents || row.stock !== 'unknown')
+        ? 'Store listings can change. Verify the final price and delivery with each retailer.'
+        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+    } catch {
+      status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 if (typeof document !== 'undefined') {
+  const retailerButton = document.querySelector('#check-retailers');
+  if (retailerButton) bindRetailers(retailerButton);
   const worksheet = document.querySelector('#quote-comparison');
   const research = document.querySelector('#automatic-comparison');
   if (worksheet) initComparison(worksheet);

@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createClaimCheck, type ClaimSource } from './claims.ts';
+import { retailerPlan } from './retailer-snapshots.ts';
+import type { RetailerSnapshot } from './retailer-snapshots.ts';
 import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
@@ -20,7 +22,7 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
-  ['/api/comparison', 'comparison'], ['/api/claims/check', 'claim'],
+  ['/api/comparison', 'comparison'], ['/api/retailers/check', 'retailers'], ['/api/claims/check', 'claim'],
 ]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
@@ -78,6 +80,8 @@ export type Hosted = { host: string; token: string };
 export type LocalComparison = {
   mode: SourceMode;
   lookup: ComparisonAdapter;
+  provider?: 'perplexity' | 'serper';
+  snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
 };
 export type Pilot = {
@@ -209,6 +213,8 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   const checkClaim = claims && createClaimCheck(claims, now);
   let researchActive = false;
   let liveResearchRuns = 0;
+  let retailerRuns = 0;
+  let checkingRetailers = false;
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
   if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
@@ -415,8 +421,11 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         if (page) {
           readerSession();
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
-          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
-          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
+          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
+            automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
+            retailers: comparison?.snapshots ? retailerPlan(page.card.id) : undefined,
+          }));
+          return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
         const asset = assets.get(path);
         if (asset) {
@@ -438,6 +447,21 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
         const status = result.error === 'access' ? 403 : result.error === 'unavailable' ? 502
           : result.error ? 429 : result.status === 'pending' ? 202 : 200;
         return reply(status, { mode, ...result });
+      }
+      if (path === '/api/retailers/check') {
+        if (mode !== 'live' || !comparison?.snapshots) throw new InputError(404);
+        const card = cardForCheck(await readInput(req));
+        if (!retailerPlan(card.id).automatic) throw new InputError(404);
+        if (checkingRetailers) return reply(429, { mode, error: 'busy' });
+        if (retailerRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+        retailerRuns++;
+        checkingRetailers = true;
+        try {
+          const retailers = await comparison.snapshots(card.id);
+          return reply(200, { mode, retailers }, 'ok');
+        } finally {
+          checkingRetailers = false;
+        }
       }
       if (path === '/api/comparison') {
         if (!comparison) throw new InputError(404);

@@ -7,6 +7,8 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
   if (url.search || url.hash || /%|\b(?:redirect|search|reviews?|category|compare|blog|forum)\b/i.test(url.pathname)) return false;
   if (url.href === catalogUrl) return true;
   return /^\/(?:products?|item|ip|p)\/[\w.-]+\/?$/i.test(url.pathname)
+    || /^\/[\w-]+\/p\/[\w-]+\/?$/i.test(url.pathname)
+    || /^\/product\/[\w-]+\/[\w-]+\/?$/i.test(url.pathname)
     || /^\/store\/detail\/[\w.-]+\/?$/i.test(url.pathname)
     || /^\/[\w.-]+\/[\w.-]+-\d+\.gc$/i.test(url.pathname)
     || /^\/c\/product\/\d+-[\w-]+\/[\w.-]+\.html$/i.test(url.pathname);

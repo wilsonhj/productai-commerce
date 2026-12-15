@@ -96,6 +96,7 @@ for (const profile of ['hosted', 'pilot']) {
     await request(offers, 403, { ...admitted, origin: 'http://' + host }, check);
     await request('/api/comparison', 404, admitted, check);
     await request('/api/claims/check', 404, admitted, check);
+    await request('/api/retailers/check', 404, admitted, check);
     assert.equal(JSON.parse((await request(offers, 200, admitted, check)).text).mode, 'fixture');
     await request('/api/metrics', pilot ? 401 : 200, { cookie });
     if (!pilot) return;
@@ -113,6 +114,7 @@ for (const profile of ['hosted', 'pilot']) {
     assert.equal(JSON.parse(limited.text).retryAfterSeconds, delay);
     await request('/api/comparison', 404, admitted, check);
     await request('/api/claims/check', 404, admitted, check);
+    await request('/api/retailers/check', 404, admitted, check);
     await request(card, 200, { cookie });
     await request(offers, 200, { ...json, cookie: second }, check);
   });
@@ -121,8 +123,9 @@ for (const profile of ['hosted', 'pilot']) {
 const require = createRequire(import.meta.url);
 const preview = 'http://127.0.0.1:3000';
 
-async function audit(page) {
-  assert.equal(await page.locator('.fixture-label').innerText(), 'Example data');
+async function audit(page, fixture = true) {
+  if (fixture) assert.equal(await page.locator('.fixture-label').innerText(), 'Example data');
+  else assert.equal(await page.locator('.fixture-label').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const failures = await page.evaluate(async () => {
@@ -151,9 +154,26 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const browser = await chromium.launch({ args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     t.after(() => browser.close());
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    // Use the live profile with entirely local doubles. No API keys, external requests or carts.
+    let reads = 0;
+    const demo = createApp({
+      mode: 'live', deals: fixtureDeals, comparison: {
+        mode: 'live', provider: 'perplexity',
+        lookup: async () => { throw new Error('Unexpected search'); },
+        snapshots: async () => {
+          reads++;
+          return [{ merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
+            priceCents: 240000, stock: 'out_of_stock', checkedAt: '2026-01-01T01:00:00Z' }];
+        },
+      },
+    });
+    demo.listen(0, loopback);
+    await once(demo, 'listening');
+    t.after(() => demo.close());
+    const local = 'http://' + loopback + ':' + demo.address().port;
     const errors = [];
     await context.route('**/*', route => {
-      if (new URL(route.request().url()).origin === preview) return route.continue();
+      if ([preview, local].includes(new URL(route.request().url()).origin)) return route.continue();
       errors.push('unexpected outbound request');
       return route.abort();
     });
@@ -188,6 +208,25 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await rows.first().getByLabel('Offer status').selectOption('unavailable');
     assert.match(await decision.innerText(), /Seller B is the only confirmed total at \$229\.00/);
     await audit(page);
+    for (const id of ['sony-a7-v', 'nord-electro-7-hp']) {
+      await page.goto(preview + '/cards/' + id);
+      await audit(page);
+      await page.goto(local + '/cards/' + id + '/compare');
+      await page.locator('#automatic-comparison:visible').waitFor();
+      assert.match(await page.locator('#research-privacy').innerText(), /Perplexity Search.*ZIP/);
+      assert.equal(reads, 0);
+      if (id === 'sony-a7-v') {
+        assert.equal(await page.locator('#check-retailers').count(), 0);
+        await page.getByRole('link', { name: 'adorama.com' }).waitFor();
+      } else {
+        await page.locator('#check-retailers:enabled').click();
+        await page.getByText(/Listed out of stock/).waitFor();
+        assert.match(await page.locator('#retailer-results').innerText(), /EUR\s2,400/);
+        assert.equal(await rows.first().getByLabel('Checkout total').inputValue(), '');
+        assert.equal(reads, 1);
+      }
+      await audit(page, false);
+    }
     assert.deepEqual(errors, []);
   });
 }

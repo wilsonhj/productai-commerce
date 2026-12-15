@@ -1,3 +1,4 @@
+import { catalogSearch, conflictingDetails, modelRelation } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
@@ -113,11 +114,15 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function category(productName: string): string {
+  const search = catalogSearch(productName);
+  if (search) return search.category;
   if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return 'USB audio interface';
   return normalized(productName).split(' ').slice(0, 5).join(' ');
 }
 
 function related(title: string, productName: string): boolean {
+  const search = catalogSearch(productName);
+  if (search) return modelRelation(title, search.model) !== null;
   const words = normalized(title);
   if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
   if (/audio interface/i.test(category(productName))) {
@@ -208,6 +213,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
   retailers: ReadonlyMap<string, string>): ComparisonOption[] {
   const offers = new Map<string, ComparisonOption>();
   const anchor = titleKey(card.productName);
+  const model = catalogSearch(card.productName)?.model;
   for (const row of rows) {
     if (!object(row)) continue;
     const title = text(row.title, 180);
@@ -217,7 +223,9 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const name = titleKey(title);
-    const relation = name === anchor && name ? 'matching_title' : 'alternative';
+    if (model && conflictingDetails(title, new URL(url).pathname)) continue;
+    const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
+    if (!relation) continue;
     if (relation === 'alternative' && !related(title, card.productName)) continue;
     const fingerprint = JSON.stringify([name, normalized(merchant), priceCents]);
     const existing = offers.get(fingerprint);
@@ -409,11 +417,12 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 export const fixtureComparison: ComparisonAdapter = async (card, input) => {
   const observedAt = '2026-01-01T00:00:00.000Z';
+  const profile = catalogSearch(card.productName);
   const options: ComparisonOption[] = [
-    { id: 'example-matching', title: card.productName, merchant: 'example.com', priceCents: 14900, currency: 'USD',
+    { id: 'example-matching', title: card.productName, merchant: 'example.com', priceCents: profile ? 240000 : 14900, currency: 'USD',
       url: 'https://example.com/sample-listing', relation: 'matching_title', condition: 'unspecified', observedAt },
     { id: 'example-alternative', title: `Example alternative: ${category(card.productName)}`, merchant: 'example.org',
-      priceCents: 9900, currency: 'USD', url: 'https://example.org/sample-alternative', relation: 'alternative',
+      priceCents: profile ? 189900 : 9900, currency: 'USD', url: 'https://example.org/sample-alternative', relation: 'alternative',
       condition: 'open_box', observedAt },
   ];
   const { accepts } = preferences(input);
@@ -446,13 +455,13 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
     if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
     const title = retailerPageTitle(text(row.title, 180), domain);
-    if (!standalone(title, url.pathname) || !related(title, card.productName)) continue;
+    if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
     const pathCondition = productCondition(url.pathname);
     if (!intent.accepts(null, condition) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
     const snippetCondition = productCondition(row.snippet);
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
-    const price = snippetCondition === 'unspecified' || snippetCondition === condition
+    const price = !conflictingDetails(title, row.snippet) && (snippetCondition === 'unspecified' || snippetCondition === condition)
       ? snippetPrice(title, url.pathname, row.snippet) : undefined;
     const previous = items.get(url.href);
     if (previous) {
@@ -487,7 +496,8 @@ export function createLiveComparison(
     const intent = preferences(input);
     const product = text(card.productName, 120).replace(/[^\p{L}\d-]+/gu, ' ').trim();
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
-    const exact = [product, intent.condition].filter(Boolean).join(' ');
+    const profile = catalogSearch(card.productName);
+    const exact = [product, profile?.kind === 'camera' ? 'body only' : '', intent.condition].filter(Boolean).join(' ');
     const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;
     const policy = intent.zip ? `${intent.policy} store pickup ${intent.zip}` : intent.policy;
     const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -510,7 +520,7 @@ export function createLiveComparison(
 
     const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
     const searches = [...new Set([exact, alternatives])].filter(Boolean)
-      .map(q => query(perplexity ? `${q} price USD buy ${productSites}` : q, 'shopping', shoppingSignal));
+      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? productSites}` : q, 'shopping', shoppingSignal));
     const shopping = await Promise.allSettled(searches);
     const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
     const products = perplexity ? productResults(found, card, intent, retailers) : undefined;

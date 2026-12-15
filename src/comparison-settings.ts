@@ -1,3 +1,4 @@
+import { retailerSnapshots } from './retailer-snapshots.ts';
 import type { LocalComparison } from './app.ts';
 import type { SourceMode } from './contract.ts';
 import { createComparisonAdvisor } from './comparison-ai.ts';
@@ -21,6 +22,8 @@ export function comparisonSettings(env: NodeJS.ProcessEnv, mode: SourceMode, loc
   if (!key) throw new Error(`${setting} is required for live comparison`);
   return {
     mode: research,
+    provider,
+    snapshots: retailerSnapshots,
     lookup: createLiveComparison(key, { provider }),
     ...(ai === 'claude' ? { recommend: createComparisonAdvisor() } : {}),
   };
