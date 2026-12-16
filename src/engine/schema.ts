@@ -1,15 +1,18 @@
 // The shape of a purchase case's parts, as JSON Schema, with the validator that enforces it.
 // One definition per argument: it is published to clients as the tool's JSON Schema and it is
 // what the server validates against, so the two cannot drift apart.
+import { isTimestamp } from '../deals/result.ts';
 export type Schema = {
   type?: 'object' | 'string' | 'number' | 'boolean' | 'array' | 'null'; anyOf?: Schema[];
   properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false;
   items?: Schema; minItems?: number; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
-  description?: string; format?: 'date' | 'date-time';
+  description?: string; format?: 'date' | 'date-time' | 'provider-time';
 };
 export const str = (description?: string): Schema => ({ type: 'string', minLength: 1, maxLength: 500, ...(description ? { description } : {}) });
 export const choice = (...values: string[]): Schema => ({ type: 'string', enum: values });
 const instant = (description?: string): Schema => ({ ...str(description), format: 'date-time' });
+// A date a provider gave, in any form the deals adapter accepts: a bare day or a date and time with an offset.
+const providerTime = (description?: string): Schema => ({ ...str(description), format: 'provider-time' });
 export const day = (description: string): Schema => ({ type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
 export const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
 export const nullable = (schema: Schema): Schema => ({ anyOf: [schema, { type: 'null' }] });
@@ -39,6 +42,7 @@ export function mismatch(value: unknown, schema: Schema, at: string): string | n
         const date = value.slice(0, 10);
         const day = new Date(date + 'T00:00:00Z');
         if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return at;
+        if (schema.format === 'provider-time' && !isTimestamp(value)) return at;
         if (schema.format === 'date-time' && (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(value)
           || !Number.isFinite(Date.parse(value)))) return at;
       }
@@ -122,7 +126,7 @@ export const evidenceList = list(evidenceSchema, 40);
 const storeRecordSchema = obj({
   check: nullable(obj({
     verdict: choice('VERIFIED_OK', 'CONFIDENT_NO', 'UNTESTED'), workingCount: nullable({ type: 'number' }),
-    lastTestedAt: nullable(instant()), stale: { type: 'boolean' },
+    lastTestedAt: nullable(providerTime()), stale: { type: 'boolean' },
   })),
   checkedAt: instant('ISO date and time of the check'),
 });
@@ -130,7 +134,7 @@ const lookupRecordSchema = obj({
   state: choice('offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'),
   offers: { type: 'number' }, channels: list({ type: 'string', maxLength: 40 }, 10),
   checkedAt: instant('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
-  'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(instant('ISO date and time of the provider\'s evidence')),
+  'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(providerTime('Date, or date and time, of the provider\'s evidence')),
 });
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;

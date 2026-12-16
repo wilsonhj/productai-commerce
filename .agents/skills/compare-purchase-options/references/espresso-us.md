@@ -28,7 +28,7 @@ Kitchen A is $273.32 less. Both totals are confirmed, so the difference can be s
 
 What is held back, and the check that would change it:
 
-- **Big Box match:** excluded on December 15 by its holiday blackout. After December 26 it becomes a provisional $1,636.95 until Big Box approves the price.
+- **Big Box match** is excluded on December 15 by its holiday blackout. After December 26 it still needs confirmation that Kitchen A has the machine ready. Once stock is confirmed, the $1,636.95 total is provisional until Big Box approves the price.
 - **Outlet open-box:** $1,357.75, cheaper, but a different condition. Offer it only if the shopper accepts open-box, and compare its warranty first.
 - **Club:** sold out when observed.
 - **Shop C:** $1,565.16 for the hardware, with no plan quote. A plan priced under $51.79 including tax would put it ahead of Kitchen A. Ask Shop C for its plan price.
