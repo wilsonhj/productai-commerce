@@ -68,6 +68,17 @@ test('cash stays the first ranking key: a credit never lifts a dearer path', () 
   assert.deepEqual(result.provisional.map(a => a.path), ['mc-tustin', 'bb-match', 'bb-direct']);
 });
 
+test('a sold-out competitor rules out a price match before and after the fee is confirmed', () => {
+  const c = macbook();
+  c.paths.find(p => p.id === 'mc-tustin')!.fulfilment.stock = 'sold_out';
+  assert.deepEqual(compareCase(c).provisional.map(a => a.path), ['bb-direct']);
+  confirmFee(c, 'bb-match');
+  const result = compareCase(c);
+  assert.equal(result.first, null);
+  assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'match_unavailable');
+  assert.throws(() => checkoutBrief(c, 'bb-match'), /match_unavailable/);
+});
+
 test('inside the competitor-match blackout the price match is excluded and Micro Center leads', () => {
   const result = compareCase(macbook(c => { c.context.purchaseOn = '2026-11-30'; }));
   assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'excluded');
