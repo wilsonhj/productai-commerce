@@ -124,7 +124,8 @@ const require = createRequire(import.meta.url);
 const preview = 'http://127.0.0.1:3000';
 
 async function audit(page, fixture = true) {
-  if (fixture) assert.equal(await page.locator('.fixture-label').innerText(), 'Example data');
+  // The masthead label covers the whole page. A worksheet with research enabled repeats it in that section.
+  if (fixture) assert.equal(await page.locator('.masthead .fixture-label').innerText(), 'Example data');
   else assert.equal(await page.locator('.fixture-label').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
