@@ -310,18 +310,21 @@ test('the postal code never appears on a page', async t => {
   for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
 });
 
-test('the postal code is withheld even where free text in the case repeats it', async t => {
+test('the postal code is withheld where free text or the competitor domain repeats it', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination.postalCode = '92780';
+  macbook.item.name += ' near %39%32%37%38%30';
   macbook.evidence['e-notes'].text = 'Checkout tax quote for ZIP 92780.';
   const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  macbook.paths.find((p: { id: string }) => p.id === bb.matches).domain = '92780.shop.example';
   bb.eligibility.rule = `${bb.eligibility.rule} Local stores near 92780 only.`;
   const app = await casesApp(t, { 'macbook.json': macbook });
   for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) {
     const { html } = await page(app, path);
-    assert.doesNotMatch(html, /92780/, path);
+    assert.doesNotMatch(html, /92780|%39%32%37%38%30/, path);
   }
   assert.match(text((await page(app, '/cases/macbook')).html), /Checkout tax quote for ZIP \[postal code\]\./);
+  assert.match(text((await page(app, '/cases/macbook/counter/bb-match')).html), /Micro Center \(\[postal code\]\.shop\.example\)/);
   // A number that only contains the code's digits is left alone.
   macbook.evidence['e-notes'].text = 'Order 1927805 placed.';
   const other = await casesApp(t, { 'macbook.json': macbook });

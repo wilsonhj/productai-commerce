@@ -18,7 +18,12 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 function redact(value: string, postalCode: string | undefined): string {
   const characters = [...(postalCode ?? '').replace(/[\s+-]/g, '')];
   if (characters.length < 3) return value;
-  const pattern = characters.map(character => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
+  const pattern = characters.map(character => {
+    if (!value.includes('%') || !/[a-z0-9]/i.test(character)) return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
+    const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
+    return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
+  }).join('(?:[\\s+-]|%2[0bd])*');
   return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
 }
 
@@ -335,7 +340,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
       </section>
       <section aria-labelledby="competitor-heading">
         <h2 id="competitor-heading">The competitor</h2>
-        <p>${escapeHtml(facts.competitor)} (${escapeHtml(facts.competitorDomain)})</p>
+        <p>${escapeHtml(facts.competitor)} (${escapeHtml(redact(facts.competitorDomain, c.context.destination.postalCode))})</p>
         ${priced}
         <p>${escapeHtml(stockText(c, competitorPath))}</p>
         <ul class="case-sources">${listing(facts.sources)}</ul>
