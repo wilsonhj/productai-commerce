@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../src/contract.ts';
 import type { Card } from '../src/contract.ts';
 import { PilotBudget } from '../src/deals/budget.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
-import { checkoutEnvelope, expectedCheckout } from './fixtures/checkout.ts';
+import { checkoutEnvelope, expectedCheckout, verificationRecord } from './fixtures/checkout.ts';
 
 // The MCP session is shared by every call. These tests cover calls that arrive
 // while it is being opened, and requests the SDK makes on it afterwards.
@@ -15,6 +16,7 @@ const card: Card = {
   sourceUrl: 'https://example.com/source', retailerUrl: 'https://example.com/product', merchant: 'example.com',
 };
 const tools = ['axioms_resolve_checkout', 'report_code_outcome'];
+const verification = 'get_merchant_verification';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -38,8 +40,8 @@ const lookupResult = { structuredContent: structuredClone(checkoutEnvelope), con
 
 type Hooks = {
   initialize?: (signal: AbortSignal) => Promise<void>;
-  toolsList?: (signal: AbortSignal) => Promise<string[]>;
-  toolsCall?: (signal: AbortSignal) => Promise<void>;
+  toolsList?: (signal: AbortSignal, cursor?: string) => Promise<string[] | { names: string[]; nextCursor: string } | Response>;
+  toolsCall?: (signal: AbortSignal, name: string) => Promise<void | Response>;
   get?: (signal: AbortSignal) => Response;
   terminate?: (signal: AbortSignal) => Promise<Response>;
 };
@@ -62,11 +64,15 @@ function providerStub(hooks: Hooks) {
     }
     if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
     if (request.method === 'tools/list') {
-      const advertised = await hooks.toolsList?.(signal) ?? tools;
-      return json(request.id, { tools: advertised.map(name => ({ name, inputSchema: { type: 'object' } })) });
+      const advertised = await hooks.toolsList?.(signal, request.params?.cursor) ?? tools;
+      if (advertised instanceof Response) return advertised;
+      const { names, nextCursor } = Array.isArray(advertised) ? { names: advertised, nextCursor: undefined } : advertised;
+      return json(request.id, { tools: names.map(name => ({ name, inputSchema: { type: 'object' } })), nextCursor });
     }
     assert.equal(request.method, 'tools/call');
-    await hooks.toolsCall?.(signal);
+    const reply = await hooks.toolsCall?.(signal, request.params.name);
+    if (reply) return reply;
+    if (request.params.name === verification) return json(request.id, { structuredContent: verificationRecord, content: [] });
     return json(request.id, lookupResult);
   };
   return { fetch, methods };
@@ -81,6 +87,96 @@ async function settle<T>(promise: Promise<T>) {
     error: error instanceof DealsError ? `${error.status} ${error.code}` : String(error),
   }));
 }
+
+test('lookups share later discovery pages and stop when verification is listed', async t => {
+  const cursors: (string | undefined)[] = [];
+  const calls: string[] = [];
+  const stub = providerStub({
+    toolsList: async (_, cursor) => {
+      cursors.push(cursor);
+      if (!cursor) return { names: tools, nextCursor: 'more' };
+      if (cursor === 'more') return { names: [], nextCursor: 'last' };
+      return { names: [verification], nextCursor: 'unused' };
+    },
+    toolsCall: async (_, name) => { calls.push(name); },
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  t.after(() => deals.close?.());
+  const answers = await Promise.all([deals.lookup(card), deals.lookup(card)]);
+  assert.deepEqual(cursors, [undefined, 'more', 'last']);
+  assert.deepEqual(calls, [tools[0], tools[0], verification, verification]);
+  for (const answer of answers) assert.equal(answer.store?.workingCount, 3);
+});
+
+test('broken or stalled optional discovery leaves checkout usable without retrying discovery', async t => {
+  for (const problem of ['repeated cursor', 'server error', 'timeout']) {
+    const stub = providerStub({
+      toolsList: async (signal, cursor) => {
+        if (!cursor) return { names: tools, nextCursor: 'more' };
+        if (problem === 'timeout') return untilAborted(signal);
+        if (problem === 'server error') return new Response(null, { status: 500 });
+        return { names: [], nextCursor: cursor };
+      },
+    });
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch, timeoutMs: 150 });
+    t.after(() => deals.close?.());
+    assert.deepEqual(await deals.lookup(card), expectedCheckout, problem);
+    assert.deepEqual(await deals.lookup(card), expectedCheckout, problem);
+    assert.equal(stub.methods.filter(m => m === 'tools/list').length, 2, problem);
+    assert.equal(stub.methods.filter(m => m === 'tools/call').length, 2, problem);
+  }
+});
+
+test('an optional page cannot spend the last pilot request before checkout', async t => {
+  const stub = providerStub({ toolsList: async () => ({ names: tools, nextCursor: 'more' }) });
+  const budget = new PilotBudget(5, 0);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch, budget });
+  t.after(() => deals.close?.());
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(stub.methods.at(-1), 'tools/call');
+  assert.equal(budget.snapshot().remaining, 0);
+});
+
+test('discovery bounds distinct cursors and cleans up when a required tool is missing', async t => {
+  let pages = 0;
+  const stub = providerStub({
+    toolsList: async () => ++pages > 10 ? tools : { names: [tools[0]], nextCursor: String(pages) },
+  });
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  t.after(() => deals.close?.());
+  await assert.rejects(deals.lookup(card), failure(502));
+  assert.equal(pages, 10);
+  assert.equal(stub.methods.at(-1), 'DELETE');
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(stub.methods.filter(m => m === 'initialize').length, 2);
+});
+
+test('a 404 or closed MCP connection retires the session without replay or DELETE', async t => {
+  for (const lostAt of ['required', 'optional', 'checkout', 'connection closed']) {
+    let opens = 0;
+    const stub = providerStub({
+      initialize: async () => { opens++; },
+      toolsList: async (_, cursor) => {
+        if (opens !== 1 || lostAt === 'checkout' || lostAt === 'connection closed') return tools;
+        if (lostAt === 'optional' && !cursor) return { names: tools, nextCursor: 'more' };
+        return new Response(null, { status: 404 });
+      },
+      toolsCall: async () => {
+        if (opens === 1 && lostAt === 'checkout') return new Response(null, { status: 404 });
+        if (opens === 1 && lostAt === 'connection closed') throw new McpError(ErrorCode.ConnectionClosed, 'Connection closed');
+      },
+    });
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    t.after(() => deals.close?.());
+    if (lostAt === 'optional') assert.deepEqual(await deals.lookup(card), expectedCheckout);
+    else await assert.rejects(deals.lookup(card), failure(502));
+    assert.equal(opens, 1);
+    assert.deepEqual(await deals.lookup(card), expectedCheckout);
+    assert.equal(opens, 2, lostAt);
+    assert.equal(stub.methods.includes('DELETE'), false);
+    assert.equal(stub.methods.filter(m => m === 'tools/call').length, lostAt === 'required' ? 1 : 2);
+  }
+});
 
 test('a call that joins an in-flight session open is not failed by the opener\'s deadline', async t => {
   // The two deadlines are driven by a mocked clock, so a slow machine cannot let the opener's

@@ -40,7 +40,6 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`AXIOMS_API_KEY`](#axioms_api_key) | Provider credential for live mode | none | **yes** |
 | [`COMPARISON_MODE`](#comparison_mode) | Local automatic buying-options research | `fixture` on local fixture, `off` otherwise | no |
 | [`SERPER_API_KEY`](#comparison_mode) | Serper credential for live comparison | none | **yes** |
-| `TAVILY_API_KEY` | Tavily credential for the purchase-case server's policy search (`npm run engine`, local only). Unset, the `case_find_policy` tool is refused and the other tools work | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
@@ -57,6 +56,10 @@ Two rules cover empty values. The details are in each entry.
 
 - **Empty counts as unset** for `LOOKUP_CACHE_SECONDS`, `PUBLIC_HOST` and `ACCESS_TOKEN`.
 - **Empty is an error** for `PORT`, `DEALS_MODE`, `PILOT_MODE`, `PILOT_GRANT_LIMIT`, and in live pilot mode for `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT`. Leave these out entirely to get the default. A deployment tool that passes `PORT=` with nothing after it stops the server.
+
+### Local purchase-case server
+
+`npm run engine` keeps policy search separate from browser research. Set `TAVILY_API_KEY` for `case_find_policy`. With no key, the other case tools remain available. Keep search credentials on the server.
 
 ### `PORT`
 

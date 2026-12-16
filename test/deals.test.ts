@@ -1335,3 +1335,56 @@ test('a standalone store check refused for access raises instead of reading as n
   await assert.rejects(deals.checkStore('example.com'), failure(403, 'access'));
   await deals.close?.();
 });
+
+test('an optional discovery failure cannot prevent a checkout already listed', async () => {
+  const stub = transportStub(() => structured(checkout()), [[lookupTool, reportTool], [verificationTool]]);
+  let optionalPages = 0;
+  let checkoutFirst = false;
+  const deals = createLiveDeals('example-only', { fetch: async (url, init) => {
+    if (init?.method === 'POST' && JSON.parse(String(init.body)).params?.cursor) {
+      optionalPages++;
+      checkoutFirst = stub.calls[0]?.name === lookupTool;
+      return new Response(null, { status: 503 });
+    }
+    return stub.fetch(url, init);
+  } });
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(optionalPages, 1);
+  assert.equal(checkoutFirst, true);
+  assert.equal(stub.calls.length, 1);
+  await deals.close?.();
+});
+
+test('verification discovery stops after ten pages without losing checkout', async () => {
+  const stub = transportStub(() => structured(checkout()), [[lookupTool, reportTool], ...Array(12).fill(['other'])]);
+  const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+  assert.deepEqual(await deals.lookup(card), expectedCheckout);
+  assert.equal(stub.methods.filter(method => method === 'tools/list').length, 10);
+  await deals.close?.();
+});
+
+test('a standalone check can discover verification again after a lost session or a rate-limit hold', async () => {
+  for (const status of [404, 429]) {
+    let time = 0;
+    let pages = 0;
+    const stub = transportStub(() => structured(verification()), [[lookupTool, reportTool], [verificationTool]]);
+    const deals = createLiveDeals('example-only', { now: () => time, fetch: async (url, init) => {
+      if (init?.method === 'POST' && JSON.parse(String(init.body)).params?.cursor && ++pages === 1) {
+        return new Response(null, { status, headers: { 'Retry-After': '10' } });
+      }
+      return stub.fetch(url, init);
+    } });
+    await assert.rejects(deals.checkStore('example.com'), status === 404
+      ? failure(502, 'unavailable') : failure(429, 'rate_limited', 10));
+    assert.equal(stub.calls.length, 0);
+    if (status === 404) assert.equal(stub.methods.includes('DELETE'), false);
+    else {
+      time = 9_000;
+      await assert.rejects(deals.lookup(card), failure(429, 'rate_limited', 1));
+      time = 10_000;
+    }
+    assert.deepEqual(await deals.checkStore('example.com'), expectedStore);
+    assert.deepEqual(stub.calls.map(call => call.name), [verificationTool]);
+    await deals.close?.();
+  }
+});
