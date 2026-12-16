@@ -28,6 +28,8 @@ The original wording of these rules is in the [reader, server and provider contr
 
 ## What a purchase case may claim
 
+- A search lead can supply an estimate. A search lead or Truth Graph answer cannot establish confirmed identity, stock or cost. Use a new evidence ID when a source or observation changes. Imported cases must use public links and dated observations with time zones.
+
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
@@ -46,7 +48,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 ## What category guidance may be used
 
-- Text sent to the Truth Graph is shown first and sent only when that exact text is approved. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
+- Preview the exact text before sending it to the Truth Graph. Each approval covers one request for that case, tool and category. The client must show the preview and obtain the shopper’s consent. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
 - Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such.
 - A claim's grade is a finding only when it is `verified` or `failed_check`. New claim checks are limited to ten per run.
 
@@ -69,7 +71,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - Calls are attributed to the developer's own key. Keys are personal and are never shared. See [provider access](provider-access.md).
 - One merchant lookup per shopper action, with no automatic retry of a quota-limited call. After the provider rate-limits a lookup, the server sends no lookup until the provider's delay has passed, or for 30 seconds when it gave none (`lookupMerchant` in `src/deals/live.ts`). The publisher card keeps this on every profile: `POST /api/offers/check` names one catalog merchant.
-- The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) specifies a local-only exception that is not implemented. One explicit action there may call `get_merchant_verification` for at most six named sellers, one merchant per request, and must stop the rest of that action when a call is rate-limited. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, and the checkout hold is armed only by a rate-limited `axioms_resolve_checkout`.
+- The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) provides a local exception through `case_check_stores`. One explicit action may call `get_merchant_verification` for at most six named sellers, one merchant per request, and stops at the first rate limit. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, while a rate limit from a standalone check or checkout pauses both lookups.
 - A provider-suggested endpoint is never followed automatically.
 - SimplyCodes attribution is displayed with every answer, and "SimplyCodes may earn a commission" beside outbound offer links in live mode.
 

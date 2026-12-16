@@ -610,6 +610,7 @@ test('a consult first shows the exact text it would send, and sends nothing', as
 test('an approved consult sends the shelf and that text only, and keeps each law as dated evidence', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub);
+  await call('case_consult', { caseId, terms: ['battery life', 'sustained compute'] });
   const { data, isError } = await call('case_consult', { caseId, terms: ['battery life', 'sustained compute'], approved: question });
   assert.equal(isError, false);
   assert.deepEqual(stub.sent, [{ tool: 'consult', category: 'laptops', question }]);
@@ -755,6 +756,7 @@ test('a check is polled by its own case only, not before the provider asked, and
   const stub = truthStub({ check: input => ('checkId' in input ? { status: 'graded', checkId, claims: [gradedClaim] } : { status: 'pending', checkId, retryAfterMs: 3000 }) });
   const { call, caseId } = await withTruth(stub, {}, { now: () => new Date(clock) });
   assert.equal((await call('case_check_claim', { caseId, checkId })).data.error, 'not_found');
+  await call('case_check_claim', { caseId, claim: 'Example claim.' });
   await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
   const early = (await call('case_check_claim', { caseId, checkId })).data;
   assert.deepEqual([early.status, early.retryAfterMs], ['pending', 3000]);
@@ -780,6 +782,7 @@ test('new claim checks stop at the allowance; previews and polls do not count', 
   await call('case_check_claim', { caseId, claim: 'Claim one.' });
   const first = (await call('case_check_claim', { caseId, claim: 'Claim one.', approved: 'Claim one.' })).data;
   assert.deepEqual([first.status, first.reason], ['not_covered', 'record not fetched']);
+  await call('case_check_claim', { caseId, claim: 'Claim two.' });
   assert.equal((await call('case_check_claim', { caseId, claim: 'Claim two.', approved: 'Claim two.' })).data.error, 'allowance_used');
   assert.equal(stub.sent.length, 1);
 });
@@ -869,8 +872,10 @@ test('a code check is kept with the case as dated evidence without any link, and
   assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data.codeCheck, 'not_checked');
   await call('case_check_codes', { caseId, pathId: 'best-buy' });
   const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
-  assert.deepEqual(brief.codeCheck, { state: 'offers', offers: 2, channels: ['web'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:best-buy.example:1',
-    freshness: 'measured', evidenceAt: '2026-12-13T18:00:00Z' });
+  assert.deepEqual(brief.codeCheck, {
+    source: 'SimplyCodes', scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    summary: 'SimplyCodes lists 2 offers for this store.', freshness: 'measured', evidenceAt: '2026-12-13T18:00:00Z',
+    state: 'offers', offers: 2, channels: ['web'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:best-buy.example:1' });
   const cited = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [],
     eligibility: { state: 'eligible', rule: 'Public price', evidence: 'codes:best-buy.example:1', effectiveOn: '2026-12-01' } });
   assert.equal(cited.isError, false);
@@ -989,7 +994,11 @@ test('a report that fails is never sent again: a timeout is unknown, a refusal i
 test('an out-of-date negative makes no claim either way, and out-of-date offers say so', async () => {
   for (const state of ['scoped_negative', 'empty'] as const) {
     const stale = await withCheckout(checkoutStub(() => codesFound({ state, freshness: 'stale', offers: [], checkoutLink: null })));
-    assert.equal((await stale.call('case_check_codes', { caseId: stale.caseId, pathId: 'best-buy' })).data.summary, 'SimplyCodes has no claim either way for this store.', state);
+    const args = { caseId: stale.caseId, pathId: 'best-buy' };
+    const result = (await stale.call('case_check_codes', args)).data;
+    assert.equal(result.summary, 'SimplyCodes has no claim either way for this store.', state);
+    const receipt = (await stale.call('case_checkout_brief', args)).data.codeCheck;
+    for (const key of ['freshness', 'evidenceAt', 'checkedAt', 'source', 'scope', 'summary']) assert.equal(receipt[key], result[key]);
   }
   const offers = await withCheckout(checkoutStub(() => codesFound({ freshness: 'stale' })));
   assert.match((await offers.call('case_check_codes', { caseId: offers.caseId, pathId: 'best-buy' })).data.summary, /2 offers.*may be out of date/);
@@ -1153,4 +1162,119 @@ test('two paths at the same seller, spelled differently, get one store check', a
   assert.deepEqual(data.results.map((r: any) => [r.pathId, r.status]), [['best-buy', 'checked'], ['best-buy-match', 'checked']]);
   // Each path's brief shows the answer, whichever spelling it uses.
   assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.storeCheck.workingCount, 1);
+});
+
+test('approval requires the current case, tool, shelf and exact one-use preview', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  const claim = 'Example claim.';
+  const terms = ['battery life', 'sustained compute'];
+  const send = () => call('case_check_claim', { caseId, claim, approved: claim });
+  assert.equal((await send()).data.error, 'invalid_input');
+  assert.equal((await call('case_consult', { caseId, terms, approved: question })).data.error, 'invalid_input');
+  await call('case_consult', { caseId, terms });
+  assert.equal((await call('case_consult', { caseId, terms, shelf: 'phones', approved: question })).data.error, 'invalid_input');
+  await call('case_check_claim', { caseId, claim });
+  const other = (await call('case_open', { item, context })).data.caseId;
+  assert.equal((await call('case_check_claim', { caseId: other, claim, approved: claim })).data.error, 'invalid_input');
+  assert.equal((await send()).isError, false);
+  assert.equal((await send()).data.error, 'invalid_input');
+  assert.equal(stub.sent.length, 1);
+});
+
+const postalContext = { ...context, destination: { country: 'US', postalCode: '00000' } };
+test('reject personal details in retained product links and shelf slugs', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub, { context: postalContext });
+  for (const path of ['00000', '%30%30%30%30%30', 'name%40shop.example', '12-Main-Street']) {
+    const claim = 'Laptop https://shop.example/product/' + path;
+    assert.equal((await call('case_check_claim', { caseId, claim })).data.error, 'invalid_input');
+    assert.equal((await call('case_check_claim', { caseId, claim, approved: claim })).data.error, 'invalid_input');
+  }
+  assert.equal((await call('case_ground_shelf', { caseId, shelf: 'item-00000' })).data.error, 'invalid_input');
+  assert.deepEqual(stub.sent, []);
+});
+
+test('validate every seller host before any store check', async () => {
+  const asked: string[] = [];
+  const { call } = await connect({ checkStore: async domain => { asked.push(domain); return null; } });
+  const caseId = (await call('case_open', { item, context: postalContext })).data.caseId;
+  await call('case_record_offer', { caseId, ...offer('a', 200, 5) });
+  for (const domain of ['not a seller', '00000.shop.example']) {
+    await call('case_record_offer', { caseId, ...offer('b', 200, 5, { domain }) });
+    assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'b'] })).data.error, 'invalid_input');
+  }
+  assert.deepEqual(asked, []);
+});
+
+test('a conflicting evidence id cannot replace an earlier source', async () => {
+  const { call, caseId } = await opened();
+  const url = 'https://first.example/item';
+  const first = { caseId, ...offer('first', 200, 5), evidence: [evidence('e1', url)] };
+  assert.equal((await call('case_record_offer', first)).isError, false);
+  assert.equal((await call('case_record_offer', first)).isError, false);
+  const next = { caseId, ...offer('second', 100, 5), evidence: [evidence('e1', 'https://second.example/item')] };
+  assert.equal((await call('case_record_offer', next)).isError, true);
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'first' })).data.sources[0].url, url);
+  assert.equal((await call('case_compare', { caseId })).data.first, 'first');
+});
+
+test('category and search evidence cannot confirm identity, stock or price', async () => {
+  const { call, caseId } = await opened();
+  for (const source of ['truth_graph', 'search']) {
+    for (const fact of ['identity', 'stock', 'price']) {
+      const row = offer('first', 200, 5);
+      row.evidence.push({ ...evidence('extra'), source });
+      if (fact === 'identity') row.path.offered.evidence = 'extra';
+      if (fact === 'stock') row.path.fulfilment.evidence = 'extra';
+      if (fact === 'price') row.path.lines[0].evidence = 'extra';
+      assert.equal((await call('case_record_offer', { caseId, ...row })).data.error, 'invalid_case');
+    }
+  }
+});
+
+test('recording and importing reject impossible days and imports reject private links', async () => {
+  const { parseCase } = await import('../src/engine/load.ts');
+  const { call, caseId } = await opened();
+  const row = offer('seller', 120, 5);
+  const record = { id: caseId, item, context, paths: [row.path], evidence: { e1: row.evidence[0] } };
+  const parse = () => parseCase(JSON.stringify(record));
+  const badContext = { ...context, purchaseOn: '2026-02-30' };
+  assert.equal((await call('case_open', { item, context: badContext })).data.error, 'invalid_input');
+  assert.throws(() => parseCase(JSON.stringify({ ...record, context: badContext })), /purchaseOn/);
+  for (const value of ['yesterday', '2026-02-30T10:00:00Z', '2026-01-01T13:00:00']) {
+    row.evidence[0].observedAt = value;
+    assert.throws(parse, /observedAt/);
+    assert.equal((await call('case_record_offer', { caseId, ...row })).data.error, 'invalid_input');
+  }
+  row.evidence[0].observedAt = '2024-02-29T23:15:00-08:00';
+  const url = new URL('https://seller.example/offer');
+  url.searchParams.set('x', '1');
+  url.hash = 'fragment';
+  row.evidence[0].url = url.href;
+  row.evidence[0].text = 'See ' + url.href;
+  assert.throws(parse, /evidence url/);
+  row.evidence[0].url = 'file:///offer';
+  assert.throws(parse, /evidence url/);
+});
+
+test('a sold out path gives its observation time in the comparison', async () => {
+  const { call, caseId } = await opened();
+  const row = offer('seller', 120, 5);
+  row.path.fulfilment.stock = 'sold_out';
+  await call('case_record_offer', { caseId, ...row });
+  const result = (await call('case_compare', { caseId })).data;
+  assert.equal(result.unranked[0].stockObservedAt, row.evidence[0].observedAt);
+});
+
+test('a partial list of channels cannot establish a scoped negative', async () => {
+  for (const channels of [Array(11).fill('store'), ['web', 'x'.repeat(41)], ['']]) {
+    const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', channels, offers: [], checkoutLink: null }));
+    const { caseId, call } = await withCheckout(stub);
+    const args = { caseId, pathId: 'best-buy' };
+    const result = (await call('case_check_codes', args)).data;
+    assert.deepEqual(result.channels, []);
+    assert.equal(result.summary, 'SimplyCodes has no claim either way for this store.');
+    assert.equal((await call('case_checkout_brief', args)).data.codeCheck.summary, result.summary);
+  }
 });

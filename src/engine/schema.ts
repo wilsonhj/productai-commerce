@@ -5,11 +5,12 @@ export type Schema = {
   type?: 'object' | 'string' | 'number' | 'boolean' | 'array' | 'null'; anyOf?: Schema[];
   properties?: Record<string, Schema>; required?: string[]; additionalProperties?: false;
   items?: Schema; minItems?: number; maxItems?: number; enum?: string[]; pattern?: string; minLength?: number; maxLength?: number;
-  description?: string;
+  description?: string; format?: 'date' | 'date-time';
 };
 export const str = (description?: string): Schema => ({ type: 'string', minLength: 1, maxLength: 500, ...(description ? { description } : {}) });
 export const choice = (...values: string[]): Schema => ({ type: 'string', enum: values });
-export const day = (description: string): Schema => ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
+const instant = (description?: string): Schema => ({ ...str(description), format: 'date-time' });
+export const day = (description: string): Schema => ({ type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
 export const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
 export const nullable = (schema: Schema): Schema => ({ anyOf: [schema, { type: 'null' }] });
 /** An object with exactly these keys; a key ending in "?" is optional. */
@@ -34,6 +35,13 @@ export function mismatch(value: unknown, schema: Schema, at: string): string | n
       if (typeof value !== 'string' || (schema.enum && !schema.enum.includes(value))) return at;
       if (schema.minLength != null && value.trim().length < schema.minLength) return at;
       if (schema.maxLength != null && value.length > schema.maxLength) return at;
+      if (schema.format) {
+        const date = value.slice(0, 10);
+        const day = new Date(date + 'T00:00:00Z');
+        if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return at;
+        if (schema.format === 'date-time' && (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(value)
+          || !Number.isFinite(Date.parse(value)))) return at;
+      }
       return schema.pattern && !new RegExp(schema.pattern).test(value) ? at : null;
     case 'array': {
       if (!Array.isArray(value) || (schema.maxItems != null && value.length > schema.maxItems)) return at;
@@ -107,22 +115,22 @@ export const pathSchema = obj({
 export const evidenceSchema = obj({
   id: str(), source: choice('shopper', 'page', 'search', 'truth_graph', 'simplycodes', 'policy'),
   url: nullable({ type: 'string', maxLength: 2000, description: 'http or https; stored without its query string' }),
-  observedAt: str('ISO date and time the fact was observed'), text: str(),
+  observedAt: instant('ISO date and time the fact was observed'), text: str(),
 });
 export const evidenceList = list(evidenceSchema, 40);
 
 const storeRecordSchema = obj({
   check: nullable(obj({
     verdict: choice('VERIFIED_OK', 'CONFIDENT_NO', 'UNTESTED'), workingCount: nullable({ type: 'number' }),
-    lastTestedAt: nullable(str()), stale: { type: 'boolean' },
+    lastTestedAt: nullable(instant()), stale: { type: 'boolean' },
   })),
-  checkedAt: str('ISO date and time of the check'),
+  checkedAt: instant('ISO date and time of the check'),
 });
 const lookupRecordSchema = obj({
   state: choice('offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'),
   offers: { type: 'number' }, channels: list({ type: 'string', maxLength: 40 }, 10),
-  checkedAt: str('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
-  'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(str('ISO date and time of the provider\'s evidence')),
+  checkedAt: instant('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
+  'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(instant('ISO date and time of the provider\'s evidence')),
 });
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;
@@ -131,17 +139,15 @@ const caseSchema = obj({
 });
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const notDate = (value: string) => Number.isNaN(Date.parse(value));
 const badStore = (entry: unknown) => {
   if (mismatch(entry, storeRecordSchema, 'store') !== null) return true;
-  const { check, checkedAt } = entry as { check: { workingCount: number | null; lastTestedAt: string | null } | null; checkedAt: string };
-  return notDate(checkedAt) || (check !== null && ((check.workingCount !== null && (!Number.isSafeInteger(check.workingCount) || check.workingCount < 0))
-    || (check.lastTestedAt !== null && notDate(check.lastTestedAt))));
+  const count = (entry as { check: { workingCount: number | null } | null }).check?.workingCount;
+  return count != null && (!Number.isSafeInteger(count) || count < 0);
 };
 const badLookup = (entry: unknown) => {
   if (mismatch(entry, lookupRecordSchema, 'lookup') !== null) return true;
-  const { offers, checkedAt, evidenceAt } = entry as { offers: number; checkedAt: string; evidenceAt?: string | null };
-  return !Number.isSafeInteger(offers) || offers < 0 || notDate(checkedAt) || (evidenceAt != null && notDate(evidenceAt));
+  const { offers } = entry as { offers: number };
+  return !Number.isSafeInteger(offers) || offers < 0;
 };
 
 /** Why a parsed JSON value is not a purchase case, or null. The evidence map is checked entry by entry. */

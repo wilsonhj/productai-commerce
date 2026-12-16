@@ -84,6 +84,7 @@ export type Assessment = {
   estimated: LineKind[];        // the counted lines, and same-transaction credits, whose amounts are estimates
   ranked: boolean;
   reason: Reason | null;
+  stockObservedAt?: string;
 };
 export type Comparison = {
   ranked: Assessment[];
@@ -179,6 +180,7 @@ function assess(c: PurchaseCase, p: Path): Assessment {
   const estimated = atCheckout.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
     path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
+    ...(p.fulfilment.stock === 'sold_out' ? { stockObservedAt: c.evidence[p.fulfilment.evidence].observedAt } : {}),
     estimated: estimated.sort(), ranked: reason == null, reason,
   };
 }
@@ -206,6 +208,19 @@ export function checkCase(c: PurchaseCase): string[] {
       ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
     // Own entries only: `in` would also find toString, constructor and other built-in property names.
     for (const ref of refs) if (ref != null && !Object.hasOwn(c.evidence, ref)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    // A lead can support an estimate. Neither a lead nor category guidance can confirm a purchase.
+    const sourceOf = (id: string) => c.evidence[id]?.source;
+    const facts = [
+      ...(p.fulfilment.stock === 'unknown' ? [] : [p.fulfilment.evidence]),
+      ...p.lines.filter(line => line.status === 'confirmed').map(line => line.evidence),
+    ];
+    if (facts.some(id => sourceOf(id) === 'truth_graph' || sourceOf(id) === 'search')) {
+      errors.push(p.id + ': confirmed amounts and stock need direct evidence');
+    }
+    const identity = sourceOf(p.offered.evidence);
+    if (identity === 'truth_graph' || (identity === 'search' && p.lines.some(line => line.kind === 'item' && line.status === 'confirmed'))) {
+      errors.push(p.id + ': a confirmed item needs direct evidence of identity');
+    }
     if (p.eligibility.state !== 'unknown' && (!p.eligibility.rule?.trim() || !p.eligibility.evidence || !p.eligibility.effectiveOn)) {
       errors.push(`${p.id}: eligibility "${p.eligibility.state}" needs rule, evidence and effectiveOn`);
     }
