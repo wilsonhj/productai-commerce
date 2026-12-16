@@ -214,10 +214,20 @@ function markedCurrency(before: string, after: string): string | null {
   return prefix ?? suffix ?? null;
 }
 
-// A snippet can show only a fee or one payment. "Free shipping $149" still names an item price.
-const chargeBefore = /\b(?:(?<!\bfree )(?:shipping|delivery|handling)|fees?|charges?|payments?|instal{1,2}ments?)(?: of| for| is| costs?)?\s*:?\s*$/i;
-const chargeAfter = /^\s*(?:for )?(?:shipping|delivery|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i;
-const recurringAfter = /^\s*(?:bi-?(?:weekly|monthly)|(?:\/\s*|per |a )(?:wks?|weeks?)|every (?:(?:\d+|two|other) )?(?:wks?|weeks?|mos?|months?))\b/i;
+// Check the words immediately beside an amount after removing its currency code.
+// Free or included delivery describes the item, whereas a delivery charge prices a service.
+function serviceCharge(before: string, after: string): boolean {
+  const left = before.trimEnd().replace(/\s*[:–—-]$/, '');
+  const right = after.trimStart();
+  const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: (?:of|for|is|costs?))?(?: (?:only|just))?$/i;
+  const free = /\bfree (?:standard )?(?:shipping|delivery|postage|handling)$/i;
+  if (charge.test(left) && !free.test(left)) return true;
+  if (/^(?:for )?(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i.test(right)
+    && !/^(?:shipping|delivery|postage|handling) (?:is )?(?:included|free)\b/i.test(right)) return true;
+  const recurring = /^(?:daily|(?:bi-?)?(?:weekly|monthly)|yearly|annually)$/i;
+  if (recurring.test(left.split(' ').at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
+  return /^(?:\/\s*|per |a |every (?:(?:\d+|two|other) )?)(?:days?|wks?|weeks?|mos?|months?|yrs?|years?)\b/i.test(right);
+}
 
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
@@ -240,7 +250,7 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
-    if (chargeBefore.test(unmarked) || chargeAfter.test(unmarkedAfter) || recurringAfter.test(unmarkedAfter)) return null;
+    if (serviceCharge(unmarked, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     const cents = plainCents(match[2], match[3]);

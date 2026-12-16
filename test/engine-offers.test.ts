@@ -289,6 +289,10 @@ test('both web sources distinguish shipping and other fees from an item with fre
     ['Shipping: $9.99', '$9.99 USD shipping', 'Delivery fee of US$15', '$7.50 handling fee', '$12 for delivery',
       'Free shipping $1,499', '$1,499 free shipping', 'Free delivery US$1,499'],
     [null, null, null, null, null, 149900, 149900, 149900]);
+  await assertWebPrices(
+    ['Shipping only $9.99', 'Delivery just $9.99', 'Shipping is only $9.99', 'Postage: $9.99',
+      '$1,499 shipping included', '$1,499 shipping is free', 'Free standard shipping $1,499', '$1,499 delivery included'],
+    [null, null, null, null, 149900, 149900, 149900, 149900]);
 });
 
 test('both web sources omit recurring payments even when a currency code precedes the interval', async () => {
@@ -296,6 +300,9 @@ test('both web sources omit recurring payments even when a currency code precede
     ['$99 a week', 'Only $99 every 2 weeks', '$99 USD every two weeks', '$99 every month', '$99/week', '$99 biweekly',
       'Weekly payment: $99', 'Price $1,499 in stock'],
     [null, null, null, null, null, null, null, 149900]);
+  await assertWebPrices(
+    ['Monthly $9.99', '$99 per year', '$99/day', 'US$99 annually', '$99 a day', 'Daily: $99', '$99 USD every 2 years', '$99 each'],
+    [null, null, null, null, null, null, null, 9900]);
 });
 
 test('a comparison in a snippet cannot identify a different product in the title', async () => {
