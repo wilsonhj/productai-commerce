@@ -86,11 +86,39 @@ function publicClaimText(claim: string): { text: string; insecure: boolean } {
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
-/** The provider's own evidence date as a sentence, kept apart from when the lookup ran. */
-function evidenceDate(at: string | null): string {
+const providerDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+function providerDate(at: string | null | undefined): string | null {
   const time = at == null ? Number.NaN : Date.parse(at);
-  if (Number.isNaN(time)) return 'SimplyCodes gave no evidence date.';
-  return `SimplyCodes evidence dated ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time)}.`;
+  return Number.isNaN(time) ? null : providerDay.format(time);
+}
+
+/** Keep the dated result and scope within the case's 500-character limit per evidence entry. */
+function checkoutEvidence(host: string, check: CodeCheckRecord, offers: ProviderLookup['offers'], summary: string): Evidence[] {
+  const { evidence, checkedAt, channels } = check;
+  const record = (id: string, text: string): Evidence => ({ id, source: 'simplycodes', url: null, observedAt: checkedAt, text });
+  const observed = providerDate(check.evidenceAt);
+  const date = observed ? `SimplyCodes evidence dated ${observed}.` : 'SimplyCodes gave no evidence date.';
+  const stale = check.freshness === 'stale';
+  const scoped = check.state === 'scoped_negative' && !stale && channels.length > 0;
+  const finding = scoped ? 'No offers in the channels listed below. That does not mean no code exists.' : summary;
+  const entries = [record(evidence, `SimplyCodes checkout lookup for ${host}. ${finding} ${date}`)];
+  // The complete list of up to ten 40-character names fits in a separate entry.
+  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channels.join(', ')}.`));
+  // Preserve only typed terms and test facts in provider order. Free-form titles can contain codes.
+  const status = { green: 'Last test worked', yellow: 'Mixed or uncertain test results', red: 'Last test failed', untested: 'No checkout test on record' };
+  offers.forEach((offer, i) => {
+    const tested = providerDate(offer.testedAt);
+    const terms = [
+      offer.percentOff == null ? '' : `${offer.percentOff}% off`,
+      offer.minimumSpendCents == null ? '' : `Minimum spend ${offer.minimumSpendCents} cents`,
+      offer.endsOn ? `Ends ${offer.endsOn}` : '',
+      status[offer.testStatus],
+      tested ? `Last tested ${tested}` : 'Test date unavailable',
+      stale ? 'This record may be out of date' : '',
+    ].filter(Boolean);
+    entries.push(record(`${evidence}:offer:${i + 1}`, `Offer ${i + 1} at ${host}. ${terms.join('. ')}.`));
+  });
+  return entries;
 }
 /** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
 function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
@@ -406,7 +434,7 @@ export function createCaseServer(options: {
     const current = caseOf(caseId);
     const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
     const recorded: PurchaseCase = {
-      ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary} ${evidenceDate(shown.evidenceAt)}`) }]),
+      ...current, evidence: withEvidence(current, checkoutEvidence(host, codeCheck, shown.offers, summary)),
       platform: { ...current.platform, lookups: { ...current.platform?.lookups, [host]: codeCheck } },
     };
     commit(shown.store ? withStore(recorded, p.domain, { check: shown.store, checkedAt }) : recorded);

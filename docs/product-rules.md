@@ -48,10 +48,10 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - Case pages are local only and read case files from `CASES_DIR`; they make no outside call. `src/reader/case.ts`; `test/case-page.test.ts`.
 - The decision leads. A first choice, a fallback and a difference come only from confirmed totals; with only estimates, the page names the provisional leader and the lines checkout must confirm, and states no saving.
-- Credits are shown beside a total, never taken off it, and an estimated credit is labelled as an estimate. A failed store check is never shown as zero codes, and any saved SimplyCodes answer, a store check or a checkout lookup, brings the store-level scope sentence. A saved checkout lookup keeps the provider's evidence date beside the time the lookup ran.
+- Credits are shown beside a total, never taken off it, and an estimated credit is labelled as an estimate. A failed store check is never shown as zero codes, and any saved SimplyCodes answer, a store check or a checkout lookup, brings the store-level scope sentence. A saved checkout lookup keeps the provider's evidence date beside the time the lookup ran. Individual offers preserve test dates, statuses and available terms in provider order. Titles, codes, links and references stay out of the saved offers. An incomplete channel list cannot support a saved negative.
 - The postal code never appears on a page, including the printable price-match sheet. Free text in the case that repeats it, such as a source note or a rule, shows `[postal code]` in its place, and a source link whose address holds it is shown as text, not as a link. Page links, dates and amounts are never rewritten.
 - A case file marked `"example": true` is labelled **Example data** on the case list, the case and the price-match sheet, in the page body so the label prints. A shopper's own case is never marked.
-- The price-match sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.
+- A price-match sheet requires two distinct sellers offering the same item with dated ready stock and eligibility on the purchase date. The link and direct visits use the same checks. The sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.
 - A positive store check with no count is shown as codes listed as working, never as none.
 
 ## What category guidance may be used

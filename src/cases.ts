@@ -26,7 +26,10 @@ export function caseStore(dir: string) {
     try {
       return { id, case: parseCase(text) };
     } catch (error) {
-      return { id, error: error instanceof Error ? error.message.slice(0, 500) : 'unreadable' };
+      // Validation messages can contain free-form path IDs and evidence names from the file.
+      const reason = error instanceof Error && error.message === 'Invalid purchase case: not valid JSON'
+        ? 'Invalid JSON' : 'Invalid case fields or evidence references';
+      return { id, error: reason };
     }
   }
   return {
@@ -54,9 +57,14 @@ export function caseStore(dir: string) {
     },
     async list(): Promise<CaseFile[]> {
       const names = (await readdir(dir)).filter(name => name.endsWith('.json') && caseId.test(name.slice(0, -5))).sort();
-      const files = await Promise.all(names.slice(0, 200).map(name => read(name.slice(0, -5))));
-      return files.filter((file): file is CaseFile => file !== undefined)
-        .sort((a, b) => ('case' in b ? b.case.context.purchaseOn : '').localeCompare('case' in a ? a.case.context.purchaseOn : '') || a.id.localeCompare(b.id));
+      // Limit simultaneous reads without dropping later filenames from the purchase-date sort.
+      const files: CaseFile[] = [];
+      const batch = 32;
+      for (let i = 0; i < names.length; i += batch) {
+        const group = await Promise.all(names.slice(i, i + batch).map(name => read(name.slice(0, -5))));
+        for (const file of group) if (file) files.push(file);
+      }
+      return files.sort((a, b) => ('case' in b ? b.case.context.purchaseOn : '').localeCompare('case' in a ? a.case.context.purchaseOn : '') || a.id.localeCompare(b.id));
     },
   };
 }

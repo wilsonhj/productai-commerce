@@ -10,7 +10,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { parseCase } from '../src/engine/load.ts';
 import { createCaseServer } from '../src/engine/server.ts';
 import { renderCase } from '../src/reader/case.ts';
-import { checkId, checkoutStub, connect, context, gradedClaim, item, offer, opened, shelfAnswer, truthStub, withCheckout, withTruth } from './fixtures/case-server.ts';
+import { checkId, checkoutStub, codesFound, connect, context, gradedClaim, item, offer, opened, shelfAnswer, truthStub, withCheckout, withTruth } from './fixtures/case-server.ts';
 import { startApp } from './fixtures/http.ts';
 
 function casesDir(t: TestContext): string {
@@ -28,11 +28,51 @@ test('a saved checkout lookup keeps the provider evidence date beside the lookup
   assert.equal(saved.observedAt, '2026-12-14T02:00:00.000Z');
   assert.match(saved.text, /SimplyCodes evidence dated Dec 13, 2026\.$/);
 });
+test('the saved page lists dated store offers in provider order without private fields or cart savings', async t => {
+  const dir = casesDir(t);
+  const { call, caseId } = await withCheckout(checkoutStub(), { casesDir: dir });
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  await call('case_save', { caseId });
+  const file = readFileSync(join(dir, `${caseId}.json`), 'utf8');
+  const page = renderCase(caseId, parseCase(file));
+  assert.match(page, /Offer 1 at best-buy.example.*10% off.*Last test worked.*Dec 12, 2026.*Offer 2 at best-buy.example.*Mixed or uncertain.*Test date unavailable/s);
+  assert.doesNotMatch(file, /Example offer [AB]|synthetic-ref|reveal|codeRef|checkoutLink/);
+  assert.match(page, /Buy from best-buy for \$3,240\.00/);
+});
+
+test('a long negative keeps every channel, the scope limit and provider date on the page', async t => {
+  const dir = casesDir(t);
+  const channels = Array.from({ length: 10 }, (_, i) => 'checkout_verification_channel_number_' + i);
+  const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', channels, offers: [], checkoutLink: null }));
+  const { call, caseId } = await withCheckout(stub, { casesDir: dir });
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal((await call('case_save', { caseId })).isError, false);
+  const page = renderCase(caseId, parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')));
+  for (const channel of channels) assert.ok(page.includes(channel));
+  assert.match(page, /That does not mean no code exists/);
+  assert.match(page, /SimplyCodes evidence dated Dec 13, 2026/);
+  assert.match(page, /Dec 14, 2026/);
+});
+
+test('stale and incomplete channel evidence cannot support a saved negative', async t => {
+  for (const extra of [{ freshness: 'stale' as const }, { channels: Array.from({ length: 11 }, (_, i) => 'channel-' + i) }]) {
+    const dir = casesDir(t);
+    const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', offers: [], store: null, checkoutLink: null, ...extra }));
+    const { call, caseId } = await withCheckout(stub, { casesDir: dir });
+    await call('case_check_codes', { caseId, pathId: 'best-buy' });
+    await call('case_save', { caseId });
+    const page = renderCase(caseId, parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')));
+    assert.match(page, /no claim either way/);
+    assert.doesNotMatch(page, /No offers in|Channels checked/);
+  }
+});
+
 test('a saved claim grade keeps its qualifier and finding', async t => {
   const dir = casesDir(t);
   const claim = { ...gradedClaim, state: 'verified' as const, condition: null, qualifier: 'For the base model only.', plainTruth: 'Rated at 22 hours of video playback.' };
   const stub = truthStub({ check: () => ({ status: 'graded', checkId, claims: [claim] }) });
   const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
+  await call('case_check_claim', { caseId, claim: 'Example claim.' });
   assert.equal((await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status, 'graded');
   await call('case_save', { caseId });
   const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
@@ -105,4 +145,18 @@ test('saving needs a cases directory, and a case id that is not a plain file nam
   await Promise.all([server.connect(a), client.connect(b)]);
   const caseId = ((await client.callTool({ name: 'case_open', arguments: { item, context } })).structuredContent as any).caseId;
   assert.equal(((await client.callTool({ name: 'case_save', arguments: { caseId } })).structuredContent as any).error, 'invalid_input');
+});
+
+test('saving an offer cleans private URL parts in the evidence note and link together', async t => {
+  const dir = casesDir(t);
+  const session = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const caseId = (await session.call('case_open', { item, context })).data.caseId;
+  const listing = offer('best-buy', 300000, 24000);
+  const listingUrl = new URL('https://seller.example/item');
+  listingUrl.searchParams.set('sample', 'private-value');
+  listing.evidence[0].url = listingUrl.href;
+  listing.evidence[0].text = 'See ' + listingUrl.href;
+  await session.call('case_record_offer', { caseId, ...listing });
+  await session.call('case_save', { caseId });
+  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence.e1.text, 'See https://seller.example/item');
 });
