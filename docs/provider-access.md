@@ -13,7 +13,7 @@ Live mode calls SimplyCodes through the Axioms.ai MCP service. This page covers 
 | Feedback tool | `report_code_outcome`, called only for a shopper-stated outcome | `src/deals/live.ts` |
 | Credential | `Authorization: Bearer <key>` from `AXIOMS_API_KEY` | server environment only |
 
-The local purchase-case server uses the same key at `https://mcp.axioms.ai/mcp` for Truth Graph guidance and claim checks. See [the purchase-case rules](product-rules.md#what-category-guidance-may-be-used).
+Axioms uses the same server-side key for SimplyCodes and the Truth Graph at `https://mcp.axioms.ai/mcp`. Check the account’s access to each service separately.
 
 Three provider facts shape the card:
 
@@ -22,6 +22,8 @@ Three provider facts shape the card:
 - **The answer is for the store.** The card says so in every state.
 
 Consult the [provider manual](https://developers.axioms.ai/) and its [machine catalog](https://developers.axioms.ai/tools.json) before relying on a field or an entitlement.
+
+The local purchase-case server uses the Truth Graph for guidance and claim checks. See [the purchase-case rules](product-rules.md#what-category-guidance-may-be-used).
 
 ## Keys
 
