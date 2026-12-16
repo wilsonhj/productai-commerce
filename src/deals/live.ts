@@ -16,7 +16,17 @@ const verificationTool = 'get_merchant_verification';
 // Without a provider delay, 30 seconds stops a burst of checks from spending the allowance on a
 // throttled provider, yet a reader who waits a moment before checking again still reaches it.
 const defaultRateHoldSeconds = 30;
-type Session = { client: Client; transport: StreamableHTTPClientTransport; tools: Set<string> };
+// A provider returning a different cursor forever must not exhaust the pilot allowance.
+const maxToolPages = 10;
+type Session = {
+  client: Client; transport: StreamableHTTPClientTransport;
+  tools: { has(name: string): boolean; discoverVerification(signal: AbortSignal): Promise<void> };
+};
+
+function sessionLost(error: unknown): boolean {
+  return (error instanceof StreamableHTTPError && error.code === 404)
+    || (error instanceof McpError && error.code === ErrorCode.ConnectionClosed && error.message.endsWith(': Connection closed'));
+}
 
 export function createLiveDeals(
   apiKey: string | undefined,
@@ -60,7 +70,7 @@ export function createLiveDeals(
     });
   }
 
-  async function releaseSession({ client, transport }: Omit<Session, 'tools'>): Promise<void> {
+  async function releaseSession({ client, transport }: Pick<Session, 'client' | 'transport'>): Promise<void> {
     try {
       if (transport.sessionId) {
         await withDeadline(1000, signal => untilAborted(transport.terminateSession(), signal));
@@ -106,27 +116,38 @@ export function createLiveDeals(
       await client.connect(transport, { signal });
       if (!transport.sessionId) throw new DealsError(502, 'unavailable');
       const tools = new Set<string>();
-      const seenCursors = new Set<string>();
+      const seenCursors = new Set<string | undefined>();
       let cursor: string | undefined;
-      do {
+      async function readPage(deadline: AbortSignal) {
+        if (closed || seenCursors.size >= maxToolPages || seenCursors.has(cursor)) throw new DealsError(502, 'unavailable');
+        seenCursors.add(cursor);
         const page = await client.request({ method: 'tools/list', params: cursor ? { cursor } : undefined },
-          ListToolsResultSchema, { signal });
+          ListToolsResultSchema, { signal: deadline });
         for (const tool of page.tools) tools.add(tool.name);
-        // Keep paging until the optional verification tool turns up too, so a store
-        // check never reads a tool on a later page as unlisted.
-        if (tools.has(lookupTool) && tools.has(reportTool) && tools.has(verificationTool)) {
-          return { client, transport, tools };
-        }
         cursor = page.nextCursor;
-        if (cursor && seenCursors.has(cursor)) throw new DealsError(502, 'unavailable');
-        if (cursor) seenCursors.add(cursor);
-      } while (cursor);
-      if (tools.has(lookupTool) && tools.has(reportTool)) return { client, transport, tools };
-      throw new DealsError(403, 'access');
+      }
+      while (true) {
+        await readPage(signal);
+        if (tools.has(lookupTool) && tools.has(reportTool)) break;
+        if (!cursor) throw new DealsError(403, 'access');
+      }
+
+      // Let checkout dispatch first. Only verification spends time and requests on later
+      // pages, once per session even if several lookups arrive together or a page fails.
+      let discovery: Promise<void> | undefined;
+      async function finishDiscovery(deadline: AbortSignal) {
+        while (cursor && !tools.has(verificationTool)) await readPage(deadline);
+      }
+      function discoverVerification(deadline: AbortSignal) {
+        discovery ??= finishDiscovery(deadline);
+        return untilAborted(discovery, deadline);
+      }
+      return { client, transport, tools: { has: name => tools.has(name), discoverVerification } };
     } catch (error) {
       // Use a separate deadline so an abandoned discovery can still send DELETE.
       // Return the discovery failure even if cleanup is slow or fails.
-      void releaseSession({ client, transport });
+      if (sessionLost(error)) void client.close().catch(() => {});
+      else void releaseSession({ client, transport });
       throw error;
     }
   }
@@ -184,16 +205,33 @@ export function createLiveDeals(
     return new DealsError(502, 'unavailable');
   }
 
-  // The tools discovery listed. Opens the session, or waits for the open under way, as a required
-  // call does, and sends nothing more, so a caller can skip a tool the provider does not list.
-  async function listedTools(signal: AbortSignal): Promise<Set<string>> {
+  function retireSession(session: Promise<Session>, error: unknown) {
+    if (connection !== session) return;
+    // Future calls need a fresh session, but calls already using this one can still answer.
+    connection = undefined;
+    void Promise.all(activeCalls.get(session) ?? []).then(async () => {
+      const expired = await session;
+      if (sessionLost(error)) await expired.client.close();
+      else await releaseSession(expired);
+    }).catch(() => {});
+  }
+
+  // A standalone store check opens or joins the session as a required call, then shares
+  // the remaining discovery pages with any checkout already checking verification.
+  async function listedTools(signal: AbortSignal): Promise<Session['tools']> {
     if (!credential) throw new DealsError(403, 'access');
+    if (closed) throw new DealsError(502, 'unavailable');
+    const session = connection ??= startOpen();
     try {
-      if (closed) throw new DealsError(502, 'unavailable');
-      const { tools } = await waitForSession(connection ??= startOpen(), signal);
+      const { tools } = await waitForSession(session, signal);
+      signal.throwIfAborted();
+      if (!tools.has(verificationTool)) await tools.discoverVerification(signal);
       signal.throwIfAborted();
       return tools;
     } catch (error) {
+      // Discovery runs once per session. A cached failure must not renew the
+      // provider's rate-limit hold when a standalone check tries again later.
+      if (!signal.aborted) retireSession(session, error);
       throw sanitized(error, signal);
     }
   }
@@ -216,6 +254,10 @@ export function createLiveDeals(
       try {
         const { client, tools } = await waitForSession(session, signal, !optional);
         signal.throwIfAborted();
+        if (optional && !tools.has(name)) {
+          await tools.discoverVerification(signal);
+          signal.throwIfAborted();
+        }
         if (closed) throw new DealsError(502, 'unavailable');
         if (!tools.has(name)) throw new DealsError(502, 'unavailable');
         // Validate the application payload locally, including the documented
@@ -229,14 +271,7 @@ export function createLiveDeals(
           const detail = refusal(error.data) ?? refusal(error.message);
           if (detail?.reason === 'merchant_not_found') return { payload: detail, isError: true };
         }
-        if (!signal.aborted && error instanceof StreamableHTTPError && error.code === 404 && connection === session) {
-          // Future calls need a fresh session, but calls already using this one can still answer.
-          connection = undefined;
-          void Promise.all(active).then(async () => {
-            const expired = await session;
-            await expired.client.close();
-          }).catch(() => {});
-        }
+        if (!signal.aborted && sessionLost(error)) retireSession(session, error);
         throw sanitized(error, signal);
       } finally {
         active.delete(finished.promise);

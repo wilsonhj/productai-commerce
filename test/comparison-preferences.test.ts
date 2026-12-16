@@ -71,3 +71,77 @@ test('a soft condition preference leaves other conditions eligible', async () =>
     assert.deepEqual(result.options.map(option => option.condition), ['unspecified', 'used'], prompt);
   }
 });
+
+function compareTitles(titles: string[], prompt: string) {
+  const shopping = titles.map((title, index) => ({
+    title, source: card.merchant, link: `https://example.com/item-${index}`, price: '$90',
+  }));
+  const compare = createLiveComparison('fixture-key', {
+    fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
+  });
+  return compare(card, { prompt });
+}
+
+test('a compatibility statement leaves condition unknown and passes an exclusion of used listings', async () => {
+  const titles = ['USB audio interface that can be used with Mac', 'Used USB audio interface for Mac'];
+  const { options } = await compareTitles(titles, 'No preowned listings');
+  assert.deepEqual(options.map(option => [option.title, option.condition]), [[titles[0], 'unspecified']]);
+});
+
+test('the shopper can exclude each name for a listed condition', async () => {
+  for (const term of ['preowned', 'pre-owned', 'secondhand', 'second-hand', 'like-new', 'renewed', 'reconditioned']) {
+    const title = `${term} USB audio interface`;
+    const { options } = await compareTitles([title, 'Brand-new USB audio interface'], `Avoid ${term} options`);
+    assert.deepEqual(options.map(option => option.condition), ['new'], term);
+  }
+});
+
+test('condition-only requests filter provider and fixture listings, including listings with no condition', async () => {
+  const titles = ['USB audio interface', 'Pre-owned USB audio interface', 'Renewed USB audio interface',
+    'Open-box USB audio interface', 'USB audio interface (New)'];
+  for (const [prompt, expected] of [
+    ['Open-box only', ['open_box']], ['Only preowned options', ['used']], ['Refurbished listings only', ['refurbished']],
+    ['New only', ['new']], ['Only used or refurbished', ['used', 'refurbished']],
+    ['Used or renewed only', ['used', 'refurbished']], ['No used, open-box only', ['open_box']],
+  ] as const) {
+    const { options } = await compareTitles(titles, prompt);
+    assert.deepEqual(options.map(option => option.condition), expected, prompt);
+  }
+  const examples = await fixtureComparison(card, { prompt: 'Open-box only' });
+  assert.deepEqual(examples.options.map(option => option.condition), ['open_box']);
+});
+
+test('a manual for the interface is excluded and an interface supplied with its manual qualifies', async () => {
+  const titles = ['Scarlett 2i2 USB Audio Interface User Manual PDF', 'User manual for Scarlett 2i2',
+    'Scarlett Solo USB audio interface PDF', 'Scarlett Solo user guide',
+    'Scarlett Solo USB audio interface with user manual'];
+  const { options } = await compareTitles(titles, 'Compare interfaces');
+  assert.deepEqual(options.map(option => option.title), [titles[4]]);
+});
+
+test('a used label after the product name still filters used listings, and "never used" is not a condition', async () => {
+  for (const [title, condition] of [
+    ['Scarlett 2i2 USB audio interface Used with Box', 'used'],
+    ['Scarlett Solo USB audio interface - Used for 2 months', 'used'],
+    ['Scarlett 2i2 USB audio interface used as is', 'used'],
+    ['Scarlett 2i2 USB audio interface, was used once', 'used'],
+    ['Never used Scarlett Solo USB audio interface', 'unspecified'],
+  ] as const) {
+    const all = await compareTitles([title], 'Compare interfaces');
+    assert.deepEqual(all.options.map(option => option.condition), [condition], title);
+    const { options } = await compareTitles([title], 'No used listings');
+    assert.equal(options.length, condition === 'used' ? 0 : 1, title);
+  }
+});
+
+test('bare new in the prompt requires a condition label in the listing', async () => {
+  const titles = ['New Scarlett Solo USB audio interface', 'Scarlett Solo USB audio interface - New'];
+  const { options } = await compareTitles(titles, 'New only');
+  assert.deepEqual(options.map(option => option.title), [titles[1]]);
+});
+
+test('a compatibility phrase does not erase a separate used label', async () => {
+  const title = 'Used Scarlett Solo USB audio interface that can be used with Mac';
+  const { options } = await compareTitles([title], 'Used only');
+  assert.deepEqual(options.map(option => option.title), [title]);
+});
