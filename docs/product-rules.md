@@ -30,6 +30,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - A search lead can supply an estimate. A search lead or Truth Graph answer cannot establish confirmed identity, stock or cost. Use a new evidence ID when a source or observation changes. Imported cases must use public links and dated observations with time zones.
 
+- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings and checkout briefs.
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 

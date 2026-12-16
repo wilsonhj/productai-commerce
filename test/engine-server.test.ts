@@ -206,6 +206,7 @@ test('updating eligibility changes the comparison', async () => {
   });
   assert.deepEqual(updated.data, { caseId, pathId: 'best-buy-match', ranked: false, reason: 'pending' });
   assert.equal((await call('case_compare', { caseId })).data.first, 'micro-center');
+  assert.equal((await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.error, 'not_available');
 });
 
 test('a checkout brief says whether the competitor price to match is confirmed, an estimate or unknown', async () => {

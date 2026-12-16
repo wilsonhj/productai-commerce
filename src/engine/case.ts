@@ -72,7 +72,7 @@ export type PurchaseCase = {
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
 export type Reason = 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
-  | 'pending' | 'unknown_eligibility' | 'missing_line' | 'estimated';
+  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'missing_line' | 'estimated';
 export type Assessment = {
   path: PathId;
   relation: Relation;
@@ -250,11 +250,37 @@ export function checkCase(c: PurchaseCase): string[] {
   return errors;
 }
 
+/** A match can be discussed with costs still to confirm, but no other obstacle. */
+export function eligibleForMatch(a: Assessment): boolean {
+  return a.ranked || a.reason === 'estimated' || a.reason === 'missing_line';
+}
+
+function readyStock(c: PurchaseCase, p: Path): boolean {
+  const { stock, evidence } = p.fulfilment;
+  return stock === 'ready' && Number.isFinite(Date.parse(c.evidence[evidence].observedAt));
+}
+
+function seller(p: Path): string {
+  return p.domain.trim().toLowerCase().replace(/^www\./, '');
+}
+
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */
 export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
   if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
-  const all = c.paths.map(p => assess(c, p));
+  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p) }]));
+  // Assess each listing first. A price match needs an independent offer, never another proposed match.
+  for (const { path, assessment } of byId.values()) {
+    if (path.channel !== 'price_match' || !eligibleForMatch(assessment)) continue;
+    const other = path.matches && byId.get(path.matches);
+    if (other && other.path.channel !== 'price_match' && seller(other.path) !== seller(path)
+      && eligibleForMatch(other.assessment) && readyStock(c, path) && readyStock(c, other.path)
+      // The seller may specify a configuration or identifier the shopper left open.
+      && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match') continue;
+    assessment.ranked = false;
+    assessment.reason = 'match_unavailable';
+  }
+  const all = Array.from(byId.values(), entry => entry.assessment);
   // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.
   const byCost = (a: Assessment, b: Assessment) => (a.totalCents as number) - (b.totalCents as number)
     // An unknown amount left to pay is never an advantage: it sorts after any known one.
