@@ -256,6 +256,21 @@ test('the web source keeps no price from a term payment, a reference price, a tr
     texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
 });
 
+test('the web source keeps no price from a graded or abbreviated used, refurbished or open-box amount, a starting price or a member rate', async () => {
+  const qualified = ['Used - Good $1,199.00', 'Refurbished (Excellent) $899.00', 'Renewed Premium $949.00', 'Open-box Excellent $1,049.00', 'Pre-Owned Very Good $999.00',
+    '$999.00 refurb', 'Like New $1,050.00', 'Used, Grade B: $899.00', 'Starting price $999.00', 'Members pay $949.00'];
+  const plain = ['Price: $1,499.00', 'Good price $1,499.00', 'Excellent value at $1,499.00', 'Used by professionals. Price $1,499.00'];
+  const texts = [...qualified, ...plain];
+  const prices: (number | null)[] = [];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    const { fetch } = webStub(batch.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+    prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
+  }
+  assert.deepEqual(prices.map((cents, i) => [texts[i], cents]),
+    texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
+});
+
 // The Perplexity Search API source. Values are invented.
 const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
 function perplexityStub(results: unknown[] | Response) {
