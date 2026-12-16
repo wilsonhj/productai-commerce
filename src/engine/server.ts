@@ -464,6 +464,8 @@ export function createCaseServer(options: {
     if (detail) throw invalid(`case_find_offers: the item name looks like it carries ${detail}; name the product only`);
     if (partNumber !== undefined && !/^[\w.\/-]{1,40}$/.test(partNumber)) throw invalid('case_find_offers: the item\'s part number or GTIN is not a plain identifier');
     const text = `${name}${partNumber && !name.toLowerCase().includes(partNumber.toLowerCase()) ? ` ${partNumber}` : ''}`;
+    // Check the final query separately because a valid GTIN can be a long number.
+    if (hasPostalCode(text, c.context.destination.postalCode)) throw invalid('case_find_offers: remove the postal code from the product name or identifier');
     if (text.length > 200) throw invalid('case_find_offers: the item name is longer than a search can take; shorten it to the product name');
     if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
     // A search that fails after it was sent still counts.
@@ -488,7 +490,7 @@ export function createCaseServer(options: {
       }))) });
     }
     return {
-      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', query: text, currency: c.context.currency, leads,
+      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', observedAt, query: text, currency: c.context.currency, leads,
       note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
     };
   };

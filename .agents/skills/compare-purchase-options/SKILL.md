@@ -25,7 +25,7 @@ If tools named `case_open`, `case_record_offer` and `case_compare` are available
 | Step 4 | `case_check_eligibility`, `case_find_policy` | The rule for the purchase date, with its excluded dates. `pending` until the retailer approves. |
 | Steps 5 and 7 | `case_compare`, `case_checkout_brief` | The ranking, the reason each other path is held back, and the facts to show at a price-match counter. |
 | Product fit | `case_ground_shelf`, `case_consult`, `case_check_claim` | Category trade-offs and a claim the shopper brings. Laws are background for weighing; they are never a price, stock or product fact. |
-| At checkout | `case_check_stores`, `case_check_codes`, `case_report_outcome` | The free store check, the capped code check for one seller, and what happened when the shopper tried a code. |
+| At checkout | `case_check_stores`, `case_check_codes`, `case_report_outcome` | The store check, the capped code check for one seller, and what happened when the shopper tried a code. |
 
 **The decision you write.** `first` and `fallback` are the confirmed choices. `provisional` is the order that holds only until checkout confirms the estimated lines it names. Give each option's total with the lines that are still estimated or unknown. State a price difference only between two confirmed totals; for any other pair, put the two totals side by side and name the check that would confirm the cheaper one.
 

@@ -1035,7 +1035,7 @@ test('an offer search sends the item name, part number, country and currency onc
   assert.equal(isError, false);
   assert.deepEqual(stub.asked, [{ text: 'MacBook Pro 16-inch MX4Q3LL/A', partNumber: MPN, country: 'US', currency: 'USD' }]);
   assert.deepEqual(data, {
-    caseId, status: 'found', source: 'web search', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
+    caseId, status: 'found', source: 'web search', observedAt: '2026-12-14T02:00:00.000Z', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
     leads: [
       { evidence: 'lead:1.1', seller: 'Kitchen A', domain: 'kitchen-a.example', title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.kitchen-a.example/p/1?utm=1&session=abc', priceCents: 299900, condition: 'unspecified', namesPartNumber: true },
       { evidence: 'lead:1.2', seller: 'Shop B', domain: null, title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.google.com/shopping/product/9', priceCents: null, condition: 'unspecified', namesPartNumber: false },
@@ -1061,7 +1061,7 @@ test('a search that finds nothing says so, and a later search never rewrites ear
   let found: OfferLead[] = [];
   const { call, caseId } = await withOffers(offerStub(() => found));
   const empty = (await call('case_find_offers', { caseId })).data;
-  assert.deepEqual([empty.status, empty.leads], ['none_found', []]);
+  assert.deepEqual([empty.status, empty.leads, empty.observedAt], ['none_found', [], '2026-12-14T02:00:00.000Z']);
   found = [lead()];
   assert.equal((await call('case_find_offers', { caseId })).data.leads[0].evidence, 'lead:2.1');
 });
@@ -1077,6 +1077,21 @@ test('the search text is built from the item only: personal details and odd part
   const gtin = await withOffers(stub, { item: { ...noMpn, gtin: '00195949000000' } });
   await gtin.call('case_find_offers', { caseId: gtin.caseId });
   assert.deepEqual(stub.asked, [{ text: 'MacBook Pro 16-inch 00195949000000', partNumber: '00195949000000', country: 'US', currency: 'USD' }]);
+});
+
+test('offer searches reject postal codes in the final query before calling the provider', async () => {
+  const stub = offerStub();
+  const { mpn, ...withoutMpn } = item;
+  for (const product of [
+    { ...item, mpn: '00000' },
+    { ...item, mpn: 'MODEL-00-000' },
+    { ...withoutMpn, gtin: '00195949000000' },
+    { ...item, name: 'Laptop 00', mpn: '000' },
+  ]) {
+    const { call, caseId } = await withOffers(stub, { item: product, context: { ...context, destination: { country: 'US', postalCode: '00000' } } });
+    assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input');
+  }
+  assert.deepEqual(stub.asked, []);
 });
 
 test('offer searches stop at the allowance, count failures, and fail as tool errors', async () => {

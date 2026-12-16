@@ -124,7 +124,7 @@ test('the web source keeps a price only when the page text shows exactly one', a
   assert.deepEqual(leads.map(l => l.priceCents), [149900, null, null, null, null, 149900]);
 });
 
-test('the web source drops articles and repeats, keeps one lead per domain, and reads the part number from the text too', async () => {
+test('the web source keeps one lead per domain and distinguishes snippet mentions from title matches', async () => {
   const { fetch } = webStub([
     page({ url: 'https://deals.example/2026/05/14/esp-900xl-all-time-low', title: 'ESP-900XL hits all-time low' }),
     page({ url: 'https://shop.example/blog/esp-900xl-review', title: 'ESP-900XL review' }),
@@ -133,7 +133,7 @@ test('the web source drops articles and repeats, keeps one lead per domain, and 
     page({ url: 'http://insecure.example/p' }), page({ url: 'https://c.example/p', title: 7 }), 'text', null,
   ]);
   const leads = await createWebOfferSource('example-only', { fetch }).find(query);
-  assert.deepEqual(leads.map(l => [l.domain, l.namesPartNumber]), [['kitchen-a.example', true], ['b.example', true]]);
+  assert.deepEqual(leads.map(l => [l.domain, l.namesPartNumber]), [['kitchen-a.example', true], ['b.example', false]]);
 });
 
 test('without a part number the web source returns pages as unidentified leads', async () => {
@@ -249,6 +249,24 @@ function perplexityStub(results: unknown[] | Response) {
   };
   return { fetch, sent };
 }
+
+test('both web sources keep the link but omit mixed currencies and instalment amounts', async () => {
+  const texts = ['$399 or £388', '$399 or ¥60,000', 'US$99 CAD', 'CAD $450', '4 payments of $99', '4 x $99', '4× US$99', 'USD $149.99'];
+  const rows = texts.map((snippet, i) => result({ url: 'https://store' + i + '.example/item', snippet, content: snippet }));
+  for (const source of [
+    createWebOfferSource('example-only', webStub(rows)),
+    createPerplexityOfferSource('example-only', perplexityStub(rows)),
+  ]) {
+    const leads = await source.find(query);
+    assert.deepEqual(leads.map(row => row.priceCents), [null, null, null, null, null, null, null, 14999]);
+  }
+});
+
+test('a comparison in a snippet cannot identify a different product in the title', async () => {
+  const { fetch } = perplexityStub([result({ title: 'Other model', snippet: 'Compare with ESP-900XL.' })]);
+  const [lead] = await createPerplexityOfferSource('example-only', { fetch }).find(query);
+  assert.equal(lead.namesPartNumber, false);
+});
 
 test('the Perplexity source sends one search and reads each page that names the part number as a lead', async () => {
   const { fetch, sent } = perplexityStub([result(), result({ url: 'https://reviews.example/best', title: 'Best machines', snippet: 'Our picks.' })]);
