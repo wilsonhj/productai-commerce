@@ -46,7 +46,7 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
   if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(text)) return 'an email address';
   // A link starts at http: or https: and a slash or backslash, even glued to a word, as a URL parser reads it.
   if (/https?:[/\\]|\bwww\./i.test(text)) return 'a link';
-  if (/\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b/.test(text)) return 'a phone number';
+  if (/(?:\(\d{3}\)[\s.-]*|\b\d{3}[\s.-])\d{3,4}[\s.-]\d{4}\b/.test(text)) return 'a phone number';
   if (/\d{7,}/.test(text)) return 'an account, order or other long number';
   if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|apt|suite)\b/i.test(text)) return 'a street address';
   if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
