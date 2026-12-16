@@ -1,6 +1,7 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import type { Lookup, StoreCheck } from '../contract.ts';
+import { sellerHost } from './policy.ts';
 
 export type EvidenceId = string;
 export type PathId = string;
@@ -267,8 +268,11 @@ function readyStock(c: PurchaseCase, p: Path): boolean {
   return stock === 'ready' && Number.isFinite(Date.parse(c.evidence[evidence].observedAt));
 }
 
-function seller(p: Path): string {
-  return p.domain.trim().toLowerCase().replace(/^www\./, '');
+function independentSellers(a: Path, b: Path): boolean {
+  const host = (p: Path) => sellerHost(p.domain.trim().replace(/^www\./i, ''));
+  const left = host(a), right = host(b);
+  if (!left || !right || left === right || same(a.seller, b.seller)) return false;
+  return !left.endsWith('.' + right) && !right.endsWith('.' + left);
 }
 
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */
@@ -280,7 +284,7 @@ export function compareCase(c: PurchaseCase): Comparison {
   for (const { path, assessment } of byId.values()) {
     if (path.channel !== 'price_match' || !eligibleForMatch(assessment)) continue;
     const other = path.matches && byId.get(path.matches);
-    if (other && other.path.channel !== 'price_match' && seller(other.path) !== seller(path)
+    if (other && other.path.channel !== 'price_match' && independentSellers(path, other.path)
       && eligibleForMatch(other.assessment) && readyStock(c, path) && readyStock(c, other.path)
       // The seller may specify a configuration or identifier the shopper left open.
       && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match') continue;

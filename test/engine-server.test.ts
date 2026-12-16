@@ -600,10 +600,11 @@ test('a consult term or item name with personal details is refused without repea
   assert.equal(ok.data.status, 'preview');
 });
 
-test('parenthesized area codes are blocked before preview or approval for both Truth Graph tools', async () => {
+test('formatted phone numbers are blocked before preview or approval for both Truth Graph tools', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub);
-  for (const number of ['(212) 555-0199', '+1 (212)555.0199', '(212) 555 0199']) {
+  for (const number of ['(212) 555-0199', '+1 (212)555.0199', '(212) 555 0199', '(212) 555 - 0199',
+    '212–555–0199', '+44 20 7946 0958', '+33 1 23 45 67 89']) {
     const text = `call ${number}`;
     for (const [tool, args, approval] of [
       ['case_consult', { terms: [text] }, `MacBook Pro 16-inch (new). Weighing: ${text}.`],

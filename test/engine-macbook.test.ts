@@ -79,6 +79,20 @@ test('a sold-out competitor rules out a price match before and after the fee is 
   assert.throws(() => checkoutBrief(c, 'bb-match'), /match_unavailable/);
 });
 
+test('a price match requires two identifiable, independent sellers', () => {
+  const c = macbook();
+  const [competitor, match] = c.paths;
+  confirmFee(c, match.id);
+  for (const domain of [match.domain + '.', 'www.' + match.domain, 'shop.' + match.domain, 'https://' + match.domain, '?']) {
+    competitor.domain = domain;
+    assert.equal(compareCase(c).unranked.find(a => a.path === match.id)?.reason, 'match_unavailable', domain);
+    assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
+  }
+  competitor.domain = 'other.example';
+  competitor.seller = ' ' + match.seller.toUpperCase();
+  assert.equal(compareCase(c).first, null);
+});
+
 test('inside the competitor-match blackout the price match is excluded and Micro Center leads', () => {
   const result = compareCase(macbook(c => { c.context.purchaseOn = '2026-11-30'; }));
   assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'excluded');
