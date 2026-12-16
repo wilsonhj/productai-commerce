@@ -214,6 +214,11 @@ function markedCurrency(before: string, after: string): string | null {
   return prefix ?? suffix ?? null;
 }
 
+// A snippet can show only a fee or one payment. "Free shipping $149" still names an item price.
+const chargeBefore = /\b(?:(?<!\bfree )(?:shipping|delivery|handling)|fees?|charges?|payments?|instal{1,2}ments?)(?: of| for| is| costs?)?\s*:?\s*$/i;
+const chargeAfter = /^\s*(?:for )?(?:shipping|delivery|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i;
+const recurringAfter = /^\s*(?:bi-?(?:weekly|monthly)|(?:\/\s*|per |a )(?:wks?|weeks?)|every (?:(?:\d+|two|other) )?(?:wks?|weeks?|mos?|months?))\b/i;
+
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
  * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
@@ -228,13 +233,14 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
-    const before = text.slice(Math.max(0, match.index - 24), match.index);
-    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
+    const before = text.slice(Math.max(0, match.index - 32), match.index);
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32);
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    if (chargeBefore.test(unmarked) || chargeAfter.test(unmarkedAfter) || recurringAfter.test(unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     const cents = plainCents(match[2], match[3]);
