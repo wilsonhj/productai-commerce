@@ -38,7 +38,11 @@ const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => m
 // A container preview publishes its port on the host's loopback interface.
 const containerFixture = mode === 'fixture' && process.env.FIXTURE_LISTEN_ALL === '1';
 const comparison = comparisonSettings(process.env, mode, !hosted && !containerFixture);
-const server = createApp({ mode, deals, metrics, hosted, pilot, comparison });
+const server = createApp({
+  mode, deals, metrics,
+  hosted, pilot,
+  comparison,
+});
 const address = hosted || containerFixture ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);
