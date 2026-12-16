@@ -115,6 +115,33 @@ test('a partial catalog never sends shoppers to missing cameras', () => {
   assert.doesNotMatch(page, /canon-r6-iii|nikon-z6-iii/);
 });
 
+test('an international, import or grey-market listing is never presented as the item', async () => {
+  const canon = cards.find(row => row.id === 'canon-r6-iii')!;
+  const scarlett = cards.find(row => row.id === 'scarlett-2i2')!;
+  for (const [card, title, path] of [
+    [canon, 'Canon EOS R6 Mark III Body (International Model) 7084C002', 'canon-eos-r6-mark-iii'],
+    [canon, 'Canon EOS R6 Mark III Body - International Version', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-international-model'],
+    [canon, 'Canon EOS R6 Mark III Mirrorless Camera (Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body Gray Market', 'item'],
+    [scarlett, 'Focusrite Scarlett 2i2 4th Gen (International Version)', 'scarlett-2i2'],
+    [scarlett, 'Focusrite Scarlett 2i2 4th Gen Grey Market Import', 'scarlett-2i2'],
+  ] as const) {
+    const label = `${card.id} ${title} ${path}`;
+    const perplexity = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+      fetch: async () => Response.json({ results: [{ title, url: 'https://example.org/products/' + path, snippet: 'Price: $2299.00' }] }),
+    });
+    const pages = await perplexity(card, { prompt: '' });
+    assert.deepEqual(pages.options, [], label);
+    assert.ok(!pages.evidence.some(row => row.url?.includes('example.org')), label);
+    const serper = createLiveComparison('stub', { provider: 'serper', retailers: new Map([['example', 'example.org']]),
+      fetch: async url => Response.json(String(url).endsWith('/shopping')
+        ? { shopping: [{ title, price: '$2299.00', source: 'example', link: 'https://example.org/products/' + path }] } : { organic: [] }),
+    });
+    assert.deepEqual((await serper(card, { prompt: '' })).options, [], label);
+  }
+});
+
 test('a rental, a lens kit, a memory card and an unavailable listing cannot set a camera body price', async () => {
   const card = cards.find(row => row.id === 'sony-a7-v')!;
   const body = 'Sony a7 V';
