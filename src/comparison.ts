@@ -199,6 +199,11 @@ function preferences(input: ComparisonRequest) {
     return (priceCents === null || budgetCents === null || priceCents <= budgetCents)
       && (!required.size || required.has(kind)) && !excluded.has(kind);
   }
+  // Retailer product pages rarely say "new" in the title. When the shopper requires new items, a page that
+  // states no condition can still be linked, but its condition stays unconfirmed and it never sets a price.
+  function unconfirmedNew(kind: ComparisonOption['condition']): boolean {
+    return kind === 'unspecified' && required.has('new') && !excluded.has('new');
+  }
   for (const kind of excluded) preferred.delete(kind);
   const labels = [...required].filter(kind => !excluded.has(kind)).map(kind => kind.replace('_', ' '));
   const condition = required.size
@@ -206,7 +211,7 @@ function preferences(input: ComparisonRequest) {
     : preferred.get('open_box') ?? preferred.values().next().value ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents, condition, accepts, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents, condition, accepts, unconfirmedNew, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
 function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: ReturnType<typeof preferences>['accepts'],
@@ -446,7 +451,8 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
 function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
   retailers: ReadonlyMap<string, string>) {
   const pages = new Map<string, ComparisonEvidence>();
-  const items = new Map<string, { title: string; source: string; link: string; price?: string; snippet: string }>();
+  const items = new Map<string, { title: string; source: string; link: string; price?: string; snippet: string;
+    unconfirmed: boolean }>();
   const domains = new Set([card.merchant, ...retailers.values()]);
   for (const row of rows) {
     if (!object(row) || typeof row.url !== 'string' || typeof row.title !== 'string' || row.title.length > 180
@@ -459,23 +465,28 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
     const pathCondition = productCondition(url.pathname);
-    if (!intent.accepts(null, condition) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
+    const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
+    if ((!intent.accepts(null, condition) && !unconfirmed)
+      || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
     const snippetCondition = productCondition(row.snippet);
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
-    const price = !conflictingDetails(title, row.snippet) && (snippetCondition === 'unspecified' || snippetCondition === condition)
+    const price = !unconfirmed && !conflictingDetails(title, row.snippet)
+      && (snippetCondition === 'unspecified' || snippetCondition === condition)
       ? snippetPrice(title, url.pathname, row.snippet) : undefined;
     const previous = items.get(url.href);
     if (previous) {
       if (previous.title !== title || dollars(previous.price) !== dollars(price)) previous.price = undefined;
       continue;
     }
-    items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet });
+    items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet, unconfirmed });
   }
   for (const item of items.values()) {
     if (dollars(item.price) || pages.has(item.source)) continue;
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
-      text: `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
+      text: item.unconfirmed
+        ? `${item.title}. The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
+        : `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
     });
   }
   return { listings: [...items.values()], pages };

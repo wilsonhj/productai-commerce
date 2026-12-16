@@ -132,6 +132,29 @@ test('only relevant standalone items at direct retailer destinations qualify as 
   assert.ok(!malformed.evidence.some(row => row.url));
 });
 
+test('new only keeps a product page with no stated condition as unconfirmed and drops stated used, refurbished or open-box pages', async () => {
+  for (const snippet of ['Price: $149.99. In stock.', 'See retailer for price.']) {
+    const result = await search([
+      { ...item, snippet },
+      { title: `Used ${card.productName}`, url: 'https://example.org/products/used-2i2', snippet },
+      { title: `${card.productName} Refurbished`, url: 'https://example.net/products/2i2-r', snippet },
+      { title: `Open-Box ${card.productName}`, url: 'https://example.net/products/2i2-ob', snippet },
+    ], 'New only, please.');
+    assert.deepEqual(result.options, [], snippet);
+    const published = result.evidence.filter(row => row.status === 'published');
+    assert.deepEqual(published.map(row => [row.field, row.url]), [['product_page', card.retailerUrl]], snippet);
+    assert.match(published[0].text, /condition/i, snippet);
+    assert.equal(result.evidence.find(row => row.field === 'condition')?.status, 'needs_confirmation', snippet);
+    assert.match(result.notice, /found product pages/, snippet);
+  }
+  const labelled = await search([{ ...item, title: `${card.productName} - New` }], 'New only');
+  assert.deepEqual(labelled.options.map(row => [row.condition, row.priceCents]), [['new', 14999]]);
+  for (const prompt of ['Used only', 'Only refurbished', 'Open-box only', 'New only. No new.']) {
+    const result = await search([item], prompt);
+    assert.ok(!result.evidence.some(row => row.url), prompt);
+  }
+});
+
 test('a rental, lease or hire named in the title or path is never a buying option or product page', async () => {
   for (const [title, path] of [
     ['Focusrite Scarlett 2i2 Rental', 'scarlett-2i2-rental'], [card.productName, 'scarlett-2i2-rental'],
