@@ -26,6 +26,27 @@ The original wording of these rules is in the [reader, server and provider contr
 - Live research and the optional model are local opt-ins. The ZIP scopes retailer searches. The optional Claude advisor receives the entered priorities and a bounded shortlist. Fixture research uses labelled examples and zero external calls.
 - Tests: "research starts only on submit, sends the expected fields, and renders safe attributed listings" in `test/compare.test.ts` asserts the request body is exactly `cardId`, `prompt` and an optional `zip`, so no worksheet total leaves the browser. The research states and their wording are tested in `test/reader.test.ts` (the `research ...` tests) and listed in [the validation guide](testing-and-validation.md).
 
+## What a purchase case may claim
+
+- A search lead can supply an estimate. A search lead or Truth Graph answer cannot establish confirmed identity, stock or cost. Use a new evidence ID when a source or observation changes. Imported cases must use public links and dated observations with time zones.
+
+- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings and checkout briefs.
+- A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
+- Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
+
+## What a code check on a purchase case may do
+
+- The capped checkout lookup runs only when asked, for one seller, and is never skipped or replaced on the strength of a store check. It is limited to five per run, counting lookups that fail. `case_check_codes` in `src/engine/server.ts`; the `code check` tests in `test/engine-server.test.ts`.
+- Offers keep the provider's order. A link is served only for the seller's own site or SimplyCodes, exactly as given, and is never stored in the case. The provider's code reference never leaves the server: a client holds an offer id.
+- An offer is shown as recently tested, never as a saving on the cart. A negative names the channels it covers, and an out-of-date negative is no claim either way.
+- An outcome is reported once, only for an offer that case was served, and a report that fails is never sent again.
+
+## What category guidance may be used
+
+- Preview the exact text before sending it to the Truth Graph. Each approval covers one request for that case, tool and category. The client must show the preview and obtain the shopper’s consent. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
+- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such.
+- A claim's grade is a finding only when it is `verified` or `failed_check`. New claim checks are limited to ten per run.
+
 ## What the shopper may report
 
 | Rule | Why | Where it is kept |
@@ -45,7 +66,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - Calls are attributed to the developer's own key. Keys are personal and are never shared. See [provider access](provider-access.md).
 - One merchant lookup per shopper action, with no automatic retry of a quota-limited call. After the provider rate-limits a lookup, the server sends no lookup until the provider's delay has passed, or for 30 seconds when it gave none (`lookupMerchant` in `src/deals/live.ts`). The publisher card keeps this on every profile: `POST /api/offers/check` names one catalog merchant.
-- The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) specifies a local-only exception that is not implemented. One explicit action there may call `get_merchant_verification` for at most six named sellers, one merchant per request, and must stop the rest of that action when a call is rate-limited. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, and the checkout hold is armed only by a rate-limited `axioms_resolve_checkout`.
+- The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) provides a local exception through `case_check_stores`. One explicit action may call `get_merchant_verification` for at most six named sellers, one merchant per request, and stops at the first rate limit. Hosted and pilot profiles do not expose that action. `verifyStore` turns a verification failure into `null`, while a rate limit from a standalone check or checkout pauses both lookups.
 - A provider-suggested endpoint is never followed automatically.
 - SimplyCodes attribution is displayed with every answer, and "SimplyCodes may earn a commission" beside outbound offer links in live mode.
 

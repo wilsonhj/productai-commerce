@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "start": "node --env-file-if-exists=.env src/server.ts",
+    "engine": "node --env-file-if-exists=.env src/engine/stdio.ts",
     "check": "tsc --noEmit && node --check src/reader/client.js",
     "test": "node --test test/*.test.ts"
   },

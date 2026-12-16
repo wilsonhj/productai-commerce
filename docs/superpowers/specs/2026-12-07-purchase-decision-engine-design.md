@@ -63,7 +63,7 @@ type PurchaseCase = {
     pack?: { shelf: string; packId: string; corpusEpoch: string; provenance: string; evidence: EvidenceId };
     checks: { checkId: string; state: string; whatWouldChange?: string; reuseUntil?: string; evidence: EvidenceId }[];
     stores: Record<string, { check: StoreCheck | null; checkedAt: string }>;   // by seller domain; check is null when failed, refused or withheld
-    lookups: { domain: string; verdict: string; channels: string[]; at: string; evidence: EvidenceId }[];  // checkout lookups the shopper asked for; channels come only from these
+    lookups: Record<string, { state: string; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId }>;  // by seller host: the last checkout lookup the shopper asked for; channels come only from these
   };
 };
 type Variant = {
@@ -95,6 +95,8 @@ type CostLine = {
   kind: 'item' | 'discount' | 'shipping' | 'fee' | 'duty' | 'tax' | 'plan' | 'adaptation' | 'credit';
   observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };  // when seen in another currency
   evidence: EvidenceId;
+  redeem?: 'same_transaction' | 'later';  // credit lines only; absent means later
+  at?: string;                            // credit lines only: the seller domain that takes the credit
 } & ({ status: 'unknown'; cents: null } | { status: 'confirmed' | 'estimated'; cents: number });  // nonnegative integer cents in the case currency
 type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
@@ -122,7 +124,8 @@ Rules the engine enforces:
 
 - **Eligibility dates.** An `unknown` eligibility needs no rule, evidence or effective date, and none is invented for it. An `eligible`, `excluded` or `pending` state always names its rule, evidence and `effectiveOn`; a record without them is rejected. A rule is evaluated for `context.purchaseOn`. A path is excluded when that date falls in one of the rule's `excludedDates` ranges, and its eligibility is unknown, so it is not ranked, when the rule's `effectiveOn` is later than the purchase date.
 - **Ranking.** Only eligible, matching paths with confirmed totals are ranked, and a path whose stock is `sold_out` is never ranked or offered as a choice; it is listed as unavailable with its observation time. Estimated, pending and unresolved paths are shown with what would confirm them.
-- **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it.
+- **Provisional pick.** Eligible, matching paths whose totals are complete but include estimated lines are also listed in a provisional order, cheapest first, each naming its estimated lines. The provisional leader is labelled as holding only until checkout confirms those lines. It is never the first choice or the fallback, and no saving is stated from it.
+- **Credits.** A `credit` line (trade-in paid as a gift card, a future rebate) is shown beside the cash total and is not subtracted from it. A credit redeemed in the same transaction at the path's own seller (a trade-in taken at the counter) also gives an out-of-pocket amount, the cash total less that credit. Paths are ordered by cash total; out-of-pocket only breaks a tie on cash, so a credit never hides a dearer price. A credit paid later, or redeemable at another seller, does not reduce out-of-pocket.
 - **Identity.** Each path records the identity and variant its seller actually offers. A path whose part number or GTIN differs from the case item, or whose offered variant differs (a 230 V unit, a different panel or configuration, a different condition), is an alternative, not a match. A path with no part number or GTIN, with an `unspecified` condition, or that leaves unstated a variant field the case item specifies, is unresolved and is not ranked as a match.
 - **Evidence.** Every figure shown to the shopper carries its evidence source and observation time. Every `evidence` field is an id in the case's `evidence` map.
 - **Stored links.** Before a product, cart or store URL is stored in `Evidence.url`, written to a log or sent to the platform, its query string and fragment are removed, except parameters on an allowlist that identify the product or the selected store. Session and cart tokens, affiliate tags and tracking parameters are never kept. This follows the rule in `AGENTS.md` that link queries stay out of records and logs.

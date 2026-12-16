@@ -73,7 +73,8 @@ function nullableText(value: unknown): string | null {
   return value;
 }
 
-function isTimestamp(date: string): boolean {
+/** A provider date: a real calendar day, optionally with a time and an explicit offset. */
+export function isTimestamp(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}(?:T.+(?:Z|[+-]\d{2}:?\d{2}))?$/.test(date) || !Number.isFinite(Date.parse(date))) return false;
   const day = new Date(date.slice(0, 10));
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date.slice(0, 10);
@@ -108,6 +109,8 @@ export type MerchantLookup = Omit<ProviderLookup, 'deals'> & {
 };
 export type MerchantDeals = Deals & {
   lookupMerchant(merchant: string): Promise<MerchantLookup>;
+  // The store check on its own: no checkout lookup is sent. Null when there is no usable record.
+  checkStore(merchant: string): Promise<StoreCheck | null>;
 };
 
 // Code-free store offers. A deal never carries a code reference, so none is read here.
@@ -161,8 +164,17 @@ function offerLinkKind(action: unknown, reveal: string | null): NonNullable<Prov
   }
 }
 
-export function projectCheckout(card: Card, { providerExpiry: _providerExpiry, ...answer }: MerchantLookup): ProviderLookup {
-  const hosts = new Set([card.merchant.toLowerCase(), new URL(card.retailerUrl).hostname, 'simplycodes.com', 'www.simplycodes.com']);
+/** The read as served for a card: links only to the card's own store and SimplyCodes. */
+export function projectCheckout(card: Card, answer: MerchantLookup): ProviderLookup {
+  return permitLinks(answer, [card.merchant, new URL(card.retailerUrl).hostname]);
+}
+
+/**
+ * The read with every link whose host is not one of the allowed hosts or SimplyCodes removed. A
+ * permitted link is served exactly as the provider gave it.
+ */
+export function permitLinks({ providerExpiry: _providerExpiry, ...answer }: MerchantLookup, allowedHosts: string[]): ProviderLookup {
+  const hosts = new Set([...allowedHosts.map(host => host.toLowerCase()), 'simplycodes.com', 'www.simplycodes.com']);
   // Offline examples use their own reserved merchant on all cards.
   if (answer.mode === 'fixture') hosts.add(answer.merchant.toLowerCase());
   function permitted(link: string | null): string | null {

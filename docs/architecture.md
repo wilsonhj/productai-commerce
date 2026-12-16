@@ -56,7 +56,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
-| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types) |
+| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -189,6 +189,8 @@ The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is
 - `checkCase` rejects a record that cannot be compared: duplicate path IDs, a reference to evidence that is not in the case, or an invalid amount.
 - `relationOf` decides whether a seller's listing is the item asked for, from its identifiers, condition and required variant attributes.
 - `assess` gives each path its total or the reason it is not ranked: an unsupported import, an exclusion, a sold-out item, uncertain eligibility, or incomplete or estimated costs.
+
+A case also keeps what the shopper asked SimplyCodes about, under `platform`: the last store check for each path's domain in `platform.stores`, and the last code check for each seller host in `platform.lookups`, as a dated summary that cites its evidence entry. Neither holds a link or a code reference; the case server keeps code references in memory only. `validateCase` in [`../src/engine/load.ts`](../src/engine/load.ts) is the one gate for a case: `parseCase` applies it to a case file, and the case server applies it before it keeps any change, so every case the server holds can be saved and read back.
 
 Credits stay beside the total, and a single ranked path has no fallback and no saving. The library checks no inventory and places no order. [`../test/engine-case.test.ts`](../test/engine-case.test.ts) holds worked cases, and the [engine design](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) describes the planned integrations.
 
@@ -609,7 +611,7 @@ The server sends `Referrer-Policy: no-referrer` on its responses. The one except
 | Request bodies are bounded | The body is read in chunks and abandoned once it passes 4096 bytes (`413`). The media type must match (`415`). The JSON must be an object with exactly the expected keys (`400`). | `readBody`, `readInput`, the API handlers |
 | The browser cannot choose the store | The check body carries a card id only. The merchant comes from the catalog. Extra keys are refused. | `checkOffers` |
 | Redirects stay on this site | After the access link, the redirect goes to the request path only if it is a plain path of letters, digits and `. _ ~ -` segments. Otherwise it goes to `/`. After the passphrase form, `returnTo` must be `/` or the exact path of a catalog card. | `plainPath`, `pilotPaths` |
-| Provider links are validated | A destination must start with `https://`, contain no whitespace, backslash or control character, have no user part and no port, and parse as a URL. Its host must then be exactly one of: the card's merchant, the host of the card's retailer URL, `simplycodes.com` or `www.simplycodes.com`. A fixture answer may also link to its own example merchant. A link that fails becomes `null`. The offer or deal is kept and shown without a link. | `destinationHost`, `safeHttps`, `projectCheckout` in `result.ts` |
+| Provider links are validated | A destination must start with `https://`, contain no whitespace, backslash or control character, have no user part and no port, and parse as a URL. Its host must then be exactly one of: the card's merchant, the host of the card's retailer URL, `simplycodes.com` or `www.simplycodes.com`. A fixture answer may also link to its own example merchant. A link that fails becomes `null`. The offer or deal is kept and shown without a link. | `destinationHost`, `safeHttps`, `permitLinks` (called by `projectCheckout`) in `result.ts` |
 | Provider data is validated and fails closed | The envelope, merchant, verdict and offer evidence are checked field by field. A mismatch is `502 unavailable`. The server also refuses an answer whose mode differs from its own. | `mapCheckout`, `verifyReceipt`, `checkOffers` |
 | Provider requests cannot be redirected | Every request uses `redirect: 'error'`. | `openSession` in `live.ts` |
 | Code references stay on the server | `checkOffers` strips `codeRef` from every offer. The browser gets an opaque token bound to its session, or `null`. | `checkOffers`, `Feedback` |

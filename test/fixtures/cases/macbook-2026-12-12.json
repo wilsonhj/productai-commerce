@@ -1,0 +1,394 @@
+{
+  "id": "macbook-2026-12-12",
+  "item": {
+    "name": "MacBook Pro 16-inch, M5 Pro, 24GB memory, 1TB storage",
+    "mpn": "MJ2W4LL/A",
+    "shelf": {
+      "slug": "laptops",
+      "status": "matched"
+    },
+    "variant": {
+      "condition": "new"
+    }
+  },
+  "context": {
+    "currency": "USD",
+    "purchaseOn": "2026-12-12",
+    "destination": {
+      "country": "US",
+      "region": "CA"
+    },
+    "withProtection": false
+  },
+  "paths": [
+    {
+      "id": "mc-tustin",
+      "seller": "Micro Center",
+      "domain": "microcenter.example",
+      "offered": {
+        "mpn": "MJ2W4LL/A",
+        "variant": {
+          "condition": "new"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19"
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "place": "Tustin",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 304999,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 23637,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        }
+      ]
+    },
+    {
+      "id": "bb-match",
+      "seller": "Best Buy",
+      "domain": "bestbuy.example",
+      "offered": {
+        "mpn": "MJ2W4LL/A",
+        "variant": {
+          "condition": "new"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "price_match",
+      "matches": "mc-tustin",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Matches a qualified local competitor that has the identical new item in stock; no competitor matching from the Thursday before Thanksgiving through Cyber Monday",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19",
+        "excludedDates": [
+          {
+            "from": "2026-11-19",
+            "to": "2026-11-30"
+          }
+        ]
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 304999,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 23637,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "credit",
+          "cents": 110000,
+          "status": "confirmed",
+          "evidence": "e-notes",
+          "redeem": "same_transaction",
+          "at": "bestbuy.example"
+        }
+      ]
+    },
+    {
+      "id": "bb-direct",
+      "seller": "Best Buy",
+      "domain": "bestbuy.example",
+      "offered": {
+        "mpn": "MJ2W4LL/A",
+        "variant": {
+          "condition": "new"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19"
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 339999,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 26350,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "credit",
+          "cents": 110000,
+          "status": "confirmed",
+          "evidence": "e-notes",
+          "redeem": "same_transaction",
+          "at": "bestbuy.example"
+        }
+      ]
+    },
+    {
+      "id": "bb-match-14",
+      "seller": "Best Buy",
+      "domain": "bestbuy.example",
+      "offered": {
+        "mpn": "MJ2G4LL/A",
+        "variant": {
+          "condition": "new"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "price_match",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Matches a qualified local competitor that has the identical new item in stock; no competitor matching from the Thursday before Thanksgiving through Cyber Monday",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19",
+        "excludedDates": [
+          {
+            "from": "2026-11-19",
+            "to": "2026-11-30"
+          }
+        ]
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 264999,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 20537,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "credit",
+          "cents": 110000,
+          "status": "confirmed",
+          "evidence": "e-notes",
+          "redeem": "same_transaction",
+          "at": "bestbuy.example"
+        }
+      ]
+    },
+    {
+      "id": "bb-match-48",
+      "seller": "Best Buy",
+      "domain": "bestbuy.example",
+      "offered": {
+        "mpn": "MMFA4LL/A",
+        "variant": {
+          "condition": "new"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "price_match",
+      "eligibility": {
+        "state": "excluded",
+        "rule": "Competitor match refused: the competitor had the 48GB model sold out on 2026-12-12",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19",
+        "excludedDates": [
+          {
+            "from": "2026-11-19",
+            "to": "2026-11-30"
+          }
+        ]
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 349999,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 27125,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "credit",
+          "cents": 110000,
+          "status": "confirmed",
+          "evidence": "e-notes",
+          "redeem": "same_transaction",
+          "at": "bestbuy.example"
+        }
+      ]
+    },
+    {
+      "id": "bb-openbox-48",
+      "seller": "Best Buy",
+      "domain": "bestbuy.example",
+      "offered": {
+        "mpn": "MMFA4LL/A",
+        "variant": {
+          "condition": "open_box"
+        },
+        "evidence": "e-notes"
+      },
+      "channel": "direct",
+      "eligibility": {
+        "state": "eligible",
+        "rule": "Public price, open to any shopper",
+        "evidence": "e-notes",
+        "effectiveOn": "2026-11-19"
+      },
+      "fulfilment": {
+        "method": "pickup",
+        "stock": "ready",
+        "evidence": "e-notes"
+      },
+      "lines": [
+        {
+          "kind": "item",
+          "cents": 342799,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "tax",
+          "cents": 26567,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "shipping",
+          "cents": 0,
+          "status": "confirmed",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "fee",
+          "cents": 500,
+          "status": "estimated",
+          "evidence": "e-notes"
+        },
+        {
+          "kind": "credit",
+          "cents": 110000,
+          "status": "confirmed",
+          "evidence": "e-notes",
+          "redeem": "same_transaction",
+          "at": "bestbuy.example"
+        }
+      ]
+    }
+  ],
+  "evidence": {
+    "e-notes": {
+      "id": "e-notes",
+      "source": "shopper",
+      "url": null,
+      "observedAt": "2026-12-12T00:00:00Z",
+      "text": "Shopper notes from the purchase summary. Not verified prices. The recycling fee is an estimate, and the Micro Center tax assumes the rate on the Best Buy receipt."
+    }
+  }
+}

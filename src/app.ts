@@ -186,7 +186,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
+type AppOptions = {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -197,7 +197,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
-}) {
+};
+
+export function createApp(options: AppOptions) {
+  const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {

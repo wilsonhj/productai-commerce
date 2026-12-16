@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { compareCase } from '../src/engine/case.ts';
+import type { PurchaseCase } from '../src/engine/case.ts';
+import { parseCase, validateCase } from '../src/engine/load.ts';
+import { checkoutBrief } from '../src/engine/server.ts';
+
+// A real purchase on 2026-12-12, from the shopper's notes (not verified prices). Seller domains are
+// reserved example domains. In the file, tax and the recycling fee are estimates everywhere except the
+// tax on the Best Buy receipt.
+const text = readFileSync(new URL('./fixtures/cases/macbook-2026-12-12.json', import.meta.url), 'utf8');
+
+function macbook(change: (c: PurchaseCase) => void = () => {}): PurchaseCase {
+  const c = parseCase(text);
+  change(c);
+  return c;
+}
+
+function confirmFee(c: PurchaseCase, pathId: string) {
+  const fee = c.paths.find(p => p.id === pathId)!.lines.find(l => l.kind === 'fee')!;
+  fee.status = 'confirmed';
+}
+
+test('while tax and fees are estimates nothing is confirmed, and the price match leads provisionally', () => {
+  const result = compareCase(macbook());
+  assert.deepEqual(result.ranked, []);
+  assert.equal(result.first, null);
+  assert.equal(result.savingCents, null);
+  // Both leaders cost $3,291.36 in cash; only Best Buy takes the trade-in in the same transaction.
+  assert.deepEqual(result.provisional.map(a => [a.path, a.totalCents, a.outOfPocketCents]), [
+    ['bb-match', 329136, 219136],
+    ['mc-tustin', 329136, 329136],
+    ['bb-direct', 366849, 256849],
+  ]);
+});
+
+test('a provisional pick names its estimated lines', () => {
+  const result = compareCase(macbook());
+  assert.deepEqual(result.provisional.map(a => a.estimated), [['fee'], ['fee', 'tax'], ['fee', 'tax']]);
+});
+
+test('once the receipt confirms the fee, the price match is the confirmed first choice', () => {
+  const result = compareCase(macbook(c => confirmFee(c, 'bb-match')));
+  const [first] = result.ranked;
+  assert.deepEqual([first.path, first.totalCents, first.outOfPocketCents, first.creditCents], ['bb-match', 329136, 219136, 110000]);
+  assert.equal(result.first, 'bb-match');
+  assert.deepEqual(result.provisional.map(a => a.path), ['mc-tustin', 'bb-direct']);
+  // A saving is claimed only between two confirmed totals.
+  assert.equal(result.savingCents, null);
+});
+
+test('a same-transaction credit breaks a confirmed tie on cash', () => {
+  const result = compareCase(macbook(c => {
+    for (const p of c.paths) for (const l of p.lines) if (l.status === 'estimated') l.status = 'confirmed';
+    // Renamed so that the path id, the last tie-break, would put Micro Center first.
+    c.paths.find(p => p.id === 'mc-tustin')!.id = 'a-mc-tustin';
+    c.paths.find(p => p.id === 'bb-match')!.matches = 'a-mc-tustin';
+  }));
+  assert.deepEqual(result.ranked.map(a => a.path), ['bb-match', 'a-mc-tustin', 'bb-direct']);
+  assert.equal(result.savingCents, 0);
+});
+
+test('cash stays the first ranking key: a credit never lifts a dearer path', () => {
+  const result = compareCase(macbook(c => {
+    c.paths.find(p => p.id === 'mc-tustin')!.lines.find(l => l.kind === 'item')!.cents = 304998;
+  }));
+  assert.deepEqual(result.provisional.map(a => a.path), ['mc-tustin', 'bb-match', 'bb-direct']);
+});
+
+test('a sold-out competitor rules out a price match before and after the fee is confirmed', () => {
+  const c = macbook();
+  c.paths.find(p => p.id === 'mc-tustin')!.fulfilment.stock = 'sold_out';
+  assert.deepEqual(compareCase(c).provisional.map(a => a.path), ['bb-direct']);
+  confirmFee(c, 'bb-match');
+  const result = compareCase(c);
+  assert.equal(result.first, null);
+  assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'match_unavailable');
+  assert.throws(() => checkoutBrief(c, 'bb-match'), /match_unavailable/);
+});
+
+test('a price match requires two identifiable, independent sellers', () => {
+  const c = macbook();
+  const [competitor, match] = c.paths;
+  confirmFee(c, match.id);
+  for (const domain of [match.domain + '.', 'www.' + match.domain, 'shop.' + match.domain, 'https://' + match.domain, '?']) {
+    competitor.domain = domain;
+    assert.equal(compareCase(c).unranked.find(a => a.path === match.id)?.reason, 'match_unavailable', domain);
+    assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
+  }
+  competitor.domain = 'other.example';
+  competitor.seller = ' ' + match.seller.toUpperCase();
+  assert.equal(compareCase(c).first, null);
+});
+
+test('inside the competitor-match blackout the price match is excluded and Micro Center leads', () => {
+  const result = compareCase(macbook(c => { c.context.purchaseOn = '2026-11-30'; }));
+  assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'excluded');
+  assert.equal(result.provisional[0].path, 'mc-tustin');
+});
+
+test('the trade-in does not reduce the cash total, so tax stays on the full item price', () => {
+  const withCredit = compareCase(macbook()).provisional.find(a => a.path === 'bb-match')!;
+  const without = compareCase(macbook(c => {
+    const p = c.paths.find(p => p.id === 'bb-match')!;
+    p.lines = p.lines.filter(l => l.kind !== 'credit');
+  })).provisional.find(a => a.path === 'bb-match')!;
+  assert.equal(withCredit.totalCents, without.totalCents);
+  assert.equal(without.outOfPocketCents, without.totalCents);
+});
+
+test('a credit paid later, or redeemable at another seller, does not reduce out-of-pocket', () => {
+  for (const change of [{ redeem: 'later' as const }, { at: 'microcenter.example' }, { redeem: undefined }]) {
+    const result = compareCase(macbook(c => {
+      Object.assign(c.paths.find(p => p.id === 'bb-match')!.lines.find(l => l.kind === 'credit')!, change);
+    }));
+    const assessed = result.provisional.find(a => a.path === 'bb-match')!;
+    assert.equal(assessed.outOfPocketCents, 329136, JSON.stringify(change));
+    assert.equal(assessed.creditCents, 110000);
+  }
+});
+
+test('the other configurations stay alternatives and are never ranked against this item', () => {
+  const result = compareCase(macbook());
+  const reasons = Object.fromEntries(result.unranked.map(a => [a.path, a.reason]));
+  assert.equal(reasons['bb-match-14'], 'alternative');
+  assert.equal(reasons['bb-openbox-48'], 'alternative');
+  assert.equal(reasons['bb-match-48'], 'excluded');
+  assert.ok(!result.provisional.some(a => a.path.endsWith('-14') || a.path.endsWith('-48')));
+});
+
+test('a case file that is not a valid case is refused with the reason', () => {
+  assert.throws(() => parseCase('{'), /not valid JSON/);
+  assert.throws(() => parseCase('{"id":"x"}'), /Invalid purchase case/);
+  const broken = JSON.parse(text);
+  broken.paths[0].lines[0].evidence = 'e-missing';
+  assert.throws(() => parseCase(JSON.stringify(broken)), /unknown evidence "e-missing"/);
+});
+
+test('redemption details belong only on credit lines', () => {
+  const broken = JSON.parse(text);
+  broken.paths[0].lines[0].redeem = 'same_transaction';
+  assert.throws(() => parseCase(JSON.stringify(broken)), /mc-tustin: only a credit line can say how it is redeemed/);
+});
+
+test('an unknown trade-in amount never wins a tie on cash', () => {
+  const result = compareCase(macbook(c => {
+    const credit = c.paths.find(p => p.id === 'bb-match')!.lines.find(l => l.kind === 'credit')!;
+    credit.cents = null;
+    credit.status = 'unknown';
+  }));
+  assert.deepEqual(result.provisional.map(a => [a.path, a.outOfPocketCents]).slice(0, 2), [['mc-tustin', 329136], ['bb-match', null]]);
+});
+
+test('a case file with an unrecognised choice is refused, not read as eligible', () => {
+  const broken = JSON.parse(text);
+  broken.paths[1].eligibility.state = 'exclude';
+  assert.throws(() => parseCase(JSON.stringify(broken)), /Invalid purchase case: .*paths\[1\]\.eligibility\.state/);
+});
+
+test('an estimated trade-in does not break a confirmed tie, and is named as an estimate', () => {
+  const result = compareCase(macbook(c => {
+    for (const p of c.paths) for (const l of p.lines) if (l.status === 'estimated') l.status = 'confirmed';
+    c.paths.find(p => p.id === 'bb-match')!.lines.find(l => l.kind === 'credit')!.status = 'estimated';
+    c.paths.find(p => p.id === 'mc-tustin')!.id = 'a-mc-tustin';
+    c.paths.find(p => p.id === 'bb-match')!.matches = 'a-mc-tustin';
+  }));
+  assert.equal(result.first, 'a-mc-tustin');
+  const match = result.ranked.find(a => a.path === 'bb-match')!;
+  assert.equal(match.outOfPocketCents, null);
+  assert.deepEqual(match.estimated, ['credit']);
+});
+
+test('a case file may carry stored store checks, keyed by seller domain', () => {
+  const withStores = JSON.parse(text);
+  const record = { check: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' };
+  withStores.platform = { stores: { 'bestbuy.example': record, 'microcenter.example': { check: null, checkedAt: '2026-12-14T02:00:00.000Z' } } };
+  assert.deepEqual(parseCase(JSON.stringify(withStores)).platform!.stores!['bestbuy.example'], record);
+  for (const stores of [['bestbuy.example'], { 'bestbuy.example': null }, { 'bestbuy.example': { check: null } }, { 'bestbuy.example': { check: null, checkedAt: 'recently' } },
+    { 'bestbuy.example': { ...record, check: { ...record.check, verdict: 'PROBABLY' } } }, { 'bestbuy.example': { ...record, check: { ...record.check, workingCount: -1 } } }]) {
+    withStores.platform = { stores };
+    assert.throws(() => parseCase(JSON.stringify(withStores)), /case\.platform\.stores/, JSON.stringify(stores));
+  }
+});
+
+const codeCheck = { state: 'scoped_negative', offers: 0, channels: ['web', 'app'], checkedAt: '2026-12-14T02:00:00.000Z', evidence: 'codes:bestbuy.example:1' };
+function withChecks() {
+  const c = JSON.parse(text);
+  c.evidence[codeCheck.evidence] = { id: codeCheck.evidence, source: 'simplycodes', url: null, observedAt: codeCheck.checkedAt, text: 'SimplyCodes checkout lookup for bestbuy.example.' };
+  c.platform = {
+    stores: { 'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false }, checkedAt: '2026-12-14T02:00:00.000Z' } },
+    lookups: { 'bestbuy.example': codeCheck },
+  };
+  return c;
+}
+
+test('a case file may carry stored code checks, keyed by seller host, each citing its evidence', () => {
+  assert.deepEqual(parseCase(JSON.stringify(withChecks())).platform!.lookups!['bestbuy.example'], codeCheck);
+  for (const lookup of [{ ...codeCheck, state: 'maybe' }, { ...codeCheck, offers: -1 }, { ...codeCheck, offers: 1.5 }, { ...codeCheck, checkedAt: 'recently' },
+    { ...codeCheck, channels: ['x'.repeat(41)] }, { ...codeCheck, codeRef: 'synthetic-ref' }, { ...codeCheck, link: 'https://bestbuy.example/' }]) {
+    const c = withChecks();
+    c.platform.lookups['bestbuy.example'] = lookup;
+    assert.throws(() => parseCase(JSON.stringify(c)), /case\.platform\.lookups/, JSON.stringify(lookup));
+  }
+  const dangling = withChecks();
+  delete dangling.evidence[codeCheck.evidence];
+  assert.throws(() => parseCase(JSON.stringify(dangling)), /platform\.lookups\.bestbuy\.example: unknown evidence "codes:bestbuy\.example:1"/);
+  const other = withChecks();
+  other.platform.notes = {};
+  assert.throws(() => parseCase(JSON.stringify(other)), /case\.platform may hold only stores and lookups/);
+});
+
+test('a checkout brief for a saved case shows the store and code checks the case file carries', () => {
+  const brief = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'bb-direct') as Record<string, unknown>;
+  assert.deepEqual(brief.storeCheck, { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false });
+  assert.equal(brief.storeCheckedAt, '2026-12-14T02:00:00.000Z');
+  assert.deepEqual(brief.codeCheck, { ...codeCheck, source: 'SimplyCodes',
+    scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    summary: 'SimplyCodes has no claim either way for this store.' });
+  const unchecked = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'mc-tustin') as Record<string, unknown>;
+  assert.deepEqual([unchecked.storeCheck, unchecked.storeCheckedAt, unchecked.codeCheck], ['not_checked', null, 'not_checked']);
+});
+
+test('a case refused for its shape names where it first departs, and is told the path limit only when that is the problem', () => {
+  const many = JSON.parse(text);
+  many.paths = Array.from({ length: 41 }, (_, i) => ({ ...many.paths[0], id: `path-${i}` }));
+  assert.deepEqual(validateCase(many), { at: 'case.paths', problems: ['case.paths: a case holds at most 40 ways to buy'] });
+  assert.throws(() => parseCase(JSON.stringify(many)), /Invalid purchase case: case\.paths: a case holds at most 40 ways to buy/);
+  // An earlier problem is the one reported, even with too many paths.
+  many.evidence['e-notes'].url = 5;
+  many.item.variant.condition = 'mint';
+  assert.deepEqual(validateCase(many), { at: 'case.evidence.e-notes.url', problems: ['case.evidence.e-notes.url'] });
+  many.evidence['e-notes'].url = null;
+  assert.deepEqual(validateCase(many), { at: 'case.item.variant.condition', problems: ['case.item.variant.condition'] });
+  // A path that is wrong inside a short list is named by its place, without the limit.
+  const one = JSON.parse(text);
+  one.paths[2].channel = 'auction';
+  assert.deepEqual(validateCase(one), { at: 'case.paths[2].channel', problems: ['case.paths[2].channel'] });
+  assert.equal(validateCase(JSON.parse(text)), null);
+});
+
+test('a case file whose evidence link carries credentials, a query or a fragment is refused, so no secret is loaded', () => {
+  for (const url of ['https://bestbuy.example/site/p?session=example-only', 'https://bestbuy.example/site/p#token=example-only', 'ftp://bestbuy.example/site/p',
+    'https://example-user:example-password@bestbuy.example/site/p', 'https://example-user@bestbuy.example/site/p']) {
+    const value = JSON.parse(text);
+    value.evidence['e-notes'].url = url;
+    assert.throws(() => parseCase(JSON.stringify(value)), /e-notes: evidence url must be http or https with no credentials, query or fragment/, url);
+  }
+  const clean = JSON.parse(text);
+  clean.evidence['e-notes'].url = 'https://bestbuy.example/site/p';
+  assert.doesNotThrow(() => parseCase(JSON.stringify(clean)));
+});

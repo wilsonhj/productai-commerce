@@ -1,6 +1,7 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
-import type { StoreCheck } from '../contract.ts';
+import type { Lookup, StoreCheck } from '../contract.ts';
+import { sellerHost } from './policy.ts';
 
 export type EvidenceId = string;
 export type PathId = string;
@@ -16,6 +17,10 @@ export type CostLine = {
   kind: LineKind;
   observed?: { cents: number; currency: string; rate: number; rateEvidence: EvidenceId };
   evidence: EvidenceId;
+  // Credit lines only. A credit reduces what the shopper pays at checkout only when it is redeemed in
+  // the same transaction, at this path's seller when `at` names one. Absent means paid later.
+  redeem?: 'same_transaction' | 'later';
+  at?: string;
 } & ({ status: 'unknown'; cents: null } | { status: 'confirmed' | 'estimated'; cents: number });
 export type Eligibility =
   | {
@@ -43,6 +48,14 @@ export type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
   url: string | null; observedAt: string; text: string;
 };
+/** A seller's last successful SimplyCodes store check on this case. */
+export type StoreRecord = { check: StoreCheck | null; checkedAt: string };
+/** A seller's last code check on this case: a dated summary that cites its evidence entry, never a link or a code reference. */
+export type CodeCheckRecord = {
+  state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId;
+  // How fresh the provider said its answer was, and the date of its evidence: an out-of-date negative is no claim.
+  freshness?: 'measured' | 'stale' | 'unmeasured'; evidenceAt?: string | null;
+};
 export type PurchaseCase = {
   id: string;
   item: Item;
@@ -54,24 +67,32 @@ export type PurchaseCase = {
   };
   paths: Path[];
   evidence: Record<EvidenceId, Evidence>;
-  platform?: { stores?: Record<string, { check: StoreCheck | null; checkedAt: string }> };
+  // What the case keeps from Axioms.ai calls: store checks by path domain, code checks by seller host.
+  platform?: { stores?: Record<string, StoreRecord>; lookups?: Record<string, CodeCheckRecord> };
 };
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
 export type Reason = 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
-  | 'pending' | 'unknown_eligibility' | 'missing_line' | 'estimated';
+  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'missing_line' | 'estimated';
 export type Assessment = {
   path: PathId;
   relation: Relation;
   totalCents: number | null;
   missing: LineKind[];
   creditCents: number | null;   // null when a credit line's amount is unknown
+  // The cash total less confirmed credits redeemed in the same transaction; null when either is not known for sure.
+  outOfPocketCents: number | null;
+  estimated: LineKind[];        // the counted lines, and same-transaction credits, whose amounts are estimates
   ranked: boolean;
   reason: Reason | null;
+  stockObservedAt?: string;
 };
 export type Comparison = {
   ranked: Assessment[];
   unranked: Assessment[];
+  // The unranked paths held back only by estimated lines, cheapest first. A view for a pick "until
+  // checkout confirms"; first, fallback and savingCents never draw on it.
+  provisional: Assessment[];
   first: PathId | null;
   fallback: PathId | null;
   savingCents: number | null;
@@ -107,18 +128,24 @@ function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
+/** The path's lines of one kind and their sum: zero when there are none, null when any amount is unknown. */
+export function pricedLines(p: Path, kind: LineKind): { lines: CostLine[]; cents: number | null } {
+  const lines = p.lines.filter(l => l.kind === kind);
+  return { lines, cents: lines.some(l => l.cents == null) ? null : sum(lines.map(l => l.cents as number)) };
+}
+
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
-function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: boolean } {
+function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
   const kinds = counted.filter(kind => kind !== 'plan' || c.context.withProtection);
   const missing: LineKind[] = [];
   const amounts = new Map<LineKind, number>();
-  let estimated = false;
+  const estimated: LineKind[] = [];
   for (const kind of kinds) {
-    const lines = p.lines.filter(l => l.kind === kind);
-    if (lines.some(l => l.cents == null) || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
-    if (lines.some(l => l.status === 'estimated')) estimated = true;
-    amounts.set(kind, sum(lines.map(l => l.cents as number)));
+    const { lines, cents } = pricedLines(p, kind);
+    if (cents == null || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
+    if (lines.some(l => l.status === 'estimated')) estimated.push(kind);
+    amounts.set(kind, cents);
   }
   if (missing.length) return { cents: null, missing, estimated };
   const charges = sum(kinds.filter(kind => kind !== 'discount').map(kind => amounts.get(kind) ?? 0));
@@ -135,7 +162,7 @@ function assess(c: PurchaseCase, p: Path): Assessment {
   const creditCents = credits.some(l => l.cents == null) ? null : sum(credits.map(l => l.cents as number));
   // The first release takes single-currency cases only, and no import paths.
   if (p.channel === 'import' || p.lines.some(l => l.observed)) {
-    return { path: p.id, relation, totalCents: null, missing: [], creditCents, ranked: false, reason: 'unsupported' };
+    return { path: p.id, relation, totalCents: null, missing: [], creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
   }
   const total = totalOf(c, p);
   const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
@@ -145,14 +172,33 @@ function assess(c: PurchaseCase, p: Path): Assessment {
     // A rule that takes effect after the purchase date says nothing about that date.
     : p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn ? 'unknown_eligibility'
     : total.cents == null ? 'missing_line'
-    : total.estimated ? 'estimated'
+    : total.estimated.length ? 'estimated'
     : null;
-  return { path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, ranked: reason == null, reason };
+  const atCheckout = credits.filter(l => l.redeem === 'same_transaction' && (l.at == null || same(l.at, p.domain)));
+  // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
+  const outOfPocketCents = total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
+    : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
+  const estimated = atCheckout.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
+  return {
+    path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
+    ...(p.fulfilment.stock === 'sold_out' ? { stockObservedAt: c.evidence[p.fulfilment.evidence].observedAt } : {}),
+    estimated: estimated.sort(), ranked: reason == null, reason,
+  };
 }
 
 /** Reasons the record cannot be compared; an empty list means it is valid. */
 export function checkCase(c: PurchaseCase): string[] {
   const errors: string[] = [];
+  // A link is kept only as its origin and path: credentials, a query or a fragment can carry a secret,
+  // and a case file must not bring one in that the tools would have dropped.
+  for (const [id, e] of Object.entries(c.evidence)) {
+    if (e.url == null) continue;
+    const url = URL.parse(e.url);
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password
+      || url.search || url.hash || /[?#@]/.test(e.url.slice(e.url.indexOf('//') + 2).split('/')[0]) || e.url.includes('?') || e.url.includes('#')) {
+      errors.push(`${id}: evidence url must be http or https with no credentials, query or fragment`);
+    }
+  }
   const ids = new Set<string>();
   for (const p of c.paths) {
     if (ids.has(p.id)) errors.push(`${p.id}: duplicate path id`);
@@ -161,13 +207,28 @@ export function checkCase(c: PurchaseCase): string[] {
   for (const p of c.paths) {
     const refs = [p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence,
       ...p.lines.flatMap(l => [l.evidence, l.observed?.rateEvidence])];
-    for (const ref of refs) if (ref != null && !(ref in c.evidence)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    // Own entries only: `in` would also find toString, constructor and other built-in property names.
+    for (const ref of refs) if (ref != null && !Object.hasOwn(c.evidence, ref)) errors.push(`${p.id}: unknown evidence "${ref}"`);
+    // A lead can support an estimate. Neither a lead nor category guidance can confirm a purchase.
+    const sourceOf = (id: string) => c.evidence[id]?.source;
+    const facts = [
+      ...(p.fulfilment.stock === 'unknown' ? [] : [p.fulfilment.evidence]),
+      ...p.lines.filter(line => line.status === 'confirmed').map(line => line.evidence),
+    ];
+    if (facts.some(id => sourceOf(id) === 'truth_graph' || sourceOf(id) === 'search')) {
+      errors.push(p.id + ': confirmed amounts and stock need direct evidence');
+    }
+    const identity = sourceOf(p.offered.evidence);
+    if (identity === 'truth_graph' || (identity === 'search' && p.lines.some(line => line.kind === 'item' && line.status === 'confirmed'))) {
+      errors.push(p.id + ': a confirmed item needs direct evidence of identity');
+    }
     if (p.eligibility.state !== 'unknown' && (!p.eligibility.rule?.trim() || !p.eligibility.evidence || !p.eligibility.effectiveOn)) {
       errors.push(`${p.id}: eligibility "${p.eligibility.state}" needs rule, evidence and effectiveOn`);
     }
     if (p.fulfilment.stock !== 'unknown' && !p.fulfilment.evidence) errors.push(`${p.id}: stock "${p.fulfilment.stock}" needs evidence`);
     if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
     for (const l of p.lines) {
+      if (l.kind !== 'credit' && (l.redeem != null || l.at != null)) errors.push(`${p.id}: only a credit line can say how it is redeemed`);
       if (l.cents != null && (!Number.isSafeInteger(l.cents) || l.cents < 0)) {
         errors.push(`${p.id}: ${l.kind} amount must be a nonnegative integer number of cents`);
       } else if ((l.cents == null) !== (l.status === 'unknown')) {
@@ -184,20 +245,57 @@ export function checkCase(c: PurchaseCase): string[] {
       errors.push(`${p.id}: amounts are too large to total safely`);
     }
   }
+  for (const [host, lookup] of Object.entries(c.platform?.lookups ?? {})) {
+    if (!Object.hasOwn(c.evidence, lookup.evidence)) errors.push(`platform.lookups.${host}: unknown evidence "${lookup.evidence}"`);
+  }
   return errors;
+}
+
+/** A match can be discussed with costs still to confirm, but no other obstacle. */
+export function eligibleForMatch(a: Assessment): boolean {
+  return a.ranked || a.reason === 'estimated' || a.reason === 'missing_line';
+}
+
+function readyStock(c: PurchaseCase, p: Path): boolean {
+  const { stock, evidence } = p.fulfilment;
+  return stock === 'ready' && Number.isFinite(Date.parse(c.evidence[evidence].observedAt));
+}
+
+function independentSellers(a: Path, b: Path): boolean {
+  const host = (p: Path) => sellerHost(p.domain.trim().replace(/^www\./i, ''));
+  const left = host(a), right = host(b);
+  if (!left || !right || left === right || same(a.seller, b.seller)) return false;
+  return !left.endsWith('.' + right) && !right.endsWith('.' + left);
 }
 
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */
 export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
   if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
-  const all = c.paths.map(p => assess(c, p));
-  const ranked = all.filter(a => a.ranked)
-    .sort((a, b) => (a.totalCents as number) - (b.totalCents as number) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p) }]));
+  // Assess each listing first. A price match needs an independent offer, never another proposed match.
+  for (const { path, assessment } of byId.values()) {
+    if (path.channel !== 'price_match' || !eligibleForMatch(assessment)) continue;
+    const other = path.matches && byId.get(path.matches);
+    if (other && other.path.channel !== 'price_match' && independentSellers(path, other.path)
+      && eligibleForMatch(other.assessment) && readyStock(c, path) && readyStock(c, other.path)
+      // The seller may specify a configuration or identifier the shopper left open.
+      && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match') continue;
+    assessment.ranked = false;
+    assessment.reason = 'match_unavailable';
+  }
+  const all = Array.from(byId.values(), entry => entry.assessment);
+  // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.
+  const byCost = (a: Assessment, b: Assessment) => (a.totalCents as number) - (b.totalCents as number)
+    // An unknown amount left to pay is never an advantage: it sorts after any known one.
+    || (a.outOfPocketCents ?? Infinity) - (b.outOfPocketCents ?? Infinity)
+    || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const ranked = all.filter(a => a.ranked).sort(byCost);
   const [first, fallback] = ranked;
   return {
     ranked,
     unranked: all.filter(a => !a.ranked),
+    provisional: all.filter(a => a.reason === 'estimated').sort(byCost),
     first: first?.path ?? null,
     fallback: fallback?.path ?? null,
     savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,
