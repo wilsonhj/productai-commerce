@@ -112,7 +112,10 @@ function microdataOffer(html: string, sku: string): Fields | undefined {
     }
     const attrs = /\sitem(?:scope|type|prop)\b/i.test(raw) ? attributes(raw) : undefined;
     // itemprop is a list. A second price or stock value can share its tag with another property.
-    const keys = attrs?.get('itemprop')?.trim().split(/\s+/).filter(key => tracked.has(key));
+    const properties = attrs?.get('itemprop');
+    // This reader does not decode HTML entities. An encoded character could hide a duplicate price.
+    if (properties?.includes('&')) return;
+    const keys = properties?.trim().split(/\s+/).filter(key => tracked.has(key));
     if (keys && keys.length > 1) return;
     const key = keys?.[0];
     let owner: Owner = parent?.owner ?? 'page';
@@ -165,6 +168,10 @@ function offerFields(html: string, sku: string, microdata: boolean, repeated: bo
     const offers = product.offers;
     const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
     if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
+    // An explicit item must identify the same product as the outer SKU.
+    const item = offer.itemOffered;
+    if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
+      || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     if (result && (cents(result.price) !== cents(offer.price) || result.priceCurrency !== offer.priceCurrency
       || result.availability !== offer.availability)) return;
     result = offer;

@@ -100,6 +100,8 @@ test('Thomann prices and stock must belong to the same product and offer as the 
     product(sku + offer(price)) + stock,
     product(sku + offer(price + '<div itemscope itemtype="https://schema.org/Service">' + stock + '</div>')),
     product(sku + offer(price + stock + '<meta itemprop="lowPrice price" content="599.99">')),
+    product(sku + offer(price + stock + '<meta itemprop="lowPrice&#32;price" content="599.99">')),
+    product(sku + offer(price + stock + '<meta itemprop="pr&#105;ce" content="599.99">')),
     product(sku + offer(price + stock + '<link itemprop="availability\thttps://example.org/state" href="https://schema.org/OutOfStock">')),
     product(sku + '<meta itemprop="mpn sku" content="634970">' + offer(price + stock)),
     product(sku + offer(price.replace('itemprop="price"', 'itemprop="price sku"') + stock)),
@@ -120,9 +122,15 @@ test('Scarlett each requires the exact merchant SKU, even on the same host', asy
 
 test('reject unrelated products, duplicate quotes, mismatched currencies and ambiguous structured data', async () => {
   const p = product('1890');
+  const matching = ld(product('1890', { itemOffered: { '@type': 'Product', sku: 1890 } }));
+  const camera = await retailerSnapshots('nikon-z6-iii', async () => html(matching));
+  assert.equal(camera.find(row => row.merchant === 'nikonusa.com')?.priceCents, 17995);
   for (const text of [
     ld(product('18900')), ld(product(['1890'])), ld(product('1890', { priceCurrency: 'CAD' })),
     ld(product('1890', { sku: '1891' })), ld(product('1890', { '@type': 'AggregateOffer' })),
+    ld(product('1890', { itemOffered: { '@type': 'Product', sku: '1891' } })),
+    ld(product('1890', { itemOffered: { '@type': 'Service', sku: '1890' } })),
+    ld(product('1890', { itemOffered: [{ sku: '1890' }, { sku: '1891' }] })),
     ld({ ...p, offers: [p.offers, p.offers] }), ld(p) + ld(product('1890', { price: '2000' })), `<!-- ${ld(p)} -->`, '<script type="application/ld+json">{bad}</script>',
   ]) {
     const rows = await retailerSnapshots('nikon-z6-iii', async () => html(text));
