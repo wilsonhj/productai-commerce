@@ -267,16 +267,35 @@ function perplexityStub(results: unknown[] | Response) {
   return { fetch, sent };
 }
 
-test('both web sources keep the link but omit mixed currencies and instalment amounts', async () => {
-  const texts = ['$399 or £388', '$399 or ¥60,000', 'US$99 CAD', 'CAD $450', '4 payments of $99', '4 x $99', '4× US$99', 'USD $149.99'];
+async function assertWebPrices(texts: string[], expected: (number | null)[]) {
   const rows = texts.map((snippet, i) => result({ url: 'https://store' + i + '.example/item', snippet, content: snippet }));
   for (const source of [
     createWebOfferSource('example-only', webStub(rows)),
     createPerplexityOfferSource('example-only', perplexityStub(rows)),
   ]) {
     const leads = await source.find(query);
-    assert.deepEqual(leads.map(row => row.priceCents), [null, null, null, null, null, null, null, 14999]);
+    assert.deepEqual(leads.map(row => row.priceCents), expected);
   }
+}
+
+test('both web sources keep the link but omit mixed currencies and instalment amounts', async () => {
+  await assertWebPrices(
+    ['$399 or £388', '$399 or ¥60,000', 'US$99 CAD', 'CAD $450', '4 payments of $99', '4 x $99', '4× US$99', 'USD $149.99'],
+    [null, null, null, null, null, null, null, 14999]);
+});
+
+test('both web sources distinguish shipping and other fees from an item with free shipping', async () => {
+  await assertWebPrices(
+    ['Shipping: $9.99', '$9.99 USD shipping', 'Delivery fee of US$15', '$7.50 handling fee', '$12 for delivery',
+      'Free shipping $1,499', '$1,499 free shipping', 'Free delivery US$1,499'],
+    [null, null, null, null, null, 149900, 149900, 149900]);
+});
+
+test('both web sources omit recurring payments even when a currency code precedes the interval', async () => {
+  await assertWebPrices(
+    ['$99 a week', 'Only $99 every 2 weeks', '$99 USD every two weeks', '$99 every month', '$99/week', '$99 biweekly',
+      'Weekly payment: $99', 'Price $1,499 in stock'],
+    [null, null, null, null, null, null, null, 149900]);
 });
 
 test('a comparison in a snippet cannot identify a different product in the title', async () => {

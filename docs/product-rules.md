@@ -30,6 +30,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - A search lead can supply an estimate. A search lead or Truth Graph answer cannot establish confirmed identity, stock or cost. Use a new evidence ID when a source or observation changes. Imported cases must use public links and dated observations with time zones.
 
+- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings, checkout briefs and printable sheets.
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
@@ -53,7 +54,7 @@ The original wording of these rules is in the [reader, server and provider contr
 - Credits are shown beside a total, never taken off it, and an estimated credit is labelled as an estimate. A failed store check is never shown as zero codes, and any saved SimplyCodes answer, a store check or a checkout lookup, brings the store-level scope sentence. A saved checkout lookup keeps the provider's evidence date beside the time the lookup ran. Individual offers preserve test dates, statuses and available terms in provider order. Titles, codes, links and references stay out of the saved offers. An incomplete channel list cannot support a saved negative.
 - The postal code never appears on a page, including the printable price-match sheet. Free text in the case that repeats it, such as a source note or a rule, shows `[postal code]` in its place, and a source link whose address holds it is shown as text, not as a link. Page links, dates and amounts are never rewritten.
 - A case file marked `"example": true` is labelled **Example data** on the case list, the case and the price-match sheet, in the page body so the label prints. A shopper's own case is never marked.
-- A proposed price match requires an independent offer from another seller for the same item. Both paths need dated ready stock and eligibility on the purchase date. This rule applies to confirmed and provisional rankings, checkout briefs and printable sheets. The sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.
+- The price-match sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.
 - A positive store check with no count is shown as codes listed as working, never as none.
 
 ## What category guidance may be used

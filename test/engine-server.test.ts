@@ -600,6 +600,25 @@ test('a consult term or item name with personal details is refused without repea
   assert.equal(ok.data.status, 'preview');
 });
 
+test('parenthesized area codes are blocked before preview or approval for both Truth Graph tools', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub);
+  for (const number of ['(212) 555-0199', '+1 (212)555.0199', '(212) 555 0199']) {
+    const text = `call ${number}`;
+    for (const [tool, args, approval] of [
+      ['case_consult', { terms: [text] }, `MacBook Pro 16-inch (new). Weighing: ${text}.`],
+      ['case_check_claim', { claim: text }, text],
+    ] as const) {
+      for (const approved of [undefined, approval]) {
+        const { data } = await call(tool, { caseId, ...args, approved });
+        assert.equal(data.error, 'invalid_input', tool);
+        assert.ok(!JSON.stringify(data).includes(number));
+      }
+    }
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
 test('a shelf reached by alias gives no laws until the shopper confirms or corrects it', async () => {
   const stub = truthStub({ shelf: category => (category === 'keyboards'
     ? shelfAnswer({ category: 'computer-keyboards', resolvedBy: 'alias' }) : shelfAnswer({ category })) });
