@@ -253,6 +253,31 @@ test('a postal code with a space is withheld in a link address too, however the 
   }
 });
 
+test('a postal code after an encoded separator in a link address is withheld on the page and the sheet', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].url = 'https://www.bestbuy.com/site/stores/Tustin%20CA%2092780';
+  macbook.evidence['e-store'] = { id: 'e-store', source: 'page', url: 'https://shop.example/near/zip%3D92780/list', observedAt: '2026-12-12T18:00:00Z', text: 'Store page.' };
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.evidence = 'e-notes';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+  // An encoded escape followed by more digits is a different number, and stays.
+  macbook.evidence['e-notes'].url = 'https://shop.example/orders/%201927805';
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match((await page(other, '/cases/macbook')).html, /%201927805/);
+});
+
+test('a postal code stored without its space is withheld where it is written with one', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.rule = `${bb.eligibility.rule} Collect at the SW1A 1AA store.`;
+  macbook.evidence['e-notes'].text = 'Store near sw1a-1aa.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /sw1a[\s-]*1aa/i, path);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };

@@ -11,14 +11,15 @@ import { escapeHtml } from './client.js';
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 /**
- * A text with every standalone occurrence of the postal code replaced. Separators inside the code may be a
- * space, hyphen, plus or their URL encodings, so a link address hides it too; case does not matter.
+ * A text with every standalone occurrence of the postal code replaced. The code may be written with or
+ * without separators between its characters (a space, hyphen, plus or their URL encodings), and may
+ * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
  */
 function redact(value: string, postalCode: string | undefined): string {
-  const code = postalCode?.trim();
-  if (!code || code.replace(/[\s-]/g, '').length < 3) return value;
-  const pattern = code.split(/[\s-]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
-  return value.replace(new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
+  const characters = [...(postalCode ?? '').replace(/[\s-]/g, '')];
+  if (characters.length < 3) return value;
+  const pattern = characters.map(character => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
+  return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
 }
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
