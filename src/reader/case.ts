@@ -24,7 +24,11 @@ function redact(value: string, postalCode: string | undefined): string {
     const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
     return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
   }).join('(?:[\\s+-]|%2[0bd])*');
-  return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
+  // Only a neighbour of the same kind joins the code into a longer token: digits beside a digit make another
+  // number (1927805), but letters beside a digit (CA92780, ZIP92780) still leave the code standing.
+  const kind = (character: string) => /\d/.test(character) ? '0-9' : 'A-Za-z';
+  const [first, last] = [kind(characters[0]), kind(characters.at(-1)!)];
+  return value.replace(new RegExp(`(?:(?<![${first}])|(?<=%[0-9a-f]{2}))${pattern}(?![${last}])`, 'gi'), '[postal code]');
 }
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,

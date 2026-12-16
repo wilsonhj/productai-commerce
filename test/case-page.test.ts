@@ -368,6 +368,22 @@ test('a postal code stored without its space is withheld where it is written wit
   for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /sw1a[\s-]*1aa/i, path);
 });
 
+test('a postal code joined to letters is withheld on the page and the sheet, in text and in a link address', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].text = 'Store CA92780 page; ZIP92780 tax quote.';
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/CA92780';
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.evidence = 'e-notes';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+  // Digits joined to the code's digits make a different number, and stay.
+  macbook.evidence['e-notes'].text = 'Order 1927805 and SKU 927801 placed.';
+  macbook.evidence['e-notes'].url = null;
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 and SKU 927801 placed\./);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };
