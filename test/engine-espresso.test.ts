@@ -38,9 +38,13 @@ test('without the protection plan the same case ranks on hardware totals and the
   assert.deepEqual(result.ranked.map(a => [a.path, a.totalCents]), [['kitchen-a', 148795], ['shop-c', 156516], ['maker-direct', 179127]]);
 });
 
-test('outside its holiday blackout the price match is provisional, because its price is still an estimate', () => {
+test('after the holiday blackout the match stays on hold until the competitor confirms ready stock', () => {
   const c = parseCase(text);
   c.context.purchaseOn = '2026-12-28';
+  const waiting = compareCase(c);
+  assert.deepEqual(waiting.provisional, []);
+  assert.equal(waiting.unranked.find(a => a.path === 'big-box-match')!.reason, 'match_unavailable');
+  c.paths.find(p => p.id === 'kitchen-a')!.fulfilment.stock = 'ready';
   const result = compareCase(c);
   assert.deepEqual(result.provisional.map(a => [a.path, a.totalCents, a.estimated]), [['big-box-match', 163695, ['item', 'tax']]]);
   assert.equal(result.first, 'kitchen-a');
