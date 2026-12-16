@@ -73,7 +73,8 @@ function nullableText(value: unknown): string | null {
   return value;
 }
 
-function isTimestamp(date: string): boolean {
+/** A provider date: a real calendar day, optionally with a time and an explicit offset. */
+export function isTimestamp(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}(?:T.+(?:Z|[+-]\d{2}:?\d{2}))?$/.test(date) || !Number.isFinite(Date.parse(date))) return false;
   const day = new Date(date.slice(0, 10));
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date.slice(0, 10);
