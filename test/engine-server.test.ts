@@ -975,6 +975,14 @@ async function withOffers(stub: { offers: OfferSource }, opened: { item?: Record
   return { ...session, caseId: data.caseId as string };
 }
 
+test('a postal code shorter than three characters does not stop an offer search for an item that shares its characters', async () => {
+  const stub = offerStub(() => [lead()]);
+  const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', postalCode: '1' } } });
+  const { isError, data } = await call('case_find_offers', { caseId });
+  assert.equal(isError, false, JSON.stringify(data));
+  assert.equal(stub.asked.length, 1);
+});
+
 test('an offer search sends the item name, part number, country and currency once, and returns leads without recording any path', async () => {
   const stub = offerStub(() => [lead(), lead({ seller: 'Shop B', domain: null, url: 'https://www.google.com/shopping/product/9', priceCents: null, namesPartNumber: false })]);
   const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', region: 'CA', postalCode: '92780' } } });

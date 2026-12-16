@@ -64,7 +64,8 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 function hasPostalCode(text: string, postalCode?: string): boolean {
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
   const code = normalize(postalCode ?? '');
-  return code.length > 0 && normalize(text).includes(code);
+  // As on the case pages, a code shorter than three characters is too short to find reliably in other text.
+  return code.length >= 3 && normalize(text).includes(code);
 }
 
 function checkProductLink(parsed: URL, postalCode?: string): void {
