@@ -41,7 +41,12 @@ const containerFixture = mode === 'fixture' && process.env.FIXTURE_LISTEN_ALL ==
 const comparison = comparisonSettings(process.env, mode, !hosted && !containerFixture);
 const claims = mode === 'live' && !hosted && !pilot && process.env.AXIOMS_API_KEY?.trim()
   ? createLiveTruth(process.env.AXIOMS_API_KEY) : undefined;
-const server = createApp({ mode, deals, metrics, hosted, pilot, comparison, claims });
+const server = createApp({
+  mode, deals, metrics,
+  claims,
+  hosted, pilot,
+  comparison,
+});
 const address = hosted || containerFixture ? '0.0.0.0' : '127.0.0.1';
 server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);

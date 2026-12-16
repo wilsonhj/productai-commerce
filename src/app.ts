@@ -191,8 +191,9 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison, claims }: {
+type AppOptions = {
   mode: SourceMode;
+  claims?: ClaimSource;
   deals: Deals;
   cards?: Card[];
   now?: () => number;
@@ -202,15 +203,18 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
-  claims?: ClaimSource;
-}) {
+};
+
+export function createApp(options: AppOptions) {
+  const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
+  const { claims } = options;
+  if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
+  const checkClaim = claims && createClaimCheck(claims, now);
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
-  if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
-  const checkClaim = claims && createClaimCheck(claims, now);
   let researchActive = false;
   let liveResearchRuns = 0;
   let retailerRuns = 0;

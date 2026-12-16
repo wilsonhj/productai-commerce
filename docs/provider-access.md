@@ -16,6 +16,8 @@ Live store savings and product claim checks use separate Axioms.ai MCP sessions.
 | Local research, default | Perplexity Search at `https://api.perplexity.ai/search` with `PERPLEXITY_API_KEY` | `src/comparison.ts`, `src/perplexity.ts` |
 | Local research, optional | Set `COMPARISON_PROVIDER=serper` to use `https://google.serper.dev/shopping` and `https://google.serper.dev/search` with `SERPER_API_KEY` | `src/comparison-settings.ts` |
 
+Axioms uses the same server-side key for SimplyCodes and the Truth Graph at `https://mcp.axioms.ai/mcp`. Check the account’s access to each service separately.
+
 **Check product claim** sends the public catalog statement to Axioms. A follow-up uses the server-held check ID. Each requires a click. Count the separate session setup, checks and shutdown against your ledger. The local limit of ten check attempts per server start is independent of the account allowance.
 
 **Find buying options** sends up to three requests to the selected search provider. Only the retailer policy query includes an optional ZIP. Search and the optional Claude advisor have separate usage terms. See [configuration](configuration.md#comparison_mode).
