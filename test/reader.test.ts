@@ -3,7 +3,8 @@ import test from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindClaimCheck, renderClaimFindings, bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
-import { researchForm } from './fixtures/research-form.ts';
+import { ResearchNode, researchForm } from './fixtures/research-form.ts';
+import { bindRetailers } from '../src/reader/compare.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
@@ -1196,5 +1197,81 @@ test('claim follow-ups send only the card ID after a click and never poll automa
     assert.equal(url, '/api/claims/check');
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(init.body), { cardId: card.id });
+  }
+});
+
+const retailerStatus = {
+  loading: 'Checking retailer pages…',
+  observed: 'Store listings can change. Verify the final price and delivery with each retailer.',
+  unobserved: 'Live prices and stock are unavailable. Check the seller pages directly.',
+  busy: 'Another retailer check is running or the page is sending too many. Try again in a moment.',
+  allowance: 'The retailer check allowance has been used.',
+  failed: 'Retailer checks are unavailable. You can still compare quotes below.',
+};
+const retailerRow = { url: 'https://example.org/p', merchant: 'example.org', priceCents: 249900, currency: 'USD',
+  stock: 'in_stock', checkedAt: '2026-12-15T12:00:00Z' };
+
+function retailerCheck(request: typeof fetch) {
+  let listener!: () => Promise<void>;
+  const button = {
+    disabled: true, dataset: { cardId: 'sony-a7-v' },
+    addEventListener(type: string, handler: () => Promise<void>) { assert.equal(type, 'click'); listener = handler; },
+  };
+  const status = { textContent: '' };
+  const list = new ResearchNode('ul');
+  list.append(new ResearchNode('li'));
+  bindRetailers(button, status, list, request);
+  return { button, status, list, click: () => listener() };
+}
+
+test('a retailer check shows a loading state, ignores a second click and restores the button with the results', async () => {
+  const sent: Array<[string, RequestInit]> = [];
+  let finish!: (response: Response) => void;
+  const harness = retailerCheck((url, init) => {
+    sent.push([String(url), init!]);
+    return new Promise<Response>(resolve => { finish = resolve; });
+  });
+  assert.equal(harness.button.disabled, false, 'the script enables the button');
+  const first = harness.click();
+  assert.equal(harness.status.textContent, retailerStatus.loading);
+  assert.equal(harness.button.disabled, true);
+  assert.equal(harness.list.childElementCount, 0, 'old results are cleared');
+  void harness.click();
+  assert.equal(sent.length, 1);
+  finish(Response.json({ mode: 'live', retailers: [retailerRow] }));
+  await first;
+  assert.equal(harness.status.textContent, retailerStatus.observed);
+  assert.equal(harness.list.childElementCount, 1);
+  assert.equal(harness.button.disabled, false);
+  assert.equal(sent[0][0], '/api/retailers/check');
+  assert.equal(sent[0][1].method, 'POST');
+  assert.deepEqual(JSON.parse(String(sent[0][1].body)), { cardId: 'sony-a7-v' });
+});
+
+test('retailer checks without observations, busy, allowance and failure states each restore the button', async () => {
+  const text = (body: string, status: number) => new Response(body, { status });
+  const unobserved = { ...retailerRow, priceCents: null, stock: 'unknown' };
+  const cases: Array<[string, () => Promise<Response>, string, number]> = [
+    ['no usable metadata', async () => Response.json({ mode: 'live', retailers: [unobserved] }), retailerStatus.unobserved, 1],
+    ['no retailers', async () => Response.json({ mode: 'live', retailers: [] }), retailerStatus.unobserved, 0],
+    ['busy', async () => Response.json({ mode: 'live', error: 'busy' }, { status: 429 }), retailerStatus.busy, 0],
+    ['allowance used', async () => Response.json({ mode: 'live', error: 'allowance_used' }, { status: 429 }), retailerStatus.allowance, 0],
+    ['too many requests', async () => Response.json({ error: 'too_many_requests' }, { status: 429 }), retailerStatus.busy, 0],
+    ['429 without JSON', async () => text('slow down', 429), retailerStatus.busy, 0],
+    ['502', async () => Response.json({ mode: 'live', error: 'unavailable' }, { status: 502 }), retailerStatus.failed, 0],
+    ['404', async () => text('Not found', 404), retailerStatus.failed, 0],
+    ['200 without JSON', async () => text('<html>', 200), retailerStatus.failed, 0],
+    ['fixture mode', async () => Response.json({ mode: 'fixture', retailers: [retailerRow] }), retailerStatus.failed, 0],
+    ['no retailer list', async () => Response.json({ mode: 'live', retailers: {} }), retailerStatus.failed, 0],
+    ['request rejected', async () => { throw new TypeError('offline'); }, retailerStatus.failed, 0],
+  ];
+  for (const [name, answer, expected, rows] of cases) {
+    const harness = retailerCheck(answer);
+    await harness.click();
+    assert.equal(harness.status.textContent, expected, name);
+    assert.equal(harness.list.childElementCount, rows, `${name}: results`);
+    assert.equal(harness.button.disabled, false, `${name}: button enabled again`);
+    await harness.click();
+    assert.equal(harness.status.textContent, expected, `${name}: a second click works`);
   }
 });

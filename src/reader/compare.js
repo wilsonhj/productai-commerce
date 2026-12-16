@@ -342,9 +342,7 @@ export function renderRetailers(list, rows) {
   list.replaceChildren(...items);
 }
 
-function bindRetailers(button) {
-  const status = document.querySelector('#retailer-status');
-  const list = document.querySelector('#retailer-results');
+export function bindRetailers(button, status, list, request = globalThis.fetch) {
   button.disabled = false;
   button.addEventListener('click', async () => {
     if (button.disabled) return;
@@ -352,15 +350,17 @@ function bindRetailers(button) {
     list.replaceChildren();
     status.textContent = 'Checking retailer pages…';
     try {
-      const response = await fetch('/api/retailers/check', {
+      const response = await request('/api/retailers/check', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cardId: button.dataset.cardId }),
       });
-      const result = await response.json();
+      // A 429 from a proxy may carry no JSON. Only an explicit allowance error means the runs are used up.
+      const result = await response.json().catch(() => null);
       if (response.status === 429) {
-        status.textContent = result.error === 'busy' ? 'A check is in progress.' : 'The retailer check allowance has been used.';
+        status.textContent = result?.error === 'allowance_used' ? 'The retailer check allowance has been used.'
+          : 'Another retailer check is running or the page is sending too many. Try again in a moment.';
         return;
       }
-      if (!response.ok || result.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
+      if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
       renderRetailers(list, result.retailers);
       status.textContent = result.retailers.some(row => row.priceCents || row.stock !== 'unknown')
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
@@ -375,7 +375,9 @@ function bindRetailers(button) {
 
 if (typeof document !== 'undefined') {
   const retailerButton = document.querySelector('#check-retailers');
-  if (retailerButton) bindRetailers(retailerButton);
+  if (retailerButton) {
+    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'));
+  }
   const worksheet = document.querySelector('#quote-comparison');
   const research = document.querySelector('#automatic-comparison');
   if (worksheet) initComparison(worksheet);

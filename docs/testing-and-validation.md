@@ -110,7 +110,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 66 | none | Page HTML, claim findings and manual follow-ups, research states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
@@ -1166,15 +1166,17 @@ For a manual live check with your own key, open a local live recommendation. Rea
 
 ### Retailer checks
 
-The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes using local doubles. The [HTTP tests](../test/comparison-http.test.ts) cover the allowance and same-origin requirement.
+The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes using local doubles. The [HTTP tests](../test/comparison-http.test.ts) cover the allowance and same-origin requirement. The wording comes from `src/reader/compare.js`, and `test/reader.test.ts` checks each state below offline with a fake button. Every state ends with the button usable again, and a second click while a check runs sends no second request.
 
-| Action or state | Expected result |
-|---|---|
-| Load a live research page | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
-| Select **Check retailer pages** | Clear the old results and disable the button while the server checks. |
-| One or more observations | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
-| No usable metadata | Keep the links. Prompt the shopper to check the price and stock at the seller. |
-| Busy, allowance used or network failure | Explain the problem, restore the button and leave manual comparison available. |
+| Action or state | When | Status line | Expected result |
+|---|---|---|---|
+| Load a live research page | Page load. | None. | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
+| Loading | After **Check retailer pages**, before the response. | "Checking retailer pages…" | Clear the old results and disable the button while the server checks. |
+| One or more observations | Status 200 with `mode: "live"` and a retailer row with a price or stock. | "Store listings can change. Verify the final price and delivery with each retailer." | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
+| No usable metadata | Status 200 with `mode: "live"` and no row with a price or stock, including an empty list. | "Live prices and stock are unavailable. Check the seller pages directly." | Keep the links. |
+| Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another retailer check is running or the page is sending too many. Try again in a moment." | No results. Manual comparison stays available. |
+| Allowance used | Status 429 with `{"error":"allowance_used"}`. | "The retailer check allowance has been used." | No results. Manual comparison stays available. |
+| Failure | Any other non-2xx status, a body that is not JSON, a `mode` other than `live`, no `retailers` array, or a request that throws. | "Retailer checks are unavailable. You can still compare quotes below." | No results. Manual comparison stays available. |
 
 ### Buying-options research
 
