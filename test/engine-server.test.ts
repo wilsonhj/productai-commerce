@@ -866,6 +866,20 @@ test('an out-of-date negative code check keeps its freshness and the provider da
   assert.deepEqual([codeCheck.state, codeCheck.freshness, codeCheck.evidenceAt, codeCheck.checkedAt], ['empty', 'stale', '2026-11-01T00:00:00Z', '2026-12-14T02:00:00.000Z']);
 });
 
+test('a provider date the deals adapter accepts, such as a bare day or an offset without a colon, is kept with the case', async () => {
+  for (const date of ['2026-12-12', '2026-12-12T08:30Z', '2026-12-12T08:30:00+0000']) {
+    const stub = checkoutStub(() => codesFound({ state: 'empty', offers: [], evidenceAt: date, store: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: date, stale: false } }));
+    const stores = { checkStore: async () => ({ verdict: 'VERIFIED_OK' as const, workingCount: 1, lastTestedAt: date, stale: false }) };
+    const { call, caseId } = await withCheckout(stub, {}, stores);
+    const checked = await call('case_check_stores', { caseId, pathIds: ['best-buy'] });
+    assert.ok(!checked.isError, `${date}: ${JSON.stringify(checked.data)}`);
+    const looked = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+    assert.ok(!looked.isError, `${date}: ${JSON.stringify(looked.data)}`);
+    const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+    assert.deepEqual([brief.codeCheck.evidenceAt, brief.storeCheck.lastTestedAt], [date, date], date);
+  }
+});
+
 test('a code check is kept with the case as dated evidence without any link, and shows in the checkout brief', async () => {
   const stub = checkoutStub();
   const { call, caseId } = await withCheckout(stub);
