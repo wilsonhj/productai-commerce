@@ -38,6 +38,8 @@ args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
 cwd = "/path/to/productai-commerce"
 ```
 
+Set `CASES_DIR` (for example `CASES_DIR=cases`, which git ignores) and the `case_save` tool writes the case there. Start the web app with the same setting (`npm start`) and open `http://127.0.0.1:3000/cases/<case id>` for the decision, one row per way to buy, and a printable price-match sheet for a price-match path. To see the two worked examples, start the app with `CASES_DIR=test/fixtures/cases`; both files carry `"example": true`, so their pages say **Example data**.
+
 With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
 
 ## From research to a shopper-facing comparison

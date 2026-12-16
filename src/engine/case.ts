@@ -58,6 +58,8 @@ export type CodeCheckRecord = {
 };
 export type PurchaseCase = {
   id: string;
+  // Illustrative example data, such as a test fixture; pages label it. Never set for a shopper's own case.
+  example?: boolean;
   item: Item;
   context: {
     currency: string;
@@ -104,6 +106,11 @@ const variantFields = ['region', 'voltage', 'configuration'] as const;
 
 function same(a: string | undefined, b: string | undefined): boolean {
   return a != null && b != null && a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** Whether a credit line is taken at checkout on this path: redeemed in the same transaction, at this seller when `at` names one. */
+export function takenAtCheckout(line: CostLine, p: Path): boolean {
+  return line.redeem === 'same_transaction' && (line.at == null || same(line.at, p.domain));
 }
 
 /** Whether a seller's listing is the item the shopper wants. */
@@ -174,7 +181,7 @@ function assess(c: PurchaseCase, p: Path): Assessment {
     : total.cents == null ? 'missing_line'
     : total.estimated.length ? 'estimated'
     : null;
-  const atCheckout = credits.filter(l => l.redeem === 'same_transaction' && (l.at == null || same(l.at, p.domain)));
+  const atCheckout = credits.filter(l => takenAtCheckout(l, p));
   // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
   const outOfPocketCents = total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));

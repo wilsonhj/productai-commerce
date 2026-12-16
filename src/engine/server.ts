@@ -9,7 +9,9 @@ import { DealsError } from '../contract.ts';
 import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { compareCase, eligibleForMatch, pricedLines, relationOf } from './case.ts';
+import { caseStore, isCaseId } from '../cases.ts';
+import { priceMatchFacts, sourcesFor } from './brief.ts';
+import { compareCase, eligibleForMatch, relationOf } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
@@ -108,6 +110,45 @@ function publicClaimText(claim: string, postalCode?: string): { text: string; in
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
+const providerDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+function providerDate(at: string | null | undefined): string | null {
+  const time = at == null ? Number.NaN : Date.parse(at);
+  return Number.isNaN(time) ? null : providerDay.format(time);
+}
+
+/** Keep the dated result and scope within the case's 500-character limit per evidence entry. */
+function checkoutEvidence(host: string, check: CodeCheckRecord, offers: ProviderLookup['offers'], summary: string): Evidence[] {
+  const { evidence, checkedAt, channels } = check;
+  const record = (id: string, text: string): Evidence => ({ id, source: 'simplycodes', url: null, observedAt: checkedAt, text });
+  const observed = providerDate(check.evidenceAt);
+  const date = observed ? `SimplyCodes evidence dated ${observed}.` : 'SimplyCodes gave no evidence date.';
+  const stale = check.freshness === 'stale';
+  const scoped = check.state === 'scoped_negative' && !stale && channels.length > 0;
+  const finding = scoped ? 'No offers in the channels listed below. That does not mean no code exists.' : summary;
+  const entries = [record(evidence, `SimplyCodes checkout lookup for ${host}. ${finding} ${date}`)];
+  // The complete list of up to ten 40-character names fits in a separate entry.
+  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channels.join(', ')}.`));
+  // Preserve only typed terms and test facts in provider order. Free-form titles can contain codes.
+  const status = { green: 'Last test worked', yellow: 'Mixed or uncertain test results', red: 'Last test failed', untested: 'No checkout test on record' };
+  offers.forEach((offer, i) => {
+    const tested = providerDate(offer.testedAt);
+    const terms = [
+      offer.percentOff == null ? '' : `${offer.percentOff}% off`,
+      offer.minimumSpendCents == null ? '' : `Minimum spend ${offer.minimumSpendCents} cents`,
+      offer.endsOn ? `Ends ${offer.endsOn}` : '',
+      status[offer.testStatus],
+      tested ? `Last tested ${tested}` : 'Test date unavailable',
+      stale ? 'This record may be out of date' : '',
+    ].filter(Boolean);
+    entries.push(record(`${evidence}:offer:${i + 1}`, `Offer ${i + 1} at ${host}. ${terms.join('. ')}.`));
+  });
+  return entries;
+}
+/** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
+function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
+  const limits = [claim.condition, claim.qualifier].filter(Boolean).join('; ');
+  return `${claim.state}${limits ? ` (${limits})` : ''}: ${claim.text}${claim.plainTruth ? ` Finding: ${claim.plainTruth}` : ''}`;
+}
 const safeId = /^[\w.:-]{1,120}$/;
 const truthName = 'Axioms.ai Truth Graph';
 
@@ -141,6 +182,8 @@ const tools = [
   { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
   { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
+    inputSchema: obj({ caseId }) },
+  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
     inputSchema: obj({ caseId }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
@@ -202,17 +245,6 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
   }
   const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
   const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
-  const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
-  const sourcesFor = (ids: (string | undefined)[]) => Object.values(c.evidence).filter(e => ids.includes(e.id))
-    .map(e => ({ id: e.id, source: e.source, url: e.url, observedAt: e.observedAt }));
-  // The competitor's price is unknown unless every item line is known and there is at least one.
-  const itemCents = (path: Path) => {
-    const items = pricedLines(path, 'item');
-    return items.lines.length ? items.cents : null;
-  };
-  // Discounts recorded on the competitor's offer: zero when there are none, unknown when any amount is.
-  const discountCents = (path: Path) => pricedLines(path, 'discount').cents;
-  const net = (item: number | null, discount: number | null) => (item == null || discount == null ? null : item - discount);
   return {
     caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
     totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
@@ -224,21 +256,8 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
     storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
     // The seller's last code check on this case, if the shopper asked for one.
     codeCheck: last ? { ...last, source: 'SimplyCodes', scope: storeScope, summary: codeSummary(last) } : 'not_checked',
-    sources: sourcesFor([...cited]),
-    priceMatch: matched ? {
-      competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null, itemCents: itemCents(matched),
-      // The price to match is the competitor's price after its own recorded discounts.
-      discountCents: discountCents(matched), netItemCents: net(itemCents(matched), discountCents(matched)),
-      // Whether the price to match rests only on confirmed lines, on at least one estimate, or is unknown.
-      priceStatus: net(itemCents(matched), discountCents(matched)) == null ? 'unknown'
-        : matched.lines.some(l => (l.kind === 'item' || l.kind === 'discount') && l.status !== 'confirmed') ? 'estimated' : 'confirmed',
-      stock: matched.fulfilment.stock,
-      // Which store or delivery the competitor's stock observation is for.
-      method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
-      observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
-      // The competitor's own listing, price and stock sources, to show at the counter.
-      sources: sourcesFor([matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
-    } : null,
+    sources: sourcesFor(c, [...cited]),
+    priceMatch: priceMatchFacts(c, p),
   };
 }
 
@@ -248,6 +267,8 @@ export function createCaseServer(options: {
   truth?: TruthSource; claimLimit?: number;
   checkout?: CheckoutSource; checkoutLimit?: number;
   offers?: OfferSource; offerSearchLimit?: number;
+  // The local directory the case page reads case files from.
+  casesDir?: string;
 } = {}): Server {
   // Each offer search costs a search credit.
   let offerSearchesLeft = options.offerSearchLimit ?? 10;
@@ -472,7 +493,7 @@ export function createCaseServer(options: {
     const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
     const summary = codeSummary(codeCheck);
     const recorded: PurchaseCase = {
-      ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary}`) }]),
+      ...current, evidence: withEvidence(current, checkoutEvidence(host, codeCheck, shown.offers, summary)),
       platform: { ...current.platform, lookups: { ...current.platform?.lookups, [host]: codeCheck } },
     };
     commit(shown.store ? withStore(recorded, p.domain, { check: shown.store, checkedAt }) : recorded);
@@ -510,6 +531,24 @@ export function createCaseServer(options: {
       ...(entry.state === 'unknown' ? { note: 'The report may or may not have arrived. It is not sent again.' }
         : entry.state === 'access' ? { note: 'SimplyCodes refused the report for this key. It is not sent again.' } : {}),
     };
+  };
+
+  const caseFiles = options.casesDir ? caseStore(options.casesDir) : undefined;
+  handlers.case_save = async args => {
+    const { caseId } = need(args, 'case_save');
+    const c = caseOf(caseId);
+    if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
+    // The case id is the file name, so it must be one plain name the case page can address.
+    if (!isCaseId(caseId)) throw invalid('case_save: the case id is not a plain file name');
+    // Store and code checks are on the case already, and every kept case passed the file gate.
+    // Code references stay in this server and are never written.
+    try {
+      // The case as it stands now; the store writes it after any earlier save of it finishes.
+      await caseFiles.write(caseId, c);
+    } catch {
+      throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
+    }
+    return { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` };
   };
 
   handlers.case_find_offers = async args => {
@@ -594,8 +633,11 @@ export function createCaseServer(options: {
     const observedAt = now().toISOString();
     const cite = <T extends { id: string }>(kind: string, entry: T) => ({ evidence: `${kind}:${answer.packId}:${entry.id}`, ...entry });
     const laws = answer.laws.map(law => cite('law', law)), gates = answer.gates.map(gate => cite('gate', gate));
+    // The pack's verification travels with each saved law, so a reopened case still says an unverified pack is one.
+    const qualifier = answer.verification === 'baseline_unverified' ? 'Unverified category guidance: '
+      : answer.verification == null ? 'Category guidance, verification not stated: ' : '';
     const shelf = settle('matched', withEvidence(c, [...laws, ...gates].map(entry => (
-      { id: entry.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(entry.text) }))));
+      { id: entry.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${qualifier}${entry.text}`) }))));
     return {
       caseId: id, status: 'ok', shelf, source: truthName,
       pack: { id: answer.packId, corpusEpoch: answer.corpusEpoch, verification: answer.verification },
@@ -652,7 +694,8 @@ export function createCaseServer(options: {
       const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
-        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(`${claim.state}${claim.condition ? ` (${claim.condition})` : ''}: ${claim.text}`) }))) });
+        // When the grade applies and what the provider found travel with it, so a saved case keeps them.
+        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(claimText(claim)) }))) });
       result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
         note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
     }

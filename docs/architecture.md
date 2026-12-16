@@ -56,7 +56,11 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
-| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
+| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases; the local case pages use it, the browser worksheet does not. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
+| [`../src/case-settings.ts`](../src/case-settings.ts) | `caseSettings`: reads `CASES_DIR` and refuses it outside the local profile. | `node:fs`, `node:path` |
+| [`../src/cases.ts`](../src/cases.ts) | `caseStore`: lists, reads and writes purchase-case files in that directory, by plain file name only (`isCaseId`). A write publishes one whole file by renaming its own temporary file, and writes of one case run in order. `case_save` writes through it. | `node:fs`, `engine/load.ts` |
+| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `reader/client.js` (`escapeHtml`) |
+| [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -184,13 +188,15 @@ The browser can report only the four click events. `check`, `cache_reuse` and `f
 
 ## Purchase cases
 
-The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The HTTP server and the browser worksheet do not call it. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
+The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The browser worksheet does not call it; the local [case pages](api.md#get-cases) call it to show case files. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
 
 - `checkCase` rejects a record that cannot be compared: duplicate path IDs, a reference to evidence that is not in the case, or an invalid amount.
 - `relationOf` decides whether a seller's listing is the item asked for, from its identifiers, condition and required variant attributes.
 - `assess` gives each path its total or the reason it is not ranked: an unsupported import, an exclusion, a sold-out item, uncertain eligibility, or incomplete or estimated costs.
 
 A case also keeps what the shopper asked SimplyCodes about, under `platform`: the last store check for each path's domain in `platform.stores`, and the last code check for each seller host in `platform.lookups`, as a dated summary that cites its evidence entry. Neither holds a link or a code reference; the case server keeps code references in memory only. `validateCase` in [`../src/engine/load.ts`](../src/engine/load.ts) is the one gate for a case: `parseCase` applies it to a case file, and the case server applies it before it keeps any change, so every case the server holds can be saved and read back.
+
+Before ranking, `compareCase` checks each proposed price match against an independent competitor offer. If the pair fails the item, seller, stock or eligibility checks, the engine keeps any existing reason for holding the match or assigns `match_unavailable`. The checkout brief and case pages use that assessment.
 
 Credits stay beside the total, and a single ranked path has no fallback and no saving. The library checks no inventory and places no order. [`../test/engine-case.test.ts`](../test/engine-case.test.ts) holds worked cases, and the [engine design](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) describes the planned integrations.
 

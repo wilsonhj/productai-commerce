@@ -30,7 +30,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - A search lead can supply an estimate. A search lead or Truth Graph answer cannot establish confirmed identity, stock or cost. Use a new evidence ID when a source or observation changes. Imported cases must use public links and dated observations with time zones.
 
-- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings and checkout briefs.
+- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings, checkout briefs and printable sheets.
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
@@ -47,10 +47,20 @@ The original wording of these rules is in the [reader, server and provider contr
 - An offer is shown as recently tested, never as a saving on the cart. A negative names the channels it covers, and an out-of-date negative is no claim either way.
 - An outcome is reported once, only for an offer that case was served, and a report that fails is never sent again.
 
+## What a case page may show
+
+- Case pages are local only and read case files from `CASES_DIR`; they make no outside call. `src/reader/case.ts`; `test/case-page.test.ts`.
+- The decision leads. A first choice, a fallback and a difference come only from confirmed totals; with only estimates, the page names the provisional leader and the lines checkout must confirm, and states no saving.
+- Credits are shown beside a total, never taken off it, and an estimated credit is labelled as an estimate. A failed store check is never shown as zero codes, and any saved SimplyCodes answer, a store check or a checkout lookup, brings the store-level scope sentence. A saved checkout lookup keeps the provider's evidence date beside the time the lookup ran. Individual offers preserve test dates, statuses and available terms in provider order. Titles, codes, links and references stay out of the saved offers. An incomplete channel list cannot support a saved negative.
+- The postal code never appears on a page, including the printable price-match sheet. Free text in the case that repeats it, such as a source note or a rule, shows `[postal code]` in its place, and a source link whose address holds it is shown as text, not as a link. Page links, dates and amounts are never rewritten.
+- A case file marked `"example": true` is labelled **Example data** on the case list, the case and the price-match sheet, in the page body so the label prints. A shopper's own case is never marked.
+- The price-match sheet asks for a definite price only when the competitor's item and discount lines are confirmed; with an estimate it says to confirm the competitor's price first.
+- A positive store check with no count is shown as codes listed as working, never as none.
+
 ## What category guidance may be used
 
 - Preview the exact text before sending it to the Truth Graph. Each approval covers one request for that case, tool and category. The client must show the preview and obtain the shopper’s consent. A consult question is built from the item and short product terms; a claim keeps a product link without its query string. Text that matches a common pattern for an email address, phone number, long number, street address, named person or the case's postal code is refused. The patterns cannot recognise a bare name, which is why the text is shown first. `personalDetail` in `src/engine/server.ts`; the `consult` and `claim` tests in `test/engine-server.test.ts`.
-- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such.
+- Laws are kept only from a shelf the provider reached by its exact slug. Any other answer leaves the case's shelf unresolved until the shopper confirms or corrects it. Laws are category background and never stand in for a price, stock or product fact, and an unverified pack is labelled as such, including in the law's saved evidence text, so the case page shows it too.
 - A claim's grade is a finding only when it is `verified` or `failed_check`. New claim checks are limited to ten per run.
 
 ## What the shopper may report

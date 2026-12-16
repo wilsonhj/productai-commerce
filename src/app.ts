@@ -8,6 +8,9 @@ import { clickEvents, Metrics } from './metrics.ts';
 import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
 import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './comparison.ts';
 import type { ComparisonDecision } from './comparison-ai.ts';
+import { caseStore } from './cases.ts';
+import type { CaseSettings } from './case-settings.ts';
+import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
@@ -197,6 +200,8 @@ type AppOptions = {
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
+  // Local case pages, read from case files on this computer. Off unless given.
+  cases?: CaseSettings;
 };
 
 export function createApp(options: AppOptions) {
@@ -206,6 +211,9 @@ export function createApp(options: AppOptions) {
       (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
+  const { cases } = options;
+  if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
+  const caseFiles = cases && caseStore(cases.dir);
   let researchActive = false;
   let liveResearchRuns = 0;
   const sameSite = pilot ? 'Lax' : 'Strict';
@@ -411,6 +419,10 @@ export function createApp(options: AppOptions) {
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
           return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
+        }
+        if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
+          const casePage = await renderCaseRequest(caseFiles, path);
+          if (casePage) return html(res, casePage.status, casePage.html);
         }
         const asset = assets.get(path);
         if (asset) {

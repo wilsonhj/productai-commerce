@@ -2,67 +2,24 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { DealsError } from '../src/contract.ts';
-import type { Outcome, StoreCheck } from '../src/contract.ts';
-import type { MerchantLookup } from '../src/deals/result.ts';
-import type { CheckoutSource } from '../src/engine/server.ts';
+import type { StoreCheck } from '../src/contract.ts';
 import { OfferError } from '../src/engine/offers.ts';
 import type { OfferLead, OfferQuery, OfferSource } from '../src/engine/offers.ts';
 import { PolicyError } from '../src/engine/policy.ts';
 import type { PolicySource } from '../src/engine/policy.ts';
-import { createCaseServer } from '../src/engine/server.ts';
 import { TruthError } from '../src/engine/truth.ts';
-import type { ClaimAnswer, ShelfAnswer, TruthSource } from '../src/engine/truth.ts';
-
-const MPN = 'MX4Q3LL/A';
-const item = { name: 'MacBook Pro 16-inch', mpn: MPN, shelf: { slug: 'laptops', status: 'matched' }, variant: { condition: 'new' } };
-const context = { currency: 'USD', purchaseOn: '2026-12-01', destination: { country: 'US', region: 'CA' }, withProtection: false };
-const evidence = (id: string, url: string | null = null) => ({ id, source: 'page', url, observedAt: '2026-12-01T17:40:00Z', text: 'Example' });
-
-function offer(id: string, itemCents: number, taxCents: number, extra: Record<string, unknown> = {}) {
-  return {
-    path: {
-      id, seller: id, domain: `${id}.example`,
-      offered: { mpn: MPN, variant: { condition: 'new' }, evidence: 'e1' },
-      channel: 'direct',
-      eligibility: { state: 'eligible', rule: 'Public price', evidence: 'e1', effectiveOn: '2026-12-01' },
-      fulfilment: { method: 'pickup', stock: 'ready', evidence: 'e1' },
-      lines: [['item', itemCents], ['tax', taxCents], ['shipping', 0], ['fee', 0]].map(([kind, cents]) => ({ kind, cents, status: 'confirmed', evidence: 'e1' })),
-      ...extra,
-    },
-    evidence: [evidence('e1')],
-  };
-}
-
-type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
-
-type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number };
-
-async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
-  let n = 0;
-  const server = createCaseServer({ newId: () => `case-${++n}`, stores, policy, policyLimit, now: () => new Date('2026-12-14T02:00:00Z'), ...extra });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0' });
-  await Promise.all([server.connect(a), client.connect(b)]);
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = await client.callTool({ name, arguments: args });
-    return { isError: result.isError === true, data: result.structuredContent as Record<string, any> };
-  };
-  return { client, call };
-}
-
-async function opened(stores?: Stores) {
-  const session = await connect(stores);
-  const { data } = await session.call('case_open', { item, context });
-  return { ...session, caseId: data.caseId as string };
-}
+import type { TruthSource } from '../src/engine/truth.ts';
+import {
+  MPN, checkId, checkoutStub, codesFound, connect, context, evidence, exampleLaw, gradedClaim, item, offer, opened, revealLink,
+  shelfAnswer, truthStub, withCheckout, withTruth,
+} from './fixtures/case-server.ts';
+import type { Extra, Stores } from './fixtures/case-server.ts';
 
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -576,27 +533,6 @@ test('a case update refused for an earlier problem names that problem, not the p
   assert.doesNotMatch(refused.data.message, /40 ways to buy/);
 });
 
-// Category guidance from the Truth Graph, through a stand-in source. Law text is invented.
-const exampleLaw = { id: 'LAP.L1.1.2', text: 'Example law about sustained power.', tier: 'forged' as const, layer: 'L1' };
-function shelfAnswer(extra: Partial<Extract<ShelfAnswer, { status: 'ok' }>> = {}): ShelfAnswer {
-  return { status: 'ok', category: 'laptops', resolvedBy: 'slug', packId: 'pack_v1_laptops_0001', corpusEpoch: '2026-12-03', verification: 'baseline_unverified',
-    laws: [exampleLaw], gates: [], unaddressedTerms: ['open-box'], liveKinds: ['prices and deals'], ...extra };
-}
-function truthStub(answers: { shelf?: (category: string) => ShelfAnswer; check?: (input: { claim: string; category?: string } | { checkId: string }) => ClaimAnswer } = {}) {
-  const sent: unknown[] = [];
-  const shelf = answers.shelf ?? (() => shelfAnswer());
-  const truth: TruthSource = {
-    async consult(category, question) { sent.push({ tool: 'consult', category, question }); return shelf(category); },
-    async ground(category) { sent.push({ tool: 'ground', category }); return shelf(category); },
-    async check(input) { sent.push({ tool: 'check', ...input }); return (answers.check ?? (() => ({ status: 'not_covered', reason: null })))(input); },
-  };
-  return { truth, sent };
-}
-async function withTruth(stub: { truth: TruthSource }, opened: { item?: Record<string, unknown>; context?: Record<string, unknown> } = {}, extra: Extra = {}) {
-  const session = await connect(undefined, undefined, undefined, { truth: stub.truth, ...extra });
-  const { data } = await session.call('case_open', { item: opened.item ?? item, context: opened.context ?? context });
-  return { ...session, caseId: data.caseId as string };
-}
 const question = 'MacBook Pro 16-inch (new). Weighing: battery life, sustained compute.';
 
 test('a consult first shows the exact text it would send, and sends nothing', async () => {
@@ -737,9 +673,6 @@ test('guidance that fails or is not configured is a tool error, never an empty a
   }
 });
 
-const checkId = 'chk_' + 'a'.repeat(32);
-const gradedClaim = { index: 0, text: 'Example claim.', state: 'checked_not_settled' as const, plainTruth: 'Not settled.', whatWouldChange: 'A primary record.', condition: 'Only at full brightness.', qualifier: null, reason: null, reuseUntil: '2027-01-06T00:00:00.000Z' };
-
 test('a claim check shows the text first, strips link queries, and starts only once approved', async () => {
   const stub = truthStub({ check: () => ({ status: 'pending', checkId, retryAfterMs: 3000 }) });
   const { call, caseId } = await withTruth(stub);
@@ -825,36 +758,6 @@ test('a price-match brief gives the competitor price net of its recorded discoun
   const unknown = (await call('case_checkout_brief', { caseId, pathId: 'best-buy-match' })).data.priceMatch;
   assert.deepEqual([unknown.itemCents, unknown.discountCents, unknown.netItemCents], [100000, null, null]);
 });
-
-// The capped checkout lookup and outcome reporting, through a stand-in source. All values are invented.
-const revealLink = 'https://simplycodes.com/reveal?a=2&a=1&ref=x%2Fy';
-function codesFound(extra: Partial<MerchantLookup> = {}): MerchantLookup {
-  return {
-    mode: 'live', merchant: 'best-buy.example', state: 'offers', capsule: 'Illustrative store-level evidence.', channels: ['web'], caveats: [],
-    evidenceAt: '2026-12-13T18:00:00Z', freshness: 'measured', checkoutLink: 'https://www.best-buy.example/cart?promo=1',
-    offers: [
-      { title: 'Example offer A', testStatus: 'green', testedAt: '2026-12-12T12:00:00Z', destination: revealLink, linkKind: 'reveal_code', codeRef: 'synthetic-ref-a', percentOff: 10, minimumSpendCents: null, endsOn: null },
-      { title: 'Example offer B', testStatus: 'yellow', testedAt: null, destination: 'https://elsewhere.example/offer', linkKind: 'reveal_code', codeRef: null, percentOff: null, minimumSpendCents: 5000, endsOn: '2026-12-31' },
-    ],
-    deals: [], store: { verdict: 'VERIFIED_OK', workingCount: 2, lastTestedAt: '2026-12-12T12:00:00Z', stale: false },
-    ...extra,
-  };
-}
-function checkoutStub(answer: (domain: string) => MerchantLookup = () => codesFound(), report: (...args: [string, string, Outcome]) => void = () => {}) {
-  const lookups: string[] = [], reports: [string, string, Outcome][] = [];
-  const checkout: CheckoutSource = {
-    async lookupMerchant(domain) { lookups.push(domain); return answer(domain); },
-    async report(merchant, codeRef, outcome) { reports.push([merchant, codeRef, outcome]); report(merchant, codeRef, outcome); },
-  };
-  return { checkout, lookups, reports };
-}
-async function withCheckout(stub: { checkout: CheckoutSource }, extra: Extra = {}, stores?: Stores) {
-  const session = await connect(stores, undefined, undefined, { checkout: stub.checkout, ...extra });
-  const { data } = await session.call('case_open', { item, context });
-  const caseId = data.caseId as string;
-  await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
-  return { ...session, caseId };
-}
 
 test('a code check sends one lookup for the one seller and returns the offers in the provider order, without code references', async () => {
   const stub = checkoutStub();

@@ -1,0 +1,524 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { createApp } from '../src/app.ts';
+import { caseSettings } from '../src/case-settings.ts';
+import type { Deals } from '../src/contract.ts';
+import { startApp } from './fixtures/http.ts';
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/cases/${name}`, import.meta.url), 'utf8'));
+// A deals adapter that fails the test if a page makes a provider call.
+const noProvider: Deals = {
+  async lookup() { throw new Error('a case page must make no provider call'); },
+  async report() { throw new Error('a case page must make no provider call'); },
+};
+
+function caseDir(t: TestContext, files: Record<string, unknown>) {
+  const dir = mkdtempSync(join(tmpdir(), 'cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+  return dir;
+}
+async function casesApp(t: TestContext, files: Record<string, unknown>) {
+  return startApp(t, { mode: 'fixture', deals: noProvider, cases: { dir: caseDir(t, files) } });
+}
+const page = async (app: Awaited<ReturnType<typeof casesApp>>, path: string) => {
+  const response = await app.request(path);
+  return { status: response.status, type: response.headers.get('content-type') ?? '', html: await response.text() };
+};
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+
+test('the case list names each case and its purchase date, and lists an unreadable file without its contents', async t => {
+  const app = await casesApp(t, { 'espresso.json': fixture('espresso-example.json'), 'macbook.json': fixture('macbook-2026-12-12.json'), 'broken.json': '{"id":', 'notes.txt': 'ignored' });
+  const { status, type, html } = await page(app, '/cases');
+  assert.equal(status, 200);
+  assert.match(type, /^text\/html/);
+  const shown = text(html);
+  assert.match(shown, /Dual-boiler espresso machine .*Dec 15, 2026/);
+  assert.match(shown, /MacBook Pro 16-inch, M5 Pro, 24GB memory, 1TB storage .*Dec 12, 2026/);
+  assert.match(html, /href="\/cases\/espresso"/);
+  assert.match(shown, /broken\.json .*cannot be read/);
+  assert.doesNotMatch(shown, /notes/);
+});
+
+test('the case list keeps every file and sorts by purchase date across batches', async t => {
+  const c = fixture('espresso-example.json');
+  const files = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`a-${i}.json`, c]));
+  files['z-last.json'] = { ...c, context: { ...c.context, purchaseOn: '2026-12-31' } };
+  const app = await casesApp(t, files);
+  const { html, status } = await page(app, '/cases');
+  assert.equal(status, 200);
+  const links = [...html.matchAll(/href="(\/cases\/[^"]+)"/g)].map(match => match[1]);
+  assert.equal(links.length, 201);
+  assert.equal(links[0], '/cases/z-last');
+});
+
+test('with confirmed totals the page leads with the first choice, the fallback and the difference', async t => {
+  const app = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
+  const shown = text((await page(app, '/cases/espresso')).html);
+  const decision = shown.slice(shown.indexOf('Decision'), shown.indexOf('Every way to buy'));
+  assert.match(decision, /Buy from Kitchen A for \$1,616\.95\./);
+  assert.match(decision, /Fallback: Maker direct at \$1,890\.27, \$273\.32 more\./);
+  assert.ok(shown.indexOf('Decision') < shown.indexOf('Every way to buy'), 'the decision comes before the rows');
+});
+
+test('each path has one row with its total or the reason it is held back', async t => {
+  const app = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
+  const shown = text((await page(app, '/cases/espresso')).html);
+  for (const expected of [
+    /Kitchen A .*\$1,616\.95 .*First choice/,
+    /Maker direct .*\$1,890\.27 \$200\.00 credit, paid later Fallback/,
+    /Big Box .*Price match to Kitchen A .*Excluded on Dec 15, 2026 by its rule/,
+    /Outlet .*Open box .*A different item or condition/,
+    /Club .*Sold out/,
+    /Shop C Direct — Missing: plan/,
+  ]) assert.match(shown, expected);
+});
+
+test('with only estimated totals the page names a provisional leader and the lines to confirm, and states no saving', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  const decision = shown.slice(shown.indexOf('Decision'), shown.indexOf('Every way to buy'));
+  assert.match(decision, /No total is confirmed yet\./);
+  assert.match(decision, /Best Buy leads at \$3,291\.36 until checkout confirms the fee\./);
+  assert.match(decision, /\$2,191\.36 at checkout after a \$1,100\.00 credit taken in the same transaction\./);
+  assert.doesNotMatch(decision, /\bmore\b|\bless\b|sav/i);
+  assert.match(shown, /Micro Center .*\$3,291\.36 .*Until checkout confirms the fee and tax/);
+});
+
+test('rows follow the ranking: confirmed in order, then provisional in order, then the rest in file order', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json'), 'espresso.json': fixture('espresso-example.json') });
+  const order = async (path: string, sellers: string[]) => {
+    const shown = text((await page(app, path)).html);
+    const rows = shown.slice(shown.indexOf('Store codes'));
+    return sellers.map(s => rows.indexOf(s));
+  };
+  // The MacBook file lists Micro Center first, but the Best Buy price match leads provisionally.
+  const [match, micro, direct] = await order('/cases/macbook', ['Price match to Micro Center', 'Micro Center Direct', 'Best Buy Direct']);
+  assert.ok(match < micro && micro < direct, `${match} ${micro} ${direct}`);
+  const [kitchen, maker, bigBox] = await order('/cases/espresso', ['Kitchen A', 'Maker direct', 'Big Box']);
+  assert.ok(kitchen < maker && maker < bigBox);
+});
+
+test('a row for a different item names that listing\'s part number', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /Price match, part number MJ2G4LL\/A .*A different item or condition/);
+  assert.match(shown, /Direct, Open box, part number MMFA4LL\/A/);
+  // The item's own part number is not repeated on every matching row.
+  assert.doesNotMatch(shown, /Direct, part number MJ2W4LL\/A/);
+});
+
+test('a store check kept in the case is shown with its date and the store-level scope', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T03:48:04Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+    'microcenter.example': { check: null, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes: 1 working code, last tested Dec 5, 2026/);
+  assert.match(shown, /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./);
+  // A failed check is never shown as zero codes.
+  assert.doesNotMatch(shown, /0 working codes/);
+});
+
+test('an estimated credit paid later is labelled as an estimate, and the confirmed total is kept', async t => {
+  const espresso = fixture('espresso-example.json');
+  espresso.paths.find((p: { id: string }) => p.id === 'maker-direct').lines.find((l: { kind: string }) => l.kind === 'credit').status = 'estimated';
+  const app = await casesApp(t, { 'espresso.json': espresso });
+  const shown = text((await page(app, '/cases/espresso')).html);
+  assert.match(shown, /Maker direct Direct \$1,890\.27 \$200\.00 credit, paid later, an estimate Fallback/);
+  // With the credit confirmed, it carries no such label.
+  const confirmed = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
+  assert.match(text((await page(confirmed, '/cases/espresso')).html), /\$200\.00 credit, paid later Fallback/);
+});
+
+test('a credit redeemable elsewhere is separate from later payments and checkout cash', async t => {
+  const c = fixture('espresso-example.json');
+  c.paths[0].lines.push({ kind: 'credit', redeem: 'same_transaction', at: 'other.example', cents: 5000, status: 'confirmed', evidence: 'e-quotes' });
+  const app = await casesApp(t, { 'credit.json': c });
+  const shown = text((await page(app, '/cases/credit')).html);
+  assert.match(shown, /\$50.00 credit, redeemable at another seller/);
+  assert.doesNotMatch(shown, /\$50.00 credit, paid later|\$1,566.95/);
+});
+
+test('an unknown rebate leaves the known checkout credit visible', async t => {
+  const c = fixture('espresso-example.json');
+  c.paths[0].lines.push(
+    { kind: 'credit', redeem: 'same_transaction', cents: 5000, status: 'confirmed', evidence: 'e-quotes' },
+    { kind: 'credit', redeem: 'later', cents: null, status: 'unknown', evidence: 'e-quotes' },
+  );
+  const app = await casesApp(t, { 'credit.json': c });
+  const shown = text((await page(app, '/cases/credit')).html);
+  assert.match(shown, /Buy from Kitchen A for \$1,616.95/);
+  assert.match(shown, /\$1,566.95 at checkout after a \$50.00 credit/);
+  assert.match(shown, /Credit amount not yet known, paid later/);
+});
+
+test('a same-transaction credit larger than the total is not shown as a credit paid later', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.paths.find((p: { id: string }) => p.id === 'bb-match').lines.find((l: { kind: string }) => l.kind === 'credit').cents = 400000;
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  const row = shown.slice(shown.indexOf('Best Buy Price match to Micro Center'), shown.indexOf('Micro Center Direct'));
+  assert.doesNotMatch(row, /paid later/);
+  assert.match(row, /\$0\.00 at checkout after a \$3,291\.36 credit taken in the same transaction; the credit is \$708\.64 more than this total/);
+});
+
+test('a credit of unknown amount is named, and a confirmed credit beside it is still shown', async t => {
+  const espresso = fixture('espresso-example.json');
+  const maker = espresso.paths.find((p: { id: string }) => p.id === 'maker-direct');
+  const credit = maker.lines.find((l: { kind: string }) => l.kind === 'credit');
+  Object.assign(credit, { cents: null, status: 'unknown' });
+  const app = await casesApp(t, { 'espresso.json': espresso });
+  assert.match(text((await page(app, '/cases/espresso')).html), /Maker direct Direct \$1,890\.27 Credit amount not yet known Fallback/);
+  maker.lines.push({ ...credit, cents: 5000, status: 'confirmed' });
+  const mixed = await casesApp(t, { 'espresso.json': espresso });
+  assert.match(text((await page(mixed, '/cases/espresso')).html), /Maker direct Direct \$1,890\.27 \$50\.00 credit, and another credit whose amount is not yet known Fallback/);
+});
+
+test('a saved checkout lookup brings the store-level scope sentence even without a store check', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  const scope = /Savings checks cover the store\. Confirm whether this product qualifies at checkout\./;
+  const without = await casesApp(t, { 'macbook.json': macbook });
+  assert.doesNotMatch(text((await page(without, '/cases/macbook')).html), scope);
+  macbook.evidence['codes:bestbuy'] = { id: 'codes:bestbuy', source: 'simplycodes', url: null, observedAt: '2026-12-12T18:00:00Z', text: 'SimplyCodes checkout lookup for bestbuy.example: 1 code offer.' };
+  const withLookup = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(withLookup, '/cases/macbook')).html), scope);
+});
+
+test('a positive store check with no count is shown as positive', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: null, lastTestedAt: '2026-12-05T03:48:04Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+    'microcenter.example': { check: { verdict: 'CONFIDENT_NO', workingCount: 0, lastTestedAt: '2026-11-17T00:00:00Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes: codes listed as working, last tested Dec 5, 2026/);
+  assert.match(shown, /SimplyCodes: no working codes in its last checks, last tested Nov 17, 2026/);
+  assert.equal(shown.match(/no working codes/g)?.length, 1);
+});
+
+test('an untested store record keeps its test date and out-of-date warning', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'UNTESTED', workingCount: null, lastTestedAt: '2026-11-20T00:00:00Z', stale: true }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(app, '/cases/macbook')).html), /SimplyCodes has no claim either way for this store, last tested Nov 20, 2026 \(may be out of date\)/);
+});
+
+test('a positive store check that counts zero codes keeps the positive wording', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'VERIFIED_OK', workingCount: 0, lastTestedAt: '2026-12-05T03:48:04Z', stale: false }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes: 0 working codes, last tested Dec 5, 2026/);
+  assert.doesNotMatch(shown, /no working codes/);
+});
+
+test('a price-match path links to a counter page with the competitor, part number, price and dated stock', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
+  const { html } = await page(app, '/cases/macbook');
+  assert.match(html, /href="\/cases\/macbook\/counter\/bb-match"/);
+  const counter = await page(app, '/cases/macbook/counter/bb-match');
+  assert.equal(counter.status, 200);
+  const shown = text(counter.html);
+  assert.match(shown, /Price match request/);
+  assert.match(shown, /Match Micro Center at \$3,049\.99/);
+  assert.match(shown, /Part number MJ2W4LL\/A/);
+  assert.match(shown, /Ready for pickup at Tustin, observed Dec 12, 2026/);
+  assert.match(shown, /no competitor matching from the Thursday before Thanksgiving through Cyber Monday/);
+  assert.match(shown, /Not matched Nov 19, 2026 to Nov 30, 2026/);
+  for (const path of ['/cases/macbook/counter/mc-tustin', '/cases/macbook/counter/nowhere']) assert.equal((await page(app, path)).status, 404, path);
+});
+
+test('price-match links and direct visits require matching items, dated stock and two eligible paths', async t => {
+  const changes: Record<string, (c: ReturnType<typeof fixture>) => void> = {
+    'wrong-model': c => { c.paths[0].offered.mpn = 'OTHER'; },
+    'different-configuration': c => {
+      c.item.variant.configuration = c.paths[1].offered.variant.configuration = '24GB';
+      c.paths[0].offered.variant.configuration = '16GB';
+    },
+    'conflicting-listings': c => {
+      c.paths[1].offered.variant.configuration = '24GB';
+      c.paths[0].offered.variant.configuration = '16GB';
+    },
+    'unresolved': c => { delete c.paths[1].offered.mpn; },
+    'self': c => { c.paths[1].matches = 'bb-match'; },
+    'no-competitor': c => { delete c.paths[1].matches; },
+    'circular': c => { c.paths[0].channel = 'price_match'; c.paths[0].matches = 'bb-match'; },
+    'sold-out': c => { c.paths[0].fulfilment.stock = 'sold_out'; },
+    'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
+    'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
+    'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'blackout-start': c => { c.context.purchaseOn = '2026-11-19'; },
+    'blackout-end': c => { c.context.purchaseOn = '2026-11-30'; },
+    'future-rule': c => { c.paths[0].eligibility.effectiveOn = '2026-12-13'; },
+    'pending': c => { c.paths[1].eligibility.state = 'pending'; },
+    'import': c => { c.paths[0].channel = 'import'; },
+  };
+  const files = Object.entries(changes).map(([name, change]) => {
+    const c = fixture('macbook-2026-12-12.json');
+    change(c);
+    return [name + '.json', c];
+  });
+  const app = await casesApp(t, Object.fromEntries(files));
+  for (const name of Object.keys(changes)) {
+    const path = '/cases/' + name;
+    const summary = await page(app, path);
+    assert.equal(summary.status, 200, name);
+    assert.ok(!summary.html.includes('/counter/bb-match'), name);
+    assert.doesNotMatch(text(summary.html), /Best Buy leads at \$3,291\.36/, name);
+    if (name === 'sold-out') assert.match(text(summary.html), /Price match unavailable/);
+    assert.equal((await page(app, path + '/counter/bb-match')).status, 404, name);
+  }
+});
+
+test('a malformed observation date invalidates the case and its counter sheet', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.evidence['e-notes'].observedAt = 'undated';
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+    const { status, html } = await page(app, path);
+    assert.equal(status, 422, path);
+    assert.ok(!html.includes('/counter/bb-match'));
+  }
+});
+
+test('the price-match sheet marks the competitor price as an estimate until it is confirmed', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
+  line.status = 'estimated';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
+  assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
+  assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
+});
+
+test('the postal code never appears on a page', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination.postalCode = '92780';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+});
+
+test('the postal code is withheld where free text or the competitor domain repeats it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination.postalCode = '92780';
+  macbook.item.name += ' near %39%32%37%38%30';
+  macbook.evidence['e-notes'].text = 'Checkout tax quote for ZIP 92780.';
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  macbook.paths.find((p: { id: string }) => p.id === bb.matches).domain = '92780.shop.example';
+  bb.eligibility.rule = `${bb.eligibility.rule} Local stores near 92780 only.`;
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases', '/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    const { html } = await page(app, path);
+    assert.doesNotMatch(html, /92780|%39%32%37%38%30/, path);
+  }
+  assert.match(text((await page(app, '/cases/macbook')).html), /Checkout tax quote for ZIP \[postal code\]\./);
+  assert.match(text((await page(app, '/cases/macbook/counter/bb-match')).html), /Micro Center \(\[postal code\]\.shop\.example\)/);
+  // A number that only contains the code's digits is left alone.
+  macbook.evidence['e-notes'].text = 'Order 1927805 placed.';
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 placed\./);
+});
+
+test('a postal code with a space is withheld in a link address too, however the space is written', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A 1AA' };
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/SW1A%201AA';
+  macbook.evidence['e-store'] = { id: 'e-store', source: 'page', url: 'https://shop.example/near/sw1a+1aa', observedAt: '2026-12-12T18:00:00Z', text: 'Store page for SW1A 1AA.' };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    const { html } = await page(app, path);
+    assert.doesNotMatch(html, /sw1a(?:\s|%20|\+|-)*1aa/i, path);
+  }
+});
+
+test('a postal code after an encoded separator in a link address is withheld on the page and the sheet', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].url = 'https://www.bestbuy.com/site/stores/Tustin%20CA%2092780';
+  macbook.evidence['e-store'] = { id: 'e-store', source: 'page', url: 'https://shop.example/near/zip%3D92780/list', observedAt: '2026-12-12T18:00:00Z', text: 'Store page.' };
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.evidence = 'e-notes';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+  // An encoded escape followed by more digits is a different number, and stays.
+  macbook.evidence['e-notes'].url = 'https://shop.example/orders/%201927805';
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match((await page(other, '/cases/macbook')).html, /%201927805/);
+});
+
+test('a postal code stored without its space is withheld where it is written with one', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.rule = `${bb.eligibility.rule} Collect at the SW1A 1AA store.`;
+  macbook.evidence['e-notes'].text = 'Store near sw1a-1aa.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /sw1a[\s-]*1aa/i, path);
+});
+
+test('withholding a postal code leaves page links, dates and amounts alone', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'AU', postalCode: '2026' };
+  macbook.evidence['e-notes'].text = 'Delivery quote for 2026.';
+  const app = await casesApp(t, { 'macbook-2026-12-12.json': macbook });
+  const list = await page(app, '/cases');
+  assert.match(list.html, /href="\/cases\/macbook-2026-12-12"/);
+  const { html } = await page(app, '/cases/macbook-2026-12-12');
+  assert.match(html, /href="\/cases\/macbook-2026-12-12\/counter\/bb-match"/);
+  assert.match(text(html), /Buying on Dec 12, 2026/);
+  assert.match(text(html), /Delivery quote for \[postal code\]\./);
+  assert.equal((await page(app, '/cases/macbook-2026-12-12/counter/bb-match')).status, 200);
+  assert.match(text((await page(app, '/cases/macbook-2026-12-12/counter/bb-match')).html), /Purchase date Dec 12, 2026/);
+});
+
+test('a source link whose address holds the postal code is shown as text, not as a link', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/92780';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const { html } = await page(app, '/cases/macbook');
+  assert.doesNotMatch(html, /92780/);
+  assert.doesNotMatch(html, /href="[^"]*postal code/);
+  assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes/);
+});
+
+test('compact postal input hides spaced text and encoded store links on all case pages', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
+  c.item.name += ' near SW1A 1AA';
+  c.paths[1].eligibility.rule = 'Only in SW1A-1AA.';
+  c.evidence['e-notes'].text = 'Quote for SW1A 1AA.';
+  c.evidence['e-notes'].url = 'https://shop.example/collect/%53W1A%201AA';
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
+    const { html, status } = await page(app, path);
+    assert.equal(status, 200, path);
+    assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A/i, path);
+    assert.match(text(html), /near \[postal code\]/, path);
+  }
+});
+
+test('the case and sheet reject an imported address with private URL parts', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  const clean = 'https://shop.example/product';
+  const source = new URL(clean);
+  source.username = 'mock-user';
+  source.searchParams.set('sample', 'private-value');
+  source.hash = 'internal-note';
+  c.evidence['e-notes'].url = source.href;
+  c.evidence['e-notes'].text = 'Listing at ' + source.href;
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+    const { html, status } = await page(app, path);
+    assert.equal(status, 422, path);
+    assert.doesNotMatch(html, /mock-user|private-value|internal-note/, path);
+  }
+});
+
+test('an invalid case reports the problem without echoing private evidence identifiers', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination.postalCode = '00000';
+  c.paths[0].offered.evidence = 'quote-00000';
+  const app = await casesApp(t, { 'book.json': c });
+  const { status, html } = await page(app, '/cases/book');
+  assert.equal(status, 422);
+  assert.doesNotMatch(html, /00000/);
+});
+
+test('a case marked as example data says so on the list, the case and the printable sheet, and a shopper case does not', async t => {
+  const example = fixture('macbook-2026-12-12.json');
+  assert.equal(example.example, true, 'the fixture is marked as example data');
+  const shopper = structuredClone(example);
+  delete shopper.example;
+  const app = await casesApp(t, { 'example.json': example, 'shopper.json': shopper });
+  const list = (await page(app, '/cases')).html;
+  assert.match(list, /href="\/cases\/example">[^<]*<\/a>[^\n]*Example data/);
+  assert.doesNotMatch(list.split('\n').find(line => line.includes('href="/cases/shopper"')) ?? '', /Example data/);
+  for (const path of ['/cases/example', '/cases/example/counter/bb-match']) {
+    // In the page body, not only the header, which print hides.
+    const main = (await page(app, path)).html.split('<main')[1];
+    assert.match(main, /Example data/, path);
+  }
+  for (const path of ['/cases/shopper', '/cases/shopper/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /Example data/, path);
+});
+
+test('case text is escaped and only http and https sources become links', async t => {
+  const espresso = fixture('espresso-example.json');
+  espresso.paths[0].seller = '<script>alert(1)</script>';
+  espresso.evidence['e-page'] = { id: 'e-page', source: 'page', url: 'https://kitchen-a.example/p/esp-900xl', observedAt: '2026-12-15T17:00:00Z', text: 'Listing.' };
+  espresso.paths[0].offered.evidence = 'e-page';
+  // A source that is not an http or https link is refused when the file is read, so it is never a link.
+  const scripted = structuredClone(espresso);
+  scripted.evidence['e-quotes'].url = 'javascript:alert(1)';
+  const app = await casesApp(t, { 'espresso.json': espresso, 'scripted.json': scripted });
+  const { html } = await page(app, '/cases/espresso');
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /href="https:\/\/kitchen-a\.example\/p\/esp-900xl" rel="noopener noreferrer"/);
+  const refused = await page(app, '/cases/scripted');
+  assert.equal(refused.status, 422);
+  assert.doesNotMatch(refused.html, /href="javascript:/i);
+});
+
+test('an unreadable or invalid case file is reported without crashing, and an unknown or unsafe id is not found', async t => {
+  const invalid = fixture('espresso-example.json');
+  invalid.paths[0].lines[0].evidence = 'missing-evidence';
+  const app = await casesApp(t, { 'invalid.json': invalid, 'broken.json': '{"id":' });
+  for (const id of ['invalid', 'broken']) {
+    const { status, html } = await page(app, `/cases/${id}`);
+    assert.equal(status, 422, id);
+    assert.match(text(html), /This case file cannot be read/, id);
+  }
+  for (const path of ['/cases/missing', '/cases/.hidden', '/cases/a%00b']) assert.equal((await page(app, path)).status, 404, path);
+});
+
+test('a badly encoded case or path id, or an extra path segment, is not found and does not crash', async t => {
+  const app = await casesApp(t, { 'macbook.json': fixture('macbook-2026-12-12.json') });
+  for (const path of ['/cases/%E0%A4%A', '/cases/macbook/counter/%E0%A4%A', '/cases/macbook/extra', '/cases/macbook/counter/bb-match/more', '/cases/macbook/counter/']) {
+    assert.equal((await page(app, path)).status, 404, path);
+  }
+  assert.equal((await page(app, '/cases/macbook/counter/bb-match')).status, 200);
+  // Ids are percent-decoded before they are looked up.
+  assert.equal((await page(app, '/cases/mac%62ook/counter/bb%2Dmatch')).status, 200);
+});
+
+test('a case file outside the cases directory cannot be reached', async t => {
+  const outer = mkdtempSync(join(tmpdir(), 'cases-outer-'));
+  t.after(() => rmSync(outer, { recursive: true, force: true }));
+  const dir = join(outer, 'cases');
+  mkdirSync(dir);
+  writeFileSync(join(outer, 'outside.json'), JSON.stringify(fixture('espresso-example.json')));
+  const app = await startApp(t, { mode: 'fixture', deals: noProvider, cases: { dir } });
+  for (const path of ['/cases/..%2Foutside', '/cases/%2E%2E%2Foutside', '/cases/..%5Coutside']) assert.equal((await page(app, path)).status, 404, path);
+});
+
+test('without a cases directory the case pages do not exist', async t => {
+  const app = await startApp(t, { mode: 'fixture', deals: noProvider });
+  assert.equal((await app.request('/cases')).status, 404);
+});
+
+test('case pages run only on a local server with an existing directory', t => {
+  const dir = caseDir(t, {});
+  assert.equal(caseSettings({}, true), undefined);
+  assert.equal(caseSettings({ CASES_DIR: '' }, true), undefined);
+  assert.equal(caseSettings({ CASES_DIR: dir }, true)?.dir, dir);
+  assert.throws(() => caseSettings({ CASES_DIR: dir }, false), /loopback/);
+  assert.throws(() => caseSettings({ CASES_DIR: join(dir, 'missing') }, true), /CASES_DIR/);
+});
+
+test('case pages refuse to start in the hosted or pilot profile', t => {
+  const dir = caseDir(t, {});
+  assert.throws(() => createApp({ mode: 'fixture', deals: noProvider, cases: { dir }, hosted: { host: 'cards.example', token: 'x'.repeat(32) } }), /local server only/);
+});

@@ -1,5 +1,6 @@
 {
   "id": "espresso-example",
+  "example": true,
   "item": {
     "name": "Dual-boiler espresso machine",
     "mpn": "ESP-900XL",

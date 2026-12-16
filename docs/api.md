@@ -11,6 +11,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The response typ
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
+| [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
 | [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
@@ -251,6 +252,20 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 Content-Type: text/javascript; charset=utf-8
 ```
+
+### `GET /cases`
+
+**Purpose.** Local pages for purchase-case files in [`CASES_DIR`](configuration.md#cases_dir). They read the files on each request and make no outside call.
+
+**Profiles.** Local only, when `CASES_DIR` is set. The server refuses to start with `CASES_DIR` in the hosted, pilot or container profile.
+
+| Path | Answer |
+|---|---|
+| `/cases` | `200` with every case file: its item, purchase date and number of ways to buy. A file that cannot be read is listed by name without its contents. |
+| `/cases/<name>` | `200` with the case: the decision first, one row per way to buy in ranking order, and the sources. `422` when the file is not a valid case, with the reason. `404` when there is no such file or the name is not a plain file name. |
+| `/cases/<name>/counter/<path>` | `200` with a printable sheet when another seller independently offers the same item and both paths have dated ready stock and qualify on the purchase date. Otherwise the case omits the link and a direct visit returns `404`. |
+
+The pages never show the case's postal code, even where the case's own text repeats it. A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
 
 ### `GET /health`
 

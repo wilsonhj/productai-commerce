@@ -139,7 +139,8 @@ const lookupRecordSchema = obj({
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;
 const caseSchema = obj({
-  id: str(), item: itemSchema, context: contextSchema, paths: list(pathSchema, maxPaths),
+  id: str(), 'example?': { type: 'boolean', description: 'true for illustrative example data, never for a shopper\'s own case' },
+  item: itemSchema, context: contextSchema, paths: list(pathSchema, maxPaths),
 });
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

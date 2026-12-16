@@ -104,10 +104,13 @@ CI needs no secret and makes no provider call. It does not build the Docker imag
 | `test/reader.test.ts` | 55 | none | The page HTML and the browser script's rendering functions, run in Node without a browser: wording for each state and error, escaping of provider text, links, offer terms, dates and time zones, the reuse line, the feedback form, click counting. |
 | `test/compare.test.ts` | 14 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
+| `test/case-page.test.ts` | 39 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
+| `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 7 | none | The shared MCP session: calls that arrive while it is opening, per-call deadlines, an abandoned open, the standing event stream, bounded cleanup. Uses real timers and is the slowest file (about 2.3 s). |
 | `test/fixtures/http.ts` | helper | | Starts the application on a free loopback port and sends requests to it. See section 3. |
 | `test/fixtures/checkout.ts` | helper | | Synthetic provider answers and the results the application should map them to. See section 3. |
+| `test/fixtures/case-server.ts` | helper | | The purchase-case MCP server in memory with stand-in store, checkout and Truth Graph sources, shared by `test/engine-server.test.ts` and `test/case-save.test.ts`. |
 
 Counts come from running each file with `node --test` and reading its `tests` line.
 
@@ -643,6 +646,30 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
 
 For the judged demo, the presenter must separately [show a fresh live tool response](milestone-three/pilot-runbook.md#judge-demonstration) using their own key.
+
+### 4.7 Case pages
+
+The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm start` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
+
+| Page | What a valid page shows |
+|---|---|
+| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
+| `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
+| `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
+| `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
+| `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
+
+In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
+
+The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name. Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
+
+Row status wording, in row order: "First choice", "Fallback", "Ranked N", then provisional rows "Until checkout confirms the …", then held rows: "Excluded on <date> by its rule", "Sold out", "A different item or condition", "Not yet shown to be the same item", "Waiting for the seller to approve it", "Eligibility not confirmed", "Missing: <lines>", "Imports and other currencies are not compared yet". The espresso case shows "First choice", "Fallback", "Excluded on Dec 15, 2026 by its rule", "A different item or condition", "Sold out" and "Missing: plan".
+
+Store codes, when a case carries store checks: for `VERIFIED_OK`, "SimplyCodes: N working code(s)", including "0 working codes", or "SimplyCodes: codes listed as working" when the count is missing; "SimplyCodes: no working codes in its last checks" for `CONFIDENT_NO`; "SimplyCodes has no claim either way for this store" for `UNTESTED` (with its test date and out-of-date note when given), and "SimplyCodes: no store record" for a failed check, never zero codes. Each adds ", last tested <date>" when dated, and the scope sentence follows the table. The scope sentence also appears when the case keeps a SimplyCodes checkout lookup without a store check. A credit paid later reads "$N credit, paid later", with ", an estimate" when its amount is estimated. A credit taken at checkout that is larger than the total reads "the credit is $N more than this total", never as a credit paid later. A credit whose amount is unknown reads "Credit amount not yet known", or "$N credit, and another credit whose amount is not yet known" beside a confirmed one. An unknown rebate leaves the confirmed checkout amount visible. A credit redeemable elsewhere says “redeemable at another seller”. A saved checkout lookup ends with "SimplyCodes evidence dated <date>." or "SimplyCodes gave no evidence date."
+
+Check the saved offer order, test statuses and dates in Sources. The decision amount stays unchanged. A dated negative keeps the channel list below it. Incomplete and stale negatives state no claim either way.
+
+With the browser's Network panel open, loading any case page sends no request beyond the page and `/style.css`. Print the counter sheet: the header and the back link are hidden, and **Example data** still prints.
 
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
