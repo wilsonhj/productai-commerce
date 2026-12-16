@@ -16,9 +16,14 @@ The tour uses example data and on-screen captions. It shows the manual worksheet
 | 0:29 | Change A’s status to **Unavailable by my deadline**. | The worksheet updates automatically. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` |
 | 0:35 | Start a local copy with Node 24. | After installation, the example works without a provider or model key. |
 
-**Explore listings first.** On the local comparison page, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
+**Explore listings first.** On the Scarlett 2i2 comparison page with local fixture research enabled, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
 
 **Privacy tip.** The quote calculation happens in this page. Reloading clears your entries. The optional research form sends its own prompt and optional ZIP to the server, so leave personal details out of that prompt.
+
+## Try a different purchase
+
+- On the [Sony a7 V](http://127.0.0.1:3000/cards/sony-a7-v), follow the links to Canon and Nikon. Compare shooting needs and lens costs before selecting one model. Keep body-only quotes separate from kits.
+- On the [Nord Electro 7 HP](http://127.0.0.1:3000/cards/nord-electro-7-hp), check the key action. In [local live mode](../README.md#research-a-live-purchase), select **Check retailer pages**. Confirm stock and export eligibility, then include shipping, duties, tax and currency fees in the delivered USD quote. Keep any price match pending until approved.
 
 ## Check the API locally
 

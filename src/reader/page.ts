@@ -1,4 +1,5 @@
 import type { Card, SourceMode } from '../contract.ts';
+import { cards as catalog } from '../cards.ts';
 import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
@@ -40,8 +41,54 @@ const interfaceDrawing = `<svg class="interface-drawing" viewBox="0 64 520 200" 
   </g>
 </svg>`;
 
+const cameraBodies = new Map([
+  ['sony-a7-v', { model: 'ILCE-7M5/B', use: 'Follow fast action at up to 30 fps without viewfinder blackout.' }],
+  ['canon-r6-iii', { model: '7084C002', use: 'Reframe 7K open-gate footage for vertical and widescreen edits.' }],
+  ['nikon-z6-iii', { model: '1890', use: 'Record 6K/60p RAW video inside the camera.' }],
+]);
+const nord = 'nord-electro-7-hp';
+
+function category(id: string) {
+  if (cameraBodies.has(id)) return 'Full-frame camera · Body only';
+  if (id === nord) return 'Stage keyboard · Hammer action';
+  return 'Recording gear';
+}
+
+const matchPolicy = '<a href="https://www.guitarcenter.com/pages/low-price-guarantee" target="_blank" rel="noopener noreferrer">Guitar Center’s Low Price Guarantee (opens in a new tab)</a>';
+
+function buyingGuide(id: string, available: Card[]) {
+  if (id === nord) return `<aside class="buying-guide" aria-labelledby="guide-heading">
+          <h2 id="guide-heading">Check the HP version</h2>
+          <p>Look for “7 HP” or “7HP” and Kawai hammer action on the seller’s page. Both 73-key versions span six octaves.</p>
+          <p>${matchPolicy} requires the identical item in stock at an authorized US dealer. A foreign offer alone cannot establish eligibility. Keep the dated ad and ask the store to verify the match.</p>
+        </aside>`;
+  const camera = cameraBodies.get(id);
+  if (!camera) return `<div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>`;
+  const alternatives = available.filter(card => cameraBodies.has(card.id) && card.id !== id);
+  return `<aside class="buying-guide" aria-labelledby="guide-heading">
+          <h2 id="guide-heading">Compare camera bodies</h2>
+          <p>Look for model <strong>${camera.model}</strong> without a lens. If you switch systems, include the cost of replacing your lenses.</p>
+          ${alternatives.map(other => `<p><a href="/cards/${encodeURIComponent(other.id)}">${escapeHtml(other.productName)}</a><br>${cameraBodies.get(other.id)!.use}</p>`).join('')}
+        </aside>`;
+}
+
+function quoteGuide(id: string) {
+  const camera = cameraBodies.get(id);
+  if (camera) return `<p>Compare new body-only offers for <strong>${camera.model}</strong>. Keep lens kits, other models and used cameras separate. Confirm the seller and delivery date at checkout.</p>`;
+  if (id !== nord) return '';
+  return `<section class="buying-guide" aria-labelledby="quote-guide">
+        <h2 id="quote-guide">Enter each Nord offer separately</h2>
+        <ol>
+          <li>Check the quote says Electro 7 HP with Kawai hammer action. Mark the waterfall version as a different configuration.</li>
+          <li>Enter the seller’s total in USD. For an international offer, confirm shipping, taxes, duties and currency conversion fees. Leave the total blank until you know the final USD charge.</li>
+          <li>Check ${matchPolicy}. Show an authorized US dealer’s ad for the identical in-stock HP and its checkout price including shipping and handling. A foreign offer alone is insufficient.</li>
+          <li>Add a separate Guitar Center row for a proposed match. Keep it at <strong>Needs confirmation</strong> until the store approves the price.</li>
+        </ol>
+      </section>`;
+}
+
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
-export function renderReader(card: Card, mode: SourceMode, options: { index?: boolean; pilot?: boolean } = {}): string {
+export function renderReader(card: Card, mode: SourceMode, options: { catalog?: Card[]; index?: boolean; pilot?: boolean; claims?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -66,7 +113,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
       ${options.index ? '<nav class="index-nav" aria-label="Recommendations"><a class="index-link" href="/">All recommendations</a></nav>' : ''}
       <article class="recommendation" aria-labelledby="product-name">
         <div class="editorial">
-          <p class="category">Recording gear</p>
+          <p class="category">${category(id)}</p>
           <h1 id="product-name">${escapeHtml(productName)}</h1>
           <h2>Why we picked it</h2>
           <p class="claim">${escapeHtml(claim)}</p>
@@ -75,8 +122,20 @@ export function renderReader(card: Card, mode: SourceMode, options: { index?: bo
             <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
           </div>
         </div>
-        <div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>
+        ${buyingGuide(id, options.catalog ?? catalog)}
       </article>
+
+      ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
+        <div class="savings-header">
+          <div>
+            <h2 id="claim-heading">Product claim</h2>
+            <p id="claim-notice">This sends the statement under “Why we picked it” to Axioms for review.</p>
+          </div>
+          <button class="action action-retailer" id="check-claim" type="button" aria-describedby="claim-notice" aria-controls="claim-results" disabled>Check product claim</button>
+        </div>
+        <p class="status" id="claim-status" role="status"></p>
+        <div id="claim-results"></div>
+      </section>` : ''}
 
       <section class="savings" aria-labelledby="savings-heading">
         <div class="savings-header">
@@ -107,7 +166,7 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Recommendations | Product.ai</title>
-  <meta name="description" content="Recording gear we recommend, each with a check for savings at the store that sells it.">
+  <meta name="description" content="Compare recording gear, full-frame cameras and stage keyboards, then check offers and checkout totals.">
   ${themeColor}
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -120,10 +179,11 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
     <main>
       <div class="index-intro">
         <h1 class="index-heading">Recommendations</h1>
-        <p>Recording gear we would buy, each with a check for savings at the store that sells it.</p>
+        <p>Choose a product to check its specifications, find store offers and compare checkout totals.</p>
       </div>
       <ul class="card-list">
         ${cards.map((card) => `<li class="card-entry">
+          <span class="category">${category(card.id)}</span>
           <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
           <p class="card-claim">${escapeHtml(card.claim)}</p>
           <p class="card-store">Check savings at ${escapeHtml(card.merchant)}</p>
@@ -135,7 +195,13 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
 </html>`;
 }
 
-export function renderComparison(card: Card, mode: SourceMode, options: { automatic?: boolean } = {}): string {
+export function renderComparison(card: Card, mode: SourceMode, options: {
+  automatic?: boolean;
+  provider?: 'perplexity' | 'serper';
+  advisor?: boolean;
+  retailers?: boolean;
+} = {}): string {
+  const provider = options.provider === 'serper' ? 'Serper' : 'Perplexity Search';
   const product = escapeHtml(card.productName);
   const research = options.automatic ? `
       <section class="buying-research" aria-labelledby="buying-research-heading">
@@ -147,10 +213,10 @@ export function renderComparison(card: Card, mode: SourceMode, options: { automa
           <label>What matters to you?
             <textarea name="prompt" maxlength="600" rows="3" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(('Compare listings and alternatives for ' + card.productName + '.').slice(0, 600))}</textarea>
           </label>
-          ${mode === 'live' ? '<p class="research-privacy muted" id="research-privacy">When AI is enabled, Claude receives the priorities you enter. Leave out personal details.</p>' : ''}
+          ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details.</p>` : ''}
           <div class="research-actions">
             <label>US ZIP (optional)
-              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{5}" maxlength="5">
+              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${mode === 'live' ? ' aria-describedby="research-privacy"' : ''} pattern="[0-9]{5}" maxlength="5">
             </label>
             <button class="action action-check" type="submit">Find buying options</button>
           </div>
@@ -158,6 +224,13 @@ export function renderComparison(card: Card, mode: SourceMode, options: { automa
           <div class="research-results"></div>
         </form>
       </section>
+      ${options.retailers && mode === 'live' ? `<section class="buying-research" aria-labelledby="retailer-heading">
+        <h2 id="retailer-heading">Retailer prices and stock</h2>
+        <p>Read public product pages where available. Open the seller links to confirm the model, delivery and checkout total. Prices in different currencies stay separate.</p>
+        <button type="button" disabled id="check-retailers" class="action action-check" data-card-id="${escapeHtml(card.id)}" aria-controls="retailer-results">Check retailer pages</button>
+        <p id="retailer-status" role="status"></p>
+        <ul class="research-list" id="retailer-results"></ul>
+      </section>` : ''}
       <h2>Compare your checkout quotes</h2>` : '';
   return `<!doctype html>
 <html lang="en">
@@ -177,6 +250,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: { automa
       <h1>Compare buying options</h1>
       <h2>${product}</h2>
       ${research}
+      ${quoteGuide(card.id)}
       <p>Enter checkout quotes for this exact configuration and condition. Include tax, shipping and required fees in each total. Your quotes stay in this tab.</p>
       <a class="source" href="${escapeHtml(card.retailerUrl)}" target="_blank" rel="noopener noreferrer" data-event="retailer_click">Check price at ${escapeHtml(card.merchant)} (opens in a new tab)</a>
       <noscript><p>Turn on JavaScript to compare quotes.</p></noscript>

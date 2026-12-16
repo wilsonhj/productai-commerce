@@ -53,7 +53,7 @@ test('comparison mode protects hosted access and the fixture never enables an ad
   assert.equal(comparisonSettings({}, 'live', true), undefined);
   assert.equal(comparisonSettings({ COMPARISON_MODE: 'off' }, 'fixture', true), undefined);
   assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'fixture', true), /matching DEALS_MODE/);
-  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'live', true), /SERPER_API_KEY/);
+  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'live', true), /PERPLEXITY_API_KEY/);
   assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'fixture' }, 'fixture', false), /loopback/);
   assert.throws(() => comparisonSettings({ COMPARISON_AI: 'claude' }, 'fixture', true), /requires COMPARISON_MODE=live/);
 });
@@ -143,4 +143,51 @@ test('Claude can select only provided listings and reason codes, and fixtures in
   assert.equal(called, 1);
   assert.deepEqual(result?.picks.map(pick => pick.id), ['observed']);
   assert.doesNotMatch(JSON.stringify(result), /script|discount/);
+});
+
+test('only an explicit same-origin local request checks the catalog sellers, never a client URL', async t => {
+  const calls: string[] = [];
+  const app = await startApp(t, {
+    mode: 'live', deals: fixtureDeals, cards, comparison: {
+      mode: 'live', lookup: async () => empty('live'),
+      snapshots: async id => { calls.push(id); return []; },
+    },
+  });
+  assert.match(await (await app.request('/cards/sony-a7-v/compare')).text(), /Check retailer pages/);
+  assert.match(await (await app.request('/cards/nord-electro-7-hp/compare')).text(), /Check retailer pages/);
+  await readJson(await app.post('/api/retailers/check', { cardId, url: 'https://example.com' }), 400);
+  await readJson(await app.post('/api/retailers/check', { cardId: 'missing' }), 404);
+  await readJson(await app.request('/api/retailers/check', { method: 'POST',
+    headers: { Origin: 'https://example.net', 'Content-Type': 'application/json' }, body: JSON.stringify({ cardId }) }), 403);
+  assert.deepEqual(calls, []);
+  const result = await readJson(await app.post('/api/retailers/check', { cardId }), 200);
+  assert.deepEqual(result, { mode: 'live', retailers: [] });
+  assert.deepEqual(calls, [cardId]);
+  const fixture = await startApp(t, { mode: 'fixture', deals: fixtureDeals });
+  await readJson(await fixture.post('/api/retailers/check', { cardId }), 404);
+});
+
+test('retailer checks have their own single-flight limit and a finite per-start allowance', async t => {
+  const gate = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  let calls = 0;
+  const app = await startApp(t, {
+    mode: 'live', deals: fixtureDeals, cards, comparison: {
+      mode: 'live', lookup: async () => empty('live'),
+      snapshots: async () => { calls++; first.resolve(); await gate.promise; return []; },
+    },
+  });
+  const check = () => app.post('/api/retailers/check', { cardId });
+  const pending = check();
+  await first.promise;
+  try {
+    assert.equal((await readJson(await check(), 429)).error, 'busy');
+  } finally {
+    gate.resolve();
+  }
+  await readJson(await pending, 200);
+  for (let n = 1; n < 20; n++) await readJson(await check(), 200);
+  assert.equal((await readJson(await check(), 429)).error, 'allowance_used');
+  assert.equal(calls, 20);
+  await readJson(await app.post('/api/comparison', request), 200);
 });

@@ -194,9 +194,9 @@ function listingGroup(document, title, rows, mode) {
   return section;
 }
 
-function evidenceGroup(document, evidence, mode) {
+function evidenceGroup(document, evidence, mode, pages = false) {
   const section = researchElement(document, 'section', 'research-group');
-  section.append(researchElement(document, 'h3', '', 'Retailer evidence'));
+  section.append(researchElement(document, 'h3', '', pages ? 'Check current prices' : 'Retailer evidence'));
   if (!evidence.length) {
     section.append(researchElement(document, 'p', 'muted', 'Retailer-specific details need confirmation.'));
     return section;
@@ -205,12 +205,12 @@ function evidenceGroup(document, evidence, mode) {
   for (const fact of evidence) {
     const item = researchElement(document, 'li', 'research-listing');
     const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
-    item.append(researchElement(document, 'h4', '', [fact.merchant, field].filter(Boolean).join(' · ')),
+    item.append(researchElement(document, 'h4', '', pages ? fact.merchant : [fact.merchant, field].filter(Boolean).join(' · ')),
       // No retailer published the example text, so example data may not carry that heading.
-      researchElement(document, 'p', 'muted', fact.status !== 'published' ? 'Needs confirmation'
+      researchElement(document, 'p', 'muted', pages ? 'Price and stock unconfirmed' : fact.status !== 'published' ? 'Needs confirmation'
         : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
       researchElement(document, 'p', '', fact.text));
-    const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
+    const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
     if (anchor) item.append(anchor);
     list.append(item);
   }
@@ -242,9 +242,13 @@ function renderResearch(results, answer) {
     if (picks.childElementCount) decision.append(picks);
     results.append(decision);
   }
-  results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
-    listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode),
-    evidenceGroup(document, answer.evidence, answer.mode));
+  const pages = answer.evidence.filter(row => row.field === 'product_page');
+  if (rows.length || !pages.length) {
+    results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
+      listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode));
+  }
+  if (pages.length) results.append(evidenceGroup(document, pages, answer.mode, true));
+  results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));
 }
 
 export function initAutomaticComparison(form, request = globalThis.fetch) {
@@ -315,7 +319,65 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
   form.hidden = false;
 }
 
+// Prices here are observations only. Never fill a checkout quote or confirm eligibility.
+export function renderRetailers(list, rows) {
+  const doc = list.ownerDocument;
+  const items = [];
+  // Bring observations above manual links without ranking different currencies.
+  const observed = row => Boolean(row.priceCents || row.stock !== 'unknown');
+  for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
+    const link = researchLink(doc, row.url, 'View at ' + row.merchant);
+    if (!link || !['USD', 'GBP', 'EUR'].includes(row.currency)) continue;
+    const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
+    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
+      ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
+      : 'Check price at seller';
+    const item = researchElement(doc, 'li', 'research-listing');
+    item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
+    if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
+      item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
+    }
+    items.push(item);
+  }
+  list.replaceChildren(...items);
+}
+
+export function bindRetailers(button, status, list, request = globalThis.fetch) {
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    list.replaceChildren();
+    status.textContent = 'Checking retailer pages…';
+    try {
+      const response = await request('/api/retailers/check', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cardId: button.dataset.cardId }),
+      });
+      // A 429 from a proxy may carry no JSON. Only an explicit allowance error means the runs are used up.
+      const result = await response.json().catch(() => null);
+      if (response.status === 429) {
+        status.textContent = result?.error === 'allowance_used' ? 'The retailer check allowance has been used.'
+          : 'Another retailer check is running or the page is sending too many. Try again in a moment.';
+        return;
+      }
+      if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
+      renderRetailers(list, result.retailers);
+      status.textContent = result.retailers.some(row => row.priceCents || row.stock !== 'unknown')
+        ? 'Store listings can change. Verify the final price and delivery with each retailer.'
+        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+    } catch {
+      status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 if (typeof document !== 'undefined') {
+  const retailerButton = document.querySelector('#check-retailers');
+  if (retailerButton) {
+    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'));
+  }
   const worksheet = document.querySelector('#quote-comparison');
   const research = document.querySelector('#automatic-comparison');
   if (worksheet) initComparison(worksheet);

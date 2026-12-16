@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindResultUpdates, bindRetailerClicks, compareQuotes } from '../src/reader/compare.js';
+import { bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
-import { researchForm } from './fixtures/research-form.ts';
+import { researchForm, ResearchNode } from './fixtures/research-form.ts';
 
 const pickup = { seller: 'Pickup', base: '3052.00', plan: '216.91', eligibility: 'confirmed' };
 const delivery = { seller: 'Delivery', base: '3105.00', plan: '', eligibility: 'confirmed' };
@@ -150,7 +150,11 @@ test('automatic research is opt-in, labels fixtures, and escapes the card-seeded
   assert.doesNotMatch(html, /<img src=x>/);
   assert.match(html, /Compare your checkout quotes/);
   assert.match(html, /id="quote-comparison"/);
-  assert.match(renderComparison(cards[0], 'live', { automatic: true }), /Claude receives the priorities you enter/);
+  const live = renderComparison(cards[0], 'live', { automatic: true });
+  assert.match(live, /Perplexity Search receives the model, any budget and condition filters, and your ZIP/);
+  assert.doesNotMatch(live, /Claude receives/);
+  const advised = renderComparison(cards[0], 'live', { automatic: true, provider: 'serper', advisor: true });
+  assert.match(advised, /Serper receives.*Claude receives the priorities you enter/);
 });
 
 test('research starts only on submit, sends the expected fields, and renders safe attributed listings', async () => {
@@ -247,4 +251,32 @@ test('an answer whose listings or evidence are not objects is unreadable, not un
     assert.match(harness.status.textContent, /^The research response could not be read\./, JSON.stringify(body));
     assert.equal(harness.results.children.length, 0);
   }
+});
+
+test('product links lead the research results when there is no reliable listing price', async () => {
+  const url = 'https://shop.example.com/products/interface';
+  const view = researchForm(async () => Response.json({
+    mode: 'live', options: [], evidence: [
+      { merchant: 'shop.example.com', field: 'returns', status: 'needs_confirmation', text: 'Check return terms.' },
+      { merchant: 'shop.example.com', field: 'product_page', status: 'published', text: 'Interface', url },
+    ],
+  }), 'live');
+  await view.submit();
+  const nodes = view.results.descendants;
+  assert.deepEqual(nodes.filter(el => el.tag === 'h3').map(el => el.textContent), ['Check current prices', 'Retailer evidence']);
+  assert.ok(nodes.some(el => el.tag === 'a' && el.attrs.href === url && el.textContent === 'Open product page'));
+  assert.ok(!nodes.some(el => el.textContent === 'Published by retailer'));
+});
+
+test('retailer results keep currency and stock separate, replace stale rows and reject unsafe links', () => {
+  const list = new ResearchNode('ul');
+  const entry = { url: 'https://example.org/p', merchant: 'example.org', priceCents: 299900,
+    currency: 'EUR', stock: 'out_of_stock', checkedAt: '2026-12-15T12:00:00Z' };
+  const text = () => list.descendants.map(node => node.textContent).join(' ');
+  renderRetailers(list, [entry, { ...entry, url: 'javascript:alert(1)' }, { ...entry, currency: 'invalid' }]);
+  assert.equal(list.childElementCount, 1);
+  assert.match(text(), /EUR\s2,999\.00 · Listed out of stock Checked/);
+  renderRetailers(list, [{ ...entry, priceCents: null, stock: 'unknown' }]);
+  assert.match(text(), /Check price at seller · Stock unconfirmed/);
+  assert.doesNotMatch(text(), /EUR|Checked/);
 });

@@ -2,7 +2,7 @@
 
 This guide lists every route the server answers: the request it expects, each response it can give, the headers and cookies it sets, and an example.
 
-The routes are implemented in [`../src/app.ts`](../src/app.ts). The response types are in [`../src/contract.ts`](../src/contract.ts). For the order in which the server applies its checks, and for the access profiles, see the [architecture guide](architecture.md). For settings see [configuration](configuration.md). To start a server see [deployment](deployment.md) or the [project README](../README.md).
+The routes are implemented in [`../src/app.ts`](../src/app.ts). The store response types are in [`contract.ts`](../src/contract.ts). See [`claims.ts`](../src/claims.ts) for product checks and [`comparison.ts`](../src/comparison.ts) for research. For the order in which the server applies its checks, and for the access profiles, see the [architecture guide](architecture.md). For settings see [configuration](configuration.md). To start a server see [deployment](deployment.md) or the [project README](../README.md).
 
 ## Route summary
 
@@ -15,6 +15,8 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The response typ
 | [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
+| [`/api/claims/check`](#post-apiclaimscheck) | `POST` | Check the displayed product claim | Live on loopback with an Axioms key | Disabled | Disabled |
+| [`/api/retailers/check`](#post-apiretailerscheck) | `POST` | Read selected product pages | Live research on loopback, supported cards only | Disabled | Disabled |
 | [`/api/comparison`](#post-apicomparison) | `POST` | Research buying options | When enabled on loopback | Disabled | Disabled |
 | [`/api/outcomes`](#post-apioutcomes) | `POST` | Report a checkout outcome | Open | Grant | Grant |
 | [`/api/events`](#post-apievents) | `POST` | Count a link click | Open | Grant | Grant |
@@ -57,7 +59,7 @@ Cache-Control: no-store
 | `Cache-Control` | `no-store` | Every JSON response, every HTML page, every `204` and every `303` |
 | `Content-Type` | `application/json; charset=utf-8` or `text/html; charset=utf-8` | JSON responses and HTML pages |
 | `Allow` | `POST`, or `GET, HEAD` | `405` responses |
-| `Retry-After` | Whole seconds | `429` responses that carry `retryAfterSeconds` |
+| `Retry-After` | Whole seconds | `202` pending claim checks and `429` responses that carry `retryAfterSeconds` |
 
 Headers that Node adds by default, such as `Date` and `Connection`, are not listed.
 
@@ -76,14 +78,14 @@ Every `GET` route also answers `HEAD` with the same status and headers and no bo
 
 ### POST requests
 
-All four API POST routes check the method, access grant and origin. The server then checks whether research is enabled before it reads any research request body.
+All six API POST routes check the method, access grant and origin. Claim checks and research also require an enabled local profile.
 
 | Requirement | Detail | Failure |
 |---|---|---|
 | Method | `POST` only | `405`, `Allow: POST` |
 | Grant | Hosted and pilot: a valid `access` cookie | `401`, error `access` |
 | `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. A missing header fails. | `403` |
-| Research availability | Disabled profiles refuse `/api/comparison` even at the pilot write limit | `404` |
+| Feature availability | Disabled profiles refuse `/api/comparison`, `/api/retailers/check` and `/api/claims/check` even at the pilot write limit | `404` |
 | Write limit | A pilot accepts 30 writes per grant in 60 seconds across offers, outcomes and events | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
 | Body size | At most 4096 bytes | `413` |
@@ -113,7 +115,7 @@ Two error responses are not JSON: the text `Not found` with `404` for an unknown
 
 ### `GET /`
 
-**Purpose.** Shows the card when the catalog holds one card. Shows the card index when it holds several. The shipped catalog in [`../src/cards.ts`](../src/cards.ts) holds two cards, so `/` is the index.
+**Purpose.** Shows the card when the catalog holds one card. Shows the card index when it holds several. The shipped catalog in [`../src/cards.ts`](../src/cards.ts) holds six cards, so `/` is the index.
 
 **Profiles.** All. Hosted and pilot need a grant.
 
@@ -154,7 +156,7 @@ Cache-Control: no-store
 
 ### `GET /cards/<id>`
 
-**Purpose.** Shows one card: the product name, the editorial claim, the source link, the retailer link and the "Check store savings" button. Serving the page makes no provider call.
+**Purpose.** The card shows the product name, the editorial claim, the source link, the retailer link and the "Check store savings" button. Eligible local live cards also show **Check product claim**. Serving the page makes no provider call.
 
 **Profiles.** All. Hosted and pilot need a grant.
 
@@ -197,17 +199,45 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 
 `GET /cards/<id>/compare` opens the comparison page with the same host, access, HEAD and unknown-card behavior as the recommendation. The shopper-confirmed worksheet compares quotes in the browser. When local research is enabled, the page also shows a research form. Loading either section contacts no provider.
 
+### `POST /api/claims/check`
+
+On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scarlett-2i2"}`. The server reads the statement under **Why we picked it** from the catalog. This route requires loopback, `DEALS_MODE=live` and a nonblank `AXIOMS_API_KEY`. It works independently of store savings and comparison settings.
+
+| HTTP | Response with `mode: "live"` |
+|---|---|
+| `200` | `status` is `graded` with a nonempty `claims` array, or `not_covered`, `refused`, `check_failed` or `budget_deferred` without grades. |
+| `202` | `status` is `pending`. `retryAfterSeconds` and `Retry-After` give the wait in whole seconds, rounded up. |
+| `403` | `error` is `access` if Axioms refuses access. |
+| `429` | `error` is `busy`, `allowance_used` or `rate_limited`. Only `rate_limited` carries a retry delay. |
+| `502` | `error` is `unavailable` for a failed request or invalid response. |
+
+Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, `qualifier`, `plainTruth` and `whatWouldChange`. Axioms grades each statement as `verified`, `failed_check`, `not_checkable`, `checked_not_settled` or `not_covered`. A verified finding applies only to the statement and circumstances shown.
+
+A follow-up needs a new click with the same body. Early clicks return the remaining wait without contacting Axioms. The server holds the provider ID per card and never returns it. One check can run at a time. The ten-call allowance per server start includes follow-ups and failed attempts. Logs use `claim`.
+
+The [usual request checks](#post-requests) apply. Unknown cards and disabled checks return `404` after access and origin checks. Extra fields such as `claim` or `checkId` return `400` on the enabled route.
+
+### `POST /api/retailers/check`
+
+Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s source list](../src/retailer-snapshots.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
+
+A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+
+Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
+
 ### `POST /api/comparison`
 
 The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2","prompt":"Prioritize open-box and returns","zip":"00000"}`. The prompt accepts up to 600 characters and needs at least one non-whitespace character. The ZIP is optional and must have five digits when supplied. Extra fields are rejected. The server resolves the card from the catalog and controls the provider endpoints.
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
-A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions.
+A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions. “New only” lists a price only when the listing title says new. A Perplexity product page whose title states no condition can still appear as a `product_page` link without a price, and its text asks the shopper to confirm that it is new; a page whose title, path or snippet states used, refurbished or open-box is left out.
 
 Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language, such as “use a coupon”, “discount available” or “10% off”. Questions, failed attempts and exclusions alone leave the status at `needs_confirmation`. An expiry notice such as “This deal has expired” disqualifies the preceding offer. A sentence containing “expired” cannot establish an offer. A full end date more than one day in the past disqualifies the entire search result. The end date must follow “ends”, “ended”, “expires”, “expired”, “valid through/thru/until”, “through” or “thru” and include a four-digit year, written as MM/DD/YYYY (US order), YYYY-MM-DD or “Month D, YYYY”. Dates without a year, and other end wording such as “offer over”, are not judged.
 
-The advisor receives each scoped retailer’s eight evidence statuses, up to 24 in total. Each entry names the merchant, field and status. The shopper can inspect the underlying evidence links in the comparison.
+Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price. Prices, stock and checkout terms still require retailer confirmation.
+
+Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
 | Status | Meaning |
 |---|---|
@@ -704,7 +734,7 @@ The browser can send only the four click events through [`POST /api/events`](#po
 
 **Profiles.** Hosted only. In a pilot the `access` query is ignored, and visitors use the passphrase form. In the local and preview profiles the query is ignored and the page is served as usual.
 
-**Request.** `GET` or `HEAD` to any path other than `/health` and the four `/api/` routes, with the query parameter `access=<token>`, where the token is the value of `ACCESS_TOKEN`. No other header is needed. The token is not accepted in a POST query or body.
+**Request.** `GET` or `HEAD` to any path other than `/health` and the six `/api/` routes, with the query parameter `access=<token>`, where the token is the value of `ACCESS_TOKEN`. No other header is needed. The token is not accepted in a POST query or body.
 
 **Responses.**
 
@@ -848,13 +878,13 @@ The [demo runbook](demo-runbook.md) walks through the same steps in a browser.
 
 ## Error codes
 
-These are the values of `error` in the [error body](#error-body).
+The table covers common errors and store savings. See [claim checks](#post-apiclaimscheck), [retailer checks](#post-apiretailerscheck) and [buying research](#post-apicomparison) for their additional errors and retry behavior.
 
 | `error` | Status | Meaning | `retryAfterSeconds` | What the shopper reads after a check |
 |---|---|---|---|---|
 | `invalid_request` | `400` | Malformed body, wrong keys or wrong value types | Never | "This savings check could not start. Reload the page to try again." |
 | | `403` | Wrong `Host`, or a missing or wrong `Origin` | Never | Same |
-| | `404` | Unknown `cardId` | Never | Same |
+| | `404` | Unknown `cardId` or disabled local feature | Never | Same |
 | | `405` | Wrong method on a POST route | Never | Same |
 | | `413` | Body larger than 4096 bytes | Never | Same |
 | | `415` | Wrong `Content-Type` | Never | Same |

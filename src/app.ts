@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createClaimCheck, type ClaimSource } from './claims.ts';
+import { hasRetailerLookup } from './retailer-snapshots.ts';
+import type { RetailerSnapshot } from './retailer-snapshots.ts';
 import { cards as defaultCards } from './cards.ts';
 import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
@@ -22,7 +25,7 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
-  ['/api/comparison', 'comparison'],
+  ['/api/comparison', 'comparison'], ['/api/retailers/check', 'retailers'], ['/api/claims/check', 'claim'],
 ]);
 const operations = new Map([...postRoutes, ['/api/metrics', 'metrics']]);
 const grantLifetime = 12 * 60 * 60_000;
@@ -80,6 +83,8 @@ export type Hosted = { host: string; token: string };
 export type LocalComparison = {
   mode: SourceMode;
   lookup: ComparisonAdapter;
+  provider?: 'perplexity' | 'serper';
+  snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
 };
 export type Pilot = {
@@ -191,6 +196,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
 
 type AppOptions = {
   mode: SourceMode;
+  claims?: ClaimSource;
   deals: Deals;
   cards?: Card[];
   now?: () => number;
@@ -206,6 +212,9 @@ type AppOptions = {
 
 export function createApp(options: AppOptions) {
   const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
+  const { claims } = options;
+  if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
+  const checkClaim = claims && createClaimCheck(claims, now);
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
@@ -216,6 +225,8 @@ export function createApp(options: AppOptions) {
   const caseFiles = cases && caseStore(cases.dir);
   let researchActive = false;
   let liveResearchRuns = 0;
+  let retailerRuns = 0;
+  let checkingRetailers = false;
   const sameSite = pilot ? 'Lax' : 'Strict';
   const gate = hosted && createGate(hosted, now, sameSite);
   if (pilot && !gate) throw new Error('Pilot mode requires PUBLIC_HOST and ACCESS_TOKEN');
@@ -248,10 +259,15 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
+  function cardForCheck(input: Input) {
     if (Object.keys(input).length !== 1 || typeof input.cardId !== 'string') throw new InputError(400);
     const card = catalog.get(input.cardId);
     if (!card) throw new InputError(404);
+    return card;
+  }
+
+  async function checkOffers(input: Input, readerSession: () => string, reply: Reply) {
+    const card = cardForCheck(input);
     const session = readerSession();
     metrics.count(card.id, 'check');
     const result = await deals.lookup(card);
@@ -417,8 +433,11 @@ export function createApp(options: AppOptions) {
         if (page) {
           readerSession();
           if (page === 'index') return html(res, 200, renderIndex(cards, mode));
-          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, { automatic: Boolean(comparison) }));
-          return html(res, 200, renderReader(page.card, mode, { index: cards.length > 1, pilot: Boolean(pilot) }));
+          if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
+            automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
+            retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
+          }));
+          return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
         if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
           const casePage = await renderCaseRequest(caseFiles, path);
@@ -437,6 +456,29 @@ export function createApp(options: AppOptions) {
 
       const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
+      if (path === '/api/claims/check') {
+        if (!checkClaim) throw new InputError(404);
+        const result = await checkClaim(cardForCheck(await readInput(req)));
+        if (result.retryAfterSeconds !== undefined) res.setHeader('Retry-After', result.retryAfterSeconds);
+        const status = result.error === 'access' ? 403 : result.error === 'unavailable' ? 502
+          : result.error ? 429 : result.status === 'pending' ? 202 : 200;
+        return reply(status, { mode, ...result });
+      }
+      if (path === '/api/retailers/check') {
+        if (mode !== 'live' || !comparison?.snapshots) throw new InputError(404);
+        const card = cardForCheck(await readInput(req));
+        if (!hasRetailerLookup(card.id)) throw new InputError(404);
+        if (checkingRetailers) return reply(429, { mode, error: 'busy' });
+        if (retailerRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+        retailerRuns++;
+        checkingRetailers = true;
+        try {
+          const retailers = await comparison.snapshots(card.id);
+          return reply(200, { mode, retailers }, 'ok');
+        } finally {
+          checkingRetailers = false;
+        }
+      }
       if (path === '/api/comparison') {
         if (!comparison) throw new InputError(404);
         return await researchOptions(comparison, await readInput(req), reply);
