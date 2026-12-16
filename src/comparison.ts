@@ -100,7 +100,9 @@ function dollars(value: unknown): number | null {
 function productCondition(value: string): ComparisonOption['condition'] {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(value)) return 'used';
+  // Ignore the verb in "can be used with" without losing a separate "Used" label.
+  const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
+  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(labels)) return 'used';
   if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
   return 'unspecified';
 }
@@ -119,7 +121,7 @@ function related(title: string, productName: string): boolean {
   if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
   if (/audio interface/i.test(category(productName))) {
     const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
-    return !/\b(?:cables?|power suppl(?:y|ies)|manuals?)\b/.test(mainItem)
+    return !/\b(?:cables?|power suppl(?:y|ies)|manuals?|pdf|user guides?)\b/.test(mainItem)
       && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
@@ -141,23 +143,31 @@ function budget(prompt: string): number | null {
   return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
 }
 
-const conditionTerm = String.raw`\b(?:open[- ]box|used|refurbished|brand[- ]new|new)\b`;
+// A shopper can request "new" even though the same word in a model name proves nothing.
+const promptConditions: Record<string, ComparisonOption['condition']> = {
+  'open box': 'open_box',
+  refurbished: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
+  used: 'used', preowned: 'used', 'pre owned': 'used', secondhand: 'used', 'second hand': 'used', 'like new': 'used',
+  'brand new': 'new', 'new in box': 'new', 'new condition': 'new', new: 'new',
+};
+const conditionTerm = String.raw`\b(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
 const conditionTerms = new RegExp(conditionTerm, 'gi');
+
+function requestedCondition(term: string) {
+  return promptConditions[term.toLowerCase().replaceAll('-', ' ')];
+}
+
 const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
-function requestedCondition(term: string): ComparisonOption['condition'] {
-  return /^new$/i.test(term) ? 'new' : productCondition(term);
-}
-
 function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const required = new Set(
-    [...prompt.matchAll(onlyConditions)].flatMap(match => (match[1] ?? match[2]).match(conditionTerms)!.map(requestedCondition)),
+  const required = new Set<ComparisonOption['condition']>(
+    [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
   );
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
@@ -253,7 +263,9 @@ function merchantScopes(card: Card, options: ComparisonOption[], retailers: Read
   return [...scopes.values()];
 }
 
-const conditionLabel = /^(?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new) | (?:open box|used|pre ?owned|second ?hand|like new|refurbished|renewed|reconditioned|brand new|new in box|new condition|new)$/g;
+// The same words the prompt matcher knows, as they appear once a title is normalized.
+const titleLabel = Object.keys(promptConditions).join('|');
+const conditionLabel = new RegExp(`^(?:${titleLabel}) | (?:${titleLabel})$`, 'g');
 
 function itemTitle(value: string, condition: ComparisonOption['condition']): string {
   const name = titleKey(value);
@@ -266,7 +278,48 @@ function retailerPageTitle(value: string, domain: string): string {
   return parts.length > 1 && suffix === domain.split('.')[0] ? parts.slice(0, -1).join(' - ') : value;
 }
 
-function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[] {
+const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
+  'november', 'december'];
+// An end phrase followed by a full date with a four-digit year: MM/DD/YYYY (US order), YYYY-MM-DD or "Month D, YYYY".
+const endDate = new RegExp(String.raw`\b(?:ends?|ended|expires?|expired|valid (?:through|thru|until)|through|thru)\s+(?:on\s+)?`
+  + String.raw`(?:(\d{1,2})/(\d{1,2})/(\d{4})|(\d{4})-(\d{2})-(\d{2})|(${monthNames.join('|')})\s+(\d{1,2}),?\s+(\d{4}))\b`, 'gi');
+
+function passedEndDate(excerpt: string, nowMs: number): boolean {
+  const today = Math.floor(nowMs / 86_400_000) * 86_400_000;
+  for (const match of excerpt.matchAll(endDate)) {
+    const [year, month, day] = match[3] ? [match[3], match[1], match[2]]
+      : match[4] ? [match[4], match[5], match[6]]
+      : [match[9], String(monthNames.indexOf(match[7]!.toLowerCase()) + 1), match[8]];
+    const date = Date.UTC(Number(year), Number(month) - 1, Number(day));
+    const parsed = new Date(date);
+    if (parsed.getUTCMonth() !== Number(month) - 1 || parsed.getUTCDate() !== Number(day)) continue;
+    // More than one full day in the past, so no shopper time zone can still be on that date.
+    if (date < today - 86_400_000) return true;
+  }
+  return false;
+}
+
+const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
+const offerNoun = String.raw`\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b`;
+// Up to three words between the verb and the offer noun; a decimal amount such as 20.00 is one word.
+const offerAction = new RegExp(String.raw`\b(?:use|apply|redeem|claim|get|receive|enjoy|take|save)(?: (?:\d+(?:\.\d+)?|\w+)){0,3} ${offerNoun}`);
+const offerStatus = new RegExp(String.raw`${offerNoun} (?:(?:is|are|now) )*(?:available|offered|active|valid)\b`);
+
+function affirmativeOffer(excerpt: string, nowMs: number): boolean {
+  if (passedEndDate(excerpt, nowMs)) return false;
+  // Keep the sentence terminator for questions and keep decimal percentages with their qualifiers.
+  const sentences = excerpt.split(/(?<=[!?;])|(?<=\.)(?!\d)/);
+  return sentences.some((sentence, index) => {
+    if (sentence.endsWith('?')) return false;
+    // An adjacent notice can withdraw the preceding offer without invalidating a later one.
+    if (/^\s*(?:(?:this|that|the) )?(?:offer|deal|coupon|discount|promotion|promo code|it) (?:(?:has|is|now|already) )*expired\b/i.test(sentences[index + 1] ?? '')) return false;
+    const words = sentence.toLowerCase().replace(/[^\p{L}\d%.]+/gu, ' ').trim();
+    if (returnWords.test(words) || /\b(?:no|not|never|without|cannot|(?:can|couldn|didn|doesn|don|isn|aren|won|wasn|weren|wouldn) t|except|unavailable|unable|fail(?:s|ed)?|ineligible|exclu(?:des?|ded|ding|sions?)|expired)\b/.test(words)) return false;
+    return /\b\d+(?:\.\d+)? *% *(?:off|discount)\b/.test(words) || offerAction.test(words) || offerStatus.test(words);
+  });
+}
+
+function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
     if (!object(row)) continue;
@@ -293,7 +346,6 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
     const isPolicy = /^(?:(?:our|customer|store|in store|order|domestic|online|curbside|sales) )*(?:polic(?:y|ies)|returns?|refunds?|exchanges?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(heading);
     const isPromotion = /^(?:(?:current|online|store|weekly|exclusive) )?(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)(?: (?:and|deals?|promotions?|coupons?|discounts?|offers?|terms|policy))*$/.test(heading);
     if (!isItem && (condition !== 'unspecified' || (!isPolicy && !isPromotion))) continue;
-    const returnWords = /\b(?:return|refund|exchange)(?:s|ed)?\b/;
     const returnsContext = returnWords.test(surface);
     function add(field: ComparisonEvidence['field'], available: boolean, copy: string): void {
       if (available && !policy.has(field)) {
@@ -306,12 +358,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[]): ComparisonEvidence[
       'The retailer publishes warranty information. Confirm product and seller eligibility.');
     add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
-    const mentionsOffer = excerpt.split(/[.!?;]/).some(sentence => {
-      const words = normalized(sentence);
-      return !returnWords.test(words) && /\b(?:coupons?|promo codes?|discounts?|clearance|special offers?)\b/.test(words)
-        && !/\b(?:no|not|never|without|cannot|can t|doesn t|isn t|aren t|won t|ineligible|unavailable|except|exclu(?:des?|ded|ding|sions?))\b/.test(words);
-    });
-    add('deals', !returnsContext && (isPromotion || isItem) && mentionsOffer,
+    add('deals', !returnsContext && (isPromotion || isItem) && affirmativeOffer(excerpt, nowMs),
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability. Confirm current online stock on that page.');
@@ -385,7 +432,7 @@ export function createLiveComparison(
   const credential = key.trim();
   return async (card, input) => {
     if (!credential) {
-      const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, []));
+      const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, [], now()));
       return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
     }
     const intent = preferences(input);
@@ -421,7 +468,7 @@ export function createLiveComparison(
     if (shopping.every(result => result.status === 'rejected') && research?.status !== 'fulfilled') {
       throw new Error('Comparison provider unavailable');
     }
-    const evidence = scopes.flatMap(scope => evidenceFor(scope, research?.status === 'fulfilled' ? research.value : []));
+    const evidence = scopes.flatMap(scope => evidenceFor(scope, research?.status === 'fulfilled' ? research.value : [], now()));
     let notice = 'Google Shopping listing prices can change. Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';
     if (!options.length) notice = `No usable live listings were found. ${notice}`;
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {

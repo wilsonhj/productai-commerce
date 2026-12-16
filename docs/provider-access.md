@@ -9,11 +9,11 @@ Live mode calls SimplyCodes through the Axioms.ai MCP service. This page covers 
 | Endpoint | `https://mcp.axioms.ai/mcp/deals` (SimplyCodes verified deals) | `src/deals/live.ts` |
 | Transport | MCP over Streamable HTTP, using the official TypeScript SDK | `package.json` |
 | Lookup tool | `axioms_resolve_checkout`, called with the card's store domain and `limit: 3` | `src/deals/live.ts` |
-| Store check tool (optional) | `get_merchant_verification`, called with the card's store domain, alongside every lookup when the provider lists it | `src/deals/live.ts` |
+| Store check tool (optional) | `get_merchant_verification`, called with the card's store domain, after checkout starts when discovery finds it | `src/deals/live.ts` |
 | Feedback tool | `report_code_outcome`, called only for a shopper-stated outcome | `src/deals/live.ts` |
 | Credential | `Authorization: Bearer <key>` from `AXIOMS_API_KEY` | server environment only |
 
-The service also offers a second server at `https://mcp.axioms.ai/mcp` (truth and verification). The same key works for both. This application does not use the second server.
+Axioms uses the same server-side key for SimplyCodes and the Truth Graph at `https://mcp.axioms.ai/mcp`. Check the account’s access to each service separately.
 
 Three provider facts shape the card:
 
@@ -22,6 +22,8 @@ Three provider facts shape the card:
 - **The answer is for the store.** The card says so in every state.
 
 Consult the [provider manual](https://developers.axioms.ai/) and its [machine catalog](https://developers.axioms.ai/tools.json) before relying on a field or an entitlement.
+
+The local purchase-case server uses the Truth Graph for guidance and claim checks. See [the purchase-case rules](product-rules.md#what-category-guidance-may-be-used).
 
 ## Keys
 

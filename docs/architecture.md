@@ -38,7 +38,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp`: the HTTP server. Host check, method check, access gate, routing, body parsing, the three POST handlers, error mapping and the request log line. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `reader/page.ts`. Reads the browser assets once at load. |
+| [`../src/app.ts`](../src/app.ts) | `createApp`: the HTTP server. Host check, method check, access gate, routing, body parsing, the four API POST handlers, error mapping and the request log line. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
 | [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Two cards ship, both for the same store. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
@@ -109,7 +109,7 @@ Every request passes the same checks in the same order. The order below is the o
 |---|---|---|---|
 | 1 | **Host.** The `Host` header must be the allowed host for the profile. | All requests | `403` JSON `invalid_request`. This response is sent before step 2, so it carries no security headers. |
 | 2 | **Response headers.** Sets `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Adds `Strict-Transport-Security: max-age=31536000` in the hosted and pilot profiles. | All requests that pass step 1 | Does not stop a request. |
-| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` is answered first: `303` to `/` with `Cache-Control: no-store`. The three API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
+| 3 | **Method.** In a pilot, a `GET` or `HEAD` to `/pilot/access` is answered first: `303` to `/` with `Cache-Control: no-store`. The four API POST routes, and `/pilot/access` in a pilot, otherwise accept only `POST`. Every other path accepts only `GET` and `HEAD`. | All | `405` with an `Allow` header. JSON `invalid_request` for a POST route, the text `Method not allowed` otherwise. |
 | 4 | **Health.** `/health` answers here. | `/health` | `200 {"status":"ok"}`. Never gated. |
 | 5 | **Pilot entry.** `POST /pilot/access` is handled here. A correct passphrase from a browser that already holds a valid grant keeps that grant and uses no place under `PILOT_GRANT_LIMIT`. | Pilot only | See [API: `POST /pilot/access`](api.md#post-pilotaccess). |
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
@@ -117,7 +117,8 @@ Every request passes the same checks in the same order. The order below is the o
 | 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. |
 | 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
-| 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across all three POST routes. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
+| 10a | **Research.** Disabled research exits before the pilot write limit and body parsing. Enabled local research reads JSON and calls `researchOptions`. | `POST /api/comparison` | `404` if disabled, otherwise the [research response](api.md#post-apicomparison). |
+| 11 | **Write limit.** At most 30 accepted POSTs per grant in any 60 seconds, across offer checks, outcomes and events. | Pilot only | `429` JSON `too_many_requests` with `Retry-After`. |
 | 12 | **Body.** `Content-Type` must be `application/json`. The body must be at most 4096 bytes and parse as a JSON object. | `POST` | `415`, `413` or `400` JSON `invalid_request`. |
 | 13 | **Handler.** `checkOffers`, `recordOutcome` or `countClick`. Each first checks that the object has exactly the expected keys and types. | `POST` | `400` or `404` JSON `invalid_request`, or the handler's own response. |
 | 14 | **Error mapping.** Anything thrown is mapped to a fixed code. | All | `InputError` becomes `invalid_request` with its status. `DealsError` becomes its own code and status, with `Retry-After` when it carries a delay. Anything else becomes `502 unavailable`. |

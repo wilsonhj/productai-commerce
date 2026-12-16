@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { compareCase, takenAtCheckout } from '../engine/case.ts';
+import { compareCase, pricedLines, relationOf, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
@@ -16,7 +16,7 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
  * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
  */
 function redact(value: string, postalCode: string | undefined): string {
-  const characters = [...(postalCode ?? '').replace(/[\s-]/g, '')];
+  const characters = [...(postalCode ?? '').replace(/[\s+-]/g, '')];
   if (characters.length < 3) return value;
   const pattern = characters.map(character => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:[\\s+-]|%2[0bd])*');
   return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
@@ -24,7 +24,7 @@ function redact(value: string, postalCode: string | undefined): string {
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage']);
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
@@ -77,10 +77,25 @@ function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/** Only an http or https address becomes a link. One that held the postal code is shown as its label alone. */
-function link(url: string | null, label: string): string {
-  if (!url || !/^https?:\/\//i.test(url) || url.includes('[postal code]')) return escapeHtml(label);
-  return `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+/** A file may have been written outside the MCP server. Never print or link its private URL parts. */
+function sourceLink(c: PurchaseCase, url: string | null, label?: string): string {
+  // A source note may repeat the same address. Clean both copies.
+  const note = (replacement: string) => {
+    const text = url ? label?.replaceAll(url, () => replacement) : label;
+    return escapeHtml(text ?? '');
+  };
+  const fallback = note('[link withheld]');
+  if (!url || url.includes('[postal code]') || !/^https?:\/\//i.test(url)) return fallback;
+  try {
+    const parsed = new URL(url);
+    const address = parsed.origin + parsed.pathname;
+    const decoded = decodeURIComponent(address);
+    // A replacement inside a path could point to a different destination. Omit that link instead.
+    if (/%[0-9a-f]{2}/i.test(decoded) || redact(decoded, c.context.destination.postalCode) !== decoded) return fallback;
+    return `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${label ? note(address) : escapeHtml(address)}</a>`;
+  } catch {
+    return fallback;
+  }
 }
 
 const sourceNames: Record<string, string> = {
@@ -128,33 +143,35 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
   }
 }
 
-/** The part of a path's credit taken at checkout and the part paid later, when both are known. */
+/* An unknown rebate does not erase the known out-of-pocket amount at checkout. */
 function creditText(a: Assessment, p: Path, currency: string): string {
-  // An unknown credit amount makes the engine's credit total unknown: name it, and still show any confirmed credit.
-  if (a.creditCents == null) {
-    const known = p.lines.filter(l => l.kind === 'credit' && l.cents != null).reduce((sum, l) => sum + (l.cents as number), 0);
-    if (!p.lines.some(l => l.kind === 'credit')) return '';
-    return known > 0 ? `${money(known, currency)} credit, and another credit whose amount is not yet known` : 'Credit amount not yet known';
+  const { lines } = pricedLines(p, 'credit');
+  const checkout = lines.filter(line => takenAtCheckout(line, p));
+  const elsewhere = lines.filter(line => line.redeem === 'same_transaction' && !takenAtCheckout(line, p));
+  const later = lines.filter(line => line.redeem !== 'same_transaction');
+  const parts: string[] = [];
+  const describe = (group: Path['lines'], terms: string) => {
+    if (!group.length) return;
+    const amount = group.reduce((total, line) => total + (line.cents ?? 0), 0);
+    const estimate = group.some(line => line.status === 'estimated') ? ', an estimate' : '';
+    const unknown = group.some(line => line.cents == null);
+    if (unknown) {
+      const known = amount ? `${money(amount, currency)} credit${estimate}, and another credit whose amount is not yet known` : 'Credit amount not yet known';
+      parts.push(group === later && group.length === lines.length ? known : `${known}, ${terms}`);
+    } else if (amount) {
+      parts.push(`${money(amount, currency)} credit, ${terms}${estimate}`);
+    }
+  };
+  if (a.totalCents != null && a.outOfPocketCents != null) {
+    const applied = a.totalCents - a.outOfPocketCents;
+    const excess = checkout.reduce((total, l) => total + (l.cents ?? 0), 0) - applied;
+    if (applied > 0) parts.push(`${money(a.outOfPocketCents, currency)} at checkout after a ${money(applied, currency)} credit taken in the same transaction`);
+    if (excess > 0) parts.push(`the credit is ${money(excess, currency)} more than this total`);
+  } else {
+    describe(checkout, 'at checkout');
   }
-  if (!a.creditCents) return '';
-  // A known left-to-pay amount means every credit taken at checkout is confirmed, so an estimate is one paid later.
-  const estimate = p.lines.some(l => l.kind === 'credit' && l.status === 'estimated') ? ', an estimate' : '';
-  if (a.totalCents == null) return `${money(a.creditCents, currency)} credit${estimate}`;
-  if (a.outOfPocketCents == null) return `${money(a.creditCents, currency)} credit, not yet confirmed`;
-  // Which credits are taken at checkout and which are paid later comes from each line's own terms, as in the engine.
-  const credits = p.lines.filter(l => l.kind === 'credit');
-  const takenHere = (l: Path['lines'][number]) => takenAtCheckout(l, p);
-  const amount = (lines: Path['lines']) => lines.reduce((total, l) => total + (l.cents ?? 0), 0);
-  const applied = a.totalCents - a.outOfPocketCents;
-  const excess = amount(credits.filter(takenHere)) - applied;
-  const laterLines = credits.filter(l => !takenHere(l));
-  const later = amount(laterLines);
-  const parts = [
-    applied > 0 ? `${money(a.outOfPocketCents, currency)} at checkout after a ${money(applied, currency)} credit taken in the same transaction` : '',
-    // A credit larger than the total is not money paid later unless a line says so.
-    excess > 0 ? `the credit is ${money(excess, currency)} more than this total` : '',
-    later > 0 ? `${money(later, currency)} credit, paid later${laterLines.some(l => l.status === 'estimated') ? ', an estimate' : ''}` : '',
-  ].filter(Boolean);
+  describe(elsewhere, 'redeemable at another seller');
+  describe(later, 'paid later');
   return parts.join('; ');
 }
 
@@ -223,6 +240,23 @@ export function renderCaseError(file: { id: string; error: string }): string {
       <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
 }
 
+/** A sheet can describe an estimated price, but never an unverified match or unavailable stock. */
+function canPrintMatch(c: PurchaseCase, pathId: string, assessments: Assessment[]): boolean {
+  const p = c.paths.find(path => path.id === pathId);
+  if (!p || p.channel !== 'price_match' || !p.matches) return false;
+  const competitor = c.paths.find(other => other.id === p.matches);
+  const seller = (path: Path) => path.domain.trim().toLowerCase().replace(/^www\./, '');
+  if (!competitor || seller(competitor) === seller(p)) return false;
+  for (const path of [p, competitor]) {
+    const a = assessments.find(entry => entry.path === path.id);
+    if (!a || a.relation !== 'match' || !(a.ranked || a.reason === 'estimated' || a.reason === 'missing_line')) return false;
+    const { stock, evidence } = path.fulfilment;
+    if (stock !== 'ready' || !day(c.evidence[evidence]?.observedAt)) return false;
+  }
+  // The seller may specify a configuration or identifier the original request left open.
+  return relationOf({ ...c.item, ...p.offered }, competitor.offered) === 'match';
+}
+
 export function renderCase(id: string, original: PurchaseCase): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
   const result = compareCase(original);
@@ -239,7 +273,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
   const rows = [...c.paths].sort((a, b) => position(a.id) - position(b.id)).map(p => {
     const a = all.find(entry => entry.path === p.id)!;
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
-    const counter = p.channel === 'price_match' && p.matches && a.reason !== 'excluded'
+    const counter = canPrintMatch(original, p.id, all)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
@@ -249,7 +283,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
-  const sources = Object.values(c.evidence).map(e => `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${link(e.url, e.text.slice(0, 300))}</li>`).join('\n');
+  const sources = Object.values(c.evidence).map(e => `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}</li>`).join('\n');
   const variant = [c.item.mpn ? `Part number ${c.item.mpn}` : '', c.item.gtin ? `GTIN ${c.item.gtin}` : '',
     conditionNames[c.item.variant.condition] ?? 'New', c.item.variant.configuration ?? '', c.item.variant.voltage ?? '', c.item.variant.region ?? '']
     .filter(Boolean).join(' · ');
@@ -284,8 +318,10 @@ ${sources}
       </section>`);
 }
 
-/** A printable sheet for one price-match path, or undefined when the path is not a price match to a recorded path. */
+/** Apply the same checks to a bookmarked sheet as to the link on the case page. */
 export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
+  const { ranked, unranked } = compareCase(original);
+  if (!canPrintMatch(original, pathId, [...ranked, ...unranked])) return;
   const c = withheldCase(original);
   const p = c.paths.find(path => path.id === pathId);
   const facts = p && priceMatchFacts(c, p);
@@ -299,8 +335,10 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
     ? `<p>Listed at ${escapeHtml(money(facts.itemCents, currency))}, less a ${escapeHtml(money(facts.discountCents, currency))} discount.</p>` : '';
   const excluded = (p.eligibility.excludedDates ?? []).map(range => `<li>Not matched ${escapeHtml(day(range.from) ?? range.from)} to ${escapeHtml(day(range.to) ?? range.to)}</li>`).join('');
   const policySources = p.eligibility.evidence ? Object.values(c.evidence).filter(e => e.id === p.eligibility.evidence) : [];
-  const listing = (list: { source: string; url: string | null; observedAt: string; text?: string }[]) => list.map(e =>
-    `<li>${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}${e.url ? `: ${link(e.url, e.url)}` : ''}</li>`).join('');
+  const listing = (list: { source: string; url: string | null; observedAt: string }[]) => list.map(e => {
+    const address = sourceLink(c, e.url);
+    return `<li>${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}${address ? `: ${address}` : ''}</li>`;
+  }).join('');
   return shell(`Price match request: ${c.item.name}`, `      <nav class="index-nav no-print"><a class="index-link" href="/cases/${encodeURIComponent(id)}">Back to the case</a></nav>
       ${c.example ? `<p>${exampleLabel}</p>` : ''}
       <h1>Price match request</h1>

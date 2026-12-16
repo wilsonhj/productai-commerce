@@ -194,7 +194,7 @@ function pageCountry(domain: string): string {
 
 // Words that make an amount something other than the price to pay: a starting or old price, a saving,
 // an instalment (including "4 payments of" and an amount "for 24 months" or "x 24"), a threshold or a credit.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend|\d+\s*[x×]|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
@@ -205,9 +205,11 @@ const isoCodes = 'USD|CAD|AUD|NZD|SGD|HKD|MXN|EUR|GBP';
 /** The currency an amount is explicitly marked with, '?' for a mark this does not know, or null when unmarked. */
 function markedCurrency(before: string, after: string): string | null {
   const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1];
-  if (joined) return prefixCurrency[joined.toUpperCase()] ?? '?';
-  const code = new RegExp(`\\b(${isoCodes})\\s*$`, 'i').exec(before)?.[1] ?? new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1];
-  return code ? code.toUpperCase() : null;
+  const prefix = joined ? prefixCurrency[joined.toUpperCase()] ?? '?'
+    : new RegExp(`\\b(${isoCodes})\\s*$`, 'i').exec(before)?.[1].toUpperCase();
+  const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
+  if (prefix && suffix && prefix !== suffix) return '?';
+  return prefix ?? suffix ?? null;
 }
 
 /**
@@ -218,6 +220,8 @@ function markedCurrency(before: string, after: string): string | null {
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol) return null;
+  // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
+  for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
@@ -231,7 +235,6 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
-    if (match[1] !== symbol) continue;
     const cents = plainCents(match[2], match[3]);
     if (cents != null) found.add(cents);
   }
@@ -283,9 +286,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const url = publicLink(fields.url);
         const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
         if (!url || !title || articlePath.test(url.pathname)) continue;
-        const names = namesPart(`${title} ${snippet}`, partNumber);
-        // With a part number to go on, a page that never names it is about something else.
-        if (wanted && !names) continue;
+        const names = namesPart(title, partNumber);
+        // A snippet mention keeps the page as a lead. Only the title can identify the listing.
+        if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);

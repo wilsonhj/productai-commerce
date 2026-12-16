@@ -44,6 +44,18 @@ test('the case list names each case and its purchase date, and lists an unreadab
   assert.doesNotMatch(shown, /notes/);
 });
 
+test('the case list keeps every file and sorts by purchase date across batches', async t => {
+  const c = fixture('espresso-example.json');
+  const files = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`a-${i}.json`, c]));
+  files['z-last.json'] = { ...c, context: { ...c.context, purchaseOn: '2026-12-31' } };
+  const app = await casesApp(t, files);
+  const { html, status } = await page(app, '/cases');
+  assert.equal(status, 200);
+  const links = [...html.matchAll(/href="(\/cases\/[^"]+)"/g)].map(match => match[1]);
+  assert.equal(links.length, 201);
+  assert.equal(links[0], '/cases/z-last');
+});
+
 test('with confirmed totals the page leads with the first choice, the fallback and the difference', async t => {
   const app = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
   const shown = text((await page(app, '/cases/espresso')).html);
@@ -125,6 +137,28 @@ test('an estimated credit paid later is labelled as an estimate, and the confirm
   assert.match(text((await page(confirmed, '/cases/espresso')).html), /\$200\.00 credit, paid later Fallback/);
 });
 
+test('a credit redeemable elsewhere is separate from later payments and checkout cash', async t => {
+  const c = fixture('espresso-example.json');
+  c.paths[0].lines.push({ kind: 'credit', redeem: 'same_transaction', at: 'other.example', cents: 5000, status: 'confirmed', evidence: 'e-quotes' });
+  const app = await casesApp(t, { 'credit.json': c });
+  const shown = text((await page(app, '/cases/credit')).html);
+  assert.match(shown, /\$50.00 credit, redeemable at another seller/);
+  assert.doesNotMatch(shown, /\$50.00 credit, paid later|\$1,566.95/);
+});
+
+test('an unknown rebate leaves the known checkout credit visible', async t => {
+  const c = fixture('espresso-example.json');
+  c.paths[0].lines.push(
+    { kind: 'credit', redeem: 'same_transaction', cents: 5000, status: 'confirmed', evidence: 'e-quotes' },
+    { kind: 'credit', redeem: 'later', cents: null, status: 'unknown', evidence: 'e-quotes' },
+  );
+  const app = await casesApp(t, { 'credit.json': c });
+  const shown = text((await page(app, '/cases/credit')).html);
+  assert.match(shown, /Buy from Kitchen A for \$1,616.95/);
+  assert.match(shown, /\$1,566.95 at checkout after a \$50.00 credit/);
+  assert.match(shown, /Credit amount not yet known, paid later/);
+});
+
 test('a same-transaction credit larger than the total is not shown as a credit paid later', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.paths.find((p: { id: string }) => p.id === 'bb-match').lines.find((l: { kind: string }) => l.kind === 'credit').cents = 400000;
@@ -204,6 +238,55 @@ test('a price-match path links to a counter page with the competitor, part numbe
   assert.match(shown, /no competitor matching from the Thursday before Thanksgiving through Cyber Monday/);
   assert.match(shown, /Not matched Nov 19, 2026 to Nov 30, 2026/);
   for (const path of ['/cases/macbook/counter/mc-tustin', '/cases/macbook/counter/nowhere']) assert.equal((await page(app, path)).status, 404, path);
+});
+
+test('price-match links and direct visits require matching items, dated stock and two eligible paths', async t => {
+  const changes: Record<string, (c: ReturnType<typeof fixture>) => void> = {
+    'wrong-model': c => { c.paths[0].offered.mpn = 'OTHER'; },
+    'different-configuration': c => {
+      c.item.variant.configuration = c.paths[1].offered.variant.configuration = '24GB';
+      c.paths[0].offered.variant.configuration = '16GB';
+    },
+    'conflicting-listings': c => {
+      c.paths[1].offered.variant.configuration = '24GB';
+      c.paths[0].offered.variant.configuration = '16GB';
+    },
+    'unresolved': c => { delete c.paths[1].offered.mpn; },
+    'self': c => { c.paths[1].matches = 'bb-match'; },
+    'sold-out': c => { c.paths[0].fulfilment.stock = 'sold_out'; },
+    'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
+    'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
+    'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'blackout-start': c => { c.context.purchaseOn = '2026-11-19'; },
+    'blackout-end': c => { c.context.purchaseOn = '2026-11-30'; },
+    'future-rule': c => { c.paths[0].eligibility.effectiveOn = '2026-12-13'; },
+    'pending': c => { c.paths[1].eligibility.state = 'pending'; },
+    'import': c => { c.paths[0].channel = 'import'; },
+  };
+  const files = Object.entries(changes).map(([name, change]) => {
+    const c = fixture('macbook-2026-12-12.json');
+    change(c);
+    return [name + '.json', c];
+  });
+  const app = await casesApp(t, Object.fromEntries(files));
+  for (const name of Object.keys(changes)) {
+    const path = '/cases/' + name;
+    const summary = await page(app, path);
+    assert.equal(summary.status, 200, name);
+    assert.ok(!summary.html.includes('/counter/bb-match'), name);
+    assert.equal((await page(app, path + '/counter/bb-match')).status, 404, name);
+  }
+});
+
+test('a malformed observation date invalidates the case and its counter sheet', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.evidence['e-notes'].observedAt = 'undated';
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+    const { status, html } = await page(app, path);
+    assert.equal(status, 422, path);
+    assert.ok(!html.includes('/counter/bb-match'));
+  }
 });
 
 test('the price-match sheet marks the competitor price as an estimate until it is confirmed', async t => {
@@ -302,6 +385,49 @@ test('a source link whose address holds the postal code is shown as text, not as
   assert.doesNotMatch(html, /92780/);
   assert.doesNotMatch(html, /href="[^"]*postal code/);
   assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes/);
+});
+
+test('compact postal input hides spaced text and encoded store links on all case pages', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
+  c.item.name += ' near SW1A 1AA';
+  c.paths[1].eligibility.rule = 'Only in SW1A-1AA.';
+  c.evidence['e-notes'].text = 'Quote for SW1A 1AA.';
+  c.evidence['e-notes'].url = 'https://shop.example/collect/%53W1A%201AA';
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
+    const { html, status } = await page(app, path);
+    assert.equal(status, 200, path);
+    assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A/i, path);
+    assert.match(text(html), /near \[postal code\]/, path);
+  }
+});
+
+test('the case and sheet reject an imported address with private URL parts', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  const clean = 'https://shop.example/product';
+  const source = new URL(clean);
+  source.username = 'mock-user';
+  source.searchParams.set('sample', 'private-value');
+  source.hash = 'internal-note';
+  c.evidence['e-notes'].url = source.href;
+  c.evidence['e-notes'].text = 'Listing at ' + source.href;
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+    const { html, status } = await page(app, path);
+    assert.equal(status, 422, path);
+    assert.doesNotMatch(html, /mock-user|private-value|internal-note/, path);
+  }
+});
+
+test('an invalid case reports the problem without echoing private evidence identifiers', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination.postalCode = '00000';
+  c.paths[0].offered.evidence = 'quote-00000';
+  const app = await casesApp(t, { 'book.json': c });
+  const { status, html } = await page(app, '/cases/book');
+  assert.equal(status, 422);
+  assert.doesNotMatch(html, /00000/);
 });
 
 test('a case marked as example data says so on the list, the case and the printable sheet, and a shopper case does not', async t => {

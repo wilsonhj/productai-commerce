@@ -54,9 +54,29 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
   if (/\d{7,}/.test(text)) return 'an account, order or other long number';
   if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|apt|suite)\b/i.test(text)) return 'a street address';
   if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
-  const squeeze = (value: string) => value.toLowerCase().replace(/[\s-]/g, '');
-  if (postalCode && squeeze(postalCode).length >= 3 && squeeze(text).includes(squeeze(postalCode))) return 'the postal code';
+  if (hasPostalCode(text, postalCode)) return 'the postal code';
   return null;
+}
+
+function hasPostalCode(text: string, postalCode?: string): boolean {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const code = normalize(postalCode ?? '');
+  return code.length > 0 && normalize(text).includes(code);
+}
+
+function checkProductLink(parsed: URL, postalCode?: string): void {
+  let retained = parsed.host + parsed.pathname;
+  // Inspect the retained fields after decoding. Reject ambiguous or deeply nested encodings.
+  try {
+    for (let n = 0; n < 3 && retained.includes('%'); n++) retained = decodeURIComponent(retained);
+  } catch {
+    throw invalid('The product link has an invalid encoding.');
+  }
+  // A numeric product id in its own path segment is common. Check for the postal code before masking it.
+  const words = retained.replace(/^www\./i, '').replace(/\/\d{7,}(?=\.p$|\/|$)/g, '/sku').replace(/[-_/]/g, ' ');
+  if (retained.includes('%') || hasPostalCode(retained, postalCode) || personalDetail(words, undefined)) {
+    throw invalid('Use a public product link without personal details.');
+  }
 }
 
 /**
@@ -66,7 +86,7 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
  * a closing bracket it never opened, are put back after the rebuilt link; everything from the query
  * on is dropped. `insecure` when a link is not a plain https link, so the claim must not be sent.
  */
-function publicClaimText(claim: string): { text: string; insecure: boolean } {
+function publicClaimText(claim: string, postalCode?: string): { text: string; insecure: boolean } {
   let insecure = false;
   const text = claim.trim().replace(/https?:[/\\]\S*/gi, found => {
     let core = found, trailing = '';
@@ -80,17 +100,46 @@ function publicClaimText(claim: string): { text: string; insecure: boolean } {
     let parsed: URL;
     try { parsed = new URL(core); } catch { insecure = true; return found; }
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
+    checkProductLink(parsed, postalCode);
     return parsed.origin + parsed.pathname + trailing;
   });
   return { text, insecure };
 }
 /** Evidence text is capped at 500 characters; a cut is marked so it never reads as the whole text. */
 const clipped = (text: string) => (text.length > 500 ? text.slice(0, 499) + '…' : text);
-/** The provider's own evidence date as a sentence, kept apart from when the lookup ran. */
-function evidenceDate(at: string | null): string {
+const providerDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+function providerDate(at: string | null | undefined): string | null {
   const time = at == null ? Number.NaN : Date.parse(at);
-  if (Number.isNaN(time)) return 'SimplyCodes gave no evidence date.';
-  return `SimplyCodes evidence dated ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time)}.`;
+  return Number.isNaN(time) ? null : providerDay.format(time);
+}
+
+/** Keep the dated result and scope within the case's 500-character limit per evidence entry. */
+function checkoutEvidence(host: string, check: CodeCheckRecord, offers: ProviderLookup['offers'], summary: string): Evidence[] {
+  const { evidence, checkedAt, channels } = check;
+  const record = (id: string, text: string): Evidence => ({ id, source: 'simplycodes', url: null, observedAt: checkedAt, text });
+  const observed = providerDate(check.evidenceAt);
+  const date = observed ? `SimplyCodes evidence dated ${observed}.` : 'SimplyCodes gave no evidence date.';
+  const stale = check.freshness === 'stale';
+  const scoped = check.state === 'scoped_negative' && !stale && channels.length > 0;
+  const finding = scoped ? 'No offers in the channels listed below. That does not mean no code exists.' : summary;
+  const entries = [record(evidence, `SimplyCodes checkout lookup for ${host}. ${finding} ${date}`)];
+  // The complete list of up to ten 40-character names fits in a separate entry.
+  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channels.join(', ')}.`));
+  // Preserve only typed terms and test facts in provider order. Free-form titles can contain codes.
+  const status = { green: 'Last test worked', yellow: 'Mixed or uncertain test results', red: 'Last test failed', untested: 'No checkout test on record' };
+  offers.forEach((offer, i) => {
+    const tested = providerDate(offer.testedAt);
+    const terms = [
+      offer.percentOff == null ? '' : `${offer.percentOff}% off`,
+      offer.minimumSpendCents == null ? '' : `Minimum spend ${offer.minimumSpendCents} cents`,
+      offer.endsOn ? `Ends ${offer.endsOn}` : '',
+      status[offer.testStatus],
+      tested ? `Last tested ${tested}` : 'Test date unavailable',
+      stale ? 'This record may be out of date' : '',
+    ].filter(Boolean);
+    entries.push(record(`${evidence}:offer:${i + 1}`, `Offer ${i + 1} at ${host}. ${terms.join('. ')}.`));
+  });
+  return entries;
 }
 /** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
 function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
@@ -146,21 +195,26 @@ export type CheckoutSource = {
 // The provider's reference for a served offer stays here; a client holds only the offer id.
 type ServedOffer = { caseId: string; domain: string; codeRef: string | null; state: 'ready' | 'sending' | 'recorded' | 'unknown' | 'access'; outcome?: Outcome };
 
-/** The channels a code check names, as many and as long as the case keeps. */
-const checkedChannels = (shown: ProviderLookup) => shown.channels.slice(0, 10).map(channel => channel.slice(0, 40));
+// A partial set of channel names cannot support a scoped negative.
+function checkedChannels({ channels }: ProviderLookup): string[] {
+  if (channels.length > 10 || channels.some(channel => !channel.trim() || channel.length > 40)) return [];
+  return channels;
+}
+const storeScope = 'Savings checks cover the store. Confirm whether this product qualifies at checkout.';
 const noClaim = 'SimplyCodes has no claim either way for this store.';
 /** What a code check found, in words that claim no more than SimplyCodes did. */
-function codeSummary(shown: ProviderLookup): string {
+function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers'>): string {
   const stale = shown.freshness === 'stale';
+  if (!shown.freshness && (shown.state === 'scoped_negative' || shown.state === 'empty')) return noClaim;
   switch (shown.state) {
-    case 'offers': return `SimplyCodes lists ${shown.offers.length} offer${shown.offers.length === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`;
+    case 'offers': return `SimplyCodes lists ${shown.offers} offer${shown.offers === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`;
     case 'unresolved': return 'SimplyCodes does not list this store.';
     case 'untested':
     case 'withheld': return noClaim;
     // An out-of-date negative is no claim at all.
     case 'empty': return stale ? noClaim : 'SimplyCodes lists no code offers for this store right now.';
-    case 'scoped_negative': return stale ? noClaim
-      : `SimplyCodes found no offers in the channels it checked: ${checkedChannels(shown).join(', ')}. That does not mean no code exists.`;
+    case 'scoped_negative': return stale || !shown.channels.length ? noClaim
+      : `SimplyCodes found no offers in the channels it checked: ${shown.channels.join(', ')}. That does not mean no code exists.`;
     default: { const unhandled: never = shown.state; throw new Error(`no summary for code check state ${String(unhandled)}`); }
   }
 }
@@ -185,6 +239,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
   if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported') {
     throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
   }
+  const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
   const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
   return {
     caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
@@ -196,7 +251,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
     storeCheck: own(c.platform?.stores, p.domain)?.check ?? 'not_checked',
     storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
     // The seller's last code check on this case, if the shopper asked for one.
-    codeCheck: own(c.platform?.lookups, sellerHost(p.domain) ?? '') ?? 'not_checked',
+    codeCheck: last ? { ...last, source: 'SimplyCodes', scope: storeScope, summary: codeSummary(last) } : 'not_checked',
     sources: sourcesFor(c, [...cited]),
     priceMatch: priceMatchFacts(c, p),
   };
@@ -230,11 +285,24 @@ export function createCaseServer(options: {
   const newId = options.newId ?? (() => `case-${randomUUID()}`);
   const cases = new Map<string, PurchaseCase>();
 
+  const previews = new Map<string, string>();
+  function approvedPreview(caseId: string, tool: string, category: string | undefined, text: string, approved?: string): boolean {
+    const key = JSON.stringify([caseId, tool]);
+    const payload = JSON.stringify([category, text]);
+    if (approved === undefined) {
+      previews.set(key, payload);
+      return false;
+    }
+    if (approved !== text || previews.get(key) !== payload) {
+      throw invalid('Preview this exact request first and obtain approval.');
+    }
+    previews.delete(key);
+    return true;
+  }
+
   function need(args: unknown, tool: string): Record<string, any> {
     const at = mismatch(args, inputs[tool], 'arguments');
     if (at) throw invalid(`${tool}: ${at.replace(/^arguments\.?/, '') || 'arguments'} is missing, not allowed or of the wrong kind`);
-    const evidence = (args as { evidence?: { observedAt: string }[] }).evidence ?? [];
-    if (evidence.some(e => Number.isNaN(Date.parse(e.observedAt)))) throw invalid(`${tool}: evidence.observedAt is not a date`);
     return args as Record<string, any>;
   }
   function caseOf(id: string): PurchaseCase {
@@ -256,8 +324,23 @@ export function createCaseServer(options: {
     return { ...c, platform: { ...c.platform, stores: { ...c.platform?.stores, [domain]: record } } };
   }
   function withEvidence(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
-    const merged = { ...c.evidence };
-    for (const e of added) merged[e.id] = { ...e, url: storedUrl(e.url) };
+    const merged: PurchaseCase['evidence'] = Object.assign(Object.create(null), c.evidence);
+    for (const e of added) {
+      const url = storedUrl(e.url);
+      const text = e.url && url ? e.text.replaceAll(e.url, () => url) : e.text;
+      const entry = { ...e, url, text };
+      const prior = merged[e.id];
+      if (prior) {
+        // A repeated shelf lookup can return the same pack later. Keep the original observation.
+        const samePack = entry.source === 'truth_graph' && /^(law|gate):/.test(e.id);
+        if (prior.source !== entry.source || prior.url !== entry.url || prior.text !== entry.text
+          || (!samePack && prior.observedAt !== entry.observedAt)) {
+          throw invalid('Evidence has changed. Use a new evidence id.');
+        }
+      } else {
+        merged[e.id] = entry;
+      }
+    }
     return merged;
   }
 
@@ -301,7 +384,7 @@ export function createCaseServer(options: {
     if (!options.stores) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
     // Every seller must be a host name before anything is sent: a domain holding a full address, with
     // its query, must never reach the provider. The refusal does not repeat the domain.
-    const notHost = paths.find(p => !sellerHost(p.domain));
+    const notHost = paths.find(p => !sellerHost(p.domain) || hasPostalCode(p.domain, c.context.destination.postalCode));
     if (notHost) throw invalid(`case_check_stores: path "${notHost.id}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     // Keyed by the seller's normalized host, so one seller spelled two ways is asked once.
     const asked = new Map<string, { status: 'checked' | 'no_record' | 'failed'; store: StoreCheck | null; checkedAt?: string }>();
@@ -329,7 +412,7 @@ export function createCaseServer(options: {
     }
     return {
       caseId, source: 'SimplyCodes', results, stopped,
-      scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+      scope: storeScope,
     };
   };
 
@@ -341,7 +424,7 @@ export function createCaseServer(options: {
     // Refuse a seller that is not a host name before anything is counted or sent. The refusal does not
     // repeat the domain: it can hold a full address with a private query.
     const host = sellerHost(p.domain);
-    if (!host) throw invalid(`case_find_policy: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
+    if (!host || hasPostalCode(host, c.context.destination.postalCode)) throw invalid(`case_find_policy: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
     // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
@@ -376,7 +459,7 @@ export function createCaseServer(options: {
     const p = pathOf(c, pathId);
     if (!options.checkout) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
     const host = sellerHost(p.domain);
-    if (!host) throw invalid(`case_check_codes: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
+    if (!host || hasPostalCode(host, c.context.destination.postalCode)) throw invalid(`case_check_codes: path "${pathId}" has a domain that is not a seller's own host name, such as "bestbuy.com"`);
     if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
     // A lookup that fails after it was sent still counts: the provider may have counted it.
     checkoutLookupsLeft--;
@@ -392,7 +475,6 @@ export function createCaseServer(options: {
     const apex = host.startsWith('www.') ? host.slice(4) : host;
     const shown = permitLinks(answer, [host, apex, `www.${apex}`]);
     const channels = checkedChannels(shown);
-    const summary = codeSummary(shown);
     const checkedAt = now().toISOString();
     const evidence = `codes:${host}:${lookup}`;
     const offers = shown.offers.map((offer, index) => {
@@ -405,8 +487,9 @@ export function createCaseServer(options: {
     // The case keeps the dated result, never a link or a code reference. It is read again: it may have changed during the call.
     const current = caseOf(caseId);
     const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
+    const summary = codeSummary(codeCheck);
     const recorded: PurchaseCase = {
-      ...current, evidence: withEvidence(current, [{ id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt, text: clipped(`SimplyCodes checkout lookup for ${host}: ${summary} ${evidenceDate(shown.evidenceAt)}`) }]),
+      ...current, evidence: withEvidence(current, checkoutEvidence(host, codeCheck, shown.offers, summary)),
       platform: { ...current.platform, lookups: { ...current.platform?.lookups, [host]: codeCheck } },
     };
     commit(shown.store ? withStore(recorded, p.domain, { check: shown.store, checkedAt }) : recorded);
@@ -414,7 +497,7 @@ export function createCaseServer(options: {
     return {
       caseId, pathId, domain: host, source: 'SimplyCodes', state: shown.state, evidence, checkedAt, evidenceAt: shown.evidenceAt, freshness: shown.freshness, channels,
       summary, offers, deals, checkoutLink: shown.checkoutLink, store: shown.store ?? null,
-      scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+      scope: storeScope,
       note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied.'
         + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : ''),
     };
@@ -475,6 +558,8 @@ export function createCaseServer(options: {
     if (detail) throw invalid(`case_find_offers: the item name looks like it carries ${detail}; name the product only`);
     if (partNumber !== undefined && !/^[\w.\/-]{1,40}$/.test(partNumber)) throw invalid('case_find_offers: the item\'s part number or GTIN is not a plain identifier');
     const text = `${name}${partNumber && !name.toLowerCase().includes(partNumber.toLowerCase()) ? ` ${partNumber}` : ''}`;
+    // Check the final query separately because a valid GTIN can be a long number.
+    if (hasPostalCode(text, c.context.destination.postalCode)) throw invalid('case_find_offers: remove the postal code from the product name or identifier');
     if (text.length > 200) throw invalid('case_find_offers: the item name is longer than a search can take; shorten it to the product name');
     if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
     // A search that fails after it was sent still counts.
@@ -499,7 +584,7 @@ export function createCaseServer(options: {
       }))) });
     }
     return {
-      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', query: text, currency: c.context.currency, leads,
+      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', observedAt, query: text, currency: c.context.currency, leads,
       note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
     };
   };
@@ -519,7 +604,7 @@ export function createCaseServer(options: {
   /** The slug to send: the shopper's confirmed shelf when given, else the case's own. Free text is never sent. */
   function shelfToSend(c: PurchaseCase, tool: string, confirmed?: string): string {
     const slug = (confirmed ?? c.item.shelf.slug).trim();
-    if (slug.length > 80 || !shelfSlug.test(slug)) {
+    if (slug.length > 80 || !shelfSlug.test(slug) || hasPostalCode(slug, c.context.destination.postalCode)) {
       throw invalid(`${tool}: the shelf must be a category slug such as "laptops"; pass the shelf the shopper confirmed as "shelf"`);
     }
     return slug;
@@ -582,11 +667,10 @@ export function createCaseServer(options: {
     const detail = personalDetail(question, c.context.destination.postalCode);
     if (detail) throw invalid(`case_consult: the item name or a term looks like it carries ${detail}; use product terms only`);
     if (question.length > 500) throw invalid('case_consult: the question is longer than 500 characters; use fewer or shorter terms');
-    if (approved === undefined) {
+    if (!approvedPreview(caseId, 'consult', slug, question, approved)) {
       return { caseId, status: 'preview', shelf: slug, question,
         note: 'Nothing was sent. Show the shopper this exact text, then call again with it as "approved". The provider may keep the text for up to 30 days.' };
     }
-    if (approved !== question) throw invalid('case_consult: "approved" is not the exact question text; call without it to see the text');
     return shelfResult(caseId, slug, await asked('the consult', () => truth.consult(slug, question)));
   };
 
@@ -629,21 +713,21 @@ export function createCaseServer(options: {
       return claimResult(caseId, record, checkId, await asked('the claim check', () => truth.check({ checkId })));
     }
     // A product link stays in the claim so the provider can fetch the record, without its query string.
-    const { text, insecure } = publicClaimText(claim as string);
+    const { text, insecure } = publicClaimText(claim as string, c.context.destination.postalCode);
     if (insecure) throw invalid('case_check_claim: a link in the claim must be a plain https link');
     const detail = personalDetail(text.replace(/https:\/\/\S+/gi, ' '), c.context.destination.postalCode);
     if (detail) throw invalid(`case_check_claim: the claim looks like it carries ${detail}; state the product claim only`);
-    if (approved === undefined) {
+    const slug = c.item.shelf.slug;
+    const category = c.item.shelf.status === 'matched' && slug.length <= 80 && shelfSlug.test(slug) ? slug : undefined;
+    if (category && hasPostalCode(category, c.context.destination.postalCode)) throw invalid('Use a public category slug.');
+    if (!approvedPreview(caseId, 'claim', category, text, approved)) {
       return { caseId, status: 'preview', claim: text,
         note: 'Nothing was sent. Show the shopper this exact text, then call again with it as "approved". The provider may keep the text for up to 30 days.' };
     }
-    if (approved !== text) throw invalid('case_check_claim: "approved" is not the exact claim text; call without it to see the text');
     if (claimChecksLeft <= 0) throw new ToolError('allowance_used', 'this server has used its claim checks; restart it to check again');
     // A check that fails after it was sent still counts.
     claimChecksLeft--;
     const record = { number: ++claimChecks, notBefore: 0 };
-    const slug = c.item.shelf.slug;
-    const category = c.item.shelf.status === 'matched' && slug.length <= 80 && shelfSlug.test(slug) ? slug : undefined;
     return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 

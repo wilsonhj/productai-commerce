@@ -189,7 +189,9 @@ test('a checkout brief for a saved case shows the store and code checks the case
   const brief = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'bb-direct') as Record<string, unknown>;
   assert.deepEqual(brief.storeCheck, { verdict: 'VERIFIED_OK', workingCount: 1, lastTestedAt: '2026-12-05T00:00:00Z', stale: false });
   assert.equal(brief.storeCheckedAt, '2026-12-14T02:00:00.000Z');
-  assert.deepEqual(brief.codeCheck, codeCheck);
+  assert.deepEqual(brief.codeCheck, { ...codeCheck, source: 'SimplyCodes',
+    scope: 'Savings checks cover the store. Confirm whether this product qualifies at checkout.',
+    summary: 'SimplyCodes has no claim either way for this store.' });
   const unchecked = checkoutBrief(parseCase(JSON.stringify(withChecks())), 'mc-tustin') as Record<string, unknown>;
   assert.deepEqual([unchecked.storeCheck, unchecked.storeCheckedAt, unchecked.codeCheck], ['not_checked', null, 'not_checked']);
 });
