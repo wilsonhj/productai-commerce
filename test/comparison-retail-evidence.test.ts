@@ -13,9 +13,10 @@ const listingUrl = 'https://example.com/listings/2i2?configuration=standalone';
 function compare(
   shopping: { title: string; link: string; source?: string }[],
   organic: { title: string; link: string; snippet: string }[],
+  now?: () => number,
 ) {
   return createLiveComparison('test-only', {
-    retailers: new Map([['example retailer', card.merchant]]),
+    retailers: new Map([['example retailer', card.merchant]]), now,
     fetch: async url => Response.json(String(url).endsWith('/shopping') ? {
       shopping: shopping.map(row => ({ price: '$149.99', source: card.merchant, ...row })),
     } : { organic }),
@@ -75,6 +76,9 @@ test('discount exclusions publish no deal on an item or promotions page', async 
     { title: 'Current promotions', link: 'https://example.com/promotions', snippet: 'A coupon cannot be used for this item.' },
     { title: 'Current promotions', link: 'https://example.com/promotions', snippet: 'This item is excluded from the special offer.' },
     { title: newTitle, link: listingUrl, snippet: 'No discount is available. Store pickup is available.' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'Expired discounts.' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'How do coupon discounts work?' },
+    { title: 'Discounts', link: 'https://example.com/promotions', snippet: 'Use of expired promo codes is prohibited.' },
   ];
   for (const row of cases) {
     await t.test(row.snippet, async () => {
@@ -91,4 +95,72 @@ test('an advertised discount can coexist with an exclusion for other offers', as
     snippet: 'Some items cannot be combined with a coupon. Use a promo code to save on eligible items.' }]);
   const deal = result.evidence.find(fact => fact.field === 'deals');
   assert.deepEqual([deal?.status, deal?.url], ['published', url]);
+});
+
+async function promotionDeal(snippet: string, now?: () => number) {
+  const result = await compare([], [{ title: 'Current promotions', link: 'https://example.com/promotions', snippet }], now);
+  return result.evidence.find(fact => fact.field === 'deals')?.status;
+}
+
+test('any offer term in a sentence can carry the affirmative wording', async t => {
+  for (const snippet of ['Clearance items: apply a coupon at checkout.', 'Clearance discount available.']) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), 'published'));
+  }
+});
+
+test('percentage-off and save-with-code wording count as offers without a leading offer verb', async t => {
+  for (const snippet of ['Take 10% off all interfaces.', 'Save $20 with promo code.']) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), 'published'));
+  }
+});
+
+test('a decimal amount between the offer verb and the offer noun keeps the wording affirmative, and its qualifiers still apply', async t => {
+  for (const [snippet, expected] of [
+    ['Save $20.00 with promo code.', 'published'],
+    ['Get $12.50 off with coupon.', 'published'],
+    ['You cannot save $20.00 with promo code.', 'needs_confirmation'],
+    ['Expired: save $20.00 with promo code.', 'needs_confirmation'],
+  ] as const) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), expected));
+  }
+});
+
+test('failed coupon attempts and shopper questions are not advertised offers', async t => {
+  for (const snippet of ['Unable to apply coupon at checkout.', 'Failed to redeem coupon? Contact support.',
+    "I couldn't use a coupon.", "I tried to use a coupon but it didn’t work.", 'Couldn’t apply a coupon.',
+    'Save 12.5% off. This deal has expired.', 'Use a coupon. Offer expired.', 'Save $20.00 with promo code?',
+    'Can I use a coupon on clearance items?']) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet), 'needs_confirmation'));
+  }
+});
+
+test('an offer whose end date with a year has passed by more than a day publishes no deal', async t => {
+  const now = () => Date.parse('2026-12-15T12:00:00Z');
+  for (const [snippet, expected] of [
+    ['Use a coupon, valid through 11/30/2025.', 'needs_confirmation'],
+    ['Apply a coupon at checkout. Offer ends 01/31/2025.', 'needs_confirmation'],
+    ['Use a coupon. Expires 2026-12-13.', 'needs_confirmation'],
+    ['Take 10% off through December 1, 2026.', 'needs_confirmation'],
+    ['Use a coupon, valid thru 12/14/2026.', 'published'],
+    ['Use a coupon, valid until 12/15/2026.', 'published'],
+    ['Use a coupon. Offer ends January 5, 2027.', 'published'],
+    ['Use a coupon before it expires on 1/31.', 'published'],
+    ['Use a coupon. Ends 02/30/2025.', 'published'],
+  ] as const) {
+    await t.test(snippet, async () => assert.equal(await promotionDeal(snippet, now), expected));
+  }
+});
+
+test('decimal discounts stay with their sentence, including exclusions and questions', async () => {
+  for (const [snippet, expected] of [
+    ['Expired: 12.5% off all interfaces.', 'needs_confirmation'],
+    ['We cannot offer 12.5% off all interfaces.', 'needs_confirmation'],
+    ['Can I get 12.5% off?', 'needs_confirmation'],
+    ['Take 12.5% off all interfaces.', 'published'],
+    ['Expired: 12.5% off. Get an extra coupon today.', 'published'],
+    ['Get 10% off. That offer expired. Take 15% off instead.', 'published'],
+    ['Use a coupon for 12.5% off. Offer ends 2025-12-01.', 'needs_confirmation'],
+  ] as const) {
+    assert.equal(await promotionDeal(snippet, () => Date.UTC(2026, 11, 15)), expected, snippet);
+  }
 });

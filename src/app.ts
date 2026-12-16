@@ -186,7 +186,7 @@ function createGate({ host: configured, token }: Hosted, now: () => number, same
   };
 }
 
-export function createApp({ mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison }: {
+type AppOptions = {
   mode: SourceMode;
   deals: Deals;
   cards?: Card[];
@@ -197,7 +197,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
-}) {
+};
+
+export function createApp(options: AppOptions) {
+  const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
@@ -253,8 +256,7 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
   }
 
-  async function researchOptions(input: Input, reply: Reply) {
-    if (!comparison) throw new InputError(404);
+  async function researchOptions(comparison: LocalComparison, input: Input, reply: Reply) {
     const { cardId, prompt, zip } = input;
     if (Object.keys(input).some(key => !['cardId', 'prompt', 'zip'].includes(key)) ||
         typeof cardId !== 'string' || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 600 ||
@@ -423,6 +425,10 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
 
       const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
+      if (path === '/api/comparison') {
+        if (!comparison) throw new InputError(404);
+        return await researchOptions(comparison, await readInput(req), reply);
+      }
       if (pilot && grant) {
         const retryAfterSeconds = delayForWrite(grant, now());
         if (retryAfterSeconds !== undefined) {
@@ -432,7 +438,6 @@ export function createApp({ mode, deals, cards = defaultCards, now = Date.now, m
       }
       const input = await readInput(req);
       if (path === '/api/offers/check') return await checkOffers(input, readerSession, reply);
-      if (path === '/api/comparison') return await researchOptions(input, reply);
       if (path === '/api/outcomes') return await recordOutcome(input, session, reply);
       return countClick(input, reply);
     } catch (error) {
