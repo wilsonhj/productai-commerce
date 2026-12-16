@@ -132,6 +132,23 @@ test('only relevant standalone items at direct retailer destinations qualify as 
   assert.ok(!malformed.evidence.some(row => row.url));
 });
 
+test('a rental, lease or hire named in the title or path is never a buying option or product page', async () => {
+  for (const [title, path] of [
+    ['Focusrite Scarlett 2i2 Rental', 'scarlett-2i2-rental'], [card.productName, 'scarlett-2i2-rental'],
+    ['Rent the Focusrite Scarlett 2i2 (4th Generation)', 'scarlett-2i2'], [card.productName, 'scarlett-2i2-lease'],
+    ['Focusrite Scarlett 2i2 (4th Generation) for Hire', 'scarlett-2i2'], ['Lease a Scarlett 2i2 4th Gen', 'scarlett-2i2'],
+  ]) {
+    const result = await search([{ title, url: `https://example.com/products/${path}`, snippet: 'Price: $15.00.' }]);
+    assert.deepEqual(result.options, [], `${title} ${path}`);
+    assert.ok(!result.evidence.some(row => row.url), `${title} ${path}`);
+  }
+  const shopping = [{ title: 'Focusrite Scarlett 2i2 4th Gen Rental', price: '$15.00', source: 'example', link: 'https://example.com/rentals/2i2' },
+    { title: card.productName, price: '$15.00', source: 'example', link: 'https://example.com/rental/scarlett-2i2' }];
+  const serper = await createLiveComparison('test-only', { provider: 'serper', now, retailers: new Map([['example', 'example.com']]),
+    fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }) })(card, { prompt: '' });
+  assert.deepEqual(serper.options, []);
+});
+
 test('refusals, malformed and oversized responses fail closed without fallback, retries or raw details', async () => {
   let count = 0;
   const compare = createLiveComparison('test-only', { now, fetch: async (_url, init) => {

@@ -1,4 +1,4 @@
-import { catalogSearch, conflictingDetails, modelRelation } from './models.ts';
+import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
@@ -222,6 +222,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
+    if (notForSale(title, new URL(url).pathname)) continue;
     const name = titleKey(title);
     if (model && conflictingDetails(title, new URL(url).pathname)) continue;
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
