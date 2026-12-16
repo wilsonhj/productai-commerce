@@ -56,7 +56,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
-| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types) |
+| [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases independently of the HTTP server and browser. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
