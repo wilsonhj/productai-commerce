@@ -192,10 +192,12 @@ function pageCountry(domain: string): string {
   return code in markets ? code : 'US';
 }
 
-// Words that make an amount something other than the price to pay: a starting or old price, a saving,
-// an instalment (including "4 payments of" and an amount "for 24 months" or "x 24"), a threshold or a credit.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|starts at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|deposit|least|minimum|min\.?|spend|\d+\s*[x×]|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// Words that make an amount something other than the price to pay for a new item: a starting, old or reference
+// price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
+// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, member, student, rental or bundle rate,
+// or a used, refurbished, open-box or graded-condition price.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|member|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|(?:excellent|very good|good|fair|acceptable)\s+condition|\(?(?:refurbished|renewed|reconditioned|used|pre[- ]?owned|open[- ]box)\b|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {

@@ -239,6 +239,23 @@ test('the web source keeps no price from an instalment written as payments of an
   assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 149900]);
 });
 
+test('the web source keeps no price from a term payment, a reference price, a trade-in, a member or rental rate, or a used or refurbished price', async () => {
+  const qualified = ['24 months at $62.46', '$62.46 mo.', '$62.46/month', 'RRP $1,699.00', 'Compare at $1,699.00', 'Typical price $1,699.00', 'Original price: $1,699.00',
+    'Retail $1,699.00', '$1,299.00 with eligible trade-in', '$1,299.00 when you trade in', 'Prices start at $1,499.00', 'Member price $1,399.00', '$1,399.00 for members',
+    'Student price $1,399.00', 'Education pricing $1,399.00', '$1,399.00 with education discount', 'Rental $49.00', '$49.00 rental', 'Lease for $49.00',
+    'Earn $50 reward', 'Refurbished: $1,199.00', '$1,199.00 refurbished', 'Pre-owned $999.00', 'Renewed $1,099.00', '$1,099.00 (Renewed)', 'Open box $1,299.00', '$899.00 used', '$1,099.00 Excellent condition', 'Bundle price $1,899.00'];
+  const plain = ['Price: $1,499.00', '$1,499.00 each', 'Only $1,499.00', 'Pay $1,499.00 today', 'New $1,499.00', 'Limited time $1,499.00, ends soon'];
+  const texts = [...qualified, ...plain];
+  const prices: (number | null)[] = [];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    const { fetch } = webStub(batch.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+    prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
+  }
+  assert.deepEqual(prices.map((cents, i) => [texts[i], cents]),
+    texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
+});
+
 // The Perplexity Search API source. Values are invented.
 const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
 function perplexityStub(results: unknown[] | Response) {
