@@ -61,6 +61,8 @@ Two rules cover empty values. The details are in each entry.
 
 `npm run engine` keeps policy search separate from browser research. Set `TAVILY_API_KEY` for `case_find_policy`. With no key, the other case tools remain available. Keep search credentials on the server.
 
+For `case_find_offers`, the server selects the first available key in this order — `PERPLEXITY_API_KEY`, `TAVILY_API_KEY`, then `SERPER_API_KEY`. Without one of these keys, offer search is unavailable. A failed request never triggers a second provider.
+
 ### `PORT`
 
 | | |

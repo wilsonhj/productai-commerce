@@ -1,6 +1,6 @@
 // The local MCP server over the purchase case. The five core case tools make no outside call.
-// The explicit-action tools do, only when called: store checks, policy search, category guidance,
-// the capped code check and outcome reports.
+// The explicit-action tools do, only when called: store checks, policy search, offer search, category
+// guidance, the capped code check and outcome reports.
 // See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -12,6 +12,8 @@ import type { MerchantLookup } from '../deals/result.ts';
 import { compareCase, eligibleForMatch, pricedLines, relationOf } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
+import { OfferError } from './offers.ts';
+import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
@@ -138,6 +140,8 @@ const tools = [
     inputSchema: obj({ caseId, pathId }) },
   { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
+  { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
+    inputSchema: obj({ caseId }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -243,7 +247,11 @@ export function createCaseServer(options: {
   policy?: PolicySource; policyLimit?: number;
   truth?: TruthSource; claimLimit?: number;
   checkout?: CheckoutSource; checkoutLimit?: number;
+  offers?: OfferSource; offerSearchLimit?: number;
 } = {}): Server {
+  // Each offer search costs a search credit.
+  let offerSearchesLeft = options.offerSearchLimit ?? 10;
+  let offerSearches = 0;
   // Each checkout lookup counts against the provider's daily cap, so one process sends only a few.
   let checkoutLookupsLeft = options.checkoutLimit ?? 5;
   let checkoutLookups = 0;
@@ -504,6 +512,48 @@ export function createCaseServer(options: {
     };
   };
 
+  handlers.case_find_offers = async args => {
+    const { caseId } = need(args, 'case_find_offers');
+    const c = caseOf(caseId);
+    if (!options.offers) throw new ToolError('not_configured', 'this server has no shopping search; start it with a search key');
+    // The search text is the item's own name and identifier, nothing else from the case.
+    const name = c.item.name.trim().replace(/\s+/g, ' ');
+    const partNumber = (c.item.mpn ?? c.item.gtin)?.trim();
+    const detail = personalDetail(name, c.context.destination.postalCode);
+    if (detail) throw invalid(`case_find_offers: the item name looks like it carries ${detail}; name the product only`);
+    if (partNumber !== undefined && !/^[\w.\/-]{1,40}$/.test(partNumber)) throw invalid('case_find_offers: the item\'s part number or GTIN is not a plain identifier');
+    const text = `${name}${partNumber && !name.toLowerCase().includes(partNumber.toLowerCase()) ? ` ${partNumber}` : ''}`;
+    // Check the final query separately because a valid GTIN can be a long number.
+    if (hasPostalCode(text, c.context.destination.postalCode)) throw invalid('case_find_offers: remove the postal code from the product name or identifier');
+    if (text.length > 200) throw invalid('case_find_offers: the item name is longer than a search can take; shorten it to the product name');
+    if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
+    // A search that fails after it was sent still counts.
+    offerSearchesLeft--;
+    const search = ++offerSearches;
+    let found;
+    try {
+      found = await options.offers.find({ text, ...(partNumber ? { partNumber } : {}), country: c.context.destination.country, currency: c.context.currency });
+    } catch (error) {
+      const code = error instanceof OfferError ? error.code : 'unavailable';
+      throw new ToolError(code, `the offer search did not complete${error instanceof OfferError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
+    }
+    const observedAt = now().toISOString();
+    const leads = found.map((lead, index) => ({ evidence: `lead:${search}.${index + 1}`, ...lead, seller: lead.seller.slice(0, 85), title: lead.title.slice(0, 180) }));
+    if (leads.length) {
+      const amount = (cents: number) => `${c.context.currency} ${(cents / 100).toFixed(2)}`;
+      const current = caseOf(caseId);
+      // The stored link keeps its origin and path only; the shopper gets the link as the search gave it.
+      commit({ ...current, evidence: withEvidence(current, leads.map(lead => ({
+        id: lead.evidence, source: 'search' as const, url: lead.url, observedAt,
+        text: clipped(`Search listing at ${lead.seller}: ${lead.title}${lead.priceCents == null ? '' : `, listed at ${amount(lead.priceCents)}`}`),
+      }))) });
+    }
+    return {
+      caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', observedAt, query: text, currency: c.context.currency, leads,
+      note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
+    };
+  };
+
   function truthSource(): TruthSource {
     if (!options.truth) throw new ToolError('not_configured', 'this server has no Truth Graph access; start it with a provider key');
     return options.truth;
@@ -572,7 +622,9 @@ export function createCaseServer(options: {
     // The question is built from the item and short product terms, never from free prose.
     const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
     const { condition, configuration } = c.item.variant;
-    const attributes = [condition === 'unspecified' ? null : condition.replace('_', '-'), configuration ? tidy(configuration) : null].filter(Boolean);
+    // A configuration the item name already states is not repeated.
+    const stated = configuration && !tidy(c.item.name).toLowerCase().includes(tidy(configuration).toLowerCase()) ? tidy(configuration) : null;
+    const attributes = [condition === 'unspecified' ? null : condition.replace('_', '-'), stated].filter(Boolean);
     const question = `${tidy(c.item.name)}${attributes.length ? ` (${attributes.join(', ')})` : ''}. Weighing: ${(terms as string[]).map(tidy).filter(Boolean).join(', ')}.`;
     const detail = personalDetail(question, c.context.destination.postalCode);
     if (detail) throw invalid(`case_consult: the item name or a term looks like it carries ${detail}; use product terms only`);

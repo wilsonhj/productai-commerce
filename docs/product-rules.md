@@ -34,6 +34,12 @@ The original wording of these rules is in the [reader, server and provider contr
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
+## What an offer search on a purchase case may do
+
+- One web search runs only when asked, for the case's own item, and is limited to ten per run, counting searches that fail. It sends the item name, its part number and the country; the postal code never leaves the machine, and an item name that looks like it carries a personal detail is refused. `case_find_offers` in `src/engine/server.ts`; `test/engine-offers.test.ts` and the `offer search` tests in `test/engine-server.test.ts`.
+- A result is a lead, never an offer: it records no path, its price is kept only as a plain amount, and only when the currency of the country searched (or of the page's country domain) is the case currency, so a "$" is never relabelled from one country's dollar to another's (from a general search, also only when the page's snippet shows exactly one price), and it says nothing about stock, tax or fees. A general search can also return a page that names the part number without selling it. With a part number, a result that does not name it is dropped. A listing is not called new, or the same item, unless its title says so.
+- A lead's stored link loses its query string; the shopper gets the link as the search returned it.
+
 ## What a code check on a purchase case may do
 
 - The capped checkout lookup runs only when asked, for one seller, and is never skipped or replaced on the strength of a store check. It is limited to five per run, counting lookups that fail. `case_check_codes` in `src/engine/server.ts`; the `code check` tests in `test/engine-server.test.ts`.

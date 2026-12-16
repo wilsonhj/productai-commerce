@@ -8,6 +8,8 @@ import { DealsError } from '../src/contract.ts';
 import type { Outcome, StoreCheck } from '../src/contract.ts';
 import type { MerchantLookup } from '../src/deals/result.ts';
 import type { CheckoutSource } from '../src/engine/server.ts';
+import { OfferError } from '../src/engine/offers.ts';
+import type { OfferLead, OfferQuery, OfferSource } from '../src/engine/offers.ts';
 import { PolicyError } from '../src/engine/policy.ts';
 import type { PolicySource } from '../src/engine/policy.ts';
 import { createCaseServer } from '../src/engine/server.ts';
@@ -36,7 +38,7 @@ function offer(id: string, itemCents: number, taxCents: number, extra: Record<st
 
 type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number };
+type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number };
 
 async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
   let n = 0;
@@ -60,7 +62,7 @@ async function opened(stores?: Stores) {
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -1045,6 +1047,111 @@ test('an unknown eligibility needs no rule, and any other state is refused witho
   const bare = await call('case_check_eligibility', { caseId, pathId: 'best-buy', evidence: [], eligibility: { state: 'eligible' } });
   assert.equal(bare.data.error, 'invalid_case');
   assert.match(bare.data.message, /needs rule, evidence and effectiveOn/);
+});
+
+test('a consult question does not repeat a configuration the item name already states', async () => {
+  const stub = truthStub();
+  const named = { ...item, name: 'MacBook Pro 16-inch, M5 Pro, 24GB memory', variant: { condition: 'new', configuration: 'M5 Pro, 24GB memory' } };
+  const { call, caseId } = await withTruth(stub, { item: named });
+  assert.equal((await call('case_consult', { caseId, terms: ['battery life'] })).data.question, 'MacBook Pro 16-inch, M5 Pro, 24GB memory (new). Weighing: battery life.');
+  const other = await withTruth(stub, { item: { ...item, variant: { condition: 'new', configuration: '48GB memory' } } });
+  assert.equal((await other.call('case_consult', { caseId: other.caseId, terms: ['battery life'] })).data.question, 'MacBook Pro 16-inch (new, 48GB memory). Weighing: battery life.');
+});
+
+// Offer leads from one shopping search, through a stand-in source. All values are invented.
+const lead = (extra: Partial<OfferLead> = {}): OfferLead => ({ seller: 'Kitchen A', domain: 'kitchen-a.example', title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.kitchen-a.example/p/1?utm=1&session=abc',
+  priceCents: 299900, condition: 'unspecified', namesPartNumber: true, ...extra });
+function offerStub(answer: () => OfferLead[] = () => [lead()]) {
+  const asked: OfferQuery[] = [];
+  const offers: OfferSource = { async find(query) { asked.push(query); return answer(); } };
+  return { offers, asked };
+}
+async function withOffers(stub: { offers: OfferSource }, opened: { item?: Record<string, unknown>; context?: Record<string, unknown> } = {}, extra: Extra = {}) {
+  const session = await connect(undefined, undefined, undefined, { offers: stub.offers, ...extra });
+  const { data } = await session.call('case_open', { item: opened.item ?? item, context: opened.context ?? context });
+  return { ...session, caseId: data.caseId as string };
+}
+
+test('an offer search sends the item name, part number, country and currency once, and returns leads without recording any path', async () => {
+  const stub = offerStub(() => [lead(), lead({ seller: 'Shop B', domain: null, url: 'https://www.google.com/shopping/product/9', priceCents: null, namesPartNumber: false })]);
+  const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', region: 'CA', postalCode: '92780' } } });
+  const { data, isError } = await call('case_find_offers', { caseId });
+  assert.equal(isError, false);
+  assert.deepEqual(stub.asked, [{ text: 'MacBook Pro 16-inch MX4Q3LL/A', partNumber: MPN, country: 'US', currency: 'USD' }]);
+  assert.deepEqual(data, {
+    caseId, status: 'found', source: 'web search', observedAt: '2026-12-14T02:00:00.000Z', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
+    leads: [
+      { evidence: 'lead:1.1', seller: 'Kitchen A', domain: 'kitchen-a.example', title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.kitchen-a.example/p/1?utm=1&session=abc', priceCents: 299900, condition: 'unspecified', namesPartNumber: true },
+      { evidence: 'lead:1.2', seller: 'Shop B', domain: null, title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.google.com/shopping/product/9', priceCents: null, condition: 'unspecified', namesPartNumber: false },
+    ],
+    note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
+  });
+  // No path was recorded.
+  assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);
+});
+
+test('a lead is kept as dated search evidence whose stored link has no query string', async () => {
+  const { call, caseId } = await withOffers(offerStub());
+  await call('case_find_offers', { caseId });
+  const recorded = offer('kitchen-a', 299900, 24000);
+  recorded.path.offered.evidence = 'lead:1.1';
+  (recorded.path.lines as Record<string, unknown>[])[0].status = 'estimated';
+  assert.equal((await call('case_record_offer', { caseId, ...recorded })).isError, false);
+  const source = (await call('case_checkout_brief', { caseId, pathId: 'kitchen-a' })).data.sources.find((e: any) => e.id === 'lead:1.1');
+  assert.deepEqual(source, { id: 'lead:1.1', source: 'search', url: 'https://www.kitchen-a.example/p/1', observedAt: '2026-12-14T02:00:00.000Z' });
+});
+
+test('a search that finds nothing says so, and a later search never rewrites earlier leads', async () => {
+  let found: OfferLead[] = [];
+  const { call, caseId } = await withOffers(offerStub(() => found));
+  const empty = (await call('case_find_offers', { caseId })).data;
+  assert.deepEqual([empty.status, empty.leads, empty.observedAt], ['none_found', [], '2026-12-14T02:00:00.000Z']);
+  found = [lead()];
+  assert.equal((await call('case_find_offers', { caseId })).data.leads[0].evidence, 'lead:2.1');
+});
+
+test('the search text is built from the item only: personal details and odd part numbers are refused unsent, and a GTIN stands in for a missing part number', async () => {
+  const stub = offerStub();
+  const named = await withOffers(stub, { item: { ...item, name: 'MacBook for Dr. Jane Doe, 12 Main Street' } });
+  assert.equal((await named.call('case_find_offers', { caseId: named.caseId })).data.error, 'invalid_input');
+  const odd = await withOffers(stub, { item: { ...item, mpn: 'see https://example.com' } });
+  assert.equal((await odd.call('case_find_offers', { caseId: odd.caseId })).data.error, 'invalid_input');
+  assert.deepEqual(stub.asked, []);
+  const { mpn, ...noMpn } = item;
+  const gtin = await withOffers(stub, { item: { ...noMpn, gtin: '00195949000000' } });
+  await gtin.call('case_find_offers', { caseId: gtin.caseId });
+  assert.deepEqual(stub.asked, [{ text: 'MacBook Pro 16-inch 00195949000000', partNumber: '00195949000000', country: 'US', currency: 'USD' }]);
+});
+
+test('offer searches reject postal codes in the final query before calling the provider', async () => {
+  const stub = offerStub();
+  const { mpn, ...withoutMpn } = item;
+  for (const product of [
+    { ...item, mpn: '00000' },
+    { ...item, mpn: 'MODEL-00-000' },
+    { ...withoutMpn, gtin: '00195949000000' },
+    { ...item, name: 'Laptop 00', mpn: '000' },
+  ]) {
+    const { call, caseId } = await withOffers(stub, { item: product, context: { ...context, destination: { country: 'US', postalCode: '00000' } } });
+    assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input');
+  }
+  assert.deepEqual(stub.asked, []);
+});
+
+test('offer searches stop at the allowance, count failures, and fail as tool errors', async () => {
+  let error: Error | null = new OfferError('rate_limited', 30);
+  const stub = { offers: { async find() { if (error) throw error; return [lead()]; } } as OfferSource };
+  const { call, caseId } = await withOffers(stub, {}, { offerSearchLimit: 3 });
+  const limited = (await call('case_find_offers', { caseId })).data;
+  assert.equal(limited.error, 'rate_limited');
+  assert.match(limited.message, /30 seconds/);
+  error = new OfferError('access');
+  assert.equal((await call('case_find_offers', { caseId })).data.error, 'access');
+  error = null;
+  assert.equal((await call('case_find_offers', { caseId })).data.status, 'found');
+  assert.equal((await call('case_find_offers', { caseId })).data.error, 'allowance_used');
+  const plain = await opened();
+  assert.equal((await plain.call('case_find_offers', { caseId: plain.caseId })).data.error, 'not_configured');
 });
 
 test('a claim link loses its whole query even when its path has an apostrophe or a bracket', async () => {
