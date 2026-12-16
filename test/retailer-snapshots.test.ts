@@ -91,6 +91,7 @@ test('Thomann prices and stock must belong to the same product and offer as the 
   };
   const matching = product(`<div>${sku}</div>${offer(`<div>${price}</div>${stock}`)}`);
   assert.deepEqual(await observe(`<!-- ${matching} --><script>const ad = '${matching}'</script>${matching}`), [999, 'in_stock']);
+  assert.deepEqual(await observe(matching.replace('itemprop="sku"', 'itemprop="mpn sku"')), [999, 'in_stock']);
   for (const text of [
     product(sku) + product('<span itemprop="name">Cable</span>' + offer(price + stock)),
     product(sku) + offer(price + stock),
@@ -98,6 +99,11 @@ test('Thomann prices and stock must belong to the same product and offer as the 
     product(sku + offer(price + stock) + offer('')),
     product(sku + offer(price)) + stock,
     product(sku + offer(price + '<div itemscope itemtype="https://schema.org/Service">' + stock + '</div>')),
+    product(sku + offer(price + stock + '<meta itemprop="lowPrice price" content="599.99">')),
+    product(sku + offer(price + stock + '<link itemprop="availability\thttps://example.org/state" href="https://schema.org/OutOfStock">')),
+    product(sku + '<meta itemprop="mpn sku" content="634970">' + offer(price + stock)),
+    product(sku + offer(price.replace('itemprop="price"', 'itemprop="price sku"') + stock)),
+    product(sku + offer(price + stock) + '<div itemprop="related offers"></div>'),
   ]) {
     assert.deepEqual(await observe(text), [null, 'unknown'], text);
   }

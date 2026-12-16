@@ -98,6 +98,7 @@ function microdataOffer(html: string, sku: string): Fields | undefined {
   type Owner = 'page' | 'product' | 'offer' | 'other';
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
+  const tracked = new Set(['sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let product = false;
   let offer = false;
   const tags = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template)(?=[\s>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
@@ -110,7 +111,10 @@ function microdataOffer(html: string, sku: string): Fields | undefined {
       continue;
     }
     const attrs = /\sitem(?:scope|type|prop)\b/i.test(raw) ? attributes(raw) : undefined;
-    const key = attrs?.get('itemprop');
+    // itemprop is a list. A second price or stock value can share its tag with another property.
+    const keys = attrs?.get('itemprop')?.trim().split(/\s+/).filter(key => tracked.has(key));
+    if (keys && keys.length > 1) return;
+    const key = keys?.[0];
     let owner: Owner = parent?.owner ?? 'page';
     const scoped = attrs?.has('itemscope') || attrs?.has('itemtype') || key === 'offers';
     if (scoped) {
@@ -128,7 +132,7 @@ function microdataOffer(html: string, sku: string): Fields | undefined {
     }
     // Same-name wrappers must close before the enclosing scope closes.
     if (scoped || parent?.tag === tag) scopes.push({ tag, owner });
-    if (!attrs || !key || !['sku', 'price', 'priceCurrency', 'availability'].includes(key)) continue;
+    if (!attrs || !key || key === 'offers') continue;
     const expected = !product ? 'page' : key === 'sku' || !offer ? 'product' : 'offer';
     const link = key === 'availability';
     if (owner !== expected || meta.has(key) || tag !== (link ? 'link' : 'meta')) return;
