@@ -11,7 +11,7 @@ import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
 import { priceMatchFacts, sourcesFor } from './brief.ts';
-import { compareCase, relationOf } from './case.ts';
+import { compareCase, eligibleForMatch, relationOf } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
@@ -236,7 +236,8 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
   const p = pathOf(c, pathId);
   const result = compareCase(c);
   const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
-  if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported') {
+  if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported'
+    || (p.channel === 'price_match' && !eligibleForMatch(assessed))) {
     throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
   }
   const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');

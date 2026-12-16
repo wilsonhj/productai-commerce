@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { compareCase, pricedLines, relationOf, takenAtCheckout } from '../engine/case.ts';
+import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
@@ -129,6 +129,7 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
     case 'estimated': return `Until checkout confirms the ${joined(a.estimated)}`;
     case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
     case 'sold_out': return 'Sold out';
+    case 'match_unavailable': return 'Price match unavailable';
     case 'alternative': return 'A different item or condition';
     case 'unresolved': return 'Not yet shown to be the same item';
     case 'pending': return 'Waiting for the seller to approve it';
@@ -240,23 +241,6 @@ export function renderCaseError(file: { id: string; error: string }): string {
       <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
 }
 
-/** A sheet can describe an estimated price, but never an unverified match or unavailable stock. */
-function canPrintMatch(c: PurchaseCase, pathId: string, assessments: Assessment[]): boolean {
-  const p = c.paths.find(path => path.id === pathId);
-  if (!p || p.channel !== 'price_match' || !p.matches) return false;
-  const competitor = c.paths.find(other => other.id === p.matches);
-  const seller = (path: Path) => path.domain.trim().toLowerCase().replace(/^www\./, '');
-  if (!competitor || seller(competitor) === seller(p)) return false;
-  for (const path of [p, competitor]) {
-    const a = assessments.find(entry => entry.path === path.id);
-    if (!a || a.relation !== 'match' || !(a.ranked || a.reason === 'estimated' || a.reason === 'missing_line')) return false;
-    const { stock, evidence } = path.fulfilment;
-    if (stock !== 'ready' || !day(c.evidence[evidence]?.observedAt)) return false;
-  }
-  // The seller may specify a configuration or identifier the original request left open.
-  return relationOf({ ...c.item, ...p.offered }, competitor.offered) === 'match';
-}
-
 export function renderCase(id: string, original: PurchaseCase): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
   const result = compareCase(original);
@@ -273,7 +257,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
   const rows = [...c.paths].sort((a, b) => position(a.id) - position(b.id)).map(p => {
     const a = all.find(entry => entry.path === p.id)!;
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
-    const counter = canPrintMatch(original, p.id, all)
+    const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
@@ -321,7 +305,8 @@ ${sources}
 /** Apply the same checks to a bookmarked sheet as to the link on the case page. */
 export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
   const { ranked, unranked } = compareCase(original);
-  if (!canPrintMatch(original, pathId, [...ranked, ...unranked])) return;
+  const assessment = [...ranked, ...unranked].find(a => a.path === pathId);
+  if (!assessment || !eligibleForMatch(assessment)) return;
   const c = withheldCase(original);
   const p = c.paths.find(path => path.id === pathId);
   const facts = p && priceMatchFacts(c, p);

@@ -659,7 +659,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
 
-In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. Check the same result with a different competitor configuration or unavailable stock. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
+In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
 
 The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name. Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
 

@@ -196,6 +196,8 @@ The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is
 
 A case also keeps what the shopper asked SimplyCodes about, under `platform`: the last store check for each path's domain in `platform.stores`, and the last code check for each seller host in `platform.lookups`, as a dated summary that cites its evidence entry. Neither holds a link or a code reference; the case server keeps code references in memory only. `validateCase` in [`../src/engine/load.ts`](../src/engine/load.ts) is the one gate for a case: `parseCase` applies it to a case file, and the case server applies it before it keeps any change, so every case the server holds can be saved and read back.
 
+Before ranking, `compareCase` checks each proposed price match against an independent competitor offer. If the pair fails the item, seller, stock or eligibility checks, the engine keeps any existing reason for holding the match or assigns `match_unavailable`. The checkout brief and case pages use that assessment.
+
 Credits stay beside the total, and a single ranked path has no fallback and no saving. The library checks no inventory and places no order. [`../test/engine-case.test.ts`](../test/engine-case.test.ts) holds worked cases, and the [engine design](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) describes the planned integrations.
 
 ## The Deals adapter

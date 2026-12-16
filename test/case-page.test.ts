@@ -253,6 +253,8 @@ test('price-match links and direct visits require matching items, dated stock an
     },
     'unresolved': c => { delete c.paths[1].offered.mpn; },
     'self': c => { c.paths[1].matches = 'bb-match'; },
+    'no-competitor': c => { delete c.paths[1].matches; },
+    'circular': c => { c.paths[0].channel = 'price_match'; c.paths[0].matches = 'bb-match'; },
     'sold-out': c => { c.paths[0].fulfilment.stock = 'sold_out'; },
     'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
     'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
@@ -274,6 +276,8 @@ test('price-match links and direct visits require matching items, dated stock an
     const summary = await page(app, path);
     assert.equal(summary.status, 200, name);
     assert.ok(!summary.html.includes('/counter/bb-match'), name);
+    assert.doesNotMatch(text(summary.html), /Best Buy leads at \$3,291\.36/, name);
+    if (name === 'sold-out') assert.match(text(summary.html), /Price match unavailable/);
     assert.equal((await page(app, path + '/counter/bb-match')).status, 404, name);
   }
 });
