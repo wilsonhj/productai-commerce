@@ -76,10 +76,10 @@ async function readPage(url: URL, fetchProvider: typeof fetch): Promise<string> 
 
 function attributes(text: string): Map<string, string> {
   const fields = new Map<string, string>();
-  for (const [, key, double, single, bare] of text.matchAll(/\s([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))/g)) {
+  for (const [, key, double, single, bare] of text.matchAll(/\s([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g)) {
     const name = key.toLowerCase();
     if (fields.has(name)) throw new Error('Ambiguous attribute');
-    fields.set(name, double ?? single ?? bare);
+    fields.set(name, double ?? single ?? bare ?? '');
   }
   return fields;
 }
@@ -92,21 +92,59 @@ function matchesSku(value: unknown, sku: string): boolean {
   return value === sku || (Number.isSafeInteger(value) && String(value) === sku);
 }
 
+// Thomann uses both flat metadata and a Product with one nested Offer.
+// Never fill a missing field from another scope or combine two partial offers.
+function microdataOffer(html: string, sku: string): Fields | undefined {
+  type Owner = 'page' | 'product' | 'offer' | 'other';
+  const scopes: { tag: string; owner: Owner }[] = [];
+  const meta = new Map<string, string>();
+  let product = false;
+  let offer = false;
+  const tags = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template)(?=[\s>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
+  for (const [, , closing, name, raw] of html.matchAll(tags)) {
+    if (!name) continue;
+    const tag = name.toLowerCase();
+    const parent = scopes.at(-1);
+    if (closing) {
+      if (parent?.tag === tag) scopes.pop();
+      continue;
+    }
+    const attrs = /\sitem(?:scope|type|prop)\b/i.test(raw) ? attributes(raw) : undefined;
+    const key = attrs?.get('itemprop');
+    let owner: Owner = parent?.owner ?? 'page';
+    const scoped = attrs?.has('itemscope') || attrs?.has('itemtype') || key === 'offers';
+    if (scoped) {
+      const type = attrs?.get('itemtype')?.replace(/^https?:\/\/schema\.org\//, '');
+      if (type === 'Product') {
+        if (product || meta.size) return;
+        product = true;
+        owner = 'product';
+      } else if (type === 'Offer' || key === 'offers') {
+        if (offer || owner !== 'product' || key !== 'offers' || type !== 'Offer' ||
+            meta.has('price') || meta.has('priceCurrency') || meta.has('availability')) return;
+        offer = true;
+        owner = 'offer';
+      } else owner = 'other';
+    }
+    // Same-name wrappers must close before the enclosing scope closes.
+    if (scoped || parent?.tag === tag) scopes.push({ tag, owner });
+    if (!attrs || !key || !['sku', 'price', 'priceCurrency', 'availability'].includes(key)) continue;
+    const expected = !product ? 'page' : key === 'sku' || !offer ? 'product' : 'offer';
+    const link = key === 'availability';
+    if (owner !== expected || meta.has(key) || tag !== (link ? 'link' : 'meta')) return;
+    meta.set(key, attrs.get(link ? 'href' : 'content') ?? '');
+  }
+  if (!scopes.length && meta.size === 4 && meta.get('sku') === sku) return Object.fromEntries(meta);
+}
+
 // Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
 function offerFields(html: string, sku: string, microdata: boolean, repeated: boolean): Fields | undefined {
-  const meta = new Map<string, string>();
+  if (microdata) return microdataOffer(html, sku);
   const products: Fields[] = [];
-  const tags = /<!--[\s\S]*?(?:-->|$)|<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)|<(meta|link)\b([^>]*)>/gi;
-  for (const [, script, body, tag, raw] of html.matchAll(tags)) {
-    if (microdata && tag) {
-      const attrs = attributes(raw);
-      const key = attrs.get('itemprop');
-      if (!key || !['sku', 'price', 'priceCurrency', 'availability'].includes(key)) continue;
-      const link = key === 'availability';
-      if (meta.has(key) || tag.toLowerCase() !== (link ? 'link' : 'meta')) return;
-      meta.set(key, attrs.get(link ? 'href' : 'content') ?? '');
-    } else if (!microdata && script && attributes(script).get('type')?.toLowerCase() === 'application/ld+json') {
+  const tags = /<!--[\s\S]*?(?:-->|$)|<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi;
+  for (const [, script, body] of html.matchAll(tags)) {
+    if (script && attributes(script).get('type')?.toLowerCase() === 'application/ld+json') {
       let data: unknown;
       try { data = JSON.parse(body); } catch { continue; }
       const nodes = record(data) && Array.isArray(data['@graph']) ? data['@graph'] : Array.isArray(data) ? data : [data];
@@ -115,7 +153,6 @@ function offerFields(html: string, sku: string, microdata: boolean, repeated: bo
       }
     }
   }
-  if (microdata) return meta.size === 4 && meta.get('sku') === sku ? Object.fromEntries(meta) : undefined;
   // PROCAM emits two representations of the same offer. A different field
   // in either copy or an array of variants makes the observation ambiguous.
   if (products.length > (repeated ? 2 : 1)) return;

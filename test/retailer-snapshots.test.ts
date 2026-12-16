@@ -79,6 +79,30 @@ test('Nord sources start in parallel with anonymous GETs and preserve each local
   ]);
 });
 
+test('Thomann prices and stock must belong to the same product and offer as the Nord SKU', async () => {
+  const product = (body: string) => `<div itemscope itemtype="https://schema.org/Product">${body}</div>`;
+  const offer = (body: string) => `<div itemprop="offers" itemscope itemtype="http://schema.org/Offer">${body}</div>`;
+  const sku = '<meta itemprop="sku" content="634971">';
+  const price = '<meta itemprop="price" content="9.99"><meta itemprop="priceCurrency" content="EUR">';
+  const stock = '<link itemprop="availability" href="https://schema.org/InStock">';
+  const observe = async (text: string) => {
+    const rows = await retailerSnapshots(nord, async () => html(text));
+    return [rows[2].priceCents, rows[2].stock];
+  };
+  const matching = product(`<div>${sku}</div>${offer(`<div>${price}</div>${stock}`)}`);
+  assert.deepEqual(await observe(`<!-- ${matching} --><script>const ad = '${matching}'</script>${matching}`), [999, 'in_stock']);
+  for (const text of [
+    product(sku) + product('<span itemprop="name">Cable</span>' + offer(price + stock)),
+    product(sku) + offer(price + stock),
+    product(sku + offer(price) + offer(stock)),
+    product(sku + offer(price + stock) + offer('')),
+    product(sku + offer(price)) + stock,
+    product(sku + offer(price + '<div itemscope itemtype="https://schema.org/Service">' + stock + '</div>')),
+  ]) {
+    assert.deepEqual(await observe(text), [null, 'unknown'], text);
+  }
+});
+
 test('Scarlett each requires the exact merchant SKU, even on the same host', async () => {
   for (const [id, gc, focusrite] of [['scarlett-2i2', '1500000401653', 'MOSC0033'], ['scarlett-solo', '1500000401654', 'MOSC0032']]) {
     const rows = await retailerSnapshots(id, async url => html(ld([
