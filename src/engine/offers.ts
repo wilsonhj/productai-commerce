@@ -1,6 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
+import { interpretListing } from '../listing.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -125,15 +126,6 @@ function priceIn(value: unknown, symbol: string | null): number | null {
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
-// A condition is read only from words that state it. A title that says nothing is unspecified, never new.
-function conditionIn(title: string): Condition {
-  if (/\bopen[- ]box\b/i.test(title)) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
-  if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
-  if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
-  return 'unspecified';
-}
-
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -161,6 +153,8 @@ export function createShoppingOfferSource(
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
         const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
+        const listing = interpretListing({ product: text, title, url, currency, priceCents: priceIn(price, expectedSymbol(country, currency)) });
+        if (listing.excluded || listing.relation === 'alternative') continue;
         const key = seller.toLowerCase();
         const kept = perSeller.get(key) ?? 0;
         if (kept >= 2) continue;
@@ -169,7 +163,7 @@ export function createShoppingOfferSource(
         leads.push({
           seller, title, url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          priceCents: priceIn(price, expectedSymbol(country, currency)), condition: conditionIn(title),
+          priceCents: listing.priceCents, condition: listing.condition,
           namesPartNumber: names,
         });
         if (leads.length === 8) break;
@@ -309,9 +303,13 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
-        seen.add(domain);
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol, currency), condition: conditionIn(title), namesPartNumber: names });
+        const listing = interpretListing({ product: text, title, url, snippet, currency,
+          priceCents: singlePrice(`${title} ${snippet}`, symbol, currency) });
+        if (listing.excluded || listing.relation === 'alternative') continue;
+        seen.add(domain);
+        leads.push({ seller: domain, domain, title, url: fields.url as string,
+          priceCents: listing.priceCents, condition: listing.condition, namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;

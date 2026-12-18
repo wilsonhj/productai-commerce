@@ -22,7 +22,7 @@ export function catalogSearch(name: string) {
   return undefined;
 }
 
-const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
+const accessories = /\b(?:kits?|bundles?|batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
 const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
 
 // Whatever the card, a title or URL path can show that a listing is not the item a US shopper buys:
@@ -30,7 +30,11 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // and price-match eligibility.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b/i;
 const greyMarket = /\b(?:international (?:models?|versions?|editions?)|(?:grey|gray) market|imports?|imported|(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese) (?:models?|versions?))\b/i;
-export const notForSale = (...details: string[]) => details.some(detail => rental.test(words(detail)) || greyMarket.test(words(detail)));
+export function saleIssue(...details: string[]) {
+  if (details.some(detail => rental.test(words(detail)))) return 'rental';
+  if (details.some(detail => greyMarket.test(words(detail)))) return 'import';
+  return null;
+}
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {

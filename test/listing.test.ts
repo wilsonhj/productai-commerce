@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { createLiveComparison } from '../src/comparison.ts';
+import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
+
+// Feed a single listing through the public browser and case search interfaces.
+// Both contacts are local doubles, including the browser's follow-up policy query.
+async function search(cardId: string, title: string, provider: 'perplexity' | 'serper', path = 'item', snippet = 'Price: $2,499.00') {
+  const card = cards.find(c => c.id === cardId)!;
+  const link = 'https://shop.example/products/' + path;
+  const fetch = async () => Response.json({
+    results: [{ title, url: link, snippet, content: snippet }],
+    shopping: [{ title, source: 'Shop', link, price: '$2,499.00' }], organic: [],
+  });
+  const browser = await createLiveComparison('example-only', { fetch, provider, retailers: new Map([['shop', 'shop.example']]) })(card, { prompt: '' });
+  const query = { text: card.productName, country: 'US', currency: 'USD' };
+  const lookup = provider === 'perplexity' ? createPerplexityOfferSource : createShoppingOfferSource;
+  const leads = await lookup('example-only', { fetch }).find(query);
+  const project = (rows: { condition: string; priceCents: number | null }[]) => rows.map(row => [row.condition, row.priceCents]);
+  if (provider === 'perplexity') {
+    const tavily = await createWebOfferSource('example-only', { fetch }).find(query);
+    assert.deepEqual(project(tavily), project(leads), title);
+  }
+  return { browser: project(browser.options), leads: project(leads) };
+}
+
+const camera = 'Sony a7 V ILCE-7M5';
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' reads title condition consistently in catalog research and case search', async () => {
+    for (const [label, condition] of [
+      ['Body Only', 'unspecified'], ['Used', 'used'], ['(New)', 'new'], ['Open Box', 'open_box'],
+      ['Like New', 'used'], ['Renewed', 'refurbished'], ['can be used with Mac', 'unspecified'],
+    ]) {
+      const result = await search('sony-a7-v', camera + ' ' + label, provider);
+      const expected = [[condition, 249900]];
+      assert.deepEqual(result, { browser: expected, leads: expected }, label);
+    }
+  });
+}
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' excludes non-purchases and incompatible variants before accepting a price', async () => {
+    const hp = 'Nord Electro 7 73 HP';
+    for (const [id, title, path] of [
+      ['sony-a7-v', camera + ' Rental'], ['sony-a7-v', camera, 'sony-rentals'],
+      ['sony-a7-v', camera + ' (International Version)'], ['sony-a7-v', camera + ' 28-70mm Lens Kit'],
+      ['sony-a7-v', 'Sony a7 IV ILCE-7M5'], ['sony-a7-v', camera, 'sony-a7-iv'],
+      ['nord-electro-7-hp', 'Nord Electro 7 73 Waterfall'], ['nord-electro-7-hp', hp + ' Stand'],
+      ['nord-electro-7-hp', hp, 'nord-electro-7-61'], ['nord-electro-7-hp', hp + ' Rental'],
+    ]) {
+      assert.deepEqual(await search(id, title, provider, path), { browser: [], leads: [] }, title);
+    }
+    const expected = [['unspecified', 249900]];
+    assert.deepEqual(await search('nord-electro-7-hp', hp, provider), { browser: expected, leads: expected });
+  });
+}
+
+test('contradictory or missing snippet evidence leaves a link without a price on both surfaces', async () => {
+  for (const snippet of [
+    'Check in store', 'Price: $2,499.00 · Used - Good', 'Price: $2,499.00 · Rental',
+    'Price: $2,499.00 · Canon EOS R6 Mark III', 'Price: $2,499.00 · Lens kit',
+    'Price: $2,499.00 · International model', 'Price: $2,499.00 · Sold out',
+  ]) {
+    const result = await search('sony-a7-v', camera, 'perplexity', 'item', snippet);
+    assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] }, snippet);
+  }
+});
+
+test('camera alternatives can be compared on the card but are not leads for the requested camera', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const result = await search('sony-a7-v', 'Canon EOS R6 Mark III', provider);
+    assert.deepEqual(result, { browser: [['unspecified', 249900]], leads: [] });
+  }
+});

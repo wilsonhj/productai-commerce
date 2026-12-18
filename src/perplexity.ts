@@ -1,5 +1,3 @@
-import { notForSale } from './models.ts';
-
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
 export const perplexitySearch = 'https://api.perplexity.ai/search';
@@ -26,8 +24,8 @@ function mixedModels(value: string): boolean {
 }
 
 export function standalone(title: string, path: string): boolean {
-  const item = `${title} ${path.replace(/[-_]/g, ' ')}`;
-  return !packageWords.test(item) && !mixedModels(item) && !notForSale(title, path)
+  const item = `${title.replace(/\bcan be used with\b/gi, ' ')} ${path.replace(/[-_]/g, ' ')}`;
+  return !packageWords.test(item) && !mixedModels(item)
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 
