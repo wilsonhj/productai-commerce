@@ -26,7 +26,8 @@ type ListingInput = {
 function pathLabels(url: URL): string | null {
   try {
     const decoded = decodeURIComponent(url.pathname);
-    return /%[0-9a-f]{2}/i.test(decoded) ? null : decoded.replace(/[_+−–—-]+/g, ' ');
+    // Keep + and hyphens for focal ranges such as "body+24-70".
+    return /%[0-9a-f]{2}/i.test(decoded) ? null : decoded.replaceAll('_', ' ');
   } catch {
     return null;
   }
@@ -39,7 +40,7 @@ export function interpretListing({ product, title, url, snippet = '', currency, 
   const relation = model ? modelRelation(title, model) : 'unresolved';
   const condition = productCondition(title);
   const path = pathLabels(url);
-  const pathCondition = productCondition(path ?? '');
+  const pathCondition = productCondition(path?.replace(/[+−–—-]+/g, ' ') ?? '');
   const snippetCondition = productCondition(snippet);
   const excluded = saleIssue(title, path ?? '')
     ?? (!relation || !path || conflictingDetails(title, path) ? 'variant'

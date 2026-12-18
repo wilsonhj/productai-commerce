@@ -39,7 +39,7 @@ export function saleIssue(...details: string[]) {
 // These patterns run only for a recognized catalog model. A bare lens mount and
 // focal range can identify a kit even when the seller omits "lens", "kit" and "mm".
 const lens = /\b(?:\d{1,4} ?mm|(?:fe|rf|nikkor z) ?\d{1,3})\b/i;
-const addedLens = /(?:\+|\b(?:with|plus))\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i;
+const addedLens = /(?:\+|\b(?:with|plus|w\/))[\s-]*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i;
 const otherSonyCode = /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i;
 const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
 
