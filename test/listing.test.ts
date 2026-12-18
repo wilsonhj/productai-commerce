@@ -31,6 +31,7 @@ for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' reads title condition consistently in catalog research and case search', async () => {
     for (const [label, condition] of [
       ['Body Only', 'unspecified'], ['Used', 'used'], ['(New)', 'new'], ['Open Box', 'open_box'],
+      ['(New) | Shop', 'new'], ['- New — Shop', 'new'], ['(New) | Other', 'unspecified'],
       ['Like New', 'used'], ['Renewed', 'refurbished'], ['can be used with Mac', 'unspecified'],
     ]) {
       const result = await search('sony-a7-v', camera + ' ' + label, provider);

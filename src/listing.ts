@@ -1,6 +1,14 @@
 import { catalogSearch, conflictingDetails, modelRelation, saleIssue } from './models.ts';
 import type { Condition } from './engine/case.ts';
 
+// Only remove a trailing merchant name that the destination itself corroborates.
+export function retailerPageTitle(value: string, domain: string): string {
+  const parts = value.split(/\s+[|–—-]\s+/);
+  const suffix = parts.at(-1)!.normalize('NFKD').toLowerCase().replace(/[^\p{L}\d]/gu, '');
+  const host = domain.replace(/^(?:www|us)\./, '').split('.')[0];
+  return parts.length > 1 && suffix === host ? parts.slice(0, -1).join(' - ') : value;
+}
+
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string): Condition {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
@@ -35,7 +43,8 @@ function pathLabels(url: URL): string | null {
 
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
-export function interpretListing({ product, title, url, snippet = '', currency, priceCents }: ListingInput) {
+export function interpretListing({ product, title: raw, url, snippet = '', currency, priceCents }: ListingInput) {
+  const title = retailerPageTitle(raw, url.hostname);
   const model = catalogSearch(product)?.model;
   const relation = model ? modelRelation(title, model) : 'unresolved';
   const condition = productCondition(title);
@@ -49,7 +58,7 @@ export function interpretListing({ product, title, url, snippet = '', currency, 
   const conflict = (snippetCondition !== 'unspecified' && snippetCondition !== condition)
     || conflictingDetails(title, snippet) || saleIssue(snippet);
   return {
-    condition, relation, excluded, snippetCondition, currency,
+    title, condition, relation, excluded, snippetCondition, currency,
     priceCents: excluded || conflict ? null : priceCents,
   } as const;
 }

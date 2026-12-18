@@ -1,4 +1,4 @@
-import { interpretListing, productCondition } from './listing.ts';
+import { interpretListing, productCondition, retailerPageTitle } from './listing.ts';
 import { catalogSearch } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
@@ -293,12 +293,6 @@ function itemTitle(value: string, condition: ComparisonOption['condition']): str
   return condition === 'unspecified' ? name : name.replace(conditionLabel, '').trim();
 }
 
-function retailerPageTitle(value: string, domain: string): string {
-  const parts = value.split(/\s+[|–—-]\s+/);
-  const suffix = normalized(parts.at(-1)!).replaceAll(' ', '');
-  return parts.length > 1 && suffix === domain.split('.')[0] ? parts.slice(0, -1).join(' - ') : value;
-}
-
 const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
   'november', 'december'];
 // An end phrase followed by a full date with a four-digit year: MM/DD/YYYY (US order), YYYY-MM-DD or "Month D, YYYY".
@@ -460,10 +454,11 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!url) continue;
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
     if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
-    const title = retailerPageTitle(text(row.title, 180), domain);
+    const raw = text(row.title, 180);
+    const listing = interpretListing({ product: card.productName, title: raw, url, snippet: row.snippet,
+      currency: 'USD', priceCents: dollars(snippetPrice(raw, url.pathname, row.snippet)) });
+    const { title } = listing;
     if (!standalone(title, url.pathname)) continue;
-    const listing = interpretListing({ product: card.productName, title, url, snippet: row.snippet,
-      currency: 'USD', priceCents: dollars(snippetPrice(title, url.pathname, row.snippet)) });
     if (listing.excluded || (listing.relation === 'unresolved' && !related(title, card.productName))) continue;
     const { condition, snippetCondition } = listing;
     const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
