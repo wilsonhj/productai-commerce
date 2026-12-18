@@ -74,3 +74,31 @@ test('camera alternatives can be compared on the card but are not leads for the 
     assert.deepEqual(result, { browser: [['unspecified', 249900]], leads: [] });
   }
 });
+
+test('lens ranges, mismatched camera codes and incompatible keyboard actions invalidate an apparent model match', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    for (const [id, title, path] of [
+      ['sony-a7-v', 'Sony a7 V + FE 28-70'], ['sony-a7-v', 'Sony a7 V Camera with FE 28-70'],
+      ['sony-a7-v', 'Sony a7 V ILCE-7M4'], ['sony-a7-v', camera, 'sony-a7-v-fe-28-70'],
+      ['sony-a7-v', camera, 'sony-a7-v-ilce7m4'], ['sony-a7-v', 'Sony a7 V ILCE-7M5K'],
+      ['nord-electro-7-hp', 'Nord Electro 7 HP 61'], ['nord-electro-7-hp', 'Nord Electro 7 HP (SW73)'],
+      ['nord-electro-7-hp', 'Nord Electro 7 HP', 'nord-electro-7-hp-sw-73'],
+    ]) {
+      assert.deepEqual(await search(id, title, provider, path), { browser: [], leads: [] }, title);
+    }
+    for (const [id, title] of [['sony-a7-v', 'Sony a7 V ILCE-7M5/B Body Only'], ['nord-electro-7-hp', 'Nord Electro 7 HP 73']]) {
+      const expected = [['unspecified', 249900]];
+      assert.deepEqual(await search(id, title, provider), { browser: expected, leads: expected }, title);
+    }
+  }
+});
+
+test('a conflicting URL label is recognized even when the separator is encoded or an underscore', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    for (const path of ['sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
+      assert.deepEqual(await search('sony-a7-v', 'Sony a7 V Body (New)', provider, path), { browser: [], leads: [] }, path);
+    }
+    const expected = [['used', 249900]];
+    assert.deepEqual(await search('sony-a7-v', camera + ' Used', provider, 'sony_a7_v_used'), { browser: expected, leads: expected });
+  }
+});

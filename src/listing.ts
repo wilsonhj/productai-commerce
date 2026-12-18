@@ -21,16 +21,28 @@ type ListingInput = {
   priceCents: number | null;
 };
 
+// Read URL labels independently of punctuation, preserving the original link for the shopper.
+// A malformed or nested escape leaves the variant ambiguous.
+function pathLabels(url: URL): string | null {
+  try {
+    const decoded = decodeURIComponent(url.pathname);
+    return /%[0-9a-f]{2}/i.test(decoded) ? null : decoded.replace(/[_+−–—-]+/g, ' ');
+  } catch {
+    return null;
+  }
+}
+
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
 export function interpretListing({ product, title, url, snippet = '', currency, priceCents }: ListingInput) {
   const model = catalogSearch(product)?.model;
   const relation = model ? modelRelation(title, model) : 'unresolved';
   const condition = productCondition(title);
-  const pathCondition = productCondition(url.pathname);
+  const path = pathLabels(url);
+  const pathCondition = productCondition(path ?? '');
   const snippetCondition = productCondition(snippet);
-  const excluded = saleIssue(title, url.pathname)
-    ?? (!relation || conflictingDetails(title, url.pathname) ? 'variant'
+  const excluded = saleIssue(title, path ?? '')
+    ?? (!relation || !path || conflictingDetails(title, path) ? 'variant'
       : pathCondition !== 'unspecified' && pathCondition !== condition ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conflict = (snippetCondition !== 'unspecified' && snippetCondition !== condition)
