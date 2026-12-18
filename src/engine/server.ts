@@ -11,7 +11,7 @@ import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
 import { priceMatchFacts, sourcesFor } from './brief.ts';
-import { compareCase, eligibleForMatch, relationOf } from './case.ts';
+import { compareCase, eligibleForMatch, listingRelation } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
@@ -241,16 +241,17 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
   const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
   if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported'
     || (p.channel === 'price_match' && !eligibleForMatch(assessed))) {
-    throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}`);
+    throw new ToolError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}${assessed.nextCheck ? '. ' + assessed.nextCheck : ''}`);
   }
   const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
   const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
   return {
-    caseId, pathId, seller: p.seller, domain: p.domain, relation: assessed.relation,
+    caseId, pathId, asOf: result.asOf, seller: p.seller, domain: p.domain, relation: assessed.relation,
     totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
     // What is left to pay after credits taken in the same transaction, and the lines that are still estimates.
     outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated,
     ranked: assessed.ranked, reason: assessed.reason,
+    ...(assessed.nextCheck && { nextCheck: assessed.nextCheck }),
     // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
     storeCheck: own(c.platform?.stores, p.domain)?.check ?? 'not_checked',
     storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
@@ -358,8 +359,9 @@ export function createCaseServer(options: {
     case_record_offer(args) {
       const { caseId, path, evidence } = need(args, 'case_record_offer');
       const c = caseOf(caseId);
-      commit({ ...c, paths: [...c.paths.filter(p => p.id !== path.id), path], evidence: withEvidence(c, evidence) });
-      return { caseId, pathId: path.id, relation: relationOf(c.item, path.offered) };
+      const next = { ...c, paths: [...c.paths.filter(p => p.id !== path.id), path], evidence: withEvidence(c, evidence) };
+      commit(next);
+      return { caseId, pathId: path.id, relation: listingRelation(next, path) };
     },
     case_check_eligibility(args) {
       const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');

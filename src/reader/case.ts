@@ -77,6 +77,13 @@ function day(value: string | null | undefined): string | null {
   return Number.isNaN(time) ? null : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time);
 }
 
+function stockAssessment(c: PurchaseCase, asOf: string): string {
+  const when = c.context.asOf
+    ? `as of ${day(asOf)} at ${new Date(asOf).toISOString().slice(11, 16)} UTC`
+    : `at the end of ${day(asOf)} (UTC)`;
+  return `Stock assessed <time datetime="${escapeHtml(asOf)}">${when}</time>. Recheck availability before buying.`;
+}
+
 /** A list read as prose: "the fee", "the fee and tax", "the fee, plan and tax". */
 function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
@@ -118,10 +125,11 @@ function wayToBuy(c: PurchaseCase, p: Path): string {
   return [way, condition, partNumber].filter(Boolean).join(', ');
 }
 
-function stockText(c: PurchaseCase, p: Path): string {
+function stockText(c: PurchaseCase, p: Path, issue?: Assessment['stockIssue']): string {
   const { stock, method, place } = p.fulfilment;
   const observed = day(p.fulfilment.evidence ? c.evidence[p.fulfilment.evidence]?.observedAt : null);
-  const what = stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
+  const what = issue ? 'Stock unconfirmed'
+    : stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
     : stock === 'orderable' ? (method === 'pickup' ? `Can be ordered for pickup${place ? ` at ${place}` : ''}` : 'Can be ordered for delivery')
     : stock === 'sold_out' ? 'Sold out' : 'Stock not checked';
   return observed && stock !== 'unknown' ? `${what}, observed ${observed}` : what;
@@ -134,7 +142,11 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
     case 'estimated': return `Until checkout confirms the ${joined(a.estimated)}`;
     case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
     case 'sold_out': return 'Sold out';
-    case 'match_unavailable': return 'Price match unavailable';
+    case 'unconfirmed_amount':
+    case 'stale_stock':
+    case 'future_stock':
+    case 'unknown_stock': return a.nextCheck ?? 'Needs confirmation';
+    case 'match_unavailable': return 'Price match unavailable. ' + a.nextCheck;
     case 'alternative': return 'A different item or condition';
     case 'unresolved': return 'Not yet shown to be the same item';
     case 'pending': return 'Waiting for the seller to approve it';
@@ -268,7 +280,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
-          <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
+          <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
@@ -282,6 +294,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
       <h1>${escapeHtml(c.item.name)}</h1>
       <p class="muted">${escapeHtml(variant)}</p>
       <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
+      <p class="muted">${stockAssessment(c, result.asOf)}</p>
       <section class="case-decision" aria-labelledby="decision-heading">
         <h2 id="decision-heading">Decision</h2>
         ${decisionText(c, result).map(line => `<p>${escapeHtml(line)}</p>`).join('\n        ')}
@@ -309,7 +322,7 @@ ${sources}
 
 /** Apply the same checks to a bookmarked sheet as to the link on the case page. */
 export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
-  const { ranked, unranked } = compareCase(original);
+  const { asOf, ranked, unranked } = compareCase(original);
   const assessment = [...ranked, ...unranked].find(a => a.path === pathId);
   if (!assessment || !eligibleForMatch(assessment)) return;
   const c = withheldCase(original);
@@ -332,6 +345,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
   return shell(`Price match request: ${c.item.name}`, `      <nav class="index-nav no-print"><a class="index-link" href="/cases/${encodeURIComponent(id)}">Back to the case</a></nav>
       ${c.example ? `<p>${exampleLabel}</p>` : ''}
       <h1>Price match request</h1>
+      <p class="muted">${stockAssessment(c, asOf)}</p>
       <p class="counter-ask">${escapeHtml(ask)}</p>
       <section aria-labelledby="item-heading">
         <h2 id="item-heading">The item</h2>

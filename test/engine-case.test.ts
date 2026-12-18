@@ -256,8 +256,10 @@ test('a rule that takes effect after the purchase date does not make a path elig
   assert.equal(find(result, 'best-buy-match').ranked, false);
   assert.equal(result.first, 'micro-center');
 
-  const onTheDay = compareCase(macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' }));
-  assert.equal(onTheDay.first, 'best-buy-match');
+  const onTheDay = macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' });
+  assert.equal(compareCase(onTheDay).first, null);
+  onTheDay.evidence['e-page'].observedAt = '2027-01-01T13:00:00Z';
+  assert.equal(compareCase(onTheDay).first, 'best-buy-match');
 });
 
 test('an unknown eligibility needs no fabricated rule, while a stated eligibility requires rule, evidence and effectiveOn', () => {
@@ -319,4 +321,13 @@ test('a quote recorded net of an instant discount totals the same as the offline
   assert.equal(out.status, 0, out.stderr);
   const [{ baseCents }] = JSON.parse(out.stdout);
   assert.equal(find(compareCase(macbook([microCenter()])), 'micro-center').totalCents, baseCents);
+});
+
+test('the comparison records the case instant and rejects an ambiguous or mismatched decision time', () => {
+  const c = macbook([microCenter()]);
+  assert.equal(compareCase(c).asOf, '2026-12-01T23:59:59.999Z');
+  for (const asOf of ['2026-12-01T18:00:00', '2026-12-01T18:00:00+25:00', '2026-12-02T18:00:00Z']) {
+    c.context.asOf = asOf;
+    assert.throws(() => compareCase(c), /asOf/);
+  }
 });

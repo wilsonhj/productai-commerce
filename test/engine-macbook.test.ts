@@ -94,7 +94,10 @@ test('a price match requires two identifiable, independent sellers', () => {
 });
 
 test('inside the competitor-match blackout the price match is excluded and Micro Center leads', () => {
-  const result = compareCase(macbook(c => { c.context.purchaseOn = '2026-11-30'; }));
+  const result = compareCase(macbook(c => {
+    c.context.purchaseOn = '2026-11-30';
+    c.evidence['e-notes'].observedAt = '2026-11-30T10:00:00Z';
+  }));
   assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'excluded');
   assert.equal(result.provisional[0].path, 'mc-tustin');
 });
@@ -249,4 +252,57 @@ test('a case file whose evidence link carries credentials, a query or a fragment
   const clean = JSON.parse(text);
   clean.evidence['e-notes'].url = 'https://bestbuy.example/site/p';
   assert.doesNotThrow(() => parseCase(JSON.stringify(clean)));
+});
+
+test('either side of a price match needs a stock observation within 24 hours through the decision instant', () => {
+  const c = macbook();
+  c.context.asOf = '2026-12-12T12:00:00-08:00';
+  confirmFee(c, 'bb-match');
+  c.evidence.stock = { ...c.evidence['e-notes'], id: 'stock' };
+  for (const path of c.paths.slice(0, 2)) {
+    path.fulfilment.evidence = 'stock';
+    for (const [time, reason] of [
+      ['2026-12-11T19:59:59.999Z', 'stale_stock'],
+      ['2026-12-12T20:00:00.001Z', 'future_stock'],
+      ['2026-12-11T20:00:00Z', null],
+      ['2026-12-12T20:00:00Z', null],
+    ] as const) {
+      c.evidence.stock.observedAt = time;
+      const result = compareCase(c);
+      if (reason) {
+        assert.equal(result.first, null);
+        assert.equal(result.unranked.find(a => a.path === path.id)?.reason, reason);
+        assert.throws(() => checkoutBrief(c, 'bb-match'), /cannot be bought/);
+      } else {
+        assert.equal(result.first, 'bb-match');
+        assert.equal((checkoutBrief(c, 'bb-match') as { ranked: boolean }).ranked, true);
+      }
+    }
+    path.fulfilment.evidence = 'e-notes';
+  }
+});
+
+test('a policy or store verdict cannot confirm a listing, stock, price, fee or discount on either side of a match', () => {
+  for (const source of ['policy', 'simplycodes'] as const) {
+    for (const id of ['mc-tustin', 'bb-match']) {
+      for (const fact of ['identity', 'stock', 'item', 'fee', 'discount'] as const) {
+        const c = macbook();
+        confirmFee(c, 'bb-match');
+        const p = c.paths.find(p => p.id === id)!;
+        c.evidence.weak = { ...c.evidence['e-notes'], id: 'weak', source };
+        if (fact === 'identity') p.offered.evidence = 'weak';
+        else if (fact === 'stock') p.fulfilment.evidence = 'weak';
+        else if (fact === 'discount') p.lines.push({ kind: fact, evidence: 'weak', status: 'confirmed', cents: 100 });
+        else Object.assign(p.lines.find(l => l.kind === fact)!, { evidence: 'weak', status: 'confirmed' });
+        const result = compareCase(parseCase(JSON.stringify(c)));
+        const held = result.unranked.find(a => a.path === id)!;
+        assert.equal(held?.reason, fact === 'stock' ? 'unknown_stock' : fact === 'identity' ? 'unresolved' : 'unconfirmed_amount',
+          [id, source, fact].join(' '));
+        assert.ok(held.nextCheck);
+        assert.ok(!result.provisional.some(a => a.path === 'bb-match'));
+        assert.ok(!result.ranked.some(a => a.path === 'bb-match'));
+        assert.throws(() => checkoutBrief(c, 'bb-match'), /cannot be bought/);
+      }
+    }
+  }
 });

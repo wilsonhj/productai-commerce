@@ -41,6 +41,8 @@ test('without the protection plan the same case ranks on hardware totals and the
 test('after the holiday blackout the match stays on hold until the competitor confirms ready stock', () => {
   const c = parseCase(text);
   c.context.purchaseOn = '2026-12-28';
+  assert.equal(compareCase(c).first, null);
+  c.evidence['e-quotes'].observedAt = '2026-12-28T17:00:00Z';
   const waiting = compareCase(c);
   assert.deepEqual(waiting.provisional, []);
   assert.equal(waiting.unranked.find(a => a.path === 'big-box-match')!.reason, 'match_unavailable');
@@ -52,4 +54,15 @@ test('after the holiday blackout the match stays on hold until the competitor co
 
 test('the worked example in the skill quotes the totals the engine gives', () => {
   for (const cents of [161695, 189027, 27332]) assert.ok(reference.includes(dollars(cents)), dollars(cents));
+});
+
+test('an unknown stock level keeps the quote visible without winning or creating a saving', () => {
+  const c = parseCase(text);
+  c.paths[0].fulfilment = { method: 'delivery', stock: 'unknown' };
+  const result = compareCase(c);
+  assert.deepEqual([result.first, result.fallback, result.savingCents], ['maker-direct', null, null]);
+  const held = result.unranked.find(a => a.path === 'kitchen-a')!;
+  assert.deepEqual([held.totalCents, held.reason], [161695, 'unknown_stock']);
+  assert.match(held.nextCheck!, /confirm stock/i);
+  assert.deepEqual(result.provisional, []);
 });
