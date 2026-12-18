@@ -249,7 +249,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string): object {
     caseId, pathId, asOf: result.asOf, seller: p.seller, domain: p.domain, relation: assessed.relation,
     totalCents: assessed.totalCents, missing: assessed.missing, creditCents: assessed.creditCents,
     // What is left to pay after credits taken in the same transaction, and the lines that are still estimates.
-    outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated,
+    outOfPocketCents: assessed.outOfPocketCents, estimated: assessed.estimated, unconfirmed: assessed.unconfirmed,
     ranked: assessed.ranked, reason: assessed.reason,
     ...(assessed.nextCheck && { nextCheck: assessed.nextCheck }),
     // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.

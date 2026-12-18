@@ -84,7 +84,8 @@ export type Assessment = {
   relation: Relation;
   totalCents: number | null;
   missing: LineKind[];
-  creditCents: number | null;   // null when a credit line's amount is unknown
+  unconfirmed: LineKind[];     // amounts marked confirmed without supporting evidence
+  creditCents: number | null;   // null when a credit is unknown or lacks supporting evidence
   // The cash total less confirmed credits redeemed in the same transaction; null when either is not known for sure.
   outOfPocketCents: number | null;
   estimated: LineKind[];        // the counted lines, and same-transaction credits, whose amounts are estimates
@@ -172,7 +173,6 @@ function excludedOn(e: Eligibility, date: string): boolean {
 const checks: Partial<Record<Reason, string>> = {
   unknown_eligibility: 'Confirm eligibility against the seller’s policy.',
   unresolved: 'Confirm the exact item and condition with the seller.',
-  unconfirmed_amount: 'Verify the quoted amounts and discounts with the seller.',
   unknown_stock: 'Confirm stock with the seller.',
   stale_stock: 'Recheck stock with the seller. The observation is over 24 hours old.',
   future_stock: 'Check stock again. This observation is later than the decision time.',
@@ -217,16 +217,19 @@ export function listingRelation(c: PurchaseCase, p: Path): Relation {
 function assess(c: PurchaseCase, p: Path, asOfMs: number): Assessment {
   const relation = listingRelation(c, p);
   const credits = p.lines.filter(l => l.kind === 'credit');
-  const creditCents = credits.some(l => l.cents == null) ? null : sum(credits.map(l => l.cents as number));
+  // Keep unsupported amounts distinct from estimates, even when stock or eligibility
+  // is the first reason the path cannot be ranked.
+  const unconfirmed = [...new Set(p.lines.filter(line => line.status === 'confirmed'
+    && (line.kind !== 'plan' || c.context.withProtection)
+    && !supports(p, c.evidence[line.evidence], 'amount')).map(line => line.kind))];
+  const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
+    ? null : sum(credits.map(l => l.cents as number));
   // The first release takes single-currency cases only, and no import paths.
   if (p.channel === 'import' || p.lines.some(l => l.observed)) {
-    return { path: p.id, relation, totalCents: null, missing: [], creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
+    return { path: p.id, relation, totalCents: null, missing: [], unconfirmed, creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
   }
   const total = totalOf(c, p);
   const stock = stockReason(c, p, asOfMs);
-  const unsupportedAmount = p.lines.some(line => line.status === 'confirmed'
-    && (line.kind !== 'plan' || c.context.withProtection)
-    && !supports(p, c.evidence[line.evidence], 'amount'));
   const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
     : stock === 'sold_out' ? 'sold_out'
     : relation !== 'match' ? relation
@@ -235,18 +238,22 @@ function assess(c: PurchaseCase, p: Path, asOfMs: number): Assessment {
     : p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn
       || !supports(p, c.evidence[p.eligibility.evidence], 'eligibility') ? 'unknown_eligibility'
     : stock ? stock
-    : unsupportedAmount ? 'unconfirmed_amount'
+    : unconfirmed.length ? 'unconfirmed_amount'
     : total.cents == null ? 'missing_line'
     : total.estimated.length ? 'estimated'
     : null;
-  const nextCheck = reason && checks[reason];
+  const nextCheck = [
+    reason && checks[reason],
+    unconfirmed.some(kind => kind !== 'credit') && 'Verify the quoted amounts and discounts with the seller.',
+    unconfirmed.includes('credit') && 'Confirm the credit and redemption terms with the seller.',
+  ].filter(Boolean).join(' ');
   const atCheckout = credits.filter(l => takenAtCheckout(l, p));
   // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
-  const outOfPocketCents = unsupportedAmount || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
+  const outOfPocketCents = unconfirmed.length || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
   const estimated = atCheckout.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
-    path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
+    path: p.id, relation, totalCents: total.cents, missing: total.missing, unconfirmed, creditCents, outOfPocketCents,
     ...(stock && stock !== 'sold_out' && { stockIssue: stock }),
     ...(stock && p.fulfilment.evidence ? { stockObservedAt: c.evidence[p.fulfilment.evidence].observedAt } : {}),
     ...(nextCheck && { nextCheck }),

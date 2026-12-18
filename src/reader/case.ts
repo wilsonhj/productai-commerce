@@ -163,6 +163,7 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
 
 /* An unknown rebate does not erase the known out-of-pocket amount at checkout. */
 function creditText(a: Assessment, p: Path, currency: string): string {
+  if (a.unconfirmed.includes('credit')) return 'Credit unconfirmed';
   const { lines } = pricedLines(p, 'credit');
   const checkout = lines.filter(line => takenAtCheckout(line, p));
   const elsewhere = lines.filter(line => line.redeem === 'same_transaction' && !takenAtCheckout(line, p));
@@ -274,11 +275,13 @@ export function renderCase(id: string, original: PurchaseCase): string {
   const rows = [...c.paths].sort((a, b) => position(a.id) - position(b.id)).map(p => {
     const a = all.find(entry => entry.path === p.id)!;
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
+    const amount = a.totalCents == null ? '—' : money(a.totalCents, currency);
+    const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
-          <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
+          <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>

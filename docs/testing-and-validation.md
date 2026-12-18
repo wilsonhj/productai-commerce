@@ -100,7 +100,10 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
-| `test/engine-case.test.ts` | 28 | none | Offline case comparisons. |
+| `test/engine-case.test.ts` | 30 | none | Offline comparisons, eligibility and the decision time. |
+| `test/engine-espresso.test.ts` | 8 | none | Delivered quotes, protection plans, credits, availability and savings. |
+| `test/engine-macbook.test.ts` | 23 | none | Evidence, stock, match eligibility and checkout briefs. |
+| `test/engine-server.test.ts` | 93 | none | Purchase-case tools over an in-memory MCP connection. |
 | `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
 | `test/comparison-perplexity.test.ts` | 7 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
 | `test/deals.test.ts` | 70 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
@@ -113,7 +116,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
-| `test/case-page.test.ts` | 41 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
+| `test/case-page.test.ts` | 42 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
@@ -664,6 +667,9 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 |---|---|
 | `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
+| Case with unknown, stale or future stock | “Stock unconfirmed” with a prompt to confirm or recheck availability. The quote stays off both rankings. |
+| Case without evidence of eligibility | “Eligibility not confirmed” with no recommendation or price-match sheet for that offer. |
+| Case with unsupported amounts | “(unconfirmed)” beside a total that depends on an unsupported charge or discount. “Credit unconfirmed” replaces unsupported credit amounts, even when stock is also unknown. |
 | `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
 | `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |

@@ -552,3 +552,16 @@ test('a stale competitor with a valid quote needs a new stock check before a pri
   assert.doesNotMatch(html, /\/counter\/bb-match/);
   assert.equal((await page(app, '/cases/hold/counter/bb-match')).status, 404);
 });
+
+test('the page flags unsupported discounts and withholds unsupported credits even when stock is unknown', async t => {
+  const c = fixture('espresso-example.json');
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].fulfilment = { method: 'delivery', stock: 'unknown' };
+  c.paths[0].lines.push({ kind: 'credit', cents: 49900, status: 'confirmed', redeem: 'same_transaction', evidence: 'weak' });
+  c.paths[0].lines.find((l: { kind: string }) => l.kind === 'discount').evidence = 'weak';
+  const app = await casesApp(t, { 'unconfirmed.json': c });
+  const shown = text((await page(app, '/cases/unconfirmed')).html);
+  assert.match(shown, /\$1,616\.95 \(unconfirmed\) Credit unconfirmed/);
+  assert.match(shown, /Confirm stock with the seller/);
+  assert.doesNotMatch(shown, /\$499\.00|\$1,117\.95/);
+});
