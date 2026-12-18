@@ -79,6 +79,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
   for (const provider of ['perplexity', 'serper'] as const) {
     for (const [id, title, path] of [
       ['sony-a7-v', 'Sony a7 V + FE 28-70'], ['sony-a7-v', 'Sony a7 V Camera with FE 28-70'],
+      ['sony-a7-v', 'Sony a7 V + 24-70 F2.8 GM II'], ['sony-a7-v', 'Sony a7 V + 24–70 F2.8'],
       ['sony-a7-v', 'Sony a7 V ILCE-7M4'], ['sony-a7-v', camera, 'sony-a7-v-fe-28-70'],
       ['sony-a7-v', camera, 'sony-a7-v-ilce7m4'], ['sony-a7-v', 'Sony a7 V ILCE-7M5K'],
       ['nord-electro-7-hp', 'Nord Electro 7 HP 61'], ['nord-electro-7-hp', 'Nord Electro 7 HP (SW73)'],

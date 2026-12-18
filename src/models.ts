@@ -38,7 +38,8 @@ export function saleIssue(...details: string[]) {
 
 // These patterns run only for a recognized catalog model. A bare lens mount and
 // focal range can identify a kit even when the seller omits "lens", "kit" and "mm".
-const lens = /\b(?:\d{1,4} ?mm|(?:fe|rf|nikkor z) ?\d{1,3}|(?:with|plus) \d{1,3} \d{1,3})\b/i;
+const lens = /\b(?:\d{1,4} ?mm|(?:fe|rf|nikkor z) ?\d{1,3})\b/i;
+const addedLens = /(?:\+|\b(?:with|plus))\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i;
 const otherSonyCode = /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i;
 const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
 
@@ -47,7 +48,9 @@ export function conflictingDetails(title: string, detail: string): boolean {
   const text = words(detail);
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
-  if (expected === 'nord-electro-7-hp' ? otherKeyboard.test(text) : lens.test(text)) return true;
+  if (expected === 'nord-electro-7-hp') {
+    if (otherKeyboard.test(text)) return true;
+  } else if (lens.test(text) || addedLens.test(detail)) return true;
   if (otherSonyCode.test(text)) return true;
   return accessories.test(text) || rental.test(text) || variants.test(text)
     || cameras.some(([id, pattern]) => id !== expected && pattern.test(text))
