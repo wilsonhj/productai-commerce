@@ -94,6 +94,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
+| `test/listing.test.ts` | 6 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
 | `test/catalog.test.ts` | 8 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |

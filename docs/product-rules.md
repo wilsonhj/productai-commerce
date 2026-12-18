@@ -28,6 +28,7 @@ The original wording of these rules is in the [reader, server and provider contr
 ## What local research may show
 
 - One live submission searches for the catalog product, a related category and retailer policies. It uses Perplexity Search by default or Serper when selected. Each run uses just one provider.
+- Browser and case searches share [listing rules](../src/listing.ts). A rental, imported variant, incompatible model or accessory for a catalog camera or keyboard cannot price the requested product. “Can be used with” describes compatibility. Only a listing label can establish used condition. [Cross-adapter tests](../test/listing.test.ts) exercise these decisions.
 - Perplexity prices require a direct product page at an approved retailer and a single clear USD amount. An ambiguous price can leave a product link for manual review. Never rank an unpriced source or infer a checkout total.
 - Treat a [retailer observation](api.md#post-apiretailerscheck) as time-sensitive evidence for the listed SKU. Show the original currency. Keep unavailable stock, missing charges and proposed price matches out of confirmed totals. Only a human can decide to buy.
 - Search prices describe listings alongside their source and observation time. Exact variant, condition, pickup, live inventory, tax, and delivery need matching retailer evidence. The manual checkout worksheet only ranks totals the shopper enters and confirms.

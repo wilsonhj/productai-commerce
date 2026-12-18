@@ -304,8 +304,11 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        // A separately labelled price belongs to the listing. Do not treat a title ending in
+        // "Used" plus "Price: $99" as a graded secondary price inside an unlabelled snippet.
+        const separator = /^price\s*:/i.test(snippet) ? ' | ' : ' ';
         const listing = interpretListing({ product: text, title, url, snippet, currency,
-          priceCents: singlePrice(`${title} ${snippet}`, symbol, currency) });
+          priceCents: singlePrice(title + separator + snippet, symbol, currency) });
         if (listing.excluded || listing.relation === 'alternative') continue;
         seen.add(domain);
         leads.push({ seller: domain, domain, title, url: fields.url as string,
