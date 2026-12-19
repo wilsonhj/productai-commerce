@@ -219,9 +219,19 @@ The [usual request checks](#post-requests) apply. Unknown cards and disabled che
 
 ### `POST /api/retailers/check`
 
-Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s source list](../src/retailer-snapshots.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
+Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s product catalog](../src/cards.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
 
 A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+
+A row with observed price or stock may include `condition: "new"` when the matching product or offer explicitly declares schema.org `NewCondition`. A missing condition leaves the item’s condition unverified. The SKU alone cannot establish it.
+
+When both facts are unknown, the row keeps its seller link and supplies a fixed `reason`. A row with a price or stock omits this field.
+
+| `reason` | What happened |
+|---|---|
+| `manual` | This target is a link only. No request was sent. |
+| `unavailable` | The server could not read the page within the request and response limits. |
+| `ambiguous` | Missing or conflicting product data prevented the server from verifying a single offer. |
 
 Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 
@@ -231,13 +241,13 @@ The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
-A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions. “New only” lists a price only when the listing title says new. A Perplexity product page whose title states no condition can still appear as a `product_page` link without a price, and its text asks the shopper to confirm that it is new; a page whose title, path or snippet states used, refurbished or open-box is left out.
+A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A listing labelled demo, B-stock, scratch and dent, ex-display or display unit is reported as `open_box`, so “new only” leaves it out. A preference such as “prefer open-box” can also return other conditions. “New only” lists a price only when the listing title says new. A Perplexity product page whose title states no condition can still appear as a `product_page` link without a price, and its text asks the shopper to confirm that it is new; a page whose title, path or snippet states used, refurbished or open-box is left out.
 
 Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language, such as “use a coupon”, “discount available” or “10% off”. Questions, failed attempts and exclusions alone leave the status at `needs_confirmation`. An expiry notice such as “This deal has expired” disqualifies the preceding offer. A sentence containing “expired” cannot establish an offer. A full end date more than one day in the past disqualifies the entire search result. The end date must follow “ends”, “ended”, “expires”, “expired”, “valid through/thru/until”, “through” or “thru” and include a four-digit year, written as MM/DD/YYYY (US order), YYYY-MM-DD or “Month D, YYYY”. Dates without a year, and other end wording such as “offer over”, are not judged.
 
-Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price. Prices, stock and checkout terms still require retailer confirmation.
+Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price, and so can a page whose snippet calls the unit an international or non-US model, grey market or without US warranty. A title or path that names a rental, lease, hire or grey-market unit (for example "International Version", "Intl Model", "(Import)" or "(Asia)") is left out entirely. Prices, stock and checkout terms still require retailer confirmation.
 
-Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
+Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. That row is always the card's own model: a page for another model, such as a Nikon body on the Sony card or a Scarlett Solo on the 2i2 card, can only appear as a priced `alternative` listing, never as the retailer's product page. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
 | Status | Meaning |
 |---|---|
