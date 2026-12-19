@@ -187,6 +187,30 @@ test('a sold-out path is never the first choice or the fallback', () => {
   assert.equal(result.fallback, 'apple-education');
 });
 
+test('a search lead can support a provisional price, while store and category evidence cannot', () => {
+  const offer = path('example-seller', 100, 24000);
+  offer.lines[0] = { ...offer.lines[0], status: 'estimated', evidence: 'e-lead' };
+  const c = macbook([microCenter(), offer]);
+  c.evidence['e-lead'] = {
+    id: 'e-lead', source: 'search', url: 'https://search.example/models', observedAt: c.evidence['e-page'].observedAt,
+    text: 'Example lead',
+  };
+  const search = compareCase(c);
+  assert.deepEqual(search.provisional.map(row => [row.path, row.totalCents]), [[offer.id, 24100]]);
+  assert.deepEqual(search.ranked.map(row => row.path), ['micro-center']);
+  for (const source of ['truth_graph', 'simplycodes'] as const) {
+    c.evidence['e-lead'].source = source;
+    const result = compareCase(c);
+    assert.deepEqual(result.provisional, []);
+    assert.deepEqual(result.ranked, search.ranked);
+    const held = find(result, offer.id);
+    assert.equal(held.reason, 'unconfirmed_amount');
+    assert.equal(held.totalCents, null);
+    assert.deepEqual(held.unconfirmed, ['item']);
+    assert.deepEqual(held.estimated, []);
+  }
+});
+
 test('an estimated line gives a total but keeps the path out of the ranking', () => {
   const estimatedTax = path('best-buy', 270000, 21600);
   estimatedTax.lines[1].status = 'estimated';

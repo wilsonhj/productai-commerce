@@ -38,3 +38,23 @@ test('discounts also require confirmation, while unrelated missing delivery fees
   competitor.lines[competitor.lines.length - 1].status = 'confirmed';
   assert.equal(checkoutBrief(c, match.id).ranked, true);
 });
+
+test('requesting seller holds retain priority and include the competitor price check', () => {
+  const check = /Confirm the competitor’s item price and discounts/;
+  for (const reason of ['pending', 'excluded', 'unknown_stock'] as const) {
+    const c = parseCase(fixture);
+    const [competitor, match] = c.paths;
+    competitor.lines.find(line => line.kind === 'item')!.status = 'estimated';
+    if (reason === 'unknown_stock') match.fulfilment = { method: 'pickup', stock: 'unknown' };
+    else match.eligibility.state = reason;
+    const result = compareCase(c);
+    const held = result.unranked.find(row => row.path === match.id);
+    assert.equal(held?.reason, reason);
+    assert.ok(held.reasons.includes('competitor_price'));
+    assert.match(held.nextCheck ?? '', check);
+    assert.ok(!result.provisional.some(row => row.path === match.id));
+    assert.throws(() => checkoutBrief(c, match.id), { code: 'not_available', message: check });
+    assert.match(renderCase('book', c), check);
+    assert.equal(renderCounter('book', c, match.id), undefined);
+  }
+});

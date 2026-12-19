@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { RetailerSnapshot } from '../src/contract.ts';
 import { connect, context, item } from './fixtures/case-server.ts';
 
 const sony = { ...item, name: 'Sony a7 V body only', mpn: 'ILCE-7M5' };
@@ -67,4 +68,28 @@ test('catalog checks disclose whether a seller was queried and cover other exact
     assert.equal((await request({ ...item, name, mpn }, configured)).retailerStatus, 'checked');
   }
   assert.deepEqual(reads, ['nikon-z6-iii', 'canon-r6-iii', 'scarlett-solo', 'scarlett-2i2']);
+});
+
+test('link-only targets cannot hide an outage, while an ambiguous page counts as a completed read', async t => {
+  const unknown = { ...seller, stock: 'unknown', currency: 'USD', priceCents: null } as const;
+  const manual: RetailerSnapshot = { ...unknown, reason: 'manual' };
+  const offline: RetailerSnapshot = { ...unknown, merchant: 'offline.example', reason: 'unavailable' };
+  const ambiguous: RetailerSnapshot = { ...unknown, merchant: 'ambiguous.example', reason: 'ambiguous' };
+  const observed: RetailerSnapshot = { ...seller, merchant: 'observed.example', currency: 'USD' };
+  let rows: RetailerSnapshot[] = [];
+  const { client, call } = await connect(undefined, undefined, undefined, {
+    offers: { find: async () => [] }, snapshots: async () => rows,
+  });
+  t.after(() => client.close());
+  const { caseId } = (await call('case_open', { item: sony, context })).data;
+  for (const [remaining, status, observations] of [
+    [[offline, { ...offline, merchant: 'also-offline.example' }], 'unavailable', []],
+    [[offline, ambiguous], 'checked', []],
+    [[offline, observed], 'checked', [observed]],
+  ] as const) {
+    rows = [manual, ...remaining];
+    const { data } = await call('case_find_offers', { caseId, checkRetailers: true });
+    assert.equal(data.retailerStatus, status);
+    assert.deepEqual(data.retailerObservations, observations);
+  }
 });

@@ -35,7 +35,8 @@ export async function catalogObservations(c: PurchaseCase, read?: ReadCatalog) {
     const rows = await read(product.id, [currency]);
     const retailerObservations = rows.filter(row => row.currency === currency && Number.isSafeInteger(row.priceCents)
       && row.priceCents !== null && row.priceCents > 0);
-    const unavailable = rows.length > 0 && rows.every(row => row.reason === 'unavailable');
+    const reads = rows.filter(row => row.reason !== 'manual');
+    const unavailable = reads.length > 0 && reads.every(row => row.reason === 'unavailable');
     return { retailerStatus: unavailable ? 'unavailable' : 'checked', retailerObservations,
       ...(retailerObservations.length && {
         retailerNote: 'Separate catalog page observations. Verify condition, stock, destination and checkout total with the seller. No purchase path was recorded.',

@@ -84,7 +84,7 @@ export type Assessment = {
   relation: Relation;
   totalCents: number | null;
   missing: LineKind[];
-  unconfirmed: LineKind[];     // amounts marked confirmed without supporting evidence
+  unconfirmed: LineKind[];     // amounts without supporting evidence
   creditCents: number | null;   // null when a credit is unknown or lacks supporting evidence
   // The cash total less confirmed credits redeemed in the same transaction; null when either is not known for sure.
   outOfPocketCents: number | null;
@@ -164,7 +164,7 @@ export function matchPrice(matched: Path) {
 }
 
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
-function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
+function totalOf(c: PurchaseCase, p: Path, unsupportedEstimates: ReadonlySet<CostLine>): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
   const kinds = counted.filter(kind => kind !== 'plan' || c.context.withProtection);
   const missing: LineKind[] = [];
@@ -173,10 +173,13 @@ function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: Lin
   for (const kind of kinds) {
     const { lines, cents } = pricedLines(p, kind);
     if (cents == null || (!lines.length && required.includes(kind))) { missing.push(kind); continue; }
+    if (lines.some(line => unsupportedEstimates.has(line))) continue;
     if (lines.some(l => l.status === 'estimated')) estimated.push(kind);
     amounts.set(kind, cents);
   }
-  if (missing.length) return { cents: null, missing, estimated };
+  if (missing.length || [...unsupportedEstimates].some(line => line.kind !== 'credit')) {
+    return { cents: null, missing, estimated };
+  }
   const charges = sum(kinds.filter(kind => kind !== 'discount').map(kind => amounts.get(kind) ?? 0));
   return { cents: charges - (amounts.get('discount') ?? 0), missing, estimated };
 }
@@ -209,8 +212,9 @@ function listingHost(p: Path): string | null {
 
 // A shopper may record a direct observation without a link. When a page or policy
 // has a URL, it needs to belong to this seller, even if another seller has the same item.
-function supports(p: Path, evidence: Evidence, fact: 'eligibility' | 'identity' | 'stock' | 'amount'): boolean {
+function supports(p: Path, evidence: Evidence, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
   if (evidence.source === 'shopper') return true;
+  if (fact === 'estimate') return evidence.source === 'page' || evidence.source === 'search';
   if (evidence.source !== 'page' && !(fact === 'eligibility' && evidence.source === 'policy')) return false;
   if (evidence.url === null) return true;
   const host = new URL(evidence.url).hostname;
@@ -244,16 +248,18 @@ export function listingRelation(c: PurchaseCase, p: Path): Relation {
 function assess(c: PurchaseCase, p: Path, asOf: string): Assessment {
   const relation = listingRelation(c, p);
   const credits = p.lines.filter(l => l.kind === 'credit');
-  // Keep unsupported amounts distinct from estimates, even when stock or eligibility
-  // is the first reason the path cannot be ranked.
-  const unconfirmed = [...new Set(p.lines.filter(line => line.status === 'confirmed'
-    && (line.kind !== 'plan' || c.context.withProtection)
-    && !supports(p, c.evidence[line.evidence], 'amount')).map(line => line.kind))];
+  // An estimate needs a shopper observation, page or search lead. Store and category
+  // guidance cannot supply a price, even before checkout confirms it.
+  const relevantLines = p.lines.filter(line => line.kind !== 'plan' || c.context.withProtection);
+  const unsupportedEstimates = new Set(relevantLines.filter(line => line.status === 'estimated'
+    && !supports(p, c.evidence[line.evidence], 'estimate')));
+  const unconfirmed = [...new Set(relevantLines.filter(line => unsupportedEstimates.has(line)
+    || (line.status === 'confirmed' && !supports(p, c.evidence[line.evidence], 'amount'))).map(line => line.kind))];
   const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
     ? null : sum(credits.map(l => l.cents as number));
   // Imports and foreign-currency lines have no comparable total. The page still displays stock.
   const unsupported = p.channel === 'import' || p.lines.some(l => l.observed);
-  const total = unsupported ? { cents: null, missing: [], estimated: [] } : totalOf(c, p);
+  const total = unsupported ? { cents: null, missing: [], estimated: [] } : totalOf(c, p, unsupportedEstimates);
   const stock = stockReason(c, p, asOf);
   const reasons: Reason[] = [];
   if (unsupported) reasons.push('unsupported');
@@ -281,7 +287,7 @@ function assess(c: PurchaseCase, p: Path, asOf: string): Assessment {
   // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
   const outOfPocketCents = unconfirmed.length || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
-  const estimated = credits.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
+  const estimated = credits.some(l => l.status === 'estimated' && !unsupportedEstimates.has(l)) ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
     path: p.id, relation, totalCents: total.cents, missing: total.missing, unconfirmed, creditCents, outOfPocketCents,
     ...(stock && stock !== 'sold_out' && { stockIssue: stock }),
@@ -361,7 +367,7 @@ export function checkCase(c: PurchaseCase): string[] {
 }
 
 /** A match can be discussed with costs still to confirm, but no other obstacle. */
-export function eligibleForMatch(a: Assessment): boolean {
+export function canDiscussPriceMatch(a: Assessment): boolean {
   return a.ranked || a.reason === 'competitor_price' || a.reason === 'estimated' || a.reason === 'missing_line';
 }
 
@@ -389,31 +395,36 @@ export function compareCase(c: PurchaseCase): Comparison {
   for (const { path, assessment } of byId.values()) {
     if (path.channel !== 'price_match') continue;
     const other = path.matches && byId.get(path.matches);
-    if (other && other.path.channel !== 'price_match' && independentOffers(c, path, other.path)
-      && eligibleForMatch(other.assessment) && path.fulfilment.stock === 'ready' && other.path.fulfilment.stock === 'ready'
+    const usableCompetitor = other && other.path.channel !== 'price_match' && independentOffers(c, path, other.path)
+      && canDiscussPriceMatch(other.assessment) && other.path.fulfilment.stock === 'ready'
       // The seller may specify a configuration or identifier the shopper left open.
       && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match'
-      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match') {
-      // The seller's own quote can be complete while the competitor price it depends on is missing.
-      // Keep the sheet available for discussion, without declaring a winner or a provisional saving.
-      if (eligibleForMatch(assessment) && matchPrice(other.path).priceStatus !== 'confirmed') {
+      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match';
+    if (usableCompetitor && matchPrice(other.path).priceStatus !== 'confirmed') {
+      // A competitor estimate still needs checking when the requesting seller
+      // has another hold. Keep that seller hold first.
+      const check = 'Confirm the competitor’s item price and discounts.';
+      if (canDiscussPriceMatch(assessment)) {
         assessment.ranked = false;
         assessment.reason = 'competitor_price';
         assessment.reasons.unshift('competitor_price');
-        assessment.nextCheck = ['Confirm the competitor’s item price and discounts.', assessment.nextCheck].filter(Boolean).join(' ');
+        assessment.nextCheck = [check, assessment.nextCheck].filter(Boolean).join(' ');
+      } else {
+        assessment.reasons.push('competitor_price');
+        assessment.nextCheck = [assessment.nextCheck, check].filter(Boolean).join(' ');
       }
-      continue;
     }
+    if (usableCompetitor && path.fulfilment.stock === 'ready') continue;
     // Keep an existing seller hold first. A failed match takes priority over
     // cost-only holds so the path cannot appear in the provisional ranking.
-    if (eligibleForMatch(assessment)) {
+    if (canDiscussPriceMatch(assessment)) {
       assessment.ranked = false;
       assessment.reason = 'match_unavailable';
       assessment.reasons.unshift('match_unavailable');
     } else {
       assessment.reasons.push('match_unavailable');
     }
-    const matchCheck = other && other.path.channel !== 'price_match' && !eligibleForMatch(other.assessment) && other.assessment.nextCheck
+    const matchCheck = other && other.path.channel !== 'price_match' && !canDiscussPriceMatch(other.assessment) && other.assessment.nextCheck
       ? 'Check the competitor offer. ' + other.assessment.nextCheck
       : 'Check both sellers, product details, eligibility and ready stock.';
     assessment.nextCheck = [assessment.nextCheck, matchCheck].filter(Boolean).join(' ');
