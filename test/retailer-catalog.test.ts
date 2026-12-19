@@ -260,7 +260,8 @@ test('a wrapped variant can contradict stock without supplying a different selle
 });
 
 test('retailer condition and import labels disqualify an otherwise matching body', async () => {
-  for (const label of ['Floor Model', 'Scratch and Dent', 'OpenBox', 'Australian Import', 'Scratched & Dented',
+  for (const label of ['Canada', 'Australia', 'Canadian Edition', 'Korean Version', 'Not Brand New', 'Gebraucht', 'B-Ware',
+    'Floor Model', 'Scratch and Dent', 'OpenBox', 'Australian Import', 'Scratched & Dented',
     'Scratch-n-Dent', 'ExDemo', 'Display Unit', 'Grade A', 'Grade B', 'Very Good Condition', 'Single Owner', 'One-owner']) {
     const name = 'Sony a7 V (' + label + ')';
     assert.deepEqual(await procam(ld({ ...sonyBody, name })), [null, 'unknown', 'ambiguous'], label);
@@ -354,4 +355,24 @@ test('only a validated product or offer condition can establish new condition', 
   ]) assert.equal((await read(data)).condition, undefined);
   const clash = await read({ ...product('1890', { itemCondition: 'UsedCondition' }), itemCondition });
   assert.deepEqual([clash.condition, clash.priceCents, clash.stock], [undefined, null, 'unknown']);
+});
+
+test('a domestic edition can corroborate the HP SKU only at the corresponding storefront', async () => {
+  for (const [region, merchant] of [['UK', 'andertons.co.uk'], ['EU', 'thomann.de'], ['US', 'thomannmusic.com']]) {
+    const name = 'Nord Electro 7 HP (' + region + ' Version)';
+    const rows = await retailerSnapshots(nord, async url => {
+      if (String(url).includes('andertons')) return html(ld({ ...product('NOR0055', { priceCurrency: 'GBP' }), name }));
+      return html('<meta itemprop="name" content="' + name + '">' + thomann(String(url).includes('thomann.de') ? 'EUR' : 'USD'));
+    });
+    assert.deepEqual(rows.filter(row => row.priceCents !== null).map(row => row.merchant), [merchant], region);
+  }
+});
+
+test('an exact HP SKU cannot override a conflicting action or condition in German metadata', async () => {
+  for (const label of ['7 SW', '7 73 SW', '7 HP 73 SW', '7SW', '7 HP Gebraucht', '7 HP B-Ware', '7 HP Wie neu']) {
+    const name = 'Nord Electro ' + label;
+    const page = '<meta itemprop="name" content="' + name + '">' + thomann('EUR');
+    const row = (await retailerSnapshots(nord, async () => html(page))).find(row => row.merchant === 'thomann.de')!;
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], name);
+  }
 });

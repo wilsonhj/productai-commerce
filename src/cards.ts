@@ -1,6 +1,7 @@
+import { cameraFamily, otherKeyboard } from './model-families.ts';
 import type { Card, RetailerSnapshot } from './contract.ts';
 
-export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & (
+export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & { country?: string } & (
   | { format: 'manual' }
   | { format: 'json-ld'; sku: string; repeated?: boolean; productMpnAlias?: string; defaultTitleGtin12?: string; brandAlias?: string }
   | { format: 'microdata'; sku: string; brandAlias?: string }
@@ -14,12 +15,12 @@ export const audioInterface = {
 } as const;
 const cameraBody = {
   kind: 'camera', category: 'full frame mirrorless camera body only',
-  conflict: /(?<!\w)(?:ilce ?|alpha ?|fx ?|[adrz] ?|eos ?)\d[a-z0-9]*\b/i,
+  conflict: cameraFamily,
   sites: '(site:bhphotovideo.com OR site:adorama.com OR site:bestbuy.com)',
 } as const;
 const hammer73 = {
   kind: 'keyboard', category: 'Nord Electro 7 HP 73 hammer action',
-  conflict: /\b(?:nord (?:stage|piano|lead|wave|grand)|electro ?[1-689](?:d|hp|sw)?|sw ?(?:61|73)|61|hp ?61)\b/i,
+  conflict: otherKeyboard,
   sites: '(site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)',
 } as const;
 
@@ -110,8 +111,8 @@ export const products: Product[] = [{
   aliases: /\bnord electro 7 ?(?:73 ?)?hp\b/i, profile: hammer73,
   targets: [
     usd('https://www.guitarcenter.com/Nord/Electro-7HP-73-Key-Hammer-Action-Digital-Piano-1500000477627.gc', '1500000477627'),
-    { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', currency: 'GBP', sku: 'NOR0055', format: 'json-ld', brandAlias: 'Clavia Nord' },
-    { url: 'https://www.thomann.de/de/clavia_nord_electro_7_hp.htm', currency: 'EUR', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
+    { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', country: 'GB', currency: 'GBP', sku: 'NOR0055', format: 'json-ld', brandAlias: 'Clavia Nord' },
+    { url: 'https://www.thomann.de/de/clavia_nord_electro_7_hp.htm', country: 'DE', currency: 'EUR', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
     { url: 'https://www.thomannmusic.com/clavia_nord_electro_7_hp.htm', currency: 'USD', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
   ],
 }];

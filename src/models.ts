@@ -1,3 +1,4 @@
+import { germanCondition, negatedNew } from './condition-labels.ts';
 import { products, type Product } from './cards.ts';
 
 // A model name is stronger evidence than word overlap for short names such as a7 V.
@@ -19,7 +20,7 @@ export function catalogSearch(name: string) {
 }
 
 // A page SKU establishes identity only if its own product and offer names do not contradict it.
-export function conflictingVariant(product: Product, name: unknown, stock: 'in_stock' | 'out_of_stock' | 'unknown') {
+export function conflictingVariant(product: Product, name: unknown, stock: 'in_stock' | 'out_of_stock' | 'unknown', country = 'US') {
   if (name === undefined) return false;
   if (typeof name !== 'string') return true;
   // These phrases describe the body or exclude an accessory. Keep the rest of the name
@@ -33,6 +34,7 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   }
   const tokens = text.toLowerCase().split(' ');
   if (products.some(other => other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))) return true;
+  if (germanCondition.test(name) || negatedNew.test(name)) return true;
   // Condition labels are normalized to words, including hyphens and ampersands.
   if (/\b(?:used|pre ?owned|second ?hand|refurb(?:ished)?|renewed|reconditioned|like new|as new|(?:one|single) owner)\b/i.test(text)
     || /\b(?:open ?box|demo|display (?:units?|models?)|floor models?|ex ?(?:display|demo)|b ?stock)\b/i.test(text)
@@ -40,9 +42,7 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
     || /\b(?:grade ?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
   if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b(?!\s*fps\b)/i.test(name)) return true;
-  const regionTag = /[([]\s*(?:import(?:ed)?|intl|international|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese)(?:\s+(?:version|model|edition|import))?\s*[)\]]/i;
-  if (greyMarket.test(text) || regionTag.test(name) || /\b(?:no u ?s warranty|import\s*$)/i.test(text)
-    || /\bimport\s*[)\]]/i.test(name)) return true;
+  if (saleIssue(country, name) || /\bimport\s*$/i.test(text)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
   const description = text.replace(/\b(?:out of stock|not in stock|sold out|not available|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;
@@ -60,10 +60,50 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 
 // Whatever the card, a title or URL path can show that a listing is not the item a US shopper buys:
 // a rental, lease or hire is not a purchase, and a grey-market unit usually lacks the US warranty
-// and price-match eligibility.
-const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b/i;
-const greyMarket = /\b(?:international (?:models?|versions?|editions?)|(?:grey|gray) market|imports?|imported|(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese) (?:models?|versions?))\b/i;
-export const notForSale = (...details: string[]) => details.some(detail => rental.test(words(detail)) || greyMarket.test(words(detail)));
+// and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
+// rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
+const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
+const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
+const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
+  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
+// A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
+const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
+// An edition sold at the requested destination is local. Explicit import and rental labels still apply.
+const domesticRegions = new Map<string, RegExp>([
+  ['GB', /\buk\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
+  ['CA', /\bcanad(?:a|ian)\b/gi], ['KR', /\bkorean?\b/gi],
+  ['JP', /\bjapan(?:ese)?\b/gi], ['CN', /\b(?:china|chinese)\b/gi],
+]);
+for (const country of ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
+  domesticRegions.set(country, /\b(?:eu|europe(?:an)?)\b/gi);
+}
+const usEdition = /\bu ?s(?: ?a)? (?:models?|versions?|editions?|units?|imports?)\b/i;
+const usDisclaimer = new RegExp(String.raw`\b(?:${warrantyGap}|non u ?s)\b`, 'gi');
+
+export function saleIssue(country: string, ...details: string[]) {
+  if (details.some(detail => rental.test(words(detail)))) return 'rental';
+  const destination = country.toUpperCase();
+  const local = domesticRegions.get(destination);
+  for (const detail of details) {
+    let text = words(detail);
+    let label = detail;
+    if (destination !== 'US') {
+      text = text.replace(usDisclaimer, ' ');
+      if (usEdition.test(text) || /[([]\s*usa?\s*[)\]]/i.test(detail)) return 'import';
+    }
+    if (local) {
+      // Never mask the origin of an explicit import.
+      if (/\bimports?\b/i.test(text) && greyMarket.test(text)) return 'import';
+      text = text.replace(local, 'domestic');
+      label = label.replace(local, 'domestic');
+    }
+    if (greyMarket.test(text) || regionLabel.test(label)) return 'import';
+  }
+  return null;
+}
+
+export const notForSale = (...details: string[]) => saleIssue('US', ...details) !== null;
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {

@@ -90,7 +90,7 @@ function* pageTags(html: string) {
 
 function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock']) {
   const { name, brand, model, mpn, itemCondition } = fields;
-  if (conflictingVariant(product, name, stock)) return true;
+  if (conflictingVariant(product, name, stock, source.country)) return true;
   if (brand !== undefined) {
     const label = record(brand) ? brand.name : brand;
     if (typeof label !== 'string') return true;
@@ -99,7 +99,7 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
   }
   if (model !== undefined) {
     const label = record(model) ? model.name : model;
-    if (typeof label !== 'string' || conflictingVariant(product, label, stock)) return true;
+    if (typeof label !== 'string' || conflictingVariant(product, label, stock, source.country)) return true;
   }
   if (mpn !== undefined) {
     if (typeof mpn !== 'string' && !Number.isSafeInteger(mpn)) return true;
@@ -361,10 +361,18 @@ function observation(html: string, product: Product, source: Source)
   }
 }
 
-export async function retailerSnapshots(cardId: string, fetchProvider = globalThis.fetch, catalog: readonly Product[] = products): Promise<RetailerSnapshot[]> {
+// The standalone check covers the full card. Research and case searches request
+// only the storefronts for the selected markets, before opening any connection.
+export function retailerSnapshotsForMarkets(cardId: string, currencies: readonly string[]) {
+  return retailerSnapshots(cardId, globalThis.fetch, products, currencies);
+}
+
+export async function retailerSnapshots(cardId: string, fetchProvider = globalThis.fetch,
+  catalog: readonly Product[] = products, currencies?: readonly string[]): Promise<RetailerSnapshot[]> {
   const product = catalog.find(row => row.id === cardId);
   if (!product) return [];
-  return Promise.all(product.targets.filter(validTarget).map(async (source): Promise<RetailerSnapshot> => {
+  const targets = product.targets.filter(validTarget).filter(row => !currencies || currencies.includes(row.currency));
+  return Promise.all(targets.map(async (source): Promise<RetailerSnapshot> => {
     const url = new URL(source.url);
     const row: RetailerSnapshot = {
       merchant: url.hostname.replace(/^www\./, ''), url: url.href, currency: source.currency,
