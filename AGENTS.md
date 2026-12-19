@@ -14,7 +14,7 @@ This file is for anyone changing the code, including coding agents. The [README]
 - Run `npm run check` and `npm test`, then exercise the affected route by hand. The [validation guide](docs/testing-and-validation.md) has the commands.
 - Work in fixture mode. It needs no credential. Tests are offline: they use local HTTP and a stubbed MCP transport, and they must stay that way.
 - Never make a live provider call from a test, a script or an unattended agent. Live calls spend a per-account daily cap. Ask the operator to run a live check, or use your own key by hand. See [provider access](docs/provider-access.md).
-- Keep secrets, session IDs, codes, code references, link queries and raw provider responses out of logs, commits, test fixtures and chat. Use reserved example domains in fixtures.
+- Keep secrets, session IDs, codes, code references, link queries and raw provider responses out of logs, commits, test fixtures and chat. Use reserved example domains in fixtures. Only an offline test of a country or private suffix may use an invented host under that suffix. Explain it inline and never contact the host.
 - Do not share the operator's API key, and do not ask for it.
 
 ## Rules the code must keep

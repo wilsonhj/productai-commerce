@@ -2,6 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
+import { redactPostal as redact } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -10,31 +11,16 @@ import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
-/**
- * A text with every standalone occurrence of the postal code replaced. The code may be written with or
- * without separators between its characters (a space, hyphen, plus or their URL encodings), and may
- * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
- */
-function redact(value: string, postalCode: string | undefined): string {
-  const characters = [...(postalCode ?? '').replace(/[\s+-]/g, '')];
-  if (characters.length < 3) return value;
-  const pattern = characters.map(character => {
-    if (!value.includes('%') || !/[a-z0-9]/i.test(character)) return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
-    const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
-    return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
-  }).join('(?:[\\s+-]|%2[0bd])*');
-  return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
-}
-
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
 const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+// Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
+const identifiers = new Set(['mpn', 'gtin']);
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode) : withheldFrom(entry, postalCode)]));
+    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode, identifiers.has(key)) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
 function withheldCase(c: PurchaseCase): PurchaseCase {
@@ -75,6 +61,13 @@ function day(value: string | null | undefined): string | null {
   if (!value) return null;
   const time = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
   return Number.isNaN(time) ? null : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(time);
+}
+
+function stockAssessment(c: PurchaseCase, asOf: string): string {
+  const when = c.context.asOf
+    ? `as of ${day(asOf)} at ${new Date(asOf).toISOString().slice(11, 16)} UTC`
+    : `at the end of ${day(asOf)} (UTC)`;
+  return `Stock assessed <time datetime="${escapeHtml(asOf)}">${when}</time>. Recheck availability before buying.`;
 }
 
 /** A list read as prose: "the fee", "the fee and tax", "the fee, plan and tax". */
@@ -118,29 +111,42 @@ function wayToBuy(c: PurchaseCase, p: Path): string {
   return [way, condition, partNumber].filter(Boolean).join(', ');
 }
 
-function stockText(c: PurchaseCase, p: Path): string {
+function stockText(c: PurchaseCase, p: Path, issue?: Assessment['stockIssue']): string {
   const { stock, method, place } = p.fulfilment;
   const observed = day(p.fulfilment.evidence ? c.evidence[p.fulfilment.evidence]?.observedAt : null);
-  const what = stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
+  const what = issue ? 'Stock unconfirmed'
+    : stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
     : stock === 'orderable' ? (method === 'pickup' ? `Can be ordered for pickup${place ? ` at ${place}` : ''}` : 'Can be ordered for delivery')
     : stock === 'sold_out' ? 'Sold out' : 'Stock not checked';
   return observed && stock !== 'unknown' ? `${what}, observed ${observed}` : what;
 }
 
-function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
+// Credits paid later are labelled beside the total, outside the checkout instructions.
+function checkoutEstimates(a: Assessment, p: Path): string {
+  return joined(a.estimated.filter(kind => kind !== 'credit' ||
+    p.lines.some(line => line.kind === 'credit' && line.status === 'estimated' && takenAtCheckout(line, p))));
+}
+
+function statusText(c: PurchaseCase, p: Path, a: Assessment, rank: number): string {
   if (a.ranked) return rank === 0 ? 'First choice' : rank === 1 ? 'Fallback' : `Ranked ${rank + 1}`;
+  const withChecks = (label: string) => a.reasons.length > 1 && a.nextCheck ? label + '. ' + a.nextCheck : label;
   // One case per reason the engine gives, so a new reason fails to compile until it has wording.
   switch (a.reason) {
-    case 'estimated': return `Until checkout confirms the ${joined(a.estimated)}`;
-    case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
-    case 'sold_out': return 'Sold out';
-    case 'match_unavailable': return 'Price match unavailable';
-    case 'alternative': return 'A different item or condition';
-    case 'unresolved': return 'Not yet shown to be the same item';
-    case 'pending': return 'Waiting for the seller to approve it';
-    case 'unknown_eligibility': return 'Eligibility not confirmed';
-    case 'missing_line': return `Missing: ${a.missing.join(', ')}`;
-    case 'unsupported': return 'Imports and other currencies are not compared yet';
+    case 'estimated': return `Until checkout confirms the ${checkoutEstimates(a, p)}`;
+    case 'excluded': return withChecks(`Excluded on ${day(c.context.purchaseOn)} by its rule`);
+    case 'sold_out': return withChecks('Sold out');
+    case 'competitor_price':
+    case 'unconfirmed_amount':
+    case 'stale_stock':
+    case 'future_stock':
+    case 'unknown_stock': return a.nextCheck ?? 'Needs confirmation';
+    case 'match_unavailable': return 'Price match unavailable. ' + a.nextCheck;
+    case 'alternative': return withChecks('A different item or condition');
+    case 'unresolved': return withChecks('Not yet shown to be the same item');
+    case 'pending': return withChecks('Waiting for the seller to approve it');
+    case 'unknown_eligibility': return withChecks('Eligibility not confirmed');
+    case 'missing_line': return withChecks(`Missing: ${a.missing.join(', ')}`);
+    case 'unsupported': return withChecks('Imports and other currencies are not compared yet');
     case null: return 'Not ranked';
     default: {
       const unreachable: never = a.reason;
@@ -151,6 +157,7 @@ function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
 
 /* An unknown rebate does not erase the known out-of-pocket amount at checkout. */
 function creditText(a: Assessment, p: Path, currency: string): string {
+  if (a.unconfirmed.includes('credit')) return 'Credit unconfirmed';
   const { lines } = pricedLines(p, 'credit');
   const checkout = lines.filter(line => takenAtCheckout(line, p));
   const elsewhere = lines.filter(line => line.redeem === 'same_transaction' && !takenAtCheckout(line, p));
@@ -222,7 +229,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
   const leader = result.provisional[0];
   if (leader) {
     lines.push('No total is confirmed yet.');
-    lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${joined(leader.estimated)}.`);
+    lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${checkoutEstimates(leader, pathOf(leader.path))}.`);
     const credit = creditText(leader, pathOf(leader.path), currency);
     if (credit) lines.push(`${credit}.`);
     return lines;
@@ -262,13 +269,15 @@ export function renderCase(id: string, original: PurchaseCase): string {
   const rows = [...c.paths].sort((a, b) => position(a.id) - position(b.id)).map(p => {
     const a = all.find(entry => entry.path === p.id)!;
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
+    const amount = a.totalCents == null ? '—' : money(a.totalCents, currency);
+    const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
-          <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
-          <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
-          <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
+          <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
+          <td data-label="Status">${escapeHtml(statusText(c, p, a, rank))}${counter}</td>
+          <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
@@ -282,6 +291,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
       <h1>${escapeHtml(c.item.name)}</h1>
       <p class="muted">${escapeHtml(variant)}</p>
       <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
+      <p class="muted">${stockAssessment(c, result.asOf)}</p>
       <section class="case-decision" aria-labelledby="decision-heading">
         <h2 id="decision-heading">Decision</h2>
         ${decisionText(c, result).map(line => `<p>${escapeHtml(line)}</p>`).join('\n        ')}
@@ -309,7 +319,7 @@ ${sources}
 
 /** Apply the same checks to a bookmarked sheet as to the link on the case page. */
 export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
-  const { ranked, unranked } = compareCase(original);
+  const { asOf, ranked, unranked } = compareCase(original);
   const assessment = [...ranked, ...unranked].find(a => a.path === pathId);
   if (!assessment || !eligibleForMatch(assessment)) return;
   const c = withheldCase(original);
@@ -332,6 +342,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
   return shell(`Price match request: ${c.item.name}`, `      <nav class="index-nav no-print"><a class="index-link" href="/cases/${encodeURIComponent(id)}">Back to the case</a></nav>
       ${c.example ? `<p>${exampleLabel}</p>` : ''}
       <h1>Price match request</h1>
+      <p class="muted">${stockAssessment(c, asOf)}</p>
       <p class="counter-ask">${escapeHtml(ask)}</p>
       <section aria-labelledby="item-heading">
         <h2 id="item-heading">The item</h2>

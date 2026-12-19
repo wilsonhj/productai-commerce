@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { createLiveComparison, preferences } from '../src/comparison.ts';
+import { comparisonTargets, markets, regionalPrice } from '../src/comparison-search.ts';
+
+const sony = cards.find(c => c.id === 'sony-a7-v')!;
+const nord = cards.find(c => c.id === 'nord-electro-7-hp')!;
+const cameras = 'Compare new Sony a7 V (ILCE-7M5) body only vs Canon EOS R6 Mark III and Nikon Z6 III body only. Compare prices, availability, returns and warranty in the US.';
+const piano = 'Compare US and European sellers of the Nord Electro 7 HP 73 with Kawai hammer action only. Exclude the standard 73-key waterfall version. Check US shipping and whether Guitar Center will match a European price.';
+
+type Row = { title: string; source: string; link: string; price: string };
+function search(provider: 'perplexity' | 'serper', rows: (country: string, index: number) => Row[]) {
+  const calls: { country: string; terms: string }[] = [];
+  const compare = createLiveComparison('offline', { provider, retailers: new Map([['shop', 'shop.example']]),
+    fetch: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const country = body.country ?? body.gl.toUpperCase();
+      calls.push({ country, terms: body.query ?? body.q });
+      const shopping = rows(country, calls.length - 1);
+      const results = shopping.map(({ title, link, price }) => ({ title, url: link, snippet: 'Price: ' + price }));
+      return Response.json(provider === 'perplexity' ? { results } : { shopping, organic: [] });
+    } });
+  return { compare, calls };
+}
+
+const models = ['Sony a7 V', 'Canon EOS R6 Mark III', 'Nikon Z6 III'];
+function body(index: number, label: string): Row {
+  return { title: models[index] + ' Body ' + label, source: 'Shop', link: 'https://shop.example/products/body-' + index, price: '$2,000' };
+}
+function keyboard(country: string): Row {
+  const title = 'Nord Electro 7 HP 73';
+  if (country === 'US') return { title, source: 'Shop', link: 'https://shop.example/products/hp', price: '$3,999' };
+  const market = markets[country as 'DE' | 'GB'];
+  return { title, source: country === 'DE' ? 'Thomann' : 'Andertons', link: 'https://www.' + market.domain + market.path,
+    price: country === 'DE' ? '2.979,50 €' : '£2,518.00' };
+}
+
+for (const provider of ['serper', 'perplexity'] as const) {
+  test(provider + ' gives each named camera its own request and keeps new conditions and display limits', async () => {
+    const { compare, calls } = search(provider, (_, i) => [
+      body((i + 1) % 3, '(New)'), body(i, 'Used'), body(i, 'Lens Kit (New)'), body(i, '(New)'),
+      { ...body(i, '(New)'), price: '$2,001', link: 'https://shop.example/p/another-' + i },
+    ]);
+    const result = await compare(sony, { prompt: cameras, zip: '01234' });
+    assert.equal(calls.length, 3);
+    calls.forEach(({ country, terms }, i) => {
+      assert.equal(country, 'US');
+      assert.ok(terms.startsWith(models[i] + ' body only new'));
+      assert.doesNotMatch(terms, /Compare|availability|01234|warranty/);
+    });
+    assert.deepEqual(result.options.filter(row => row.relation === 'alternative').map(row => row.title),
+      ['Canon EOS R6 Mark III Body (New)', 'Nikon Z6 III Body (New)']);
+    assert.ok(result.options.some(row => row.relation === 'matching_title' && row.title.startsWith('Sony')));
+    assert.ok(result.options.every(row => row.condition === 'new'));
+    assert.match(result.notice, /policies separately/);
+  });
+
+  test(provider + ' scopes Nord comparisons to reviewed regional pages and native currencies', async () => {
+    const { compare, calls } = search(provider, country => {
+      const item = keyboard(country);
+      return [item, { ...item, title: 'Nord Electro 7 73 Waterfall' },
+        { ...item, title: 'Nord Electro 7 HP 61' }, { ...item, link: 'https://untrusted.example/products/hp' }];
+    });
+    const result = await compare(nord, { prompt: piano, zip: '01234' });
+    assert.deepEqual(calls.map(c => c.country), ['US', 'DE', 'GB']);
+    for (const { terms } of calls) {
+      assert.match(terms, /Nord Electro 7 HP 73 hammer action/);
+      assert.doesNotMatch(terms, /01234|waterfall|match a European|shipping/);
+    }
+    assert.match(calls[1].terms, /site:thomann\.de/);
+    assert.match(calls[2].terms, /site:andertons\.co\.uk/);
+    assert.deepEqual(result.options.map(row => [row.country, row.currency, row.priceCents]),
+      [['US', 'USD', 399900], ['DE', 'EUR', 297950], ['GB', 'GBP', 251800]]);
+    assert.match(result.notice, /price-match eligibility/);
+  });
+
+  test(provider + ' excludes cross-market amounts, wrong storefronts and foreign prices under USD budgets', async () => {
+    for (const reason of ['currency', 'storefront', 'budget']) {
+      const { compare } = search(provider, country => {
+        const item = keyboard(country);
+        if (reason === 'currency') item.price = '$1999';
+        if (reason === 'storefront') item.link = new URL('/products/other', item.link).href;
+        return [item];
+      });
+      const result = await compare(nord, { prompt: 'European sellers ' + (reason === 'budget' ? 'under $5000' : '') });
+      assert.deepEqual(result.options, []);
+      if (reason === 'storefront') assert.deepEqual(result.evidence, []);
+      if (reason === 'currency' && provider === 'perplexity') assert.deepEqual(result.evidence.map(row => row.currency), ['EUR', 'GBP']);
+    }
+  });
+}
+
+test('a failed search preserves other requested pages as clearly marked, unpriced leads', async () => {
+  const { compare } = search('perplexity', (_, i) => {
+    if (i === 1) throw new Error('unavailable');
+    return [body(i, '')];
+  });
+  const result = await compare(sony, { prompt: cameras });
+  assert.deepEqual(result.options, []);
+  assert.match(result.notice, /Some live sources/);
+  const pages = result.evidence.filter(row => row.field === 'product_page');
+  assert.deepEqual(pages.map(row => row.relation), ['matching_title', 'alternative']);
+  assert.match(pages[1].text, /Alternative.*Nikon.*Confirm it is new/);
+});
+
+test('catalog aliases, local requests and exclusions keep the search narrow', () => {
+  assert.deepEqual(comparisonTargets(sony, 'A7V vs R6 III and Z6III, Z6 III').map(t => t.card.id),
+    ['sony-a7-v', 'canon-r6-iii', 'nikon-z6-iii']);
+  assert.equal(comparisonTargets(sony, 'Compare Sony. Exclude Nikon Z6 III.').length, 1);
+  assert.deepEqual(comparisonTargets(nord, 'UK only').map(t => t.country), ['GB']);
+  assert.deepEqual(comparisonTargets(nord, 'German sellers').map(t => t.country), ['DE']);
+  assert.deepEqual(comparisonTargets(nord, 'Europe except the UK').map(t => t.country), ['DE']);
+  assert.deepEqual(comparisonTargets(nord, 'No European offers').map(t => t.country), ['US']);
+  for (const prompt of ['New York Sony a7 V', 'Prefer new Sony a7 V', 'Like new Sony a7 V']) {
+    assert.ok(preferences({ prompt }).accepts(null, 'unspecified'));
+  }
+  for (const value of ['€', '€1,23€', '€2,500.00', '2.000,00 € monthly', 'from £2,000', '£2,500 / mo']) {
+    assert.equal(regionalPrice(value, 'DE'), null);
+    assert.equal(regionalPrice(value, 'GB'), null);
+  }
+});
+
+test('Nord market requests accept dotted abbreviations and coordinated exclusions', () => {
+  for (const [prompt, expected] of [
+    ['US only, excluding Europe', ['US']], ['Europe excluding the UK', ['DE']],
+    ['Europe excl. UK', ['DE']], ['US and Europe excl UK', ['US', 'DE']],
+    ['EU sellers only, shipped to the US', ['DE']], ['UK offers delivered to Germany', ['GB']],
+    ['Show us UK only', ['GB']], ['Find us German sellers', ['DE']],
+    ['Show US and UK offers', ['US', 'GB']], ['Compare us vs uk', ['US', 'GB']],
+    ['EU sellers only, with shipping to the US', ['DE']], ['EU only, no US sellers or UK sellers', ['DE']],
+    ['Exclude UK, US only', ['US']], ['Choose UK sellers delivering to Germany', ['GB']],
+    ['U.S. vs Europe', ['US', 'DE', 'GB']], ['US vs U.K.', ['US', 'GB']],
+    ['E.U. and U.S.A.', ['US', 'DE']], ['EU only, no US or UK', ['DE']],
+    ['Europe except the U.S. and the U.K.', ['DE']], ['UK, exclude Germany, US', ['GB']],
+    ['No U.S. offers, compare Germany and Britain', ['DE', 'GB']],
+    ['No UK. US and Germany only', ['US', 'DE']],
+  ] as const) {
+    assert.deepEqual(comparisonTargets(nord, prompt).map(target => target.country), expected, prompt);
+  }
+});

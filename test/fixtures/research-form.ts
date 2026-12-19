@@ -18,7 +18,7 @@ export class ResearchNode {
   get descendants(): ResearchNode[] { return this.children.flatMap(child => [child, ...child.descendants]); }
 }
 
-export function researchForm(request: typeof fetch, mode = 'fixture') {
+export function researchForm(request: typeof fetch, mode = 'fixture', refreshStock = (_rows: unknown[]) => {}) {
   const status = new ResearchNode('p');
   const results = new ResearchNode('div');
   const button = { disabled: false };
@@ -34,7 +34,7 @@ export function researchForm(request: typeof fetch, mode = 'fixture') {
       listeners[capture ? type + ':capture' : type] = listener;
     },
   };
-  initAutomaticComparison(form, request);
+  initAutomaticComparison(form, request, refreshStock);
   return {
     form, results, status, button,
     invalidField: () => listeners['invalid:capture']?.({ preventDefault() {} }),
