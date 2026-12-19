@@ -215,8 +215,8 @@ function markedCurrency(before: string, after: string): string | null {
 // Check the words immediately beside an amount after removing its currency code.
 // Free or included delivery describes the item, whereas a delivery charge prices a service.
 function serviceCharge(before: string, after: string): boolean {
-  const left = before.trimEnd().replace(/\s*[:–—-]$/, '');
-  const right = after.trimStart();
+  const left = before.trimEnd().replace(/:\s+(?=only\b|just\b)/i, ' ').replace(/\s*[:–—-]$/, '');
+  const right = after.trimStart().replace(/^[(\[]\s*/, '');
   const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: costs?)?(?: (?:of|for|is))?(?: (?:only|just))?$/i;
   const free = /\bfree (?:standard )?(?:shipping|delivery|postage|handling)$/i;
   if (charge.test(left) && !free.test(left)) return true;

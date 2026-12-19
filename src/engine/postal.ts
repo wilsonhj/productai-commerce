@@ -55,7 +55,10 @@ export function redactPostal(value: string, postalCode: string | undefined, iden
   const { before, after } = postalBoundaries(characters, identifier);
   // Decode before classifying separators. Full-width digits in a longer identifier
   // stay digits, whereas copied spaces and punctuation can occur in any quantity.
-  const body = characters.map(postalCharacterPattern).join(String.raw`[^\p{L}\p{N}]*`);
+  const separator = postalCode?.includes('%')
+    ? String.raw`(?:%(?:25){1,2}|[^\p{L}\p{N}])*`
+    : String.raw`[^\p{L}\p{N}]*`;
+  const body = characters.map(postalCharacterPattern).join(separator);
   const pattern = new RegExp(before + body + after, 'giu');
   if (!value.includes('%')) return value.replace(pattern, '[postal code]');
   const { text, offsets } = decodedText(value);
@@ -64,7 +67,10 @@ export function redactPostal(value: string, postalCode: string | undefined, iden
     result += value.slice(start, offsets[match.index]) + '[postal code]';
     start = offsets[match.index + match[0].length];
   }
-  return result + value.slice(start);
+  // A literal percent sign can resemble an escape (e.g. a separator before 12).
+  // Also protect that spelling when it occurs in the stored postcode.
+  const redacted = result + value.slice(start);
+  return postalCode?.includes('%') ? redacted.replace(pattern, '[postal code]') : redacted;
 }
 
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.

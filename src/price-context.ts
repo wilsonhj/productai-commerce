@@ -4,7 +4,7 @@
 export function isTablePrice(text: unknown): boolean {
   if (typeof text !== 'string') return false;
   if (/<\/?(?:table|thead|tbody|tr|td|th)\b/i.test(text)) return true;
-  if (/:?-{3,}:?\s*\|\s*:?-{3,}:?/.test(text)) return true;
+  if (/:?-+:?\s*\|\s*:?-+:?/.test(text)) return true;
   const first = text.indexOf('|');
   const last = text.lastIndexOf('|');
   return first >= 0 && last > first && /\p{Sc}/u.test(text.slice(first + 1, last));
