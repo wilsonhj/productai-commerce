@@ -6,10 +6,11 @@ export type SellerTarget = { url: string; currency: 'USD' | 'EUR' | 'GBP' } & (
   | { format: 'microdata'; sku: string }
 );
 
+export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
 export const audioInterface = {
   kind: 'audio', category: 'USB audio interface',
   conflict: /\b(?:[1235-9](?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? [1235-9]|studio)\b/i,
-  sites: '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)',
+  sites: productSites,
 } as const;
 const cameraBody = {
   kind: 'camera', category: 'full frame mirrorless camera body only',

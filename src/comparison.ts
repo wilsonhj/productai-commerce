@@ -1,8 +1,8 @@
 import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
 import { createHash } from 'node:crypto';
-import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, snippetPrice, standalone } from './perplexity.ts';
 import { audioInterface, retailerDomains } from './cards.ts';
+import type { Card } from './contract.ts';
+import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -524,7 +524,7 @@ export function createLiveComparison(
 
     const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
     const searches = [...new Set([exact, alternatives])].filter(Boolean)
-      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? audioInterface.sites}` : q, 'shopping', shoppingSignal));
+      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? productSites}` : q, 'shopping', shoppingSignal));
     const shopping = await Promise.allSettled(searches);
     const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
     const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
