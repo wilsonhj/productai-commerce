@@ -138,9 +138,10 @@ test('an unpriced page for another model never takes the retailer product page f
   const third = { title: 'Focusrite Scarlett 2i2 (3rd Generation)', url: 'https://example.net/products/scarlett-2i2-gen-3',
     snippet: 'See retailer for price.' };
   const own = { title: card.productName, url: 'https://example.net/products/scarlett-2i2', snippet: 'See retailer for price.' };
-  const result = await search([solo, third, own]);
+  const unrelated = { ...solo, title: 'Universal Audio Volt 2 USB Audio Interface', url: 'https://example.net/products/volt-2' };
+  const result = await search([unrelated, solo, third, own]);
   assert.deepEqual(result.evidence.filter(row => row.field === 'product_page').map(row => row.url), [own.url]);
-  const alone = await search([solo, third]);
+  const alone = await search([unrelated, solo, third]);
   assert.ok(!alone.evidence.some(row => row.field === 'product_page'));
   const priced = await search([{ ...solo, snippet: 'Price: $129.99.' }]);
   assert.deepEqual(priced.options.map(row => [row.relation, row.url]), [['alternative', solo.url]]);

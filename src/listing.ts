@@ -9,17 +9,21 @@ export function retailerPageTitle(value: string, domain: string): string {
   return parts.length > 1 && suffix === host ? parts.slice(0, -1).join(' - ') : value;
 }
 
+// Use the same condition vocabulary for title labels and for amounts in free text.
+const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
+const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
+// “Used for recording” describes a purpose. “Used for six months” states prior use.
+const used = /\b(?:used(?! (?:by|to|with|as|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i;
+const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
+const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
+export const otherCondition = new RegExp(nonNew, 'i');
+export const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:${nonNew})`, 'i');
+
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {
-  if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
-  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end
-  // of a title or path, so a snippet that mentions a demo video still says nothing about the unit.
-  if (/\b(?:b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i.test(value)
-    || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  // Ignore the verb in "can be used with" without losing a separate "Used" label.
-  const labels = value.replace(/\b(?:be|when|never)\s+used\b|\bused by\b/gi, ' ');
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(labels)) return 'used';
+  if (openBox.test(value) || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
+  if (refurbished.test(value)) return 'refurbished';
+  if (used.test(value.replace(/\b(?:be|when|never)\s+used\b/gi, ' '))) return 'used';
   if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
   return 'unspecified';
 }
@@ -54,7 +58,9 @@ export function interpretListing({ product, title: raw, url, snippet = '', curre
   const relation = model ? modelRelation(title, model) : 'unresolved';
   const condition = productCondition(title);
   const path = pathLabels(url);
-  const pathCondition = productCondition(path?.replace(/[+−–—-]+/g, ' ') ?? '');
+  const slug = path?.replace(/[+−–—-]+/g, ' ') ?? '';
+  const pathCondition = slug.split('/').some(part => /^demo\b|\bdemo$/i.test(part.trim()))
+    ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
   const excluded = saleIssue(title, path ?? '')
     ?? (!relation || !path || conflictingDetails(title, path) ? 'variant'
@@ -63,9 +69,11 @@ export function interpretListing({ product, title: raw, url, snippet = '', curre
   const conditionConflict = priceIsNew
     ? condition !== 'unspecified' && condition !== 'new'
     : snippetCondition !== 'unspecified' && snippetCondition !== condition;
-  const conflict = conditionConflict || conflictingDetails(title, snippet) || saleIssue(snippet) || greyMarketSnippet(snippet);
+  const saleWarning = saleIssue(snippet) ?? (greyMarketSnippet(snippet) ? 'import' : null);
+  const conflict = conditionConflict || conflictingDetails(title, snippet) || saleWarning
+    || grade.test(title) || (!priceIsNew && grade.test(snippet));
   return {
-    title, condition, relation, excluded, snippetCondition, currency,
+    title, condition, relation, excluded, snippetCondition, saleWarning, currency,
     priceCents: excluded || conflict ? null : priceCents,
   } as const;
 }

@@ -1,7 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
-import { interpretListing } from '../listing.ts';
+import { conditionRightAfter, interpretListing, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -13,6 +13,7 @@ export type OfferLead = {
   // A plain amount in the case currency, or null. "From", monthly and other-currency prices are not kept.
   priceCents: number | null;
   condition: Condition;
+  saleWarning?: 'rental' | 'import';
   // Whether the listing title names the case's part number. Without it the item is not identified.
   namesPartNumber: boolean;
 };
@@ -192,14 +193,8 @@ function pageCountry(domain: string): string {
 // member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
 // from the whole text instead, by `otherCondition`.
 const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-// A condition other than new, stated anywhere in a text as a label: used, refurbished, open-box, a grade, or a demo,
-// display or seconds unit. A snippet that states one can be listing that unit, wherever its words sit from the amount
-// ("Condition: Used - Very Good. Price $225.95"). "Used" before by, to, with, as or on, or "used for" a purpose, is the verb; "used for 6 months" states prior use.
-const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|with|as|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-// The same conditions attached right after an amount ("$899.00 used", "$899.00 (refurbished)"), which no new label outweighs.
-const conditionRightAfter = new RegExp(`^[\\s(\\[·:,–—-]*${otherCondition.source}`, 'i');
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
@@ -241,7 +236,8 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
-  if (!symbol) return null;
+  // Markdown tables can omit both outer pipes. The delimiter row survives whitespace cleanup.
+  if (!symbol || /:?-{3,}:?\s*\|\s*:?-{3,}:?/.test(snippet)) return null;
   const text = title + '\n' + snippet;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
@@ -338,6 +334,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (listing.excluded || listing.relation === 'alternative') continue;
         seen.add(domain);
         leads.push({ seller: domain, domain, title, url: fields.url as string,
+          ...(listing.saleWarning && { saleWarning: listing.saleWarning }),
           priceCents: listing.priceCents, condition: listing.condition, namesPartNumber: names });
         if (leads.length === 8) break;
       }

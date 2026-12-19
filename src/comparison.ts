@@ -472,15 +472,18 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     }
     items.set(url.href, { title, source: domain, link: row.url, listing: unconfirmed ? { ...listing, priceCents: null } : listing, snippet: row.snippet, unconfirmed });
   }
+  const scarlett = normalized(card.productName).match(/\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/)?.[0];
   // The product page stands for the card's own item, so another model never fills it, whatever the result order.
   for (const item of items.values()) {
     if (item.listing.priceCents || pages.has(item.source) || item.listing.relation === 'alternative') continue;
     if (item.listing.relation === 'unresolved' && mixedModels(card.productName + ' ' + item.title)) continue;
+    if (scarlett && !normalized(item.title).includes(scarlett)) continue;
+    const warning = item.listing.saleWarning ? `The search mentions a ${item.listing.saleWarning === 'rental' ? 'rental' : 'possible import'}. ` : '';
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
       text: item.unconfirmed
-        ? `${item.title}. The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
-        : `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
+        ? `${item.title}. ${warning}The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
+        : `${item.title}. ${warning}Check the exact configuration and current price on the retailer’s page.`,
     });
   }
   return { listings: [...items.values()], pages };

@@ -22,6 +22,10 @@ async function search(cardId: string, title: string, provider: 'perplexity' | 's
     const tavily = await createWebOfferSource('example-only', { fetch }).find(query);
     assert.deepEqual(project(tavily), project(leads), title);
   }
+  if (snippet.endsWith('· Rental')) {
+    assert.match(browser.evidence.find(row => row.field === 'product_page')?.text ?? '', /rental/i);
+    assert.equal(leads[0]?.saleWarning, 'rental');
+  }
   return { browser: project(browser.options), leads: project(leads) };
 }
 
@@ -67,6 +71,7 @@ test('contradictory or missing snippet evidence leaves a link without a price on
       { browser: ordinary, leads: ordinary }, snippet);
   }
   for (const snippet of [
+    'Price: $2,499.00. Without US warranty.', 'Price: $2,499.00. US warranty not included.',
     'Price: $2,499.00. No U.S. warranty.', 'Price: $2,499.00. Intl version.',
     'Check in store', 'Price: $2,499.00 · Used - Good', 'Price: $2,499.00 · Rental',
     'Price: $2,499.00 · Canon EOS R6 Mark III', 'Price: $2,499.00 · Lens kit',
@@ -108,7 +113,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
 
 test('a conflicting URL label is recognized even when the separator is encoded or an underscore', async () => {
   for (const provider of ['perplexity', 'serper'] as const) {
-    for (const path of ['sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
+    for (const path of ['demo-sony-a7-v', 'sony-a7-v-demo', 'sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
       assert.deepEqual(await search('sony-a7-v', 'Sony a7 V Body (New)', provider, path), { browser: [], leads: [] }, path);
     }
     const expected = [['used', 249900]];
@@ -118,6 +123,9 @@ test('a conflicting URL label is recognized even when the separator is encoded o
 
 test('a new price for another unit cannot price a used listing, or the reverse', async () => {
   for (const [label, price, condition] of [
+    ['(New)', 'Price: $899.00 · Refurb', 'new'], ['(New)', 'Price: $899.00. Excellent condition', 'new'],
+    ['(New)', 'Price: $899.00 · Grade B', 'new'], ['(New)', 'New $1499.00 (floor model)', 'new'],
+    ['(New)', 'New $1499.00 (display unit)', 'new'],
     ['Used', 'New $2,499.00', 'used'], ['Open Box', 'Brand New $2,499.00', 'open_box'],
     ['(New)', 'Price: $2,499.00 used', 'new'], ['Used', 'Used - Good $2,499.00', 'used'],
   ]) {

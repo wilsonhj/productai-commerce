@@ -324,8 +324,8 @@ test('both web sources keep no price from an amount in a table, whose row and co
   await assertWebPrices(
     ['### ESP-900XL plans\n|Seller|Plans|Priced From|\n|--|--|--|\n|Example Wireless|8|$10|\n|**View All Plans**|||',
       '|Condition|Price|\n|Used - Good|$219.00|', '|Store|Price|\n|Kitchen A|$1,499.00|', '| Kitchen A | **$1,499.00** |',
-      'Kitchen A | $1,499.00 in stock', 'In stock $1,499.00 | Free shipping'],
-    [null, null, null, null, 149900, 149900]);
+      'Carrier | Monthly plan\n--- | ---\nSeller | $49.99', 'Kitchen A | $1,499.00 in stock', 'In stock $1,499.00 | Free shipping'],
+    [null, null, null, null, null, 149900, 149900]);
 });
 
 test('both web sources keep no price from a member rate however the member is named', async () => {

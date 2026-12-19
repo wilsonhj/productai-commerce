@@ -50,7 +50,7 @@ const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
 
 // A search snippet is prose about the page, so only a statement about the unit counts:
 // "International model; no US warranty" does, "No import fees" does not.
-const greyMarketNote = /\b(?:(?:international|intl|non u ?s) (?:models?|versions?|editions?|units?)|(?:grey|gray) market|no u ?s warranty)\b/i;
+const greyMarketNote = /\b(?:(?:international|intl|non u ?s) (?:models?|versions?|editions?|units?)|(?:grey|gray) market|(?:no|without) u ?s warranty|u ?s warranty not included)\b/i;
 export const greyMarketSnippet = (snippet: string) => greyMarketNote.test(words(snippet));
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
