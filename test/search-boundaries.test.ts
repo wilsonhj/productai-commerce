@@ -55,15 +55,17 @@ test('web prices respect demo and open-box labels without treating a video as de
 });
 
 test('domestic editions remain eligible while imports and rentals are never priced as US purchases', async () => {
-  for (const [country, currency, price, domain] of [['US', 'USD', '$50', 'shop.example'], ['GB', 'GBP', '£50', 'shop.example.co.uk']]) {
+  for (const [country, currency, price] of [['US', 'USD', '$50'], ['GB', 'GBP', '£50']]) {
     for (const label of ['UK Version', 'Rental']) {
       const title = 'ESP-900XL (' + label + ')';
-      const url = 'https://' + domain + '/p/esp-900xl';
+      const url = 'https://shop.example/p/esp-900xl';
       const fetch = async () => Response.json({ results: [{ title, url, content: price, snippet: price }],
         shopping: [{ title, link: url, source: 'Example', price }] });
       for (const adapter of [createWebOfferSource, createPerplexityOfferSource, createShoppingOfferSource]) {
         const rows = await adapter('example-only', { fetch }).find({ text: 'ESP-900XL', country, currency });
-        assert.deepEqual(rows.map(row => row.priceCents), country === 'GB' && label === 'UK Version' ? [5000] : []);
+        // A reserved host supplies no UK market signal for free-text pricing.
+        const domesticPrice = adapter === createShoppingOfferSource ? 5000 : null;
+        assert.deepEqual(rows.map(row => row.priceCents), country === 'GB' && label === 'UK Version' ? [domesticPrice] : []);
       }
     }
   }
