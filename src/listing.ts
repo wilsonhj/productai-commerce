@@ -99,3 +99,26 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
     priceCents: excluded || conflict ? null : priceCents,
   } as const;
 }
+
+type PageObservation = { page: URL; listing: ReturnType<typeof interpretListing> };
+
+// Group before eligibility or seller limits can hide contradictory observations.
+// Ignore a trailing slash for comparison while keeping selectors and the original link.
+export function groupListingsByPage<T extends PageObservation>(observations: T[]) {
+  const pages = new Map<string, T[]>();
+  for (const observation of observations) {
+    const { origin, pathname, search, hash } = observation.page;
+    const key = origin + pathname.replace(/\/$/, '') + search + hash;
+    const rows = pages.get(key);
+    if (rows) rows.push(observation);
+    else pages.set(key, [observation]);
+  }
+  return [...pages.values()].map(rows => {
+    const { listing: first } = rows[0];
+    const conditionClaim = first.snippetCondition === 'unspecified' ? first.condition : first.snippetCondition;
+    const conflict = rows.some(({ listing }) => listing.title !== first.title || listing.condition !== first.condition
+      || listing.priceCents !== first.priceCents || listing.excluded !== first.excluded
+      || (listing.snippetCondition === 'unspecified' ? listing.condition : listing.snippetCondition) !== conditionClaim);
+    return { rows, conflict };
+  });
+}

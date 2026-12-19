@@ -51,6 +51,7 @@ The original wording of these rules is in the [reader, server and provider contr
 - A search result is a lead. It records no purchase path and makes no claim about stock, tax or fees. A result must name the requested part number if there is one. Only the title can establish the exact item or a new condition.
 - Keep a plain price only when the market currency matches the case currency. General search requires one amount outside tables. A separate `Price:` field belongs to the condition in the listing title. A used listing can therefore show its own price. If the snippet mentions multiple conditions, only an explicitly labelled new amount can price a compatible new item. A grade or non-new condition immediately after the amount disqualifies it.
 - Case searches check regional editions against the destination country. A UK version is domestic in a British case. Browser cards use the US market. A rental or import warning in a snippet removes the price. The case lead carries `saleWarning` and the comparison page explains the warning. A title or path that identifies a rental or grey-market listing excludes the listing entirely.
+- Conflicting results for the same page leave one manual lead without a price or condition. A trailing slash does not distinguish a product page, while URL parameters can select a different offer.
 - A lead's stored link loses its query string; the shopper gets the link as the search returned it.
 
 ## What a code check on a purchase case may do

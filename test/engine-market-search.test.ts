@@ -39,9 +39,12 @@ for (const provider of ['perplexity', 'tavily']) {
   test(provider + ' drops a wrong variant, unrelated item and wrong market before limiting results', async () => {
     // The .uk suffix deliberately exercises the country check. No host is contacted.
     const results = [
-      ['Nord Electro 7 HP 73', 'foreign.example.co.uk'], ['Nord Electro 7 73 Waterfall', 'shop.example'],
-      ['Nord Electro 7 HP 73 Stand', 'shop.example'], ['Nord Electro 7HP 73-Key', 'shop.example'],
-    ].map(([title, host]) => ({ title, url: 'https://' + host + '/product', snippet: 'USD 3,800.00', content: 'USD 3,800.00' }));
+      ['Nord Electro 7 HP 73', 'foreign.example.co.uk', 'electro-7-hp'],
+      ['Nord Electro 7 73 Waterfall', 'shop.example', 'electro-7-waterfall'],
+      ['Nord Electro 7 HP 73 Stand', 'shop.example', 'keyboard-stand'],
+      ['Nord Electro 7HP 73-Key', 'shop.example', 'electro-7-hp'],
+    ].map(([title, host, slug]) => ({ title, url: 'https://' + host + '/products/' + slug,
+      snippet: 'USD 3,800.00', content: 'USD 3,800.00' }));
     const leads = await search('example-only', { fetch: async () => Response.json({ results }) }).find(nord);
     assert.deepEqual(leads.map(lead => [lead.domain, lead.priceCents, lead.condition]), [['shop.example', 380000, 'unspecified']]);
     const camera = await find(sony, ['ILCE-7M5 $99', 'ILCE-7M5 $99', 'ILCE-7M5 $2,550.00', 'ILCE-7M5K $2,900'],

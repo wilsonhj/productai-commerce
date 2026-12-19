@@ -83,10 +83,10 @@ const sony = cards.find(card => card.id === 'sony-a7-v')!;
 const shop = new Map([['shop', 'shop.example']]);
 const productUrl = 'https://shop.example/products/sony-a7-v';
 
-function searchRows(rows: { title: string; url: string; snippet: string }[]) {
+function searchRows(rows: { title: string; url: string; snippet: string; price?: string }[]) {
   return async () => Response.json({
     results: rows,
-    shopping: rows.map(row => ({ ...row, source: 'Shop', link: row.url, price: '$2,499.00' })),
+    shopping: rows.map(row => ({ ...row, source: 'Shop', link: row.url, price: row.price ?? '$2,499.00' })),
     organic: [],
   });
 }
@@ -165,6 +165,61 @@ test('a conflicting observation for the same page holds the price regardless of 
       assert.match(pages[0].text, /conflict/i);
     }
   }
+});
+
+const offerProviders = [['perplexity', createPerplexityOfferSource], ['serper', createShoppingOfferSource]] as const;
+const retailOffer = { title: `${sony.productName} (New)`, url: productUrl, snippet: 'Price: $2,499.00.', price: '$2,499.00' };
+const usedOffer = { ...retailOffer, title: `${sony.productName} (Used)`, snippet: 'Price: $899.00.', price: '$899.00' };
+const differentPrice = { ...retailOffer, snippet: 'Price: $2,399.00.', price: '$2,399.00' };
+
+for (const [provider, offerSource] of offerProviders) {
+  test(`${provider} browser comparison withholds conflicting prices before the new-only filter`, async () => {
+    for (const url of [productUrl, productUrl + '/']) {
+      for (const conflicting of [{ ...usedOffer, url }, { ...differentPrice, url }, { ...usedOffer, title: retailOffer.title, url,
+        snippet: 'Price: $899.00. Used by the previous owner.' }]) {
+        for (const rows of [[retailOffer, conflicting], [conflicting, retailOffer]]) {
+          const result = await createLiveComparison('example-only', { fetch: searchRows(rows), provider, retailers: shop })(sony, { prompt: 'New only' });
+          assert.deepEqual(result.options, [], url);
+          if (provider === 'perplexity') {
+            const pages = result.evidence.filter(row => row.field === 'product_page');
+            assert.deepEqual(pages.map(row => row.url), [conflicting.price === differentPrice.price ? rows[0].url : productUrl]);
+            assert.match(pages[0].text, /conflict/i);
+          }
+        }
+      }
+    }
+    const fetch = searchRows([retailOffer, { ...usedOffer, url: productUrl + '-used' }]);
+    const positive = await createLiveComparison('example-only', { fetch, provider, retailers: shop })(sony, { prompt: 'New only' });
+    assert.deepEqual(positive.options.map(row => [row.url, row.priceCents]), [[productUrl, 249900]]);
+  });
+
+  test(`${provider} case search keeps one unpriced lead for conflicting observations in both orders`, async () => {
+    const query = { text: sony.productName, country: 'US', currency: 'USD' };
+    for (const url of [productUrl, productUrl + '/']) {
+      for (const offer of [usedOffer, differentPrice]) {
+        const conflicting = { ...offer, url };
+        for (const rows of [[retailOffer, conflicting], [conflicting, retailOffer]]) {
+          const leads = await offerSource('example-only', { fetch: searchRows(rows) }).find(query);
+          assert.deepEqual(leads.map(row => [row.priceCents, row.condition]), [[null, 'unspecified']], url);
+          assert.equal(leads[0].url, rows[0].url);
+        }
+      }
+    }
+    const control = { ...retailOffer, url: productUrl + '/?variant=body' };
+    const differentVariant = { ...usedOffer, url: productUrl + '/?variant=used-body' };
+    const fetch = searchRows([control, { ...control, url: productUrl + '?variant=body' }, differentVariant]);
+    const leads = await offerSource('example-only', { fetch }).find(query);
+    assert.deepEqual(leads.map(row => [row.url, row.priceCents]), provider === 'serper'
+      ? [[control.url, 249900], [differentVariant.url, 89900]] : [[control.url, 249900]]);
+  });
+}
+
+test('Serper browser comparison preserves product selectors in original URLs', async () => {
+  const control = { ...retailOffer, url: productUrl + '/?variant=body' };
+  const differentVariant = { ...usedOffer, url: productUrl + '/?variant=used-body' };
+  const fetch = searchRows([control, differentVariant]);
+  const result = await createLiveComparison('example-only', { fetch, provider: 'serper', retailers: shop })(sony, { prompt: '' });
+  assert.deepEqual(result.options.map(row => [row.url, row.priceCents]), [[control.url, 249900], [differentVariant.url, 89900]]);
 });
 
 test('an older generation in a URL cannot take the requested model’s manual link', async () => {
