@@ -47,10 +47,19 @@ function standalone(text: string, code: string): boolean {
 
 export function hasPostalCode(value: string, postalCode?: string, kind: 'text' | 'identifier' = 'text'): boolean {
   if (!postalCode) return false;
-  const code = normalized(postalCode).replace(/[^a-z0-9]/g, '');
-  if (code.length < minPostalCharacters) return false;
+  // Imported destinations can be encoded independently of the item or link.
+  // Keep intermediate spellings too, since a literal percent can resemble an escape.
+  const codes = new Set<string>();
+  for (const spelling of spellings(postalCode)) {
+    const code = spelling.replace(/[^a-z0-9]/g, '');
+    if (code.length >= minPostalCharacters) codes.add(code);
+  }
+  if (!codes.size) return false;
   for (const text of spellings(value)) {
-    if (kind === 'identifier' ? standalone(text, code) : text.replace(/[^a-z0-9]/g, '').includes(code)) return true;
+    const compact = text.replace(/[^a-z0-9]/g, '');
+    for (const code of codes) {
+      if (kind === 'identifier' ? standalone(text, code) : compact.includes(code)) return true;
+    }
   }
   return false;
 }

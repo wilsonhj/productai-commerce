@@ -18,8 +18,17 @@ const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'mpn', 'gti
 const identifiers = new Set(['mpn', 'gtin']);
 const withheld = 'Withheld: this may contain your postal code';
 
+const inlineAddress = /https?:[/\\][^\s<>"']*/gi;
+
 function displayField(value: string, postalCode?: string, key = ''): string {
-  return hasPostalCode(value, postalCode, identifiers.has(key) ? 'identifier' : 'text') ? withheld : value;
+  if (hasPostalCode(value, postalCode, identifiers.has(key) ? 'identifier' : 'text')) return withheld;
+  // A field can repeat a private URL even when it has no source link of its own.
+  if (postalCode) {
+    for (const [address] of value.matchAll(inlineAddress)) {
+      if (inspectSource(address, postalCode) === 'private') return withheld;
+    }
+  }
+  return value;
 }
 
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
@@ -115,10 +124,9 @@ function sourceLink(c: PurchaseCase, url: string | null, label = ''): string {
     && !parsed.username && !parsed.password && !/[?#]/.test(url) ? publicAddress(parsed) : null;
 
   // A note may quote the source with a differently spelled host, path or trailing punctuation.
-  let hideNote = label === withheld;
+  const hideNote = label === withheld;
   const replacement = address ?? '[link withheld]';
-  const note = label.replace(/https?:[/\\][^\s<>"']*/gi, candidate => {
-    if (inspectSource(candidate, postalCode) === 'private') hideNote = true;
+  const note = label.replace(inlineAddress, candidate => {
     if (key && sourceAddressKey(URL.parse(candidate)) === key) return replacement;
     const core = candidate.replace(/[.,;:!?)}\]]+$/, '');
     return key && core !== candidate && sourceAddressKey(URL.parse(core)) === key

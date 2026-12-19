@@ -5,6 +5,9 @@ import { renderCase, renderCaseIndex, renderCounter } from '../src/reader/case.t
 import { connect, context, item, truthStub, withTruth } from './fixtures/case-server.ts';
 
 const spellings = [
+  // A saved destination can be encoded even when an item or link is plain.
+  ['SW1A%201AA', 'SW1A 1AA'], ['92780%2D1234', '92780-1234'], ['SW1A%25201AA', 'sw1a-1aa'],
+  ['%D9%A9%D9%A2%D9%A7%D9%A8%D9%A0', '92780'], ['92%25780', '92%780'],
   ['٩٢٧٨٠', '٩٢٧٨٠'], ['۹۲۷۸۰', '۹۲۷۸۰'], ['٩٢٧٨٠', '92780'], ['92780', '۹۲۷۸۰'],
   ['92780', '92%25252525780'], ['92780', '92%25252520780'], ['92780', '92%780'], ['92780', '92%25780'], ['92780', '92%2525780'],
   ['92780', '9२7𝟠0'], ['92780', '⁹²⁷⁸⁰'], ['92780-1234', '92780%251234'],

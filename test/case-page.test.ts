@@ -530,10 +530,14 @@ test('a source link whose address holds the postal code is shown as text, not as
   ]) {
     macbook.evidence['e-notes'].url = source;
     macbook.evidence['e-notes'].text = 'Repeated address (' + repeated + ').';
+    // Another field can quote the same private address without having its own URL.
+    macbook.evidence['e-repeat'] = { ...macbook.evidence['e-notes'], id: 'e-repeat', url: null };
+    macbook.evidence['e-safe'] = { ...macbook.evidence['e-notes'], id: 'e-safe', url: null, text: 'Manual pickup confirmed.' };
     const other = await casesApp(t, { 'macbook.json': macbook });
     for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
       const response = await page(other, path);
       assert.equal(response.status, 200);
+      if (path === '/cases/macbook') assert.match(response.html, /Manual pickup confirmed/);
       assert.doesNotMatch(response.html, /Repeated address|shop\.example/i);
       assert.match(text(response.html), /Withheld: this may contain your postal code/);
     }
