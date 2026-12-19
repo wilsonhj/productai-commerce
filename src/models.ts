@@ -65,8 +65,9 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
-const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
-const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|u ?k|british|(?:great )?britain|united kingdom|german(?:y)?|hong kong|china|chinese|intl|international)';
+const usWarranty = 'u ?s(?: ?a)? (?:(?:manufacturer|factory)(?: s)? )?warranty';
+const warrantyGap = `(?:(?:no|without) ${usWarranty}|${usWarranty} not included)`;
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 const explicitImport = new RegExp(String.raw`\b${region} imports?\b`, 'i');
@@ -74,11 +75,12 @@ const explicitImport = new RegExp(String.raw`\b${region} imports?\b`, 'i');
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 // An edition sold at the requested destination is local. Explicit import and rental labels still apply.
 const domesticRegions = new Map<string, RegExp>([
-  ['GB', /\buk\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
+  ['GB', /\b(?:u ?k|british|(?:great )?britain|united kingdom)\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
   ['CA', /\bcanad(?:a|ian)\b/gi], ['KR', /\bkorean?\b/gi],
   ['JP', /\bjapan(?:ese)?\b/gi], ['CN', /\b(?:china|chinese)\b/gi],
 ]);
-for (const country of ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
+domesticRegions.set('DE', /\b(?:eu|europe(?:an)?|german(?:y)?)\b/gi);
+for (const country of ['AT', 'BE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
   domesticRegions.set(country, /\b(?:eu|europe(?:an)?)\b/gi);
 }
 const usEdition = /\bu ?s(?: ?a)? (?:models?|versions?|editions?|units?|imports?)\b/i;

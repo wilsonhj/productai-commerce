@@ -78,3 +78,112 @@ test('domestic editions remain eligible while imports and rentals are never pric
     }
   }
 });
+
+const sony = cards.find(card => card.id === 'sony-a7-v')!;
+const shop = new Map([['shop', 'shop.example']]);
+const productUrl = 'https://shop.example/products/sony-a7-v';
+
+function searchRows(rows: { title: string; url: string; snippet: string }[]) {
+  return async () => Response.json({
+    results: rows,
+    shopping: rows.map(row => ({ ...row, source: 'Shop', link: row.url, price: '$2,499.00' })),
+    organic: [],
+  });
+}
+
+test('member and trade-in terms withhold a price across shopping and web searches', async () => {
+  const cases = [
+    [sony.productName, 'Price: $2,499.00. Membership required.', null],
+    [sony.productName, 'Price: $2,499.00 | Members only', null],
+    [sony.productName + ' - Members Only', 'Price: $2,499.00.', null],
+    [sony.productName, 'Member price | $2,499.00', null],
+    [sony.productName, 'Price: $2,499.00. With membership.', null],
+    [sony.productName, 'Price: $2,499.00. (Members)', null],
+    [sony.productName, 'Member’s price | $2,499.00', null],
+    [sony.productName, 'Trade-in credit: $2,499.00', null],
+    [sony.productName, '$2,499.00 after trade-in', null],
+    [sony.productName, 'Price: $2,499.00. Free shipping for members.', 249900],
+    [sony.productName, 'Price: $2,499.00. Membership required for free delivery.', 249900],
+    [sony.productName, 'Price: $2,499.00. Optional membership available.', 249900],
+    [sony.productName, 'Price: $2,499.00. Trade-in available.', 249900],
+    [sony.productName, 'Price: $2,499.00. Trade-in credit available.', 249900],
+    [sony.productName, 'Price: $2,499.00 with free shipping for members', 249900],
+  ] as const;
+  for (const [title, snippet, price] of cases) {
+    const fetch = searchRows([{ title, url: productUrl, snippet }]);
+    for (const [provider, offerSource] of [['perplexity', createPerplexityOfferSource], ['serper', createShoppingOfferSource]] as const) {
+      const comparison = await createLiveComparison('example-only', { fetch, provider, retailers: shop })(sony, { prompt: '' });
+      const leads = await offerSource('example-only', { fetch }).find({ text: sony.productName, country: 'US', currency: 'USD' });
+      assert.equal(comparison.options[0]?.priceCents ?? null, price, `${provider} comparison: ${title} ${snippet}`);
+      assert.deepEqual(leads.map(lead => lead.priceCents), [price], `${provider} leads: ${title} ${snippet}`);
+    }
+  }
+});
+
+test('shopping adapters validate rental and demo claims beyond the display title', async () => {
+  for (const filler of ['', 'camera '.repeat(30)]) {
+    for (const [label, inTitle, excluded] of [
+      ['Rental only', true, true], ['Rental only', false, false],
+      ['Demo unit', true, false], ['Demo unit', false, false],
+    ] as const) {
+      const title = inTitle ? `${sony.productName} (New) - ${filler}${label}` : `${sony.productName} (New)`;
+      const snippet = inTitle ? '' : filler + label;
+      const fetch = searchRows([{ title, url: productUrl, snippet }]);
+      const lookup = createLiveComparison('example-only', { fetch, provider: 'serper', retailers: shop });
+      const result = await lookup(sony, { prompt: 'New only' });
+      assert.deepEqual(result.options, [], `${title} ${snippet}`);
+      const unrestricted = await lookup(sony, { prompt: '' });
+      assert.deepEqual(unrestricted.options.map(option => option.condition),
+        inTitle && !excluded ? ['open_box'] : [], `${title} ${snippet}`);
+      const leads = await createShoppingOfferSource('example-only', { fetch }).find({ text: sony.productName, country: 'US', currency: 'USD' });
+      if (excluded) assert.deepEqual(leads, []);
+      else if (inTitle) {
+        assert.equal(leads[0]?.condition, 'open_box');
+        assert.equal(leads[0]?.priceCents, 249900);
+      } else assert.equal(leads[0]?.priceCents, null);
+    }
+  }
+});
+
+test('a conflicting observation for the same page holds the price regardless of result order', async () => {
+  const title = `${sony.productName} (New)`;
+  const priced = { title, url: productUrl, snippet: 'Price: $2,499.00.' };
+  const priorUse = { ...priced, snippet: 'Price: $899.00. Used by the previous owner.' };
+  const usedTitle = { ...priorUse, title: `Used ${sony.productName}`, snippet: 'Price: $899.00.' };
+  for (const conflicting of [priorUse, usedTitle]) {
+    for (const rows of [[priced, conflicting], [conflicting, priced]]) {
+      const lookup = createLiveComparison('example-only', { fetch: searchRows(rows), retailers: shop });
+      const result = await lookup(sony, { prompt: 'New only' });
+      assert.deepEqual(result.options, []);
+      const pages = result.evidence.filter(row => row.field === 'product_page');
+      assert.deepEqual(pages.map(row => row.url), [productUrl]);
+      assert.match(pages[0].text, /conflict/i);
+    }
+  }
+});
+
+test('an older generation in a URL cannot take the requested model’s manual link', async () => {
+  const [card] = cards;
+  const wrongModel = { title: 'Focusrite Scarlett 2i2', url: 'https://shop.example/products/scarlett-2i2-gen-3', snippet: 'See current price.' };
+  const actual = { ...wrongModel, title: card.productName, url: 'https://shop.example/products/current' };
+  const lookup = createLiveComparison('example-only', { fetch: searchRows([wrongModel, actual]), retailers: shop });
+  const result = await lookup(card, { prompt: '' });
+  assert.deepEqual(result.evidence.filter(row => row.field === 'product_page').map(row => row.url), [actual.url]);
+});
+
+test('US listings reject foreign editions, missing manufacturer warranty, and unambiguous Nikon ZR conflicts', async () => {
+  for (const [title, url, expected] of [
+    [sony.productName + ' (British Version)', productUrl, []],
+    [sony.productName + ' - German Version', productUrl, []],
+    [sony.productName + ' Imported Camera - No U.S. Manufacturer Warranty', productUrl, []],
+    [sony.productName + ' (US Version - US Manufacturer Warranty)', productUrl, [249900]],
+    [sony.productName, 'https://shop.example/products/nikon-zr', []],
+    ['Nikon Z6 III Body and Nikon ZR', 'https://shop.example/products/nikon-z6-iii', []],
+  ] as const) {
+    const fetch = searchRows([{ title, url, snippet: 'Price: $2,499.00.' }]);
+    for (const provider of ['perplexity', 'serper'] as const) {
+      const result = await createLiveComparison('example-only', { fetch, provider, retailers: shop })(sony, { prompt: '' });
+      assert.deepEqual(result.options.map(row => row.priceCents), [...expected], `${provider}: ${title} (${url})`);
+    }
+  }
+});

@@ -663,9 +663,11 @@ export function createCaseServer(options: {
       return claimResult(caseId, record, checkId, await asked('the claim check', () => truth.check({ checkId })));
     }
     // A product link stays in the claim so the provider can fetch the record, without its query string.
-    const { text, insecure } = publicClaimText(claim as string, c.context.destination.postalCode);
+    const { postalCode } = c.context.destination;
+    const { text, insecure } = publicClaimText(claim as string, postalCode);
     if (insecure) throw invalid('case_check_claim: a link in the claim must be a plain https link');
-    const detail = personalDetail(text.replace(/https:\/\/\S+/gi, ' '), c.context.destination.postalCode);
+    // A postal code may span the end of a product URL and the adjacent claim text.
+    const detail = hasPostalCode(text, postalCode) ? 'the postal code' : personalDetail(text.replace(/https:\/\/\S+/gi, ' '), undefined);
     if (detail) throw invalid(`case_check_claim: the claim looks like it carries ${detail}; state the product claim only`);
     const slug = c.item.shelf.slug;
     const category = c.item.shelf.status === 'matched' && slug.length <= 80 && shelfSlug.test(slug) ? slug : undefined;
