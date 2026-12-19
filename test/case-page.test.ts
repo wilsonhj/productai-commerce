@@ -467,20 +467,30 @@ test('model names and notes are free text even when a postal code touches letter
 });
 
 test('a complete matching note stays hidden across scripts and postal separators', async t => {
-  for (const [country, postalCode, note] of [
+  for (const [country, postalCode, note, control] of [
     ['JP', '９２７８０', 'Store ９２７８０ and 92780.'],
     ['EG', '١٢٣٤٥', 'Delivery to ١٢٣٤٥, also written 12345 or ۱۲۳۴۵.'],
     ['US', '92780–1234', 'Delivery to 92780–1234, or 92780-1234, or 927801234. Paid $9.27, 80 items.'],
+    ['GB', 'SW1A 1AA', 'Quote for SW1A%20%E2%80%93%201AA', 'SW1A%20%41%201AA and SW1A%20%61%201AA'],
+    ['US', '92780-1234', 'Quote for 92780%20%E2%80%93%201234', '92780%20%31%201234 and 92780%EF%BC%91%EF%BC%921234'],
   ]) {
     const c = fixture('macbook-2026-12-12.json');
     c.context.destination = { country, postalCode };
+    c.item.name = note;
     c.evidence['e-notes'].text = note;
+    if (control) c.evidence['e-reference'] = { ...c.evidence['e-notes'], id: 'e-reference', text: `Reference ${control}.` };
     const app = await casesApp(t, { 'book.json': c });
-    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+    for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
       const { html, status } = await page(app, path);
       assert.equal(status, 200);
-      assert.doesNotMatch(html, /９２７８０|92780|١٢٣٤٥|12345|۱۲۳۴۵|Delivery to|Paid \$9\.27/);
-      if (path === '/cases/book') assert.match(text(html), /Withheld: this may contain your postal code/);
+      const privateFields = control ? html.replace(control, '') : html;
+      assert.doesNotMatch(privateFields, /９２７８０|92780|١٢٣٤٥|12345|۱۲۳۴۵|Delivery to|Paid \$9\.27|Quote for|SW1A|%E2%80%93/);
+      assert.match(text(html), /Withheld: this may contain your postal code/);
+      if (path === '/cases/book') {
+        assert.match(html, /<h1>Withheld: this may contain your postal code<\/h1>/);
+        assert.match(text(html), /Shopper , Dec 12, 2026: Withheld: this may contain your postal code/);
+        if (control) assert.ok(text(html).includes(`Reference ${control}.`));
+      }
     }
   }
 });
