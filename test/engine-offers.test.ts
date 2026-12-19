@@ -338,6 +338,14 @@ test('both web sources keep no price from a member rate however the member is na
     ['Member pays $949.00', 'Members pay $949.00', 'Member price $949.00', 'Price for members $949.00', 'Members only: $949.00',
       'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
     [null, null, null, null, null, null, 149900, 149900]);
+  await assertWebPrices(
+    ['Members‑only price: $899.00', 'Members only sale price: $899.00', 'Price: $899.00 (members only)',
+      'Members pay just $899.00', 'Only $899.00 for members', 'Member exclusive: $899.00', 'Price: $899.00. Free shipping.'],
+    [null, null, null, null, null, null, 89900]);
+  await assertWebPrices(
+    ['Members-only: $899.00', 'Members-only price: $899.00', 'Members only price: $899.00', 'Member-only pricing: $899.00',
+      'Member-only rate: $899.00', 'Member only: $899.00', 'Only $1,499.00', 'Remember only $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
 });
 
 test('a stated period of use is a used condition, but "used for" a purpose is not', async () => {
@@ -481,4 +489,40 @@ test('both web sources keep field boundaries for new labels but detect split pri
   for (const source of [createWebOfferSource('example-only', webStub(rows)), createPerplexityOfferSource('example-only', perplexityStub(rows))]) {
     assert.deepEqual((await source.find(query)).map(lead => lead.priceCents), [null, null, null, 9900, 9900, null, null, null]);
   }
+});
+
+test('member benefits away from an amount leave public prices intact, while possessive rates are restricted', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00. Free shipping for members.', 'Price: $1,499.00. Earn 2% rewards with membership.',
+    'Price: $1,499.00. Join our member club for support.', 'Nord Stage 4 88 (loved by band members) - $5,699.00',
+    'Nord Stage 4 88. Team members: Alex, Sam. $5,699.00', "Member's price: $899.00", "Members' price: $899.00",
+    'Price: $899.00 (members)',
+  ], [149900, 149900, 149900, 569900, 569900, null, null, null]);
+  await assertWebPrices(['Members’ price: $899.00'], [null]);
+});
+
+test('both web sources distinguish membership price labels from unrelated benefits and staff', async () => {
+  const title = 'Sony a7 V Body';
+  const rows = [
+    'Members-only price of $2,599.00', 'Member price is $2,599.00',
+    'Members only. Price: $2,599.00', 'Price: $2,599.00 · Members only',
+    'Price: $2,599.00 · Members get free shipping', 'Team members: Alex and Sam. Price: $2,599.00',
+    'Free shipping for members. Price: $2,599.00', 'Price: $2,599.00 · Team members available to help',
+  ].map((snippet, i) => result({ title, url: 'https://shop' + i + '.example/item', snippet, content: snippet }));
+  for (const source of [
+    createWebOfferSource('example-only', webStub(rows)),
+    createPerplexityOfferSource('example-only', perplexityStub(rows)),
+  ]) {
+    const leads = await source.find({ text: title, country: 'US', currency: 'USD' });
+    assert.deepEqual(leads.map(lead => lead.priceCents), [null, null, null, null, 259900, 259900, 259900, 259900]);
+  }
+});
+
+test('membership disclaimers and shipping benefits beside a public price do not restrict it', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00 (membership not required).', 'Price: $1,499.00, members get free shipping.',
+    'Price: $1,499.00 (membership is not required).', 'Price: $1,499.00, members receive free delivery.',
+    'Price: $1,499.00 (membership required).', 'Price: $1,499.00, members only.',
+    'Members-only price: $1,499.00, members get free shipping.', 'Price: $1,499.00 for members.',
+  ], [149900, 149900, 149900, 149900, null, null, null, null]);
 });
