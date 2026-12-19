@@ -2,18 +2,21 @@
 
 [Run the app](../README.md#run-it) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
 
+## Compare configurations and seller terms
+
+[Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
+
 ## Start with a task
 
 | I want to… | Read this |
 |---|---|
-| Compare configurations and seller terms | [Shortlist walkthrough](shortlist.md#compare-written-quotes), [quote API](api.md#post-apishortlistquotes) and [regression tests](../test/shortlist-quotes.test.ts) |
 | Compare two real checkout totals in my browser | [Follow the example](tour.md#follow-the-demo) |
 | Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
 | Understand a store check or research request | [Request lifecycle](architecture.md#request-lifecycle) and [local API example](tour.md#check-the-api-locally) |
 | Work on the purchase decision engine | [Purchase cases](architecture.md#purchase-cases) and [run the tests](../test/engine-case.test.ts) |
 | Rehearse a pilot | [Deployment profiles](deployment.md) and [operator runbook](milestone-three/pilot-runbook.md) |
 
-Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The local shortlist and the case pages share the purchase-case library. The proposals below describe potential integrations and business experiments.
+Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The purchase-case library runs separately. The proposals below describe potential integrations and business experiments.
 
 ## Reference guides for the publisher card
 

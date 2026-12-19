@@ -31,7 +31,7 @@ Choose **MacBook for AI** to compare builds and open-box units. Add a written qu
 
 ## Build with Commerce
 
-Start with [a local API call](docs/tour.md#check-the-api-locally) or [add a recommendation](docs/tour.md#add-a-recommendation). Follow a [quote through the case engine](docs/shortlist.md#compare-written-quotes) or [choose another task](docs/README.md#start-with-a-task).
+Start with [a local API call](docs/tour.md#check-the-api-locally) or [add a recommendation](docs/tour.md#add-a-recommendation). The [developer task table](docs/README.md#start-with-a-task) links to the relevant guides and tests. See [how a request moves through the app](docs/architecture.md#request-lifecycle).
 
 ## Research a live purchase
 

@@ -27,6 +27,8 @@ Try the following exercise with **Example data**. In **MacBook for AI**, go to *
 
 **Why a quote can be held.** Check identity, unit, stock and all charges, including required accessories. A pickup quote needs confirmation at that store. A discount or bonus needs a future expiry. A bonus needs a positive appraisal and stacking confirmation. A discount combined with a trade also needs stacking confirmation. For a different currency, supply the rate, its source and date. A cash comparison only ranks quotes for the same configuration. It cannot tell you whether that configuration fits your work.
 
+**Timing and conflicts.** Enter **Needed by** and the seller’s **Promised by** date to compare a delivery or pickup deadline. These are UTC calendar days. An earlier revision or conflicting price from the same store cannot create a saving. A confirmed open-box premium warns you when identical hardware is cheaper new.
+
 **What leaves the tab.** Editing stays local. **Compare quotes** submits the written terms to the local case engine, which keeps no copy. Reloading clears the quotes. The [request contract](api.md#post-apishortlistquotes) lists the fields. The [purchase-case guide](architecture.md#purchase-cases) explains ranking.
 
 ## Identity and evidence

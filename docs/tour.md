@@ -2,6 +2,8 @@
 
 [All guides](README.md#start-with-a-task) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
 
+[Start the app](../README.md#run-it) with Node.js 24 and the default settings. Look for **Example data**. You can follow the captioned 40-second video and try the listing exercise without API keys.
+
 ## Follow the demo
 
 The tour uses example data and on-screen captions. It shows the manual worksheet with automatic research off. Run `COMPARISON_MODE=off npm start` to reproduce that layout, or use the default server and scroll past the research form.

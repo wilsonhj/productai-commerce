@@ -80,14 +80,14 @@ Every `GET` route also answers `HEAD` with the same status and headers and no bo
 
 ### POST requests
 
-All six API POST routes check the method, access grant and origin. Claim checks and research also require an enabled local profile.
+All API POST routes check the method, access grant and origin. Claim checks and research also require an enabled local profile.
 
 | Requirement | Detail | Failure |
 |---|---|---|
 | Method | `POST` only | `405`, `Allow: POST` |
 | Grant | Hosted and pilot: a valid `access` cookie | `401`, error `access` |
 | `Origin` header | Must equal the expected origin exactly. Local: `http://` plus the request's `Host` header, for example `http://127.0.0.1:3000`. Hosted and pilot: `https://<PUBLIC_HOST>`. A missing header fails. | `403` |
-| Feature availability | Disabled profiles refuse `/api/comparison`, `/api/retailers/check` and `/api/claims/check` even at the pilot write limit | `404` |
+| Feature availability | Disabled profiles refuse shortlist requests, `/api/comparison`, `/api/retailers/check` and `/api/claims/check` even at the pilot write limit | `404` |
 | Write limit | A pilot accepts 30 writes per grant in 60 seconds across offers, outcomes and events | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
 | Body size | At most 4096 bytes, except 32 KiB for shortlist quotes | `413` |
@@ -169,6 +169,7 @@ In the local fixture profile, **Compare quotes** sends one JSON snapshot. The se
 | Field | Meaning |
 |---|---|
 | `exampleId`, `currency`, `quotes` | The selected decision, comparison currency and array of quotes. Currencies are USD, CAD, EUR and GBP. |
+| Optional `neededBy` and `promisedBy` | UTC calendar dates in `YYYY-MM-DD` form. Set the deadline on the request and each promise on its quote. A missing or late promise cannot meet a deadline. |
 | `id`, `candidateId`, `partNumber`, `condition` | Unique quote ID, candidate in this decision, quoted part and `new` or `open-box`. The server resolves the case, hardware and accessory list from its own catalog. |
 | `storeId`, optional `unitId`, `method` | One store label per location, a specific unit if applicable, and `delivery` or `pickup`. |
 | `currency`, `item`, `tax`, `shipping`, `fee`, `duty`, `discount`, `accessories` | Quote currency and integer cents from 0 to 999999999, or `null` for unknown. Enter a positive discount amount. Include one amount per accessory in candidate order. |
@@ -178,7 +179,7 @@ In the local fixture profile, **Compare quotes** sends one JSON snapshot. The se
 
 A `200` response contains the decision ID, currency, shared `asOf` time and `cases`. Each case has a candidate ID, case ID, first and fallback quote IDs, any saving and assessed quotes. Inspect `holds` before using amounts. Unsupported rows retain their dated sources and line items but have no ranked total. A valid result expires at `validUntil`. The client must stop showing its recommendation then.
 
-Malformed or out-of-catalog input returns `400`. The route returns `404` outside enabled profiles. See a [complete request and assertions](../test/shortlist-http.test.ts).
+Malformed requests and unknown decision or candidate IDs return `400`. A mismatched part or seller unit receives `200` with a hold. The route returns `404` outside enabled profiles. See a [complete request and assertions](../test/shortlist-http.test.ts).
 
 ### `GET /cards/<id>`
 
