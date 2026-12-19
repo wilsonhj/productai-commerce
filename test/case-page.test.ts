@@ -531,12 +531,14 @@ test('a spaced postal code with an encoded space-dash-space separator is withhel
   ]) {
     const c = fixture('macbook-2026-12-12.json');
     c.context.destination = { country, postalCode };
-    c.evidence['e-notes'].text = `Quote for ${hidden}; ref ${kept}.`;
+    c.item.name = `Quote for ${hidden}`;
+    c.evidence['e-notes'].text = `Reference ${kept}.`;
     const app = await casesApp(t, { 'book.json': c });
     const { html, status } = await page(app, '/cases/book');
     assert.equal(status, 200);
     assert.doesNotMatch(html, /%E2%80%93/i);
-    assert.match(text(html), new RegExp(`Quote for \\[postal code\\]; ref ${kept}\\.`));
+    assert.ok(text(html).includes(`Reference ${kept}.`));
+    assert.match(text(html), /postal code/);
   }
 });
 

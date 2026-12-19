@@ -1,6 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
+import { demoLabel, openBox } from '../condition-labels.ts';
 import { isTablePrice } from '../price-context.ts';
 import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
@@ -129,7 +130,7 @@ function priceIn(value: unknown, symbol: string | null): number | null {
 
 // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
 function conditionIn(title: string): Condition {
-  if (openBox.test(title) || /\b(?:open[- ]?box|demo)\b/i.test(title)) return 'open_box';
+  if (openBox.test(title) || demoLabel(title)) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
   if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
   if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
@@ -211,7 +212,6 @@ function memberPrice(before: string, after: string) {
 
 // Other qualifiers describe the amount immediately following them.
 const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const count = /(?:\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|several|a few|a couple of)/;
@@ -275,7 +275,7 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
-  const statesOtherCondition = otherCondition.test(text);
+  const statesOtherCondition = otherCondition.test(text) || demoLabel(text.split('\n', 1)[0]);
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
