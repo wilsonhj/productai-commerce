@@ -103,6 +103,8 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
       ['sony-a7-v', camera, 'sony-a7-v+24-70'], ['sony-a7-v', camera, 'sony_a7_v_plus_28-70'],
       ['sony-a7-v', 'Sony a7 V ILCE-7M4'], ['sony-a7-v', camera, 'sony-a7-v-fe-28-70'],
       ['sony-a7-v', camera, 'sony-a7-v-scarlett-solo-4th-gen'], ['sony-a7-v', camera, 'sony-a7-v-a6700'],
+      ['sony-a7-v', camera, 'nikon-zf'], ['sony-a7-v', camera, 'canon-eos-rp'],
+      ['nord-electro-7-hp', 'Nord Electro 7 HP', 'nord-stage4'],
       ['sony-a7-v', camera, 'nikon-z8-body'], ['sony-a7-v', camera, 'canon-eos-r5-mark-ii'],
       ['sony-a7-v', camera, 'sony-fx3'], ['sony-a7-v', camera, 'nord-electro-6-hp'],
       ['nord-electro-7-hp', 'Nord Electro 7 HP', 'nord-electro-6-hp'],
@@ -180,6 +182,8 @@ test('only an explicit matching camera kit request can receive the kit price', a
   for (const provider of ['perplexity', 'serper'] as const) {
     const partOnly = await search('sony-a7-v', kit, provider, 'item', undefined, { text: 'Sony a7 V', partNumber: 'ILCE-7M5K' });
     assert.deepEqual(partOnly, { browser: [], leads: [['unspecified', 249900]] }, provider);
+    assert.deepEqual(await search('sony-a7-v', kit + ' (ILCE-7M5K) 28-70mm Lens Kit', provider,
+      'ilce7m5k-28-70mm-kit-ilce7m5k', undefined, request), { browser: [], leads: [['unspecified', 249900]] });
     const byRange = 'Sony a7 V 28–70 mm Lens Kit';
     assert.deepEqual(await search('sony-a7-v', byRange, provider, 'item', undefined, { text: byRange }),
       { browser: [], leads: [['unspecified', 249900]] }, provider);
@@ -218,15 +222,16 @@ test('case searches judge regional versions against the destination, independent
     ['US', 'USD', 'shop.example', '$899', 'US', 'UK'],
   ]) {
     const query = { text: camera, partNumber: 'ILCE-7M5', country, currency };
-    for (const [label, slug, note, expected] of [
+    for (const [label, slug, note, expected, suffix = ''] of [
       [domestic + ' Version', 'item', '', [89900]],
+      [domestic + ' Version', 'item', '', [89900], '. No import fees.'],
       [domestic, domestic + '-model', domestic + ' version', [89900]],
       [foreign + ' Version', 'item', '', []],
       [domestic + ' Version', foreign + '-model', '', []],
       [domestic + ' Import', 'item', '', []],
       ['Rental', 'item', '', []],
     ] as const) {
-      const title = camera + ' Body Only (' + label + ')';
+      const title = camera + ' Body Only (' + label + ')' + suffix;
       const url = 'https://' + host + '/products/' + slug;
       const snippet = 'Price: ' + amount + '. ' + note;
       const fetch = async () => Response.json({
@@ -250,7 +255,7 @@ test('opaque seller IDs and matching camera paths still price the body', async (
 
 test('negated condition labels never satisfy new-only requests or substantiate a new price', async () => {
   for (const provider of ['serper', 'perplexity'] as const) {
-    for (const label of ['Not Brand New', 'Not New in Box', 'Not in New Condition', 'Not Brand-New']) {
+    for (const label of ['Nearly Brand New', 'No longer brand new', 'Not Brand New', 'Not New in Box', 'Not in New Condition', 'Not Brand-New']) {
       const result = await search('sony-a7-v', camera + ' - ' + label, provider, 'item', undefined, { prompt: 'New only' });
       assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] }, label);
     }
@@ -270,6 +275,59 @@ test('German condition labels withhold prices across title, URL and snippet', as
       assert.deepEqual(await search('sony-a7-v', camera, provider, encodeURIComponent(label)), { browser: [], leads: [] });
     }
     const result = await search('sony-a7-v', camera, 'perplexity', 'item', 'Price: $2,499.00 · ' + label);
+    assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] });
+  }
+});
+
+test('standalone demo labels cannot substantiate new prices', async () => {
+  for (const snippet of ['Demo: $2,499.00', 'Price: $2,499.00 · Demo - in store']) {
+    const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', snippet);
+    assert.deepEqual(result, { browser: [], leads: [['new', null]] });
+  }
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const result = await search('sony-a7-v', camera + ' - Demo - Body Only (New)', provider, 'item', undefined, { prompt: 'New only' });
+    assert.deepEqual(result.browser, []);
+    assert.equal(result.leads[0]?.[0], 'open_box');
+  }
+});
+
+test('Sony body codes and official camera category are positive matches while URL labels cannot establish condition', async () => {
+  const url = cards.find(card => card.id === 'sony-a7-v')!.sourceUrl;
+  const title = 'Sony a7 V Interchangeable Lens Camera';
+  const fetch = async () => Response.json({ results: [{ title, url, snippet: 'Price: $2,499.00' }] });
+  const leads = await createPerplexityOfferSource('example-only', { fetch }).find({ text: camera, country: 'US', currency: 'USD' });
+  assert.deepEqual(leads.map(row => row.priceCents), [249900]);
+  const expected = [['unspecified', 249900]];
+  for (const provider of ['perplexity', 'serper'] as const) {
+    for (const [listingTitle, slug] of [['ILCE7M5B', 'ilce7m5b'], [title, 'interchangeable-lens-camera'], [camera, 'sony-a7-v-brand-new']]) {
+      assert.deepEqual(await search('sony-a7-v', listingTitle, provider, slug), { browser: expected, leads: expected });
+    }
+    const result = await search('sony-a7-v', camera, provider, 'brand-new', undefined, { prompt: 'New only' });
+    assert.deepEqual(result.browser, []);
+  }
+});
+
+test('a lens request may refer to a compatible camera without becoming a body search', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const result = await search('sony-a7-v', 'Sony FE 24-70mm GM II Lens for Sony a7 V', provider,
+      'sony-fe-24-70mm-lens', undefined, { text: 'Sony FE 24-70mm f/2.8 GM II' });
+    assert.deepEqual(result, { browser: [], leads: [['unspecified', 249900]] });
+  }
+});
+
+test('specifications in snippets do not turn the requested product into an accessory', async () => {
+  for (const [id, title, detail] of [
+    ['sony-a7-v', camera, 'Body with 35mm full-frame sensor, E-mount, NP-FZ100 battery, dual SD card slots'],
+    ['nord-electro-7-hp', 'Nord Electro 7 HP', 'Sustain pedal input, power cable and OLED screen'],
+  ]) {
+    const expected = [['unspecified', 249900]];
+    const result = await search(id, title, 'perplexity', 'item', 'Price: $2,499.00. Features: ' + detail);
+    assert.deepEqual(result, { browser: expected, leads: expected });
+  }
+  const accessory = await search('sony-a7-v', camera, 'perplexity', 'item', 'NP-FZ100 battery: $89.00');
+  assert.deepEqual(accessory, { browser: [], leads: [['unspecified', null]] });
+  for (const detail of ['35mm lens', 'Replacement NP-FZ100 battery', 'Body + SD card', 'Extra battery and charger']) {
+    const result = await search('sony-a7-v', camera, 'perplexity', 'item', 'Price: $2,499.00. ' + detail);
     assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] });
   }
 });

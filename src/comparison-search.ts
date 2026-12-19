@@ -29,10 +29,15 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
   let excluding = false;
   for (const match of prompt.matchAll(regions)) {
     const between = prompt.slice(previousEnd, match.index).trim();
-    // Continue "no US or UK" only through a list, never into a new sentence.
-    excluding = /\b(?:exclude|avoid|without|no|not|except|skip)(?:\s+the)?$/i.test(between)
-      || (excluding && /^(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between));
     previousEnd = match.index + match[0].length;
+    // A delivery destination is not another storefront to query.
+    if (/\b(?:ship(?:ping|s)?|deliver(?:y|ing|s)?)\s+to(?:\s+the)?$/i.test(between)) continue;
+    // "No US sellers or UK sellers" continues the exclusion. "UK, US only"
+    // starts a new market request after the comma.
+    const list = /^(?:(?:sellers?|stores?|retailers?|offers?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between);
+    const only = /^\s+(?:(?:sellers?|stores?|retailers?)\s+)?only\b/i.test(prompt.slice(previousEnd));
+    excluding = /\b(?:exclude|avoid|without|no|not|except|skip)(?:\s+the)?$/i.test(between)
+      || (excluding && list && !(between.includes(',') && only));
     const set = excluding ? excluded : requested;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
     else if (/^(?:eu|german|de|thomann)/i.test(match[0])) set.add('DE');

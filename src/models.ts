@@ -30,9 +30,8 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   // for contradiction checks, including a second model or an actual focal length.
   const text = words(name).replace(/α/gi, 'a')
     .replace(/\b(?:no (?:lens|stand)(?: included)?|(?:lens|stand) not included|sony e mount|no import fees?|(?:never|not) used)\b/gi, ' ');
-  // A supplied camera name needs positive evidence, even when the brand is
-  // correct. An absent name still allows a single exact seller SKU.
-  if (product.profile.kind === 'camera' && !product.aliases.test(text)) {
+  // Only an absent name lets the seller SKU stand on its own.
+  if (!product.aliases.test(text)) {
     return !product.mpn?.test(name.replace(/[-/ ]/g, ''));
   }
   const tokens = text.toLowerCase().split(' ');
@@ -70,6 +69,7 @@ const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|eu
 const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
+const explicitImport = new RegExp(String.raw`\b${region} imports?\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 // An edition sold at the requested destination is local. Explicit import and rental labels still apply.
@@ -97,7 +97,7 @@ export function saleIssue(country: string, ...details: string[]) {
     }
     if (local) {
       // Never mask the origin of an explicit import.
-      if (/\bimports?\b/i.test(text) && greyMarket.test(text)) return 'import';
+      if (explicitImport.test(text)) return 'import';
       text = text.replace(local, 'domestic');
       label = label.replace(local, 'domestic');
     }
@@ -130,14 +130,28 @@ export function requestedKit(product: string, partNumber?: string) {
 }
 type Kit = ReturnType<typeof requestedKit>;
 
+// Specifications in prose describe the product. Keep accessory titles, URL
+// labels and explicit add-ons subject to the stricter standalone checks.
+export function conflictingSnippet(title: string, snippet: string, kit?: Kit) {
+  const specifications = /\b(?:35\s?mm[- ]full[- ]frame|e[- ]mount|sd card slots?|sustain pedal input|oled screen)\b/gi;
+  const components = /\b(?:np[- ]?fz100 battery|sd card(?! slots?\b)|power cable)\b/gi;
+  const detail = snippet.replace(components, (label, index) => {
+    const before = snippet.slice(Math.max(index - 40, 0), index);
+    const after = snippet.slice(index + label.length);
+    const addOn = /(?:\+|\b(?:extra|plus|additional|bonus|spare|with|includes?))\s*$/i.test(before);
+    return addOn || /^\s*[:–—-]?\s*[$€£\d]/.test(after) ? label : ' ';
+  }).replace(specifications, ' ');
+  return conflictingDetails(title, detail, kit);
+}
+
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string, kit?: Kit): boolean {
   if (kit) {
-    detail = detail.replace(kit.lens, ' ');
+    detail = detail.replace(new RegExp(kit.lens, 'gi'), ' ');
     // Another focal range before a kit or lens label contradicts the request, even without "mm".
     if (/\b\d{1,3}\s*[-–—]\s*\d{1,3}[-\s]+(?:lens|kit)\b/i.test(detail)) return true;
   }
-  let text = words(detail);
+  let text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
   if (/\bnot (?:in stock|available)\b/i.test(text)) return true;
@@ -146,10 +160,10 @@ export function conflictingDetails(title: string, detail: string, kit?: Kit): bo
     // Remove only the requested kit details. Extra lenses, accessories and
     // conflicting camera codes still have to pass the usual checks.
     if (kit.sony) {
-      if (/\bilce ?7m5\b/i.test(text)) return true;
-      text = text.replace(sonyKit, '');
+      if (/\bilce ?7m5b?\b/i.test(text)) return true;
+      text = text.replace(new RegExp(sonyKit, 'gi'), '');
     }
-    text = text.replace(/\b(?:lens )?kit\b/i, '');
+    text = text.replace(/\b(?:lens )?kit\b/gi, '');
   }
   if (expected === 'nord-electro-7-hp') {
     if (otherKeyboard.test(text)) return true;

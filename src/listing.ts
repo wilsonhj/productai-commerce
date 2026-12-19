@@ -1,5 +1,5 @@
 import { germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
-import { catalogSearch, conflictingDetails, modelRelation, requestedKit, saleIssue } from './models.ts';
+import { catalogSearch, conflictingDetails, conflictingSnippet, modelRelation, requestedKit, saleIssue } from './models.ts';
 import type { Condition } from './engine/case.ts';
 
 // Only remove a trailing merchant name that the destination itself corroborates.
@@ -11,7 +11,7 @@ export function retailerPageTitle(value: string, domain: string): string {
 }
 
 // Use the same condition vocabulary for title labels and for amounts in free text.
-const openBox = /\b(?:open[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*[.!]?$))\b/i;
+const openBox = /\b(?:open[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
@@ -78,16 +78,17 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
     ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
   const pathConflict = grade.test(slug) || negatedNew.test(slug) || germanCondition.test(slug)
-    || (pathCondition !== 'unspecified' && pathCondition !== condition);
+    || (pathCondition !== 'unspecified' && pathCondition !== condition
+      && !(pathCondition === 'new' && condition === 'unspecified'));
   const excluded = saleIssue(country, title, path ?? '')
-    ?? (!relation || !path || conflictingDetails(title, path, kit) ? 'variant'
+    ?? (!relation || !path || (catalog && conflictingDetails(title, path, kit)) ? 'variant'
       : pathConflict ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
     ? priorUse.test(snippet) || (condition !== 'unspecified' && condition !== 'new')
     : snippetCondition !== 'unspecified' && snippetCondition !== condition;
   const saleWarning = saleIssue(country, snippet);
-  const conflict = conditionConflict || conflictingDetails(title, snippet, kit) || saleWarning
+  const conflict = conditionConflict || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet));
   return {
