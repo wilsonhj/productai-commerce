@@ -1,9 +1,10 @@
 // A request is a single decision snapshot. Only complete, dated written quotes
 // become purchase paths. Held rows stay visible without inventing case evidence.
+import { randomUUID } from 'node:crypto';
 import { sourcesFor } from '../engine/brief.ts';
 import { compareCase, relationOf, takenAtCheckout } from '../engine/case.ts';
 import type { CostLine, LineKind, Path, PurchaseCase } from '../engine/case.ts';
-import { choice, list, mismatch, nullable, obj, str } from '../engine/schema.ts';
+import { choice, day as calendarDay, list, mismatch, nullable, obj, str } from '../engine/schema.ts';
 import { shortlistExamples } from './examples.js';
 import type { Candidate, HardwareGroup, Shortlist } from './model.js';
 
@@ -12,7 +13,7 @@ type Amount = number | null;
 type Timing = 'later' | 'same_transaction';
 type Quote = {
   id: string; candidateId: string; storeId: string; unitId?: string;
-  method: 'pickup' | 'delivery'; partNumber: string; condition: Candidate['condition'];
+  method: 'pickup' | 'delivery'; promisedBy?: string; partNumber: string; condition: Candidate['condition'];
   currency: string; item: Amount; tax: Amount; shipping: Amount; fee: Amount; duty: Amount;
   accessories: Amount[]; discount: Amount; appraisal: Amount; bonus: Amount;
   redeem: Timing; bonusRedeem?: Timing; stackingConfirmed: boolean;
@@ -20,7 +21,7 @@ type Quote = {
   stock: 'ready' | 'sold_out' | 'online' | 'unknown'; stockAt: string | null;
   fx?: { rate: string; source: 'bank' | 'seller' | 'card'; observedAt: string | null };
 };
-type Request = { exampleId: string; currency: string; quotes: Quote[] };
+type Request = { exampleId: string; currency: string; neededBy?: string; quotes: Quote[] };
 
 const currency = choice('USD', 'CAD', 'EUR', 'GBP');
 const amount = nullable({ type: 'number' });
@@ -28,9 +29,10 @@ const timing = choice('later', 'same_transaction');
 const date = nullable({ ...str(), format: 'date-time', pattern: '^(?!.*[.]\\d{4})' });
 const id = { ...str(), pattern: '^[a-zA-Z][a-zA-Z0-9-]{0,47}$' };
 const schema = obj({
-  exampleId: id, currency,
+  exampleId: id, currency, 'neededBy?': calendarDay('Last acceptable delivery or pickup date in UTC'),
   quotes: { ...list(obj({
     id, candidateId: id, storeId: id, 'unitId?': id, method: choice('pickup', 'delivery'),
+    'promisedBy?': calendarDay('Seller’s promised delivery or pickup date in UTC'),
     partNumber: { ...str(), pattern: '^[a-zA-Z0-9._/-]{1,64}$' }, condition: choice('new', 'open-box'),
     currency, item: amount, tax: amount, shipping: amount, fee: amount, duty: amount,
     accessories: list(amount, 32), discount: amount, appraisal: amount, bonus: amount,
@@ -120,11 +122,40 @@ function stockHolds(q: Quote, quotes: Quote[], now: number, holds: string[]) {
   return age < 0 ? null : age;
 }
 
-function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quote[], now: number) {
+// The quote, stock and shopper confirmation have independent clocks. New
+// stock or a later confirmation alone cannot settle contradictory prices.
+function terms(q: Quote) {
+  return JSON.stringify([
+    q.currency, q.item, q.tax, q.shipping, q.fee, q.duty, q.accessories, q.discount, q.appraisal, q.bonus,
+    q.appraisal ? q.redeem : null, q.bonus ? q.bonusRedeem ?? q.redeem : null,
+    q.expiresAt && Date.parse(q.expiresAt), q.promisedBy,
+    q.fx && Number(q.fx.rate), q.fx?.source, q.fx?.observedAt && Date.parse(q.fx.observedAt),
+  ]);
+}
+
+function revisionHold(q: Quote, matching: Quote[], now: number, paths: Path[]) {
+  if (!q.observedAt || !matching.includes(q)) return;
+  const observed = Date.parse(q.observedAt);
+  const sameStore = (store: string) => store.toLowerCase() === q.storeId.toLowerCase();
+  let conflict = false;
+  for (const other of matching) {
+    if (other === q || !other.observedAt || !sameStore(other.storeId) || other.method !== q.method) continue;
+    const time = Date.parse(other.observedAt);
+    if (time > now) continue;
+    if (time > observed) return 'A newer written quote replaces these terms.';
+    if (time === observed && terms(other) !== terms(q)) conflict = true;
+  }
+  if (conflict) return 'Conflicting terms for the same store and fulfillment. Confirm one written quote.';
+  if (paths.some(p => sameStore(p.seller) && p.fulfilment.method === q.method)) {
+    return 'Duplicate of a confirmed quote for this store and fulfillment.';
+  }
+}
+
+function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quote[], now: number, neededBy?: string) {
   const holds: string[] = [];
   const ids: string[] = [];
   function record(kind: string, observedAt: string | null) {
-    const id = q.id + '-' + kind;
+    const id = randomUUID();
     if (observedAt) {
       c.evidence[id] = { id, source: 'shopper', observedAt, text: kind, url: null };
       ids.push(id);
@@ -148,6 +179,12 @@ function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quot
   }
   const stockAgeMs = stockHolds(q, matching, now, holds);
   if (!q.observedAt || Date.parse(q.observedAt) > now) holds.push('Check the written quote date.');
+  const revision = revisionHold(q, matching, now, c.paths);
+  if (revision) holds.push(revision);
+  if (neededBy && neededBy < c.context.purchaseOn) holds.push('The required date has passed.');
+  if (neededBy && !q.promisedBy) holds.push('Confirm the promised delivery or pickup date.');
+  if (q.promisedBy && q.promisedBy < c.context.purchaseOn) holds.push('The promised date has passed.');
+  if (neededBy && q.promisedBy && q.promisedBy > neededBy) holds.push('The promised date is after the required date.');
   if ((q.discount || q.bonus) && !q.expiresAt) holds.push('Confirm the promotion expiry.');
   if (q.expiresAt && Date.parse(q.expiresAt) <= now) holds.push('The quote or promotion has expired.');
   if ((q.bonus || (q.appraisal && q.discount)) && !q.stackingConfirmed) {
@@ -169,7 +206,7 @@ function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quot
     c.paths.push({
       id: q.id, seller: q.storeId, domain: 'manual', channel: 'direct', offered,
       eligibility: { state: 'eligible', evidence: confirmed, effectiveOn: c.context.purchaseOn, rule: 'Shopper confirmed the written terms.' },
-      fulfilment: { method: q.method, place: q.storeId, stock: 'ready', evidence: stock },
+      fulfilment: { method: q.method, place: q.storeId, window: q.promisedBy, stock: 'ready', evidence: stock },
       lines: lines.map(({ kind, cents, redeem }): CostLine => ({
         kind, status: 'confirmed', cents: cents!, evidence, ...(redeem && { redeem }),
       })),
@@ -177,8 +214,14 @@ function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quot
   }
   return {
     id: q.id, holds, stockAgeMs, sources: sourcesFor(c, ids),
-    validUntil: holds.length ? null : new Date(Math.min(Date.parse(q.stockAt!) + day + 1, q.expiresAt ? Date.parse(q.expiresAt) : Infinity)).toISOString(),
-    lines: lines.map(({ label, cents, originalCents }) => ({ label, cents, originalCents })),
+    validUntil: holds.length ? null : new Date(Math.min(
+      Date.parse(q.stockAt!) + day + 1,
+      q.expiresAt ? Date.parse(q.expiresAt) : Infinity,
+      q.promisedBy ? Date.parse(q.promisedBy) + day : Infinity,
+    )).toISOString(),
+    lines: lines.map(({ kind, label, cents, originalCents, redeem }) => ({
+      kind, label, cents, originalCents, ...(redeem && { redeem }),
+    })),
   };
 }
 
@@ -187,7 +230,7 @@ function deferred(path: Path) {
     .reduce((sum, line) => sum + line.cents!, 0);
 }
 
-function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Quote[], currency: string, now: number, example: boolean) {
+function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Quote[], currency: string, now: number, example: boolean, neededBy?: string) {
   const asOf = new Date(now).toISOString();
   // No destination was requested. ZZ denotes an unknown region, and does
   // not select a seller market or infer anything from the quote currency.
@@ -201,7 +244,7 @@ function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Qu
   };
   const matching = quotes.filter(q => matchesUnit(q, candidate) && q.condition === candidate.condition &&
     q.partNumber.toLowerCase() === hardware.partNumber.toLowerCase());
-  const rows = quotes.map(q => prepare(c, candidate, q, matching, now));
+  const rows = quotes.map(q => prepare(c, candidate, q, matching, now, neededBy));
   const { ranked, first, fallback, savingCents } = compareCase(c);
   return {
     candidateId: candidate.id, caseId: c.id, first, fallback, savingCents,
@@ -219,7 +262,7 @@ function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Qu
 
 /** A trusted catalog, never the request, defines the item and case for each comparison. */
 export function assessQuotes(value: unknown, now: number, catalog: Catalog = shortlistExamples) {
-  const { exampleId, quotes, currency } = request(value);
+  const { exampleId, quotes, currency, neededBy } = request(value);
   const entry = catalog.find(e => e.id === exampleId);
   if (!entry) invalid();
   const shortlist = entry.create();
@@ -229,7 +272,7 @@ export function assessQuotes(value: unknown, now: number, catalog: Catalog = sho
     if (!candidate) invalid();
     const hardware = shortlist.hardwareGroups.find(h => h.id === candidate.hardwareGroupId);
     if (!hardware) invalid();
-    cases.push(compareQuotes(candidate, hardware, group, currency, now, entry.label === 'Example data'));
+    cases.push(compareQuotes(candidate, hardware, group, currency, now, entry.label === 'Example data', neededBy));
   }
-  return { exampleId, currency, asOf: new Date(now).toISOString(), cases };
+  return { exampleId, currency, ...(neededBy && { neededBy }), asOf: new Date(now).toISOString(), cases };
 }

@@ -46,6 +46,8 @@ test('accessories, duty, discount and two credit timings reconcile to the cent',
   assert.equal(result.totalCents, 133_500);
   assert.equal(result.outOfPocketCents, 117_500);
   assert.equal(result.deferredCents, 2_100);
+  assert.deepEqual(result.lines.filter(l => l.kind === 'credit').map(l => l.redeem), ['same_transaction', 'later']);
+  assert.equal(result.lines.find(l => l.kind === 'discount')?.cents, 456);
   assert.equal(result.validUntil, instant(1));
   assert.equal(result.lines.find(line => line.label === 'Approved CFexpress Type A card')?.cents, 4_599);
   assert.equal(cameras({ ...rig, accessories: [null] }).ranked, false);
@@ -112,7 +114,7 @@ test('convert each line once with exact decimal half-up rounding and dated evide
   const eur = { currency: 'EUR', item: 100, tax: 0, fee: 0, shipping: 0 };
   const result = single({ ...eur, fx });
   assert.equal(result.totalCents, 101);
-  assert.deepEqual(result.lines[0], { label: 'Item', originalCents: 100, cents: 101 });
+  assert.deepEqual(result.lines[0], { kind: 'item', label: 'Item', originalCents: 100, cents: 101 });
   assert.ok(result.sources.some(s => s.observedAt === fx.observedAt));
   for (const partial of [undefined, { ...fx, observedAt: null }, { ...fx, observedAt: instant(1) }]) {
     const held = single({ ...eur, fx: partial });
@@ -151,4 +153,63 @@ test('a trusted catalog selects the case and does not enable unrelated example i
   const [group] = assessQuotes(payload, now, catalog).cases;
   assert.equal(group.caseId, 'reviewed-case');
   assert.equal(group.first, 'q1');
+});
+
+test('conflicting terms from the same store at one instant cannot create a saving', () => {
+  const competitor = { ...laptop, storeId: 'store-b', id: 'other', item: 125_000 };
+  for (const change of [
+    { item: 130_000 }, { tax: 0 }, { fee: 33 }, { promisedBy: '2026-12-21' },
+    { discount: 100, expiresAt: instant(30) }, { appraisal: 40_000, redeem: 'same_transaction' },
+  ]) {
+    const conflict = { ...laptop, id: 'conflict', storeId: 'STORE-A', observedAt: '2026-12-19T08:00:00-08:00', ...change };
+    const result = assess({ ...laptop, item: 100_000 }, { ...conflict, item: change.item ?? 100_000 }, competitor);
+    assert.equal(result.first, 'other');
+    assert.equal(result.fallback, null);
+    assert.equal(result.savingCents, null);
+    for (const row of result.quotes.filter(q => q.id !== 'other')) {
+      assert.match(row.holds.join(' '), /conflict/i);
+      assert.equal(row.totalCents, null);
+    }
+  }
+});
+
+test('only the latest written terms can rank and copies cannot fill the fallback slot', () => {
+  const revised = { ...laptop, id: 'revised', observedAt: instant(-90), item: 150_000 };
+  const copy = { ...revised, id: 'copy' };
+  const pickup = { ...laptop, method: 'pickup', id: 'pickup', item: 151_000 };
+  for (const entries of [[laptop, revised], [revised, laptop]]) {
+    const current = assess(...entries, copy, pickup);
+    assert.equal(current.first, 'revised');
+    assert.equal(current.fallback, 'pickup');
+    assert.equal(current.savingCents, 1_000);
+    assert.match(current.quotes.find(q => q.id === 'copy')!.holds.join(' '), /duplicate/i);
+    assert.match(current.quotes.find(q => q.id === 'q1')!.holds.join(' '), /newer/i);
+  }
+  assert.equal(assess(laptop, { ...revised, confirmedAt: null }).first, null);
+  assert.equal(assess(laptop, { ...revised, observedAt: instant(30) }).first, 'q1');
+  assert.equal(assess(laptop, { ...revised, partNumber: 'mismatch' }).first, 'q1');
+});
+
+test('the same quote ID never reuses evidence for changed terms', () => {
+  const original = single({});
+  const updated = single({ item: 140_000, observedAt: instant(-100), stockAt: instant(-35), confirmedAt: instant(-10) });
+  assert.ok(updated.sources.every(source => !original.sources.some(previous => previous.id === source.id)));
+});
+
+test('a UTC deadline requires a current, timely promise and caps the brief at midnight', () => {
+  const deadline = (neededBy: string, promisedBy?: string) => assessQuotes({
+    ...body({ ...laptop, promisedBy }), neededBy,
+  }, now).cases[0].quotes[0];
+  const today = '2026-12-19';
+  const tomorrow = '2026-12-20';
+  assert.equal(deadline(today, today).validUntil, '2026-12-20T00:00:00.000Z');
+  assert.equal(deadline(tomorrow, tomorrow).ranked, true);
+  assert.equal(deadline(today, tomorrow).ranked, false);
+  assert.equal(deadline(today).ranked, false);
+  assert.equal(deadline('2026-12-18', '2026-12-18').ranked, false);
+  assert.equal(deadline(tomorrow, '2026-12-18').ranked, false);
+  for (const invalid of ['2026-02-29', '2026-12-00', '12/20/26', '2026-12-19T12:00:00Z']) {
+    assert.throws(() => deadline(invalid, today));
+    assert.throws(() => deadline(tomorrow, invalid));
+  }
 });
