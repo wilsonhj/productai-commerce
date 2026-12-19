@@ -16,6 +16,8 @@ export function postalCharacters(postalCode: string | undefined): string[] {
 const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
 const digitClass = '0-9\\uFF10-\\uFF19';
+// Letters that mark a postal code joined to them as a place: the US state and territory codes.
+const placePrefixes = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR';
 
 /** A pattern for one of the code's characters, in either case and in plain or full-width form. */
 export function postalCharacterPattern(character: string): string {
@@ -26,8 +28,9 @@ export function postalCharacterPattern(character: string): string {
 /**
  * The neighbours that make a match part of a longer token, and so not the code. A short code (an Australian
  * 2026 is also a year and part of model names) must stand alone. A long code that mixes letters and digits
- * (SW1A1AA) is withheld wherever it appears. A long code of one kind is withheld when other characters touch
- * it (CA92780) but not inside a longer run of its own kind (1927805). An identifier such as a part number keeps
+ * (SW1A1AA) is withheld wherever it appears. A long code of digits is withheld where it stands alone or right
+ * after a prefix that names a place, ZIP or a US state code (CA92780, ZIP10001), but not after other letters
+ * (Model A10001), before letters or inside a longer number (1927805). An identifier such as a part number keeps
  * its own characters: there the code must stand alone whatever its length.
  */
 export function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
@@ -35,6 +38,6 @@ export function postalBoundaries(characters: string[], identifier = false): { be
   if (identifier || characters.length < joinedPostalCharacters) return strict;
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };
-  const kind = kinds.has('digit') ? digitClass : letterClass;
-  return { before: `(?<![${kind}])`, after: `(?![${kind}])` };
+  if (kinds.has('letter')) return { before: `(?<![${letterClass}])`, after: `(?![${letterClass}])` };
+  return { before: `(?:${strict.before}|(?<=${strict.before}(?:zip|${placePrefixes})))`, after: strict.after };
 }

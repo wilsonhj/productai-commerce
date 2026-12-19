@@ -424,6 +424,19 @@ test('a postal code stored in full-width characters is withheld in that spelling
   assert.match(text(html), /Store \[postal code\] and \[postal code\]\./);
 });
 
+test('a five-digit postal code joined to letters is withheld only after ZIP or a state code, so model names keep it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'NY', postalCode: '10001' };
+  macbook.item.name = 'Model A10001 speaker, also sold as XB10001';
+  macbook.evidence['e-notes'].text = 'Store NY10001, ZIP10001 and zip 10001; model 10001A.';
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/NY10001';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /Model A10001 speaker, also sold as XB10001/);
+  assert.match(shown, /Store NY\[postal code\], ZIP\[postal code\] and zip \[postal code\]; model 10001A\./);
+  assert.doesNotMatch((await page(app, '/cases/macbook')).html, /stores\/NY10001/);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };
