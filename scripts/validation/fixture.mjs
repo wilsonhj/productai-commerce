@@ -93,9 +93,12 @@ for (const profile of ['hosted', 'pilot']) {
     const cookie = access.split(';')[0];
     const admitted = { ...json, cookie };
     assert.match((await request(card, 200, { cookie })).text, /data-mode="fixture"/);
-    await request('/api/shortlist/quotes', 404, admitted, '{}');
+    for (const action of ['preview', 'check', 'cancel', 'quotes']) {
+      await request('/api/shortlist/' + action, 404, admitted, '{}');
+    }
     assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
     for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
+      '/reader/shortlist-live.js', '/reader/shortlist-live.css',
       '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js']) {
       await request(path, 404, { cookie });
     }
@@ -186,6 +189,40 @@ async function checkWideComparison(page) {
   assert.deepEqual(await positions(), before, 'the baseline heading and its facts stay pinned together');
   await audit(page);
   await page.setViewportSize(desktop);
+}
+
+async function checkSellerPreview(page, local, dispatched) {
+  await page.goto(local + '/shortlist');
+  const section = page.locator('#shortlist-research');
+  const preview = section.getByRole('button', { name: 'Preview requests' });
+  const approve = section.getByRole('button', { name: 'Approve and check once' });
+  const market = section.locator('[name=market]');
+  await preview.click();
+  await approve.waitFor();
+  const requests = section.locator('[data-preview]');
+  assert.match(await requests.innerText(), /procam\.com/);
+  assert.match(await requests.innerText(), /glazerscamera\.com/);
+  assert.equal(await requests.locator('li').count(), 3);
+  await audit(page, false);
+  await market.selectOption('DE');
+  assert.equal(await approve.count(), 0, 'the prior preview is invalid after changing markets');
+  await preview.click();
+  await section.getByText(/No reviewed seller/).waitFor();
+  assert.equal(await approve.count(), 0);
+  assert.deepEqual(dispatched, []);
+
+  await page.getByRole('button', { name: 'Stage piano' }).click();
+  await section.locator('[value=search]').uncheck();
+  await preview.click();
+  await approve.waitFor();
+  assert.equal(await requests.locator('li').count(), 1);
+  assert.match(await requests.innerText(), /thomann\.de/);
+  assert.deepEqual(dispatched, []);
+  await approve.click();
+  await section.getByText(/Check complete/).waitFor();
+  assert.deepEqual(dispatched, ['www.thomann.de']);
+  assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
+  await audit(page, false);
 }
 
 async function compareWrittenQuotes(page) {
@@ -308,7 +345,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
     // Use the live profile with entirely local doubles. No API keys, external requests or carts.
     let reads = 0;
+    const dispatched = [];
     const demo = createApp({
+      shortlistResearch: {
+        apiKey: 'example-only',
+        fetch: async url => {
+          dispatched.push(new URL(url).hostname);
+          return new Response('', { status: 503 });
+        },
+      },
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
         lookup: async () => { throw new Error('Unexpected search'); },
@@ -332,7 +377,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(preview);
+    await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
     await compareWrittenQuotes(page);
     await page.goto(preview);

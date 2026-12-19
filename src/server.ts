@@ -47,6 +47,8 @@ const server = createApp({
   claims,
   hosted, pilot,
   comparison,
+  shortlistResearch: comparison?.mode === 'live' && comparison.provider === 'perplexity'
+    ? { apiKey: process.env.PERPLEXITY_API_KEY } : undefined,
   cases: caseSettings(process.env, !hosted && !pilot && !containerFixture),
 });
 const address = hosted || containerFixture ? '0.0.0.0' : '127.0.0.1';

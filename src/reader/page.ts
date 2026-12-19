@@ -180,7 +180,7 @@ export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlis
       <div class="index-intro">
         <h1 class="index-heading">Recommendations</h1>
         <p>Choose a product to check its specifications, find store offers and compare checkout totals.</p>
-        ${options.shortlist ? '<a class="source" href="/shortlist">Compare camera and MacBook configurations</a>' : ''}
+        ${options.shortlist ? `<a class="source" href="/shortlist">${mode === 'live' ? 'Compare products and check sellers' : 'Compare camera and MacBook configurations'}</a>` : ''}
       </div>
       <ul class="card-list">
         ${cards.map((card) => `<li class="card-entry">

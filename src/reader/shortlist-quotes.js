@@ -336,7 +336,7 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
         ...(book.neededBy && { neededBy: book.neededBy }),
       });
       const response = await fetch('/api/shortlist/quotes', {
-        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
+        method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
       });
       if (!response.ok) throw new Error('Unavailable');

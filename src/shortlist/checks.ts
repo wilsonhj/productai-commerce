@@ -196,5 +196,9 @@ export function createShortlistChecks({
     }
   }
 
-  return { preview, execute, invalidate };
+  function cancel(session: string, token: unknown) {
+    if (typeof token === 'string' && approvals.get(session)?.token === token) invalidate(session);
+  }
+
+  return { preview, execute, cancel, invalidate };
 }

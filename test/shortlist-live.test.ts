@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { startApp } from './fixtures/http.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
 import { cards } from '../src/cards.ts';
 import { liveCatalog } from '../src/shortlist/catalog.ts';
 
@@ -18,4 +20,74 @@ test('live shortlist identities use real catalog cards, with separate open-box r
       assert.match(statement!.evidence!.url!, /^https:/);
     }
   }
+});
+
+
+const scope = {
+  cardId: 'sony-a7-v', version: 4, market: 'US', intent: 'shipping', condition: 'new', providers: ['search'],
+};
+const research = { mode: 'live' as const, provider: 'perplexity' as const, lookup: async () => { throw new Error('wrong adapter'); } };
+
+test('live picks need a same-origin preview and can only use it once in the same reader session', async t => {
+  const calls: string[] = [];
+  const { request, post } = await startApp(t, {
+    cards, mode: 'live', comparison: research, deals: fixtureDeals,
+    shortlistResearch: { apiKey: 'example-only', fetch: async url => { calls.push(String(url)); return Response.json({ results: [] }); } },
+  });
+  const page = await request('/shortlist');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  const html = await page.text();
+  assert.match(html, /Camera bodies/);
+  assert.doesNotMatch(html, /Example data|EX-M5|example-only|FX5|MacBook/);
+  const cookie = page.headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await request('/shortlist/examples.js')).status, 404);
+  assert.equal((await post('/api/shortlist/preview', scope)).status, 403);
+  const preview = await post('/api/shortlist/preview', scope, cookie);
+  assert.equal(preview.status, 200);
+  const { approval, requests } = await preview.json();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(calls, []);
+  const input = { ...scope, approval };
+  const other = (await request('/shortlist')).headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await post('/api/shortlist/check', input, other)).status, 409);
+  assert.equal((await request('/api/shortlist/check', { method: 'POST', headers: { cookie } })).status, 403);
+  assert.deepEqual(calls, []);
+  const result = await post('/api/shortlist/check', input, cookie);
+  assert.equal(result.status, 200);
+  assert.doesNotMatch(await result.text(), /approval|example-only/);
+  assert.equal((await post('/api/shortlist/check', input, cookie)).status, 409);
+  assert.deepEqual(calls, [requests[0].url]);
+  const next = await (await post('/api/shortlist/preview', scope, cookie)).json();
+  assert.equal((await post('/api/shortlist/cancel', { approval: next.approval }, cookie)).status, 204);
+  assert.equal((await post('/api/shortlist/check', { ...scope, approval: next.approval }, cookie)).status, 409);
+  assert.equal((await post('/api/shortlist/quotes', { exampleId: 'cameras', quotes: [], currency: 'USD' }, cookie)).status, 400);
+  assert.equal(calls.length, 1);
+});
+
+test('offline examples and a live server without explicit local research have no preview or dispatch path', async t => {
+  for (const mode of ['fixture', 'live'] as const) {
+    const { request, post } = await startApp(t, { mode, deals: fixtureDeals, cards });
+    assert.equal((await request('/reader/shortlist-live.js')).status, 404);
+    for (const path of ['preview', 'check', 'cancel']) assert.equal((await post('/api/shortlist/' + path, scope)).status, 404);
+  }
+});
+
+test('check previews disclose the exact destination and fields and avoid leaking the one-use approval', async () => {
+  const { renderPreview, renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const page = renderPreview({
+    approval: 'never-print-this', expiresAt: '2026-12-19T12:00:00Z', manual: [],
+    requests: [{ provider: 'search', scope: 'policy', method: 'POST', url: 'https://example.com/search', fields: { query: 'pickup near 01234' } }],
+  });
+  assert.match(page, /example\.com\/search/);
+  assert.match(page, /pickup near 01234/);
+  assert.doesNotMatch(page, /never-print-this/);
+  const block = renderEvidence({
+    provider: 'claim', scope: 'claim', status: 'graded', retrievedAt: '2026-12-18T01:00:00Z',
+    claim: { claims: [{ state: 'conditional', text: '<b>Claim</b>', qualifier: 'Body only', condition: 'USB power', reuseUntil: '2020-01-01T00:00:00Z' }] },
+  });
+  assert.match(block, /Body only/);
+  assert.match(block, /USB power/);
+  assert.match(block, /expired/i);
+  assert.doesNotMatch(block, /<b>Claim/);
 });
