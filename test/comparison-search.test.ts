@@ -125,6 +125,8 @@ test('catalog aliases, local requests and exclusions keep the search narrow', ()
   assert.deepEqual(comparisonTargets(sony, 'A7V vs R6 III and Z6III, Z6 III').map(t => t.card.id),
     ['sony-a7-v', 'canon-r6-iii', 'nikon-z6-iii']);
   assert.equal(comparisonTargets(sony, 'Compare Sony. Exclude Nikon Z6 III.').length, 1);
+  assert.deepEqual(comparisonTargets(sony, 'Sony a7 V and Nikon Z6 III only. I own a Canon R6 III.').map(t => t.card.id),
+    ['sony-a7-v', 'nikon-z6-iii']);
   assert.deepEqual(comparisonTargets(nord, 'UK only').map(t => t.country), ['GB']);
   assert.deepEqual(comparisonTargets(nord, 'German sellers').map(t => t.country), ['DE']);
   assert.deepEqual(comparisonTargets(nord, 'Europe except the UK').map(t => t.country), ['DE']);
@@ -166,6 +168,11 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['US-only storefronts', ['US']],
       ['Please avoid any retailers based in Germany or the UK.', ['US']],
       ['Only use US retailers', ['US']],
+      ['I only want US sellers.', ['US']],
+      ['No shops located in Germany or the UK.', ['US']],
+      ['Ignore the UK and Germany.', ['US']],
+      ['Look for German sellers with shipping available to the US.', ['DE']],
+      ['Check Germany and the UK, but the UK stores should be excluded.', ['DE']],
       ['Only buy in the United States.', ['US']],
       ['Only domestic sellers', ['US']],
       ['German stores exclusively. Check US delivery.', ['DE']],
@@ -197,17 +204,23 @@ for (const provider of ['perplexity', 'serper'] as const) {
     const { compare, calls } = search(provider, () => [body(0, 'New'), body(1, 'New'), body(2, 'New')]);
     const ids: string[] = [];
     const lookup = withRetailerObservations(compare, async id => { ids.push(id); return []; });
-    for (const prompt of ['Compare Sony a7 V only. No need to check Nikon Z6 III or Canon EOS R6 Mark III.',
+    const cameraPrompts = [
+      'Compare Sony a7 V only. No need to check Nikon Z6 III or Canon EOS R6 Mark III.',
+      'Ignore the Nikon Z6 III and Canon EOS R6 Mark III; check Sony a7 V.',
+      'Sony a7 V only; I already own the Nikon Z6 III and Canon EOS R6 Mark III.',
+      'I only want Sony a7 V. I had a Nikon Z6 III before.',
       'Sony a7 V only, exclude Canon R6 Mark III and Nikon Z6 III',
-      "Sony a7 V, don't include Canon R6 Mark III or Nikon Z6 III"]) {
+      "Sony a7 V, don't include Canon R6 Mark III or Nikon Z6 III",
+    ];
+    for (const prompt of cameraPrompts) {
       const result = await lookup(sony, { prompt });
       assert.deepEqual(result.options.map(o => o.title), [body(0, 'New').title], prompt);
     }
-    assert.deepEqual(ids, [sony.id, sony.id, sony.id]);
+    assert.deepEqual(ids, cameraPrompts.map(() => sony.id));
     const count = calls.length;
     await lookup(sony, { prompt: 'Germany only. Do not check any US sellers.', zip: '01234' });
     assert.equal(calls.length, count);
-    assert.equal(ids.length, 3);
+    assert.equal(ids.length, cameraPrompts.length);
     assert.ok(calls.every(q => !/nikon|canon/i.test(q.terms)));
   });
 }
