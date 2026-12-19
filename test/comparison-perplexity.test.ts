@@ -181,8 +181,10 @@ test('demo, B-stock, scratch-and-dent, ex-display and second-hand units are not 
     assert.ok(!['new', 'unspecified'].includes(listed.options[0].condition), title);
   }
   // A demo mentioned in passing describes the page, not the unit.
-  const video = await search([{ ...item, snippet: 'See retailer for price. Watch the product demo video.' }], 'New only');
-  assert.deepEqual(video.evidence.filter(row => row.field === 'product_page').map(row => row.url), [card.retailerUrl]);
+  for (const snippet of ['See retailer for price. Watch the product demo video.', 'Demo video available. See retailer for price.', 'Demo: how to set up the interface.']) {
+    const video = await search([{ ...item, snippet }], 'New only');
+    assert.deepEqual(video.evidence.filter(row => row.field === 'product_page').map(row => row.url), [card.retailerUrl], snippet);
+  }
 });
 
 test('a rental, lease or hire named in the title or path is never a buying option or product page', async () => {

@@ -99,12 +99,17 @@ function dollars(value: unknown): number | null {
   return amount > 0 && amount <= 100_000_000 ? amount : null;
 }
 
-function productCondition(value: string): ComparisonOption['condition'] {
+/**
+ * The condition a listing's text states. `label` marks a title or path, whose first or last word labels the
+ * unit; a snippet's first word may be about the page instead ("Demo video available"), so it is read for
+ * stated conditions only.
+ */
+function productCondition(value: string, label = true): ComparisonOption['condition'] {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
-  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end,
-  // so a snippet that mentions a demo video still says nothing about the unit.
+  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end
+  // of a title or path, so a snippet that mentions a demo video still says nothing about the unit.
   if (/\b(?:b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i.test(value)
-    || /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim())) return 'open_box';
+    || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
   // Ignore the verb in "can be used with" without losing a separate "Used" label.
   const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
@@ -478,7 +483,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);
     if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
-    const snippetCondition = productCondition(row.snippet);
+    const snippetCondition = productCondition(row.snippet, false);
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
     // A snippet that calls the unit international or grey market leaves the page for the shopper to check, unpriced.
     const price = !unconfirmed && !conflictingDetails(title, row.snippet) && !greyMarketSnippet(row.snippet)
