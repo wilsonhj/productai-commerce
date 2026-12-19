@@ -1,8 +1,9 @@
 import { demoLabel, openBox } from './condition-labels.ts';
-import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, rentalOrGreyMarket } from './models.ts';
+import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card } from './contract.ts';
+import { hasMemberOrTradeInTerms } from './price-context.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
@@ -26,6 +27,7 @@ export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promis
 const SHOPPING = 'https://google.serper.dev/shopping';
 const SEARCH = 'https://google.serper.dev/search';
 const RESPONSE_LIMIT = 512 * 1024;
+const LISTING_TEXT_LIMIT = 8192;
 const TIMEOUT_MS = 6500;
 const SHOPPING_TIME_MS = 4000;
 const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, string> = {
@@ -228,15 +230,20 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
   const anchor = titleKey(card.productName);
   const model = catalogSearch(card.productName)?.model;
   for (const row of rows) {
-    if (!object(row)) continue;
-    const title = text(row.title, 180);
+    if (!object(row) || typeof row.title !== 'string' || row.title.length > LISTING_TEXT_LIMIT
+      || (typeof row.snippet === 'string' && row.snippet.length > LISTING_TEXT_LIMIT)) continue;
+    const title = text(row.title, LISTING_TEXT_LIMIT);
+    const snippet = text(row.snippet, LISTING_TEXT_LIMIT);
     const merchant = text(row.source, 85);
     const priceCents = dollars(row.price);
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const path = new URL(url).pathname;
-    if (rentalOrGreyMarket(title, path) || (model && conflictingDetails(title, path))) continue;
+    if (rentalOrGreyMarket(title, path, snippet) || hasMemberOrTradeInTerms(title, snippet)
+      || (model && conflictingDetails(title, path))) continue;
+    const snippetCondition = productCondition(snippet, false);
+    if (snippetCondition !== 'unspecified' && snippetCondition !== condition) continue;
     const name = titleKey(title);
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
     if (!relation) continue;
@@ -246,7 +253,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
     offers.set(fingerprint, {
       id: createHash('sha256').update(fingerprint).digest('hex').slice(0, 20),
-      title, merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
+      title: title.slice(0, 180), merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
     });
   }
   const items = [...offers.values()];
@@ -459,50 +466,62 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
 function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
   retailers: ReadonlyMap<string, string>) {
   const pages = new Map<string, ComparisonEvidence>();
-  const items = new Map<string, { title: string; source: string; link: string; price?: string; snippet: string;
-    unconfirmed: boolean }>();
+  type Observation = { title: string; source: string; link: string; path: string; price?: string; snippet: string;
+    condition: ComparisonOption['condition']; snippetCondition: ComparisonOption['condition']; eligible: boolean; unconfirmed: boolean };
+  const observations = new Map<string, Observation[]>();
   const domains = new Set([card.merchant, ...retailers.values()]);
   for (const row of rows) {
     if (!object(row) || typeof row.url !== 'string' || typeof row.title !== 'string' || row.title.length > 180
-      || typeof row.snippet !== 'string' || row.snippet.length > 8192) continue;
+      || typeof row.snippet !== 'string' || row.snippet.length > LISTING_TEXT_LIMIT) continue;
     const url = publicLink(row.url);
     if (!url) continue;
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
     if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
     const title = retailerPageTitle(text(row.title, 180), domain);
-    if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
+    const path = url.pathname.replaceAll('_', '-');
+    const matches = standalone(title, path) && related(title, card.productName) && !conflictingDetails(title, path);
     const condition = productCondition(title);
-    let path: string;
-    try { path = decodeURIComponent(url.pathname).replaceAll('_', '-'); } catch { continue; }
-    if (/%[0-9a-f]{2}/i.test(path)) continue;
     const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(path) ? 'open_box' : productCondition(path);
+    const snippetCondition = productCondition(row.snippet, false);
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);
-    if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
-    const snippetCondition = productCondition(row.snippet, false);
-    if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
-    // A snippet that calls the unit international or grey market leaves the page for the shopper to check, unpriced.
-    const price = !unconfirmed && !conflictingDetails(title, row.snippet) && !greyMarketSnippet(row.snippet)
+    const eligible = matches && (accepted || unconfirmed)
+      && (pathCondition === 'unspecified' || pathCondition === condition)
+      && (snippetCondition === 'unspecified' || intent.accepts(null, snippetCondition));
+    // A snippet that calls the unit a rental or grey-market item leaves an unpriced link.
+    const price = matches && !conflictingDetails(title, row.snippet) && !rentalOrGreyMarket(row.snippet)
       && (snippetCondition === 'unspecified' || snippetCondition === condition)
-      ? snippetPrice(title, url.pathname, row.snippet) : undefined;
-    const previous = items.get(url.href);
-    if (previous) {
-      if (previous.title !== title || dollars(previous.price) !== dollars(price)) previous.price = undefined;
+      ? snippetPrice(title, path, row.snippet) : undefined;
+    const item = { title, source: domain, link: row.url, path, price, snippet: row.snippet,
+      condition, snippetCondition, eligible, unconfirmed };
+    const group = observations.get(url.href);
+    if (group) group.push(item);
+    else observations.set(url.href, [item]);
+  }
+
+  const listings: Observation[] = [];
+  for (const group of observations.values()) {
+    const item = group.find(row => row.eligible);
+    if (!item) continue;
+    // Compare all observations for this URL, including those excluded by the shopper's condition.
+    const conflict = group.some(other => other.title !== item.title || other.condition !== item.condition
+      || (other.snippetCondition !== 'unspecified' && other.snippetCondition !== item.condition)
+      || dollars(other.price) !== dollars(item.price));
+    if (!conflict && !item.unconfirmed && dollars(item.price)) {
+      listings.push(item);
       continue;
     }
-    items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet, unconfirmed });
-  }
-  // The product page stands for the card's own item, so another model never fills it, whatever the result order.
-  for (const item of items.values()) {
-    if (dollars(item.price) || pages.has(item.source) || !sameModel(item.title, card.productName)) continue;
+    // The product page stands for the card's own item, so another model never fills it.
+    if (pages.has(item.source) || !sameModel(item.title, card.productName)
+      || mixedModels(`${card.productName} ${item.title} ${item.path}`)) continue;
+    const check = 'Check the exact configuration and current price on the retailer’s page.';
+    const note = conflict ? `Search results conflict for this page. ${check}`
+      : item.unconfirmed ? `The page title states no condition. Confirm it is new. ${check}` : check;
     pages.set(item.source, {
-      merchant: item.source, field: 'product_page', status: 'published', url: item.link,
-      text: item.unconfirmed
-        ? `${item.title}. The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
-        : `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
+      merchant: item.source, field: 'product_page', status: 'published', url: item.link, text: `${item.title}. ${note}`,
     });
   }
-  return { listings: [...items.values()], pages };
+  return { listings, pages };
 }
 
 export function createLiveComparison(
