@@ -12,6 +12,17 @@ export function postalCharacters(postalCode: string | undefined): string[] {
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
+// Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
+const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
+const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
+const digitClass = '0-9\\uFF10-\\uFF19';
+
+/** A pattern for one of the code's characters, in either case and in plain or full-width form. */
+export function postalCharacterPattern(character: string): string {
+  const forms = new Set([character.toLowerCase(), character.toUpperCase()].flatMap(c => [c, fullWidth(c)]));
+  return `[${[...forms].map(c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}]`;
+}
+
 /**
  * The neighbours that make a match part of a longer token, and so not the code. A short code (an Australian
  * 2026 is also a year and part of model names) must stand alone. A long code that mixes letters and digits
@@ -20,10 +31,10 @@ export function postalCharacters(postalCode: string | undefined): string[] {
  * its own characters: there the code must stand alone whatever its length.
  */
 export function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
-  const strict = { before: '(?<![A-Za-z0-9])', after: '(?![A-Za-z0-9])' };
+  const strict = { before: `(?<![${letterClass}${digitClass}])`, after: `(?![${letterClass}${digitClass}])` };
   if (identifier || characters.length < joinedPostalCharacters) return strict;
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };
-  const kind = kinds.has('digit') ? '0-9' : 'A-Za-z';
+  const kind = kinds.has('digit') ? digitClass : letterClass;
   return { before: `(?<![${kind}])`, after: `(?![${kind}])` };
 }

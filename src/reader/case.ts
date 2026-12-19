@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { postalBoundaries, postalCharacters } from '../engine/postal.ts';
+import { postalBoundaries, postalCharacterPattern, postalCharacters } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -20,11 +20,12 @@ function redact(value: string, postalCode: string | undefined, identifier = fals
   const characters = postalCharacters(postalCode);
   if (!characters.length) return value;
   const pattern = characters.map(character => {
-    if (!value.includes('%')) return character;
+    const plain = postalCharacterPattern(character);
+    if (!value.includes('%')) return plain;
     // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
     const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
-    return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
-  }).join('(?:[\\s.+-]|%2[0bde])*');
+    return '(?:' + [plain, ...new Set(escapes)].join('|') + ')';
+  }).join('(?:[\\s.+\\-\\uFF0B\\uFF0D\\uFF0E]|%2[0bde])*');
   const { before, after } = postalBoundaries(characters, identifier);
   // A URL escape such as %20 ends in a letter or digit but never joins the code into a longer token.
   const start = before ? `(?:${before}|(?<=%[0-9a-f]{2}))` : '';
