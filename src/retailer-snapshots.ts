@@ -144,6 +144,28 @@ function collectRelatedIds(node: Fields, ids: Set<string>) {
   }
 }
 
+// JSON.parse silently keeps the last duplicate key. A valid JSON object has one
+// unquoted colon per surviving property, even if a key uses a Unicode escape.
+function readJsonLd(body: string): unknown {
+  let properties = 0;
+  let data: unknown;
+  try {
+    data = JSON.parse(body, (_, value) => {
+      if (record(value)) properties += Object.keys(value).length;
+      return value;
+    });
+  } catch {
+    return undefined; // Ignore malformed, unrelated scripts.
+  }
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    if (quoted && body[i] === '\\') i++;
+    else if (body[i] === '"') quoted = !quoted;
+    else if (!quoted && body[i] === ':' && --properties < 0) throw new Error('Ambiguous JSON-LD');
+  }
+  return data;
+}
+
 // Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
 function jsonLdOffer(html: string, expected: Product, sku: string, repeated = false): Fields | undefined {
@@ -152,8 +174,7 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
   const tags = /<!--[\s\S]*?(?:-->|$)|<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi;
   for (const [, script, body] of html.matchAll(tags)) {
     if (script && attributes(script).get('type')?.toLowerCase() === 'application/ld+json') {
-      let data: unknown;
-      try { data = JSON.parse(body); } catch { continue; }
+      const data = readJsonLd(body);
       const nodes = record(data) && Array.isArray(data['@graph']) ? data['@graph'] : Array.isArray(data) ? data : [data];
       for (const node of nodes) {
         if (!record(node)) continue;

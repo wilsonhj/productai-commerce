@@ -87,6 +87,16 @@ test('a malformed seller URL cannot trigger a read, escape into a link or suppre
 
 test('conflicting SKUs for one JSON-LD identity or two unreadable prices cannot corroborate stock', async () => {
   const item = { ...product('1890'), '@id': '#camera' };
+  const valid = ld({ ...item, description: 'Kit: "sku": "other" and braces {} are text' });
+  const read = (page: string) => retailerSnapshots('nikon-z6-iii', async () => html(page));
+  assert.ok((await read(valid)).some(row => row.priceCents === 17995));
+  for (const page of [
+    valid.replace('"sku":', '"sku":"kit","sku":'),
+    valid.replace('"sku":', '"s\\u006bu":"kit","sku":'),
+    valid.replace('"price":', '"price":"4000","price":'),
+  ]) {
+    assert.ok((await read(page)).every(row => row.priceCents === null && row.stock === 'unknown'));
+  }
   for (const fields of [
     [item, { ...product('kit'), '@id': '#camera' }],
     [product('1890', { '@id': '#offer' }), product('kit', { '@id': '#offer', price: '2599' })],
