@@ -555,6 +555,52 @@ test('every supplied camera GTIN must agree at the product, offer or item-offere
   }
 });
 
+test('GTINs must be well formed and agree even without an expected catalog identifier', async () => {
+  const target = { url: 'https://audio.example/products/interface', format: 'json-ld', currency: 'USD', sku: 'SCAR4' } as const;
+  const source = products.find(row => row.id === 'scarlett-2i2')!;
+  const catalog: Product[] = [{ ...source, targets: [target] }];
+  const read = async (data: unknown) => (await retailerSnapshots(source.id, async url => {
+    assert.equal(url, target.url);
+    return html(ld(data));
+  }, catalog))[0];
+  const gtin = '018208018901';
+  const other = '013803385540';
+  for (const data of [
+    { ...product('SCAR4', { gtin: other }), gtin },
+    { ...product('SCAR4'), gtin, gtin13: '0' + other },
+    { ...product('SCAR4', { itemOffered: { sku: 'SCAR4', gtin14: '00' + other } }), gtin },
+    product('SCAR4', { gtin: 'wrong' }),
+    product('SCAR4', { gtin: '018208018910\n' }),
+    product('SCAR4', { gtin12: '0018208018901' }),
+    product('SCAR4', { gtin: '018208018902' }),
+    product('SCAR4', { gtin: '000000000000' }),
+  ]) {
+    const row = await read(data);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], JSON.stringify(data));
+  }
+  for (const data of [product('SCAR4'), product('SCAR4', { gtin }),
+    { ...product('SCAR4', { gtin13: '0' + gtin, itemOffered: { sku: 'SCAR4', gtin14: '00' + gtin } }), gtin }]) {
+    const row = await read(data);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [17995, 'in_stock', undefined]);
+  }
+});
+
+test('microdata GTIN agreement covers the matching Product and Offer', async () => {
+  const read = async (page: string) => (await retailerSnapshots(nord, async () => html(page)))[2];
+  const productGtin = '<meta itemprop="gtin12" content="018208018901">';
+  const offerGtin = '<meta itemprop="gtin13" content="0018208018901">';
+  const page = scopedPiano('EUR').replace('<h1', productGtin + '<h1')
+    .replace('<meta itemprop="priceCurrency"', offerGtin + '<meta itemprop="priceCurrency"');
+  const row = await read(page);
+  assert.deepEqual([row.priceCents, row.stock], [224900, 'out_of_stock']);
+  for (const value of ['0013803385540', '0018208018902', 'wrong']) {
+    const held = await read(page.replace('0018208018901', value));
+    assert.deepEqual([held.priceCents, held.stock, held.reason], [null, 'unknown', 'ambiguous']);
+  }
+  const unrelated = await read(offerGtin.replace('0018208018901', 'wrong') + page);
+  assert.deepEqual([unrelated.priceCents, unrelated.stock], [224900, 'out_of_stock']);
+});
+
 test('the Nikon Z6 III SKU cannot confirm stock or price for a mixed ZR listing', async () => {
   for (const name of ['Nikon Z6 III body plus Nikon ZR', 'Nikon Z6 III body and Z R']) {
     for (const data of [

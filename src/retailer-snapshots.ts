@@ -91,13 +91,24 @@ function* pageTags(html: string) {
   }
 }
 
-function conflictingGtin(expected: string, fields: Fields): boolean {
-  return Object.entries(gtinLengths).some(([key, lengths]) => {
-    if (!Object.hasOwn(fields, key)) return false;
-    const value = fields[key];
-    return typeof value !== 'string' || !lengths.includes(value.length)
-      || value.padStart(14, '0') !== expected.padStart(14, '0');
-  });
+// Normalize padding before comparing identifiers. An absent GTIN is fine;
+// a supplied field must have a valid width and check digit.
+function gtinIdentity(expected: string | undefined, rows: readonly (Fields | undefined)[]): string | undefined | null {
+  let identity = expected?.padStart(14, '0');
+  for (const fields of rows) {
+    if (!fields) continue;
+    for (const [key, lengths] of Object.entries(gtinLengths)) {
+      if (!Object.hasOwn(fields, key)) continue;
+      const value = fields[key];
+      if (typeof value !== 'string' || !lengths.includes(value.length) || /[^0-9]/.test(value) || !/[1-9]/.test(value)) return null;
+      const gtin = value.padStart(14, '0');
+      let weighted = 0;
+      for (let i = 0; i < gtin.length; i++) weighted += Number(gtin[i]) * (i % 2 === 0 ? 3 : 1);
+      if (weighted % 10 !== 0 || (identity !== undefined && gtin !== identity)) return null;
+      identity = gtin;
+    }
+  }
+  return identity;
 }
 
 function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {
@@ -118,7 +129,6 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
     // Without a catalog part number only the seller's exact SKU can corroborate it.
     if (product.mpn ? !product.mpn.test(String(mpn).replace(/[-/ ]/g, '')) : !matchesSku(mpn, source.sku)) return true;
   }
-  if (product.gtin12 && conflictingGtin(product.gtin12, fields)) return true;
   if (itemCondition !== undefined) {
     const value = record(itemCondition) ? itemCondition['@id'] : itemCondition;
     if (typeof value !== 'string' || !/^(?:https?:\/\/schema\.org\/)?NewCondition$/.test(value)) return true;
@@ -133,7 +143,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
   const identities: Fields[] = [];
-  const flatConditions: Fields[] = [];
+  const flatIdentities: Fields[] = [];
   const identityKeys = ['name', 'model', 'mpn', 'brand', 'itemCondition', ...Object.keys(gtinLengths)];
   const tracked = new Set([...identityKeys, 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let brand: 'flat' | 'pending' | 'named' | undefined;
@@ -200,10 +210,10 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
         title = text?.[2].toLowerCase() === tag ? text[1] : undefined;
       }
       const literal = title?.trim() && !title.includes('&');
-      // Flat metadata can describe its sole offer. For scoped offers, ignore
-      // page-level condition fields regardless of their position or value.
-      if (key === 'itemCondition' && owner === 'page') {
-        flatConditions.push({ itemCondition: literal ? title : null });
+      // Flat metadata can describe its sole offer. For scoped offers, use the
+      // Product and Offer scopes for condition and GTINs.
+      if (owner === 'page' && (key === 'itemCondition' || Object.hasOwn(gtinLengths, key))) {
+        flatIdentities.push({ [key]: literal ? title : null });
         continue;
       }
       if (!literal) return;
@@ -223,11 +233,12 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     meta.set(key, value);
   }
   const stock = stockStatus(meta.get('availability'));
-  const identityFields = product ? identities : identities.concat(flatConditions);
-  if (brand === 'pending' || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
+  const identityFields = product ? identities : identities.concat(flatIdentities);
+  if (brand === 'pending' || gtinIdentity(expectedProduct.gtin12, identityFields) === null
+    || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
     return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
-      isNew: isNew || (!product && flatConditions.length > 0) };
+      isNew: isNew || (!product && flatIdentities.some(fields => Object.hasOwn(fields, 'itemCondition'))) };
   }
 }
 
@@ -400,6 +411,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   // PROCAM emits two representations of the same offer. A different field
   // in either copy or an array of variants makes the observation ambiguous.
   let result: Fields | undefined;
+  let observedGtin = gtin;
   let isNew = false;
   for (const product of matches) {
     const offers = product.offers;
@@ -413,6 +425,9 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
       || item.offers !== undefined || item.itemOffered !== undefined
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(identityKey(id)))) return;
+    const identity = gtinIdentity(observedGtin, [product, offer, item]);
+    if (identity === null) return;
+    observedGtin = identity;
     const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
