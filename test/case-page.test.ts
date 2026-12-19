@@ -542,7 +542,7 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
   }
 });
 
-test('a spaced postal code with an encoded space-dash-space separator is withheld while encoded ASCII letters and digits stay', async t => {
+test('a spaced postal code with an encoded space-dash-space separator is withheld while encoded letters and digits stay', async t => {
   for (const [country, postalCode, hidden, kept] of [
     ['GB', 'SW1A 1AA', 'SW1A%20%E2%80%93%201AA', 'SW1A%20%41%201AA and SW1A%20%61%201AA'],
     ['US', '92780-1234', '92780%20%E2%80%93%201234', '92780%20%31%201234 and 92780%EF%BC%91%EF%BC%921234'],

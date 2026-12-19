@@ -3,24 +3,10 @@ import { comparisonTargets, markets, regionalPrice, regionalProduct, type Countr
 import { cameraMentions, catalogSearch } from './models.ts';
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
-import type { Card } from './contract.ts';
+import type { Card, ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
-import type { ComparisonEvidence } from './contract.ts';
-
-export type ComparisonRequest = { prompt: string; zip?: string };
-export type ComparisonOption = {
-  id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: Country; url: string;
-  relation: 'matching_title' | 'alternative';
-  condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
-  observedAt: string;
-};
-export type { ComparisonEvidence } from './contract.ts';
-export type ComparisonResult = {
-  mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
-  retailerObservations?: import('./research-retailers.ts').ResearchObservation[];
-  stockUpdates?: import('./research-retailers.ts').StockUpdate[];
-};
+export type { ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
 export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promise<ComparisonResult>;
 
 const SHOPPING = 'https://google.serper.dev/shopping';
@@ -475,6 +461,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
   const alternative = target.id !== card.id;
   for (const item of items.values()) {
     if (item.listing.priceCents || pages.has(item.source) || (item.listing.relation === 'alternative') !== alternative) continue;
+    if (!scarlett && item.listing.relation === 'unresolved' && titleKey(item.title) !== titleKey(card.productName)) continue;
     if (item.listing.relation === 'unresolved' && mixedModels(card.productName + ' ' + item.title)) continue;
     if (scarlett && !normalized(item.title).includes(scarlett)) continue;
     const warning = item.listing.saleWarning ? `The search mentions a ${item.listing.saleWarning === 'rental' ? 'rental' : 'possible import'}. ` : '';

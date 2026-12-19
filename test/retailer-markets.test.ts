@@ -17,3 +17,12 @@ test('market-scoped reads never send a request to other storefronts, even on fai
     assert.ok(rows.every(row => row.reason === 'unavailable' && row.priceCents === null));
   }
 });
+
+test('domestic-only checks skip export storefronts before any reads', async () => {
+  const calls: string[] = [];
+  await retailerSnapshots('nord-electro-7-hp', async url => {
+    calls.push(new URL(String(url)).hostname);
+    return new Response(null, { status: 503 });
+  }, undefined, ['USD'], true);
+  assert.deepEqual(calls, ['www.guitarcenter.com']);
+});

@@ -6,6 +6,7 @@ export type { RetailerSnapshot } from './contract.ts';
 
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
+type ParsedOffer = { price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
 const byteLimit = 4 * 1024 * 1024;
 
 function validTarget({ url }: SellerTarget): boolean {
@@ -88,9 +89,9 @@ function* pageTags(html: string) {
   }
 }
 
-function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock']) {
+function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {
   const { name, brand, model, mpn, itemCondition } = fields;
-  if (conflictingVariant(product, name, stock, source.country)) return true;
+  if (exception !== 'name' && conflictingVariant(product, name, stock, source.country)) return true;
   if (brand !== undefined) {
     const label = record(brand) ? brand.name : brand;
     if (typeof label !== 'string') return true;
@@ -101,7 +102,7 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
     const label = record(model) ? model.name : model;
     if (typeof label !== 'string' || conflictingVariant(product, label, stock, source.country)) return true;
   }
-  if (mpn !== undefined) {
+  if (exception !== 'mpn' && mpn !== undefined) {
     if (typeof mpn !== 'string' && !Number.isSafeInteger(mpn)) return true;
     // Without a catalog part number only the seller's exact SKU can corroborate it.
     if (product.mpn ? !product.mpn.test(String(mpn).replace(/[-/ ]/g, '')) : !matchesSku(mpn, source.sku)) return true;
@@ -115,7 +116,7 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
 
 // Thomann uses both flat metadata and a Product with one nested Offer.
 // Never fill a missing field from another scope or combine two partial offers.
-function microdataOffer(html: string, expectedProduct: Product, source: Source): Fields | undefined {
+function microdataOffer(html: string, expectedProduct: Product, source: Source): ParsedOffer | undefined {
   type Owner = 'brand' | 'page' | 'product' | 'offer' | 'other';
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
@@ -132,6 +133,10 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
       if (parent?.tag === tag) scopes.pop();
       continue;
     }
+    if (parent?.owner === 'other') {
+      if (parent.tag === tag) scopes.push({ tag, owner: 'other' });
+      continue;
+    }
     const attrs = /\sitem(?:scope|type|prop)\b/i.test(raw) ? attributes(raw) : undefined;
     // itemprop is a list. A second price or stock value can share its tag with another property.
     const properties = attrs?.get('itemprop');
@@ -139,10 +144,8 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     if (properties?.includes('&')) return;
     let keys = properties?.trim().split(/\s+/).filter(key => tracked.has(key));
     // A seller can use a single value as both its SKU and part number.
-    if (keys?.includes('sku') && keys.includes('mpn')) {
-      identities.push({ mpn: attrs?.get('content') });
-      keys = keys.filter(key => key !== 'mpn');
-    }
+    const sharedPartNumber = keys?.includes('sku') && keys.includes('mpn');
+    if (sharedPartNumber) keys = keys?.filter(key => key !== 'mpn');
     if (keys && keys.length > 1) return;
     const key = keys?.[0];
     let owner: Owner = parent?.owner ?? 'page';
@@ -167,7 +170,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
             meta.has('price') || meta.has('priceCurrency') || meta.has('availability')) return;
         offer = true;
         owner = 'offer';
-      } else owner = 'other';
+      } else if (type !== 'WebPage' || owner !== 'page') owner = 'other';
     }
     // Same-name wrappers must close before the enclosing scope closes.
     if (scoped || parent?.tag === tag) scopes.push({ tag, owner });
@@ -184,7 +187,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
         title = text[1];
       }
       if (!title?.trim() || title.includes('&')) return;
-      if (key === 'itemCondition' && (owner === 'product' || owner === 'offer')) isNew = true;
+      if (key === 'itemCondition' && owner !== 'brand') isNew = true;
       if (owner === 'brand') {
         if (brand !== 'pending') return;
         brand = 'named';
@@ -195,12 +198,14 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     const expected = !product ? 'page' : key === 'sku' || !offer ? 'product' : 'offer';
     const link = key === 'availability';
     if (owner !== expected || meta.has(key) || tag !== (link ? 'link' : 'meta')) return;
-    meta.set(key, attrs.get(link ? 'href' : 'content') ?? '');
+    const value = attrs.get(link ? 'href' : 'content') ?? '';
+    if (sharedPartNumber) identities.push({ mpn: value });
+    meta.set(key, value);
   }
   const stock = stockStatus(meta.get('availability'));
   if (brand === 'pending' || identities.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
-    return { ...Object.fromEntries(meta), isNew };
+    return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'), isNew };
   }
 }
 
@@ -224,10 +229,10 @@ function mentionsSku(value: unknown, sku: string): boolean {
 // identities under another seller's offer can disqualify it but cannot supply it.
 function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>) {
   const pending = [{ node: root, identityOnly: false }];
-  function related(fields: unknown) {
+  function related(fields: unknown, identityOnly: boolean) {
     if (!record(fields)) return;
     for (const key of ['@graph', '@included', 'mainEntity', 'hasVariant', 'isVariantOf']) {
-      if (fields[key]) pending.push({ node: fields[key], identityOnly: false });
+      if (fields[key]) pending.push({ node: fields[key], identityOnly });
     }
   }
   while (pending.length) {
@@ -241,12 +246,12 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
     for (const key of ['@set', '@list']) {
       if (node[key]) pending.push({ node: node[key], identityOnly });
     }
-    related(node);
+    related(node, identityOnly);
     if (node.sku !== undefined && mentionsSku(node.sku, sku)) {
       if (identityOnly || node['@type'] !== 'Product' || !matchesSku(node.sku, sku)) throw new Error('Conflicting SKU');
       const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-      related(offer);
-      if (record(offer)) related(offer.itemOffered);
+      related(offer, true);
+      if (record(offer)) related(offer.itemOffered, true);
       yield node;
       continue;
     }
@@ -284,8 +289,10 @@ function readJsonLd(body: string): unknown {
 
 // Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
-function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { format: 'json-ld' }>): Fields | undefined {
-  const { sku, repeated, productMpnAlias, defaultTitleGtin12 } = source;
+function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { format: 'json-ld' }>): ParsedOffer | undefined {
+  const { sku, repeated, mpnIsGtin, placeholderOfferName } = source;
+  const gtin = expected.gtin12;
+  const mpnAlias = mpnIsGtin === 'unpadded' ? gtin?.replace(/^0+/, '') : mpnIsGtin && gtin;
   const matches: Fields[] = [];
   const conflictingIds = new Set<string>();
   for (const { body, raw } of pageTags(html)) {
@@ -314,22 +321,21 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
-    const gtin = defaultTitleGtin12 ?? productMpnAlias?.padStart(12, '0');
     if (gtin && [product, offer, item].some(row => row?.gtin12 !== undefined && row.gtin12 !== gtin)) return;
-    const body = productMpnAlias && product.mpn === productMpnAlias && typeof product.name === 'string'
-      ? { ...product, mpn: undefined } : product;
-    // Pictureline's only variant has a placeholder title. Require both
-    // identifiers on that offer and still check the product's actual name.
-    const quote = defaultTitleGtin12 && offer.name === 'Default Title' && offer.gtin12 === defaultTitleGtin12
-      && matchesSku(offer.sku, sku) && typeof product.name === 'string' ? { ...offer, name: undefined } : offer;
-    if ([body, quote, item].some(fields => fields && contradicts(expected, source, fields, stock))) return;
+    const alias = mpnAlias && product.mpn === mpnAlias && typeof product.name === 'string';
+    // Pictureline's placeholder requires both identifiers and a named product.
+    const placeholder = placeholderOfferName && offer.name === placeholderOfferName && gtin && offer.gtin12 === gtin
+      && matchesSku(offer.sku, sku) && typeof product.name === 'string';
+    if (contradicts(expected, source, product, stock, alias ? 'mpn' : undefined)
+      || contradicts(expected, source, offer, stock, placeholder ? 'name' : undefined)
+      || (item && contradicts(expected, source, item, stock))) return;
     isNew ||= product.itemCondition !== undefined || offer.itemCondition !== undefined;
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
       || !isDeepStrictEqual(result.seller, offer.seller)
       || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
     result = offer;
   }
-  return result && { ...result, isNew };
+  return result && { price: result.price, priceCurrency: result.priceCurrency, availability: result.availability, isNew };
 }
 
 function cents(price: unknown): number | null {
@@ -363,20 +369,21 @@ function observation(html: string, product: Product, source: Source)
 
 // The standalone check covers the full card. Research and case searches request
 // only the storefronts for the selected markets, before opening any connection.
-export function retailerSnapshotsForMarkets(cardId: string, currencies: readonly string[]) {
-  return retailerSnapshots(cardId, globalThis.fetch, products, currencies);
+export function retailerSnapshotsForMarkets(cardId: string, currencies: readonly string[], domesticOnly = false) {
+  return retailerSnapshots(cardId, globalThis.fetch, products, currencies, domesticOnly);
 }
 
 export async function retailerSnapshots(cardId: string, fetchProvider = globalThis.fetch,
-  catalog: readonly Product[] = products, currencies?: readonly string[]): Promise<RetailerSnapshot[]> {
+  catalog: readonly Product[] = products, currencies?: readonly string[], domesticOnly = false): Promise<RetailerSnapshot[]> {
   const product = catalog.find(row => row.id === cardId);
   if (!product) return [];
-  const targets = product.targets.filter(validTarget).filter(row => !currencies || currencies.includes(row.currency));
+  const targets = product.targets.filter(validTarget).filter(row =>
+    (!currencies || currencies.includes(row.currency)) && (!domesticOnly || !row.exportFrom));
   return Promise.all(targets.map(async (source): Promise<RetailerSnapshot> => {
     const url = new URL(source.url);
-    const row: RetailerSnapshot = {
+    const row = {
       merchant: url.hostname.replace(/^www\./, ''), url: url.href, currency: source.currency,
-      priceCents: null, stock: 'unknown', checkedAt: new Date().toISOString(),
+      priceCents: null, stock: 'unknown' as const, checkedAt: new Date().toISOString(),
     };
     if (source.format === 'manual' || !source.sku) return { ...row, reason: 'manual' };
     const html = await readPage(url, fetchProvider).catch(() => null);

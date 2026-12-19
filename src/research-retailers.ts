@@ -1,15 +1,9 @@
-import type { ComparisonAdapter, ComparisonOption } from './comparison.ts';
+import type { ComparisonAdapter } from './comparison.ts';
 import { preferences } from './comparison.ts';
 import { comparisonTargets, markets } from './comparison-search.ts';
 import { catalogSearch } from './models.ts';
-import type { RetailerSnapshot } from './retailer-snapshots.ts';
-
-export type StockUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt'> & { stock: 'in_stock' | 'out_of_stock' };
-
-export type ResearchObservation = RetailerSnapshot & {
-  title: string;
-  relation: ComparisonOption['relation'];
-};
+import type { ResearchObservation, RetailerSnapshot, StockUpdate } from './contract.ts';
+export type { ResearchObservation, StockUpdate } from './contract.ts';
 
 // Keep seller observations separate from provider results. A search snippet and a seller
 // page can disagree about price, stock or condition. Neither is a checkout quote.

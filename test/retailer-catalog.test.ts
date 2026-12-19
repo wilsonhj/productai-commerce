@@ -376,3 +376,43 @@ test('an exact HP SKU cannot override a conflicting action or condition in Germa
     assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], name);
   }
 });
+
+test('a nested graph under a different offer cannot establish an observation', async () => {
+  for (const link of ['mainEntity', '@included', '@graph', 'hasVariant', 'isVariantOf']) {
+    const node = { [link]: sonyBody };
+    assert.deepEqual(await procam(ld(product('other', node))), [null, 'unknown', 'ambiguous']);
+    assert.deepEqual(await procam(ld(product('other', { itemOffered: node }))), [null, 'unknown', 'ambiguous']);
+    assert.deepEqual(await procam(ld(product(sonySku, node))), [null, 'unknown', 'ambiguous']);
+  }
+  assert.deepEqual(await procam(ld({ mainEntity: sonyBody })), [17995, 'in_stock', undefined]);
+});
+
+test('isolated microdata scopes cannot supply or contradict seller metadata', async () => {
+  const read = async (text: string) => (await retailerSnapshots(nord, async () => html(text)))[2];
+  const condition = '<link itemprop="itemCondition" href="https://schema.org/NewCondition">';
+  const nested = '<div itemscope itemtype="https://schema.org/Organization">'
+    + '<meta itemprop="brand" content="Other"><meta itemprop="sku mpn" content="not-the-sku">' + condition + '</div>';
+  const row = await read(scopedPiano('EUR').replace('<h1', nested + '<h1'));
+  assert.deepEqual([row.priceCents, row.condition], [224900, undefined]);
+  assert.equal((await read(condition + thomann('EUR'))).condition, 'new');
+  assert.equal((await read(nested + thomann('EUR'))).condition, undefined);
+});
+
+test('a camera UPC must agree even at sellers that do not publish UPC as MPN', async () => {
+  const read = async (item: unknown) => (await retailerSnapshots('nikon-z6-iii', async () => html(ld(item))))[2];
+  const gtin12 = '027242934061';
+  for (const item of [{ ...product('1890'), gtin12 }, product('1890', { gtin12 }), product('1890', { itemOffered: { sku: '1890', gtin12 } })]) {
+    assert.equal((await read(item)).reason, 'ambiguous');
+  }
+  assert.equal((await read({ ...product('1890'), gtin12: '018208018901' })).priceCents, 17995);
+});
+
+test('an exact SKU cannot price an unrelated instrument or interface', async () => {
+  for (const [id, sku, name] of [[nord, '1500000477627', 'Yamaha P-125 Digital Piano'], ['scarlett-2i2', 'MOSC0033', 'Shure SM58 Microphone']]) {
+    for (const item of [{ ...product(sku), name }, product(sku, { model: name })]) {
+      const rows = await retailerSnapshots(id, async () => html(ld(item)));
+      assert.ok(rows.every(row => row.priceCents === null && row.stock === 'unknown'));
+    }
+  }
+  assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony ILCE7M5B Interchangeable Lens Camera' })), [17995, 'in_stock', undefined]);
+});

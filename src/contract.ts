@@ -7,12 +7,11 @@ export type RetailerSnapshot = {
   merchant: string;
   url: string;
   currency: 'USD' | 'EUR' | 'GBP';
-  priceCents: number | null;
-  stock: 'in_stock' | 'out_of_stock' | 'unknown';
-  condition?: 'new';
   checkedAt: string;
-  reason?: 'manual' | 'unavailable' | 'ambiguous';
-};
+} & (
+  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never }
+  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous' }
+);
 
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';
@@ -78,4 +77,24 @@ export type ComparisonEvidence = {
   currency?: 'USD' | 'GBP' | 'EUR';
   country?: 'US' | 'GB' | 'DE';
   observedAt?: string; // Search time for an unpriced product page.
+};
+
+export type ComparisonRequest = { prompt: string; zip?: string };
+export type ComparisonOption = {
+  id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: 'US' | 'GB' | 'DE'; url: string;
+  relation: 'matching_title' | 'alternative';
+  condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
+  observedAt: string;
+};
+export type ComparisonResult = {
+  mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
+  retailerObservations?: ResearchObservation[];
+  stockUpdates?: StockUpdate[];
+};
+
+export type StockUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt'> & { stock: 'in_stock' | 'out_of_stock' };
+
+export type ResearchObservation = RetailerSnapshot & {
+  title: string;
+  relation: ComparisonOption['relation'];
 };

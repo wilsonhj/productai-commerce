@@ -68,7 +68,9 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 
 function checkProductLink(parsed: URL, postalCode?: string): void {
   let retained = parsed.host + parsed.pathname;
-  // Inspect the retained fields after decoding. Reject ambiguous or deeply nested encodings.
+  // Inspect every postal spelling before decoding can consume a literal percent separator.
+  if (hasPostalCode(retained, postalCode)) throw invalid('Use a public product link without personal details.');
+  // Reject ambiguous or deeply nested encodings before checking other private details.
   try {
     for (let n = 0; n < 3 && retained.includes('%'); n++) retained = decodeURIComponent(retained);
   } catch {
@@ -76,7 +78,7 @@ function checkProductLink(parsed: URL, postalCode?: string): void {
   }
   // A numeric product id in its own path segment is common. Check for the postal code before masking it.
   const words = retained.replace(/^www\./i, '').replace(/\/\d{7,}(?=\.p$|\/|$)/g, '/sku').replace(/[-_/]/g, ' ');
-  if (retained.includes('%') || hasPostalCode(retained, postalCode) || personalDetail(words, undefined)) {
+  if (retained.includes('%') || personalDetail(words, undefined)) {
     throw invalid('Use a public product link without personal details.');
   }
 }
@@ -180,7 +182,7 @@ const tools = [
     inputSchema: obj({ caseId, pathId }) },
   { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
-  { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
+  { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item using selected sellers where supported. Optional checkRetailers reads up to two domestic catalog pages. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
     inputSchema: obj({ caseId, 'checkRetailers?': { type: 'boolean', description: 'Only with explicit permission, also read fixed seller pages for a supported model. No case details go to retailers.' } }) },
   { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
     inputSchema: obj({ caseId }) },
@@ -529,10 +531,9 @@ export function createCaseServer(options: {
         text: clipped(`Search listing at ${lead.seller}: ${lead.saleWarning ? '[' + lead.saleWarning + '] ' : ''}${lead.title}${lead.priceCents == null ? '' : `, listed at ${amount(lead.priceCents)}`}`),
       }))) });
     }
-    const retailerObservations = checkRetailers ? await catalogObservations(c, options.snapshots) : undefined;
+    const catalog = checkRetailers ? await catalogObservations(c, options.snapshots) : undefined;
     return {
-      ...(retailerObservations && { retailerObservations,
-        retailerNote: 'Separate catalog page observations. Verify condition, stock, destination and checkout total with the seller. No purchase path was recorded.' }),
+      ...catalog,
       caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', observedAt, query: text, currency: c.context.currency, leads,
       note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
     };

@@ -27,4 +27,4 @@ const offers = offerSourceFor(process.env)?.source;
 // The capped code check and outcome reports go through the same SimplyCodes connection as store checks.
 // case_save writes to the same directory the local case page reads.
 const casesDir = caseSettings(process.env, true)?.dir;
-await createCaseServer({ stores, checkout: stores, policy, truth, offers, snapshots: retailerSnapshotsForMarkets, casesDir }).connect(new StdioServerTransport());
+await createCaseServer({ stores, checkout: stores, policy, truth, offers, snapshots: (id, currencies) => retailerSnapshotsForMarkets(id, currencies, true), casesDir }).connect(new StdioServerTransport());
