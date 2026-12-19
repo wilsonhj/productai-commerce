@@ -6,6 +6,7 @@ export type { RetailerSnapshot } from './contract.ts';
 
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
+type LinkedIdentities = Map<string, Fields[]>;
 type ParsedOffer = { price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
 const gtinLengths = { gtin: [8, 12, 13, 14], gtin8: [8], gtin12: [12], gtin13: [13], gtin14: [14] };
 const byteLimit = 4 * 1024 * 1024;
@@ -288,12 +289,21 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
 
 // JSON.parse silently keeps the last duplicate key. A valid JSON object has one
 // unquoted colon per surviving property, even if a key uses a Unicode escape.
-function readJsonLd(body: string): unknown {
+function readJsonLd(body: string, storefront: URL, identities: LinkedIdentities): unknown {
   let properties = 0;
   let data: unknown;
   try {
     data = JSON.parse(body, (_, value) => {
-      if (record(value)) properties += Object.keys(value).length;
+      if (record(value)) {
+        const size = Object.keys(value).length;
+        properties += size;
+        const id = size > 1 ? sellerIdentifier(value['@id'], storefront) : null;
+        if (id) {
+          const definitions = identities.get(id);
+          if (definitions) definitions.push(value);
+          else identities.set(id, [value]);
+        }
+      }
       return value;
     });
   } catch {
@@ -323,33 +333,48 @@ function storefrontLink(value: unknown, storefront: URL): URL | null {
   return parsed;
 }
 
-function sellerIdentifier(value: unknown, storefront: URL): boolean {
-  if (typeof value !== 'string') return false;
+function sellerIdentifier(value: unknown, storefront: URL): string | null {
+  if (typeof value !== 'string') return null;
   const id = value.trim();
-  if (/^_:[\w.-]+$/.test(id)) return true; // A JSON-LD blank-node identifier is local.
-  return Boolean(storefrontLink(id, storefront));
+  if (/^_:[\w.-]+$/.test(id)) return id; // A JSON-LD blank-node identifier is local.
+  return storefrontLink(id, storefront)?.href ?? null;
 }
 
-function conflictingSellerLinks(seller: unknown, storefront: URL): boolean {
-  if (Array.isArray(seller)) return seller.some(entry => conflictingSellerLinks(entry, storefront));
-  if (record(seller)) {
-    return (seller.url !== undefined && !storefrontLink(seller.url, storefront))
-      || (seller['@id'] !== undefined && !sellerIdentifier(seller['@id'], storefront))
-      || conflictingSellerLinks(seller['@list'], storefront)
-      || conflictingSellerLinks(seller['@set'], storefront);
+function conflictingSellerLinks(seller: unknown, storefront: URL, identities: LinkedIdentities): boolean {
+  const pending = [seller];
+  const resolved = new Set<string>();
+  while (pending.length) {
+    const entry = pending.pop();
+    if (Array.isArray(entry)) {
+      for (const value of entry) pending.push(value);
+      continue;
+    }
+    let reference: unknown;
+    if (record(entry)) {
+      if (entry.url !== undefined && !storefrontLink(entry.url, storefront)) return true;
+      reference = entry['@id'];
+      pending.push(entry['@list'], entry['@set']);
+    } else if (typeof entry === 'string') {
+      const label = entry.trim();
+      // Plain seller names carry no link. Linked strings also identify graph nodes.
+      if (sellerLinkPrefix.test(label) || bareSellerHost.test(label)) reference = label;
+    }
+    if (reference === undefined) continue;
+    const id = sellerIdentifier(reference, storefront);
+    if (!id) return true;
+    if (resolved.has(id)) continue;
+    resolved.add(id);
+    for (const definition of identities.get(id) ?? []) pending.push(definition);
   }
-  if (typeof seller !== 'string') return false;
-  const label = seller.trim();
-  // A text-only seller name does not make a claim about a linked storefront.
-  return (sellerLinkPrefix.test(label) || bareSellerHost.test(label)) && !sellerIdentifier(label, storefront);
+  return false;
 }
 
-function conflictingOfferLinks(offer: Fields, product: Product, storefront: URL): boolean {
+function conflictingOfferLinks(offer: Fields, product: Product, storefront: URL, identities: LinkedIdentities): boolean {
   if (offer.url !== undefined) {
     const page = storefrontLink(offer.url, storefront);
     if (!page || conflictingDetails(product.productName, decodeURIComponent(page.pathname))) return true;
   }
-  return conflictingSellerLinks(offer.seller, storefront);
+  return conflictingSellerLinks(offer.seller, storefront, identities);
 }
 
 // Require a single Offer per matching Product. Ignore recommendations,
@@ -360,10 +385,11 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   const storefront = new URL(source.url);
   const mpnAlias = mpnIsGtin === 'unpadded' ? gtin?.replace(/^0+/, '') : mpnIsGtin && gtin;
   const matches: Fields[] = [];
+  const identities: LinkedIdentities = new Map();
   const conflictingIds = new Set<string>();
   for (const { body, raw } of pageTags(html)) {
     if (body && attributes(raw).get('type')?.toLowerCase() === 'application/ld+json') {
-      for (const product of matchingProducts(readJsonLd(body), sku, conflictingIds)) {
+      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds)) {
         matches.push(product);
         if (matches.length > (repeated ? 2 : 1)) return;
       }
@@ -377,7 +403,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     const offers = product.offers;
     const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
     if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
-    if (conflictingOfferLinks(offer, expected, storefront)) return;
+    if (conflictingOfferLinks(offer, expected, storefront, identities)) return;
     // itemOffered may identify the product, but cannot introduce a second offer.
     const item = offer.itemOffered;
     if (offer.offers !== undefined || product.itemOffered !== undefined) return;
