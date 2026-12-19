@@ -36,6 +36,12 @@ const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
+export function saleIssue(country: string, ...details: string[]) {
+  if (details.some(detail => rental.test(words(detail)))) return 'rental';
+  if (country.toUpperCase() === 'US' && details.some(greyMarketSnippet)) return 'import';
+  return null;
+}
+
 export const rentalOrGreyMarket = (...details: string[]) => details.some(detail =>
   rental.test(words(detail)) || greyMarket.test(words(detail)) || regionLabel.test(detail));
 
