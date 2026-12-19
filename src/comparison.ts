@@ -535,6 +535,8 @@ export function createLiveComparison(
     const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
     const options = optionsFrom(products?.listings ?? found, card, new Date(now()).toISOString(), intent.accepts, retailers);
     const scopes = merchantScopes(card, options, retailers, products?.pages);
+    // Pages and prices came from the same search, before the separate policy lookup.
+    const observedAt = options[0]?.observedAt ?? new Date(now()).toISOString();
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
     const [research] = scopes.length
@@ -547,7 +549,7 @@ export function createLiveComparison(
     const evidence = scopes.flatMap(scope => {
       const page = products?.pages.get(scope.domain);
       const facts = evidenceFor(scope, evidenceRows, now());
-      return page ? [{ ...page, observedAt: new Date(now()).toISOString() }, ...facts] : facts;
+      return page ? [{ ...page, observedAt }, ...facts] : facts;
     });
     let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')
       + ' Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';

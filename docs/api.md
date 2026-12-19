@@ -239,7 +239,7 @@ Live search uses Perplexity Search by default or Serper when selected. Perplexit
 
 Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
-A published `product_page` includes `observedAt`, the UTC time of the search. A page without a reliable price may describe another model. The worksheet keeps these links as estimates only.
+A published `product_page` includes `observedAt`, the UTC time of the search. Check the exact model and configuration on the linked page. The worksheet keeps these links as estimates only.
 
 | Status | Meaning |
 |---|---|
