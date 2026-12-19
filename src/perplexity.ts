@@ -1,3 +1,4 @@
+import { hasUnexpectedCurrencyCode } from './price-context.ts';
 import { rentalOrGreyMarket } from './models.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
@@ -32,8 +33,6 @@ export function standalone(title: string, path: string): boolean {
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 
-const currencies = new Set(Intl.supportedValuesOf('currency'));
-
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
@@ -52,15 +51,10 @@ export function snippetPrice(title: string, path: string, snippet: string): stri
   if (!price) return undefined;
   // A field boundary may itself be a misplaced thousands separator.
   const after = snippet.slice(snippet.indexOf(price) + price.length);
-  if (/^(?:\.\s+|[|·•;\n]\s*)\d/.test(after)) return undefined;
+  if (/^[^\p{L}\p{N}]*\p{Nd}/u.test(after)) return undefined;
   // Allow USD attached to this price only. A second currency mark anywhere
   // in the listing can indicate another price or a different dollar market.
   const remaining = title + ' ' + snippet.replace(price, '');
-  if (/\p{Sc}/u.test(remaining)) return undefined;
-  for (const [word] of remaining.matchAll(/(?<![a-z])[a-z]{3}(?![a-z])/gi)) {
-    // Ordinary prose such as “all” or “try” can share a currency abbreviation.
-    if (/^(?:all|try|top)$/i.test(word) && word !== word.toUpperCase()) continue;
-    if (currencies.has(word.toUpperCase())) return undefined;
-  }
+  if (/\p{Sc}/u.test(remaining) || hasUnexpectedCurrencyCode(remaining)) return undefined;
   return price;
 }

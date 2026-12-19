@@ -36,8 +36,9 @@ function comparisonLayer(value: string, decode: boolean) {
     if (decode && part.startsWith('%')) {
       try { part = decodeURIComponent(part); } catch { /* Keep an invalid escape verbatim. */ }
     }
-    part = part.replace(/\p{Nd}/gu, asciiDigit);
-    for (let i = 0; i < part.length; i++) offsets.push(token.index + i);
+    part = asciiDigits(part);
+    // All code units of one decoded symbol point to its original escape.
+    for (let i = 0; i < part.length; i++) offsets.push(token.index + (part === token[0] ? i : 0));
     text += part;
   }
   offsets.push(value.length);
@@ -70,8 +71,14 @@ export function redactPostal(value: string, postalCode: string | undefined, iden
   const characters = postalCharacters(postalCode);
   if (!characters.length) return value;
   const { before, after } = postalBoundaries(characters, identifier);
-  const body = characters.map(postalCharacterPattern).join(String.raw`[^\p{L}\p{N}]*`);
-  const pattern = new RegExp(before + body + after, 'giu');
+  // Avoid joining numbers across clauses, or treating a monetary amount
+  // or the year of an ISO date as a postal code in a free-text note.
+  const url = /https?:\/\//i.test(value);
+  const separator = url || postalCode?.includes(',') ? String.raw`[^\p{L}\p{N}]*` : String.raw`(?:(?!,\s)[^\p{L}\p{N}])*`;
+  const body = characters.map(postalCharacterPattern).join(separator);
+  const numeric = characters.every(c => /\d/.test(c));
+  const context = numeric && !url ? String.raw`(?<!\p{Sc}\s*)(?!\d{4}-\d\d-\d\d\b)` : '';
+  const pattern = new RegExp(before + context + body + after, 'giu');
   if (!value.includes('%') && !/[^\x00-\x7f]/.test(value)) return value.replace(pattern, '[postal code]');
   // A literal % before two digits can itself look like an escape. Collect
   // matches at every depth, then replace their union in the original text.
@@ -91,7 +98,7 @@ export function redactPostal(value: string, postalCode: string | undefined, iden
 
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
 const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
-const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
+const letterClass = '\\p{L}';
 // Read with the u flag: any decimal digit, in any script, is a digit neighbour.
 const digitClass = '\\p{Nd}';
 // Letters that mark a postal code joined to them as a place: the US state and territory codes.
