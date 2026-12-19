@@ -42,6 +42,7 @@ export function readQuote(fields, { candidate }, id, now) {
     stackingConfirmed: fields.has('stackingConfirmed'), confirmedAt: fields.has('confirmed') ? now : null,
   };
   for (const key of Object.keys(amounts)) quote[key] = cents(fields.get(key));
+  if (fields.get('promisedBy')) quote.promisedBy = fields.get('promisedBy');
   if (fields.get('rate')) {
     quote.fx = { rate: fields.get('rate'), source: fields.get('source'), observedAt: date('rateAt') };
   }
@@ -65,14 +66,19 @@ function dateInput(label, name, iso) {
   return `<label>${label}<input type="datetime-local" name="${name}" value="${local}"></label>`;
 }
 
-export function renderQuoteEditor(entry, currency, stores, quote = {}) {
+function dayInput(label, name, value = '') {
+  return `<label>${label}<input type="date" name="${name}" max="9999-12-31" value="${escape(value)}"></label>`;
+}
+
+export function renderQuoteEditor(entry, currency, stores, quote = {}, neededBy) {
   const { candidate, hardware } = entry;
   const fx = quote.currency && quote.currency !== currency;
   return `<form autocomplete="off">
     <h3 tabindex="-1">${quote.id ? 'Edit' : 'Add'} quote · ${escape(title(entry))}</h3>
     <p>${escape(hardware.configuration)} · ${escape(hardware.partNumber)}</p>
     <fieldset><legend>Seller and availability</legend>
-      <p>Use one store label per location. Enter dates in your local time (${escape(Intl.DateTimeFormat().resolvedOptions().timeZone)}).</p>
+      <p>Use one store label per location. Enter observation and expiry times in your local time (${escape(Intl.DateTimeFormat().resolvedOptions().timeZone)}).</p>
+      <p>Use UTC calendar dates for delivery or pickup. ${neededBy ? `Needed by ${escape(neededBy)}.` : 'No deadline set.'}</p>
       <div class="quote-grid">
         ${select('Store', 'storeId', storesFor(candidate, stores).map(s => [s.id, s.name]), quote.storeId)}
         ${select('Quoted part', 'partNumber', [['mismatch', 'Different or unverified'], [hardware.partNumber, hardware.partNumber]], quote.partNumber)}
@@ -81,6 +87,7 @@ export function renderQuoteEditor(entry, currency, stores, quote = {}) {
         ${dateInput('Quote observed', 'observedAt', quote.observedAt)}
         ${dateInput('Stock observed', 'stockAt', quote.stockAt)}
         ${dateInput('Terms expire', 'expiresAt', quote.expiresAt)}
+        ${dayInput('Promised by', 'promisedBy', quote.promisedBy)}
       </div>
     </fieldset>
     <fieldset><legend>Costs and required accessories</legend>
@@ -108,7 +115,7 @@ export function renderQuoteEditor(entry, currency, stores, quote = {}) {
       </div>
       <label class="shortlist-switch"><input type="checkbox" name="stackingConfirmed">The seller allows this combination of trade-in, bonus and discount.</label>
     </fieldset>
-    <label class="shortlist-switch quote-confirm"><input type="checkbox" name="confirmed">I verified the written terms, eligibility, exact item, condition, warranty, accessories, costs and stock for this store and method.</label>
+    <label class="shortlist-switch quote-confirm"><input type="checkbox" name="confirmed">I verified the written terms, eligibility, exact item, condition, warranty, accessories, costs, stock and timing for this store and method.</label>
     <p>Changes reset both confirmations. You can save incomplete quotes for review.</p>
     <div class="actions">
       <button class="action action-check" type="submit">Save quote</button>
@@ -130,11 +137,12 @@ function time(iso) {
   return `<time datetime="${escape(iso)}">${escape(label)}</time>`;
 }
 
-function evidence(quote, result) {
+function evidence(quote, result, neededBy) {
   const age = result.stockAgeMs == null || result.stockAgeMs < 0 ? '' : ` · ${Math.floor(result.stockAgeMs / 60000)} min old at comparison`;
   const { fx } = quote;
   const sources = result.sources.map(source => `${escape(source.source)} · ${time(source.observedAt)}`);
   return `<div class="quote-evidence">
+    ${quote.promisedBy || neededBy ? `<p>${quote.promisedBy ? 'Promised by ' + escape(quote.promisedBy) : 'No promised date'}${neededBy ? ' · Needed by ' + escape(neededBy) : ''} (UTC)</p>` : ''}
     <p>Written quote · ${time(quote.observedAt)}${quote.expiresAt ? ' · Expires ' + time(quote.expiresAt) : ''}</p>
     <p>Stock · ${stockLabels[quote.stock]} · ${time(quote.stockAt)}${age}</p>
     ${fx ? `<p>Rate · 1 ${escape(quote.currency)} × ${escape(fx.rate)} · ${escape(fx.source)} · ${time(fx.observedAt)}</p>` : ''}
@@ -143,19 +151,18 @@ function evidence(quote, result) {
   </div>`;
 }
 
-function brief(quote, result, currency) {
-  const lines = result.lines.map(({ label, cents, originalCents }) => {
-    const timing = label === 'Trade-in appraisal' ? quote.redeem : label === 'Promotional bonus' ? quote.bonusRedeem : null;
+function brief(quote, result, { currency, neededBy }) {
+  const lines = result.lines.map(({ label, cents, originalCents, kind, redeem }) => {
     const original = quote.currency === currency ? '' : `<small>${money(originalCents, quote.currency)}</small>`;
-    return `<div><dt>${escape(label)}${timing ? ' · ' + timings[timing] : ''}</dt>
-      <dd>${original}${label === 'Discount' && cents ? '−' : ''}${money(cents, currency)}</dd></div>`;
+    return `<div><dt>${escape(label)}${kind === 'credit' ? ' · ' + timings[redeem] : ''}</dt>
+      <dd>${original}${kind === 'discount' && cents ? '−' : ''}${money(cents, currency)}</dd></div>`;
   });
   return `<details class="quote-brief" name="brief">
     <summary>Checkout brief</summary>
     <p>Recheck before ${time(result.validUntil)}. You handle checkout directly with the seller.</p>
     <dl>${lines.join('')}</dl>
     <p>Cash total includes discounts. Trade-in credits appear separately. Only credits applied at checkout reduce today’s payment.</p>
-    ${evidence(quote, result)}
+    ${evidence(quote, result, neededBy)}
     <ol>
       <li>Match the part, unit, included items, warranty and required accessories.</li>
       <li>Confirm availability, location and fulfillment date with the seller.</li>
@@ -165,10 +172,11 @@ function brief(quote, result, currency) {
   </details>`;
 }
 
-function outcome(quote, result, group, currency) {
+function outcome(quote, result, group, response, newTotal) {
   if (!result) return `<p>${quote.confirmedAt ? 'Terms confirmed' : 'Needs confirmation'} · Item price ${money(quote.item, quote.currency)}</p>`;
   if (!result.ranked) return `<strong class="quote-hold">On hold · Item price ${money(quote.item, quote.currency)}</strong>
-    <ul>${result.holds.map(hold => `<li>${escape(hold)}</li>`).join('')}</ul>${evidence(quote, result)}`;
+    <ul>${result.holds.map(hold => `<li>${escape(hold)}</li>`).join('')}</ul>${evidence(quote, result, response.neededBy)}`;
+  const { currency } = response;
   const rank = group.first === quote.id ? 'First choice' : group.fallback === quote.id ? 'Fallback' : 'Confirmed';
   return `<strong class="quote-rank">${rank}</strong>
     <dl class="quote-totals">
@@ -177,10 +185,19 @@ function outcome(quote, result, group, currency) {
       <div><dt>Credit later</dt><dd>${money(result.deferredCents, currency)}</dd></div>
     </dl>
     ${group.first === quote.id && group.savingCents > 0 ? `<p>Saving vs. fallback · ${money(group.savingCents, currency)}</p>` : ''}
-    ${brief(quote, result, currency)}`;
+    ${newTotal != null && result.totalCents > newTotal ? `<p><strong class="quote-hold">Open-box premium</strong> · The same hardware costs ${money(newTotal, currency)} new.</p>` : ''}
+    ${brief(quote, result, response)}`;
 }
 
 export function renderQuoteResults(entries, quotes, response, stores = []) {
+  // Only annotate the cash comparison. Seller rankings stay inside their own case.
+  const newTotals = new Map();
+  for (const { candidate } of entries) {
+    if (candidate.condition !== 'new') continue;
+    const group = response?.cases.find(item => item.candidateId === candidate.id);
+    const first = group?.quotes.find(row => row.ranked && row.id === group.first);
+    if (first) newTotals.set(candidate.hardwareGroupId, first.totalCents);
+  }
   return entries.map(entry => {
     const { candidate, hardware } = entry;
     const saved = quotes.filter(q => q.candidateId === candidate.id);
@@ -195,7 +212,7 @@ export function renderQuoteResults(entries, quotes, response, stores = []) {
         return `<article class="quote-row">
           <div>
             <h4>${escape(seller.name)} · ${quote.method === 'pickup' ? 'Pickup' : 'Delivery'} · Quote ${escape(quote.id.slice(1))}</h4>
-            ${outcome(quote, result, group, response?.currency)}
+            ${outcome(quote, result, group, response, candidate.condition === 'open-box' ? newTotals.get(candidate.hardwareGroupId) : null)}
           </div>
           <div class="actions">
             <button type="button" class="shortlist-text-button" data-quote="edit" data-key="${escape(quote.id)}">Edit quote</button>
@@ -212,17 +229,30 @@ function revoke(quote) {
   quote.stackingConfirmed = false;
 }
 
-// Removing a sellout later must not restore a previous approval.
-export function saveQuote(quotes, updated) {
-  const saved = quotes.filter(q => q.id !== updated.id);
-  saved.push(updated);
-  for (const q of saved) {
+// Removing a newer report later must not restore an approval it superseded.
+function revokeSuperseded(quotes, now) {
+  for (const q of quotes) {
     if (q.stock !== 'ready' || !q.stockAt) continue;
-    const superseded = saved.some(other => other.stock === 'sold_out' && other.stockAt &&
-      other.candidateId === q.candidateId && other.storeId === q.storeId &&
-      other.method === q.method && other.partNumber === q.partNumber && other.stockAt >= q.stockAt);
+    const observed = Date.parse(q.stockAt);
+    const superseded = quotes.some(other => {
+      if (other === q || other.candidateId !== q.candidateId || other.unitId !== q.unitId ||
+          other.storeId !== q.storeId || other.method !== q.method || other.partNumber !== q.partNumber) return false;
+      const revision = Date.parse(other.observedAt);
+      if (revision <= now && revision > Date.parse(q.observedAt)) return true;
+      const stock = Date.parse(other.stockAt);
+      if (stock > now) return false;
+      if (other.stock === 'sold_out') return stock >= observed;
+      return other.stock === 'ready' && stock > observed && stock > Date.parse(q.confirmedAt);
+    });
     if (superseded) revoke(q);
   }
+}
+
+export function saveQuote(quotes, updated, now = Date.now()) {
+  revokeSuperseded(quotes, now);
+  const saved = quotes.filter(q => q.id !== updated.id);
+  saved.push(updated);
+  revokeSuperseded(saved, now);
   return saved;
 }
 
@@ -239,20 +269,25 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
   let nextId = 1;
   let timer;
 
-  function reset(message = '') {
+  function clearComparison(message) {
     ++version;
     clearTimeout(timer);
+    status.textContent = message;
+    results.innerHTML = renderQuoteResults(entries, book.quotes, null, stores);
+  }
+
+  function reset(message = '') {
+    clearComparison(message);
     editing = null;
     editor.replaceChildren();
-    status.textContent = message;
     controls.hidden = results.hidden = false;
     const { quotes, currency } = book;
     controls.innerHTML = entries.length ? `
       ${select('Configuration', 'candidateId', entries.map(entry => [entry.candidate.id, title(entry)]), book.selected)}
       ${select('Compare in', 'currency', currencies.map(c => [c, c]), currency)}
+      ${dayInput('Needed by (optional, UTC)', 'neededBy', book.neededBy)}
       <button type="button" data-quote="add" class="action action-retailer"${quotes.length >= 20 ? ' disabled' : ''}>Add quote</button>
       <button type="button" data-quote="compare" class="action action-check"${quotes.length ? '' : ' disabled'}>Compare quotes</button>` : '';
-    results.innerHTML = renderQuoteResults(entries, quotes, null, stores);
   }
 
   // The visible mobile pair is only a view. Keep quotes for every selected configuration.
@@ -285,17 +320,21 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
     reset();
     editing = { entry, quote };
     controls.hidden = results.hidden = true;
-    editor.innerHTML = renderQuoteEditor(entry, book.currency, stores, quote);
+    editor.innerHTML = renderQuoteEditor(entry, book.currency, stores, quote, book.neededBy);
     editor.querySelector('h3').focus();
   }
 
   async function compare() {
+    revokeSuperseded(book.quotes, Date.now());
     reset('Comparing quotes…');
     const current = version;
     const button = controls.querySelector('[data-quote=compare]');
     button.disabled = true;
     try {
-      const request = prepare({ exampleId: book.exampleId, currency: book.currency, quotes: structuredClone(book.quotes) });
+      const request = prepare({
+        exampleId: book.exampleId, currency: book.currency, quotes: structuredClone(book.quotes),
+        ...(book.neededBy && { neededBy: book.neededBy }),
+      });
       const response = await fetch('/api/shortlist/quotes', {
         method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
@@ -336,6 +375,15 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
   }
 
   status.tabIndex = -1;
+  controls.addEventListener('input', ({ target }) => {
+    if (target.name !== 'neededBy') return;
+    book.neededBy = target.value;
+    if (!book.quotes.length) return;
+    book.quotes.forEach(revoke);
+    clearComparison('Deadline changed. Edit quotes to confirm fulfillment dates and terms again.');
+    controls.querySelector('[data-quote=compare]').disabled = false;
+  });
+
   controls.addEventListener('change', ({ target }) => {
     if (target.name === 'currency') {
       book.currency = target.value;
@@ -388,9 +436,13 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
     if (!button) return;
     const action = button.dataset.quote;
     const quote = book.quotes.find(q => q.id === button.dataset.key);
+    if (['add', 'compare', 'edit'].includes(action) && !controls.querySelector('[name=neededBy]').reportValidity()) return;
     if (action === 'add' || action === 'edit') edit(quote);
     if (action === 'delete' || action === 'cancel') {
-      if (quote) book.quotes = book.quotes.filter(q => q !== quote);
+      if (quote) {
+        revokeSuperseded(book.quotes, Date.now());
+        book.quotes = book.quotes.filter(q => q !== quote);
+      }
       reset(quote ? 'Quote deleted.' : '');
       controls.querySelector('[name=candidateId]').focus();
     }

@@ -63,7 +63,7 @@ test('a sellout revokes approval for the affected store and method even if the s
   const pickup = { ...ready, method: 'pickup', id: 'q2' };
   const other = { ...ready, storeId: 'store-b', id: 'q3' };
   const sold = { ...ready, id: 'q4', stock: 'sold_out' };
-  const remaining = saveQuote([ready, pickup, other], sold).filter(quote => quote.id !== sold.id);
+  const remaining = saveQuote([ready, pickup, other], sold, Date.parse(now)).filter(quote => quote.id !== sold.id);
   assert.equal(remaining[0].confirmedAt, null);
   assert.equal(remaining[0].stackingConfirmed, false);
   assert.equal(remaining[1].confirmedAt, now);
@@ -86,4 +86,77 @@ test('the brief shows server totals, evidence and original currency without a so
   for (const text of ['Checkout brief', 'Print checklist', 'USD 1,500.25', 'USD 1,375.25', 'USD 10.00',
     'EUR 1,299.99', '30 min old', 'shopper', now, candidate.caseId]) assert.ok(html.includes(text));
   assert.doesNotMatch(html, /example.com|<a\b|Saving/);
+});
+
+test('a newer ready report revokes earlier approval even after the report is deleted', () => {
+  const old = {
+    ...readQuote(fields, entry, 'q1', now), stockAt: '2026-12-19T12:00:00Z',
+    confirmedAt: '2026-12-19T12:30:00Z', stackingConfirmed: true,
+  };
+  const latest = { ...old, id: 'q2', stockAt: '2026-12-19T13:00:00Z', confirmedAt: now };
+  for (const other of [
+    { ...latest, stock: 'unknown' }, { ...latest, stock: 'online' },
+    { ...latest, stockAt: '2026-12-19T14:05:00Z' },
+    { ...latest, stockAt: '2026-12-19T14:05:00Z', stock: 'sold_out' },
+    { ...latest, storeId: 'store-b' }, { ...latest, method: 'pickup' },
+    { ...latest, candidateId: 'other' }, { ...latest, unitId: 'unitB' },
+  ]) {
+    assert.equal(saveQuote([{ ...old }], other, Date.parse(now))[0].confirmedAt, old.confirmedAt);
+  }
+  assert.equal(saveQuote([{ ...old, confirmedAt: now }], latest, Date.parse(now))[0].confirmedAt, now);
+  const remaining = saveQuote([old], latest, Date.parse(now)).filter(q => q.id !== latest.id);
+  assert.equal(remaining[0].confirmedAt, null);
+  assert.equal(remaining[0].stackingConfirmed, false);
+});
+
+test('replacing written terms invalidates the earlier quote independently of the stock time', () => {
+  const old = {
+    ...readQuote(fields, entry, 'q1', now), observedAt: '2026-12-19T12:00:00Z',
+    stockAt: '2026-12-19T12:00:00Z', confirmedAt: now,
+  };
+  const revision = { ...old, id: 'q2', observedAt: '2026-12-19T13:00:00Z', item: 120000 };
+  assert.equal(saveQuote([old], revision, Date.parse(now))[0].confirmedAt, null);
+});
+
+test('the deadline and promised day stay calendar dates in the editor and printable brief', () => {
+  const promisedBy = '2026-12-23';
+  const neededBy = '2026-12-24';
+  const quote = readQuote(new Map(fields).set('promisedBy', promisedBy), entry, 'q1', now);
+  assert.equal(quote.promisedBy, promisedBy);
+  assert.equal('promisedBy' in readQuote(new Map(fields).set('promisedBy', ''), entry, 'q2', now), false);
+  const editor = renderQuoteEditor(entry, 'USD', [], quote, neededBy);
+  assert.match(editor, /name="promisedBy"[^>]+value="2026-12-23"/);
+  assert.match(editor, /2026-12-24/);
+  const html = renderQuoteResults([entry], [quote], {
+    currency: 'USD', asOf: now, neededBy, cases: [{
+      candidateId: candidate.id, caseId: candidate.caseId, first: quote.id,
+      quotes: [{ id: quote.id, ranked: true, totalCents: 150000, lines: [], sources: [] }],
+    }],
+  });
+  assert.match(html, /Checkout brief.*Promised by.*2026-12-23.*Needed by.*2026-12-24/s);
+});
+
+test('only a confirmed higher open-box cash total flags a premium against identical new hardware', () => {
+  const laptop = shortlistExamples[1].create();
+  function render(newId: string, ranked = true, boxCents = 120001) {
+    const entries = [newId, 'm5-24-box-b'].map(id => {
+      const candidate = laptop.candidates.find(c => c.id === id)!;
+      return { candidate, hardware: laptop.hardwareGroups.find(h => h.id === candidate.hardwareGroupId)! };
+    });
+    const quotes = entries.map((entry, i) => readQuote(
+      new Map(fields).set('storeId', entry.candidate.seller?.storeId ?? 'store-a'), entry, 'q' + i, now));
+    return renderQuoteResults(entries, quotes, {
+      currency: 'USD', asOf: now, cases: quotes.map((quote, i) => ({
+        candidateId: quote.candidateId, first: quote.id,
+        quotes: [{ id: quote.id, ranked: !!i || ranked, totalCents: i ? boxCents : 120000, holds: [], sources: [], lines: [] }],
+      })),
+    });
+  }
+  const html = render('m5-24');
+  assert.match(html, /Open-box premium.*USD 1,200\.00/);
+  assert.equal(html.match(/First choice/g)?.length, 2);
+  assert.doesNotMatch(html, /Saving|Fallback/);
+  for (const other of [render('m5-48'), render('m5-24', false), render('m5-24', true, 120000)]) {
+    assert.doesNotMatch(other, /Open-box premium/);
+  }
 });
