@@ -481,6 +481,8 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
     ['US', '92780', '92780', 'Tustin%20ZIP92780'],
     ['US', '92780', '92\u200b780', '92\u200b780'],
     ['US', '92780', '92\u00ad780', '92\u00ad780'],
+    ['US', '92780', '92%E2%80%8B780', '92%E2%80%8B780'],
+    ['US', '123456789', '12345%E2%80%916789', '12345%E2%80%916789'],
     ['US', '92780-1234', '92780‑1234', '92780%E2%80%911234'],
   ]) {
     c.context.destination = { country, postalCode };
@@ -492,7 +494,7 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
     for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
       const { html, status } = await page(app, path);
       assert.equal(status, 200, path);
-      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780/i, path);
+      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780|92%E2|12345%E2/i, path);
       assert.match(text(html), /near (?:CA)?\[postal code\]/, path);
     }
   }

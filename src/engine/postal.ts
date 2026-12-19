@@ -31,7 +31,9 @@ export function postalSeparators(postalCode: string | undefined): string[] {
   }
   // Read with the u flag: spaces, dots, plus, any dash, an underscore or an invisible character (a zero-width space
   // or soft hyphen) may stand between any two characters, in plain or URL-encoded text.
-  const narrow = String.raw`(?:[\s.+\uFF0B\uFF0E\p{Pd}\p{Pc}\p{Cf}]|%2[0bde]|%5f)*`;
+  // Treat a percent-encoded multibyte UTF-8 character as one possible separator too.
+  // This covers encoded Unicode dashes and invisible characters in copied links.
+  const narrow = String.raw`(?:[\s.+\uFF0B\uFF0E\p{Pd}\p{Pc}\p{Cf}]|%2[0bde]|%5f|%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3})*`;
   // An escaped byte stands for a separator unless it encodes an ASCII letter or digit (%30-%39, %41-%5A, %61-%7A).
   const wide = `(?:[^${letterClass}${digitClass}%]|%(?:[01289a-f][\\da-f]|3[a-f]|[46]0|[57][b-f])){0,3}`;
   return gaps.map(gap => gap ? wide : narrow);
