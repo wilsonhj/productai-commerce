@@ -7,12 +7,11 @@ export type RetailerSnapshot = {
   merchant: string;
   url: string;
   currency: 'USD' | 'EUR' | 'GBP';
-  priceCents: number | null;
-  stock: 'in_stock' | 'out_of_stock' | 'unknown';
-  condition?: 'new';
   checkedAt: string;
-  reason?: 'manual' | 'unavailable' | 'ambiguous';
-};
+} & (
+  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never }
+  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous' }
+);
 
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';

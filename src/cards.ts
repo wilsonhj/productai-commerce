@@ -1,9 +1,9 @@
 import { cameraFamily, otherKeyboard } from './model-families.ts';
 import type { Card, RetailerSnapshot } from './contract.ts';
 
-export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & { country?: string } & (
+export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & { country?: string; exportFrom?: string } & (
   | { format: 'manual' }
-  | { format: 'json-ld'; sku: string; repeated?: boolean; productMpnAlias?: string; defaultTitleGtin12?: string; brandAlias?: string }
+  | { format: 'json-ld'; sku: string; repeated?: boolean; mpnIsGtin?: 'exact' | 'unpadded'; placeholderOfferName?: string; brandAlias?: string }
   | { format: 'microdata'; sku: string; brandAlias?: string }
 );
 
@@ -27,6 +27,7 @@ const hammer73 = {
 export type Product = Pick<Card, 'id' | 'productName' | 'claim' | 'sourceUrl'> & {
   brand: string;
   mpn?: RegExp;
+  gtin12?: string;
   aliases: RegExp;
   profile: typeof cameraBody | typeof hammer73 | typeof audioInterface;
   targets: [SellerTarget, ...SellerTarget[]];
@@ -34,7 +35,7 @@ export type Product = Pick<Card, 'id' | 'productName' | 'claim' | 'sourceUrl'> &
 
 const manual = (url: string): SellerTarget => ({ url, currency: 'USD', format: 'manual' });
 const usd = (url: string, sku: string): SellerTarget => ({ url, sku, currency: 'USD', format: 'json-ld' });
-const procam = (url: string, sku: string, productMpnAlias: string): SellerTarget => ({ url, sku, productMpnAlias, currency: 'USD', format: 'json-ld', repeated: true });
+const procam = (url: string, sku: string): SellerTarget => ({ url, sku, mpnIsGtin: 'exact', currency: 'USD', format: 'json-ld', repeated: true });
 
 const scarlett2i2 = 'https://us.focusrite.com/products/scarlett-2i2';
 const scarlettSolo = 'https://us.focusrite.com/products/scarlett-solo';
@@ -64,21 +65,21 @@ export const products: Product[] = [{
     usd(scarlettSolo, 'MOSC0032'),
   ],
 }, {
-  id: 'sony-a7-v', brand: 'Sony', mpn: /^ILCE7M5B?$/i,
+  id: 'sony-a7-v', brand: 'Sony', gtin12: '027242934061', mpn: /^ILCE7M5B?$/i,
   productName: 'Sony a7 V',
   claim: 'The Sony a7 V pairs a 33 MP sensor with blackout-free electronic shooting at up to 30 fps, useful for following action and cropping later.',
   sourceUrl: sony,
-  aliases: /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5)\b/i, profile: cameraBody,
+  aliases: /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5b?)\b/i, profile: cameraBody,
   targets: [
     manual('https://www.bhphotovideo.com/c/product/1935439-REG/sony_a7_v_mirrorless_camera.html'),
     manual('https://www.adorama.com/sony-alpha-a7-v-mirrorless-camera/p/isoa7m5'),
     manual(sony),
-    procam('https://procam.com/products/sony-a7-v-mirrorless-camera', 'ILCE7M5/B', '027242934061'),
+    procam('https://procam.com/products/sony-a7-v-mirrorless-camera', 'ILCE7M5/B'),
     { url: 'https://www.glazerscamera.com/products/sony-a7v-body', sku: '32317', currency: 'USD', format: 'json-ld',
-      productMpnAlias: '27242934061' },
+      mpnIsGtin: 'unpadded' },
   ],
 }, {
-  id: 'canon-r6-iii', brand: 'Canon', mpn: /^7084C002$/i,
+  id: 'canon-r6-iii', brand: 'Canon', gtin12: '013803385540', mpn: /^7084C002$/i,
   productName: 'Canon EOS R6 Mark III',
   claim: 'The Canon EOS R6 Mark III records 7K open-gate video at up to 29.97p. Its 3:2 frame gives you room to cut vertical and horizontal clips from one take.',
   sourceUrl: canon,
@@ -87,12 +88,12 @@ export const products: Product[] = [{
     manual('https://www.bhphotovideo.com/c/product/1928858-REG/canon_eos_r6_mark_iii.html'),
     manual('https://www.adorama.com/canon-eos-r6-mark-iii-mirrorless-camera-body-only/p/car6m3'),
     manual(canon),
-    procam('https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera', '7084C002', '013803385540'),
+    procam('https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera', '7084C002'),
     { url: 'https://www.pictureline.com/products/canon-eos-r6-mark-iii-mirrorless-camera-body', sku: '7084C002',
-      currency: 'USD', format: 'json-ld', defaultTitleGtin12: '013803385540' },
+      currency: 'USD', format: 'json-ld', placeholderOfferName: 'Default Title' },
   ],
 }, {
-  id: 'nikon-z6-iii', brand: 'Nikon', mpn: /^1890$/,
+  id: 'nikon-z6-iii', brand: 'Nikon', gtin12: '018208018901', mpn: /^1890$/,
   productName: 'Nikon Z6 III',
   claim: 'The Nikon Z6 III combines a 24.5 MP partially stacked sensor with internal 6K/60p RAW video, so you can capture RAW footage without an external recorder.',
   sourceUrl: nikon,
@@ -101,7 +102,7 @@ export const products: Product[] = [{
     manual('https://www.bhphotovideo.com/c/product/1834803-REG/nikon_z6_iii_mirrorless_camera.html'),
     manual('https://www.adorama.com/nikon-z6iii-mirrorless-camera/p/nkz6m3'),
     usd(nikon, '1890'),
-    procam('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890', '018208018901'),
+    procam('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890'),
   ],
 }, {
   id: 'nord-electro-7-hp', brand: 'Nord',
@@ -113,7 +114,7 @@ export const products: Product[] = [{
     usd('https://www.guitarcenter.com/Nord/Electro-7HP-73-Key-Hammer-Action-Digital-Piano-1500000477627.gc', '1500000477627'),
     { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', country: 'GB', currency: 'GBP', sku: 'NOR0055', format: 'json-ld', brandAlias: 'Clavia Nord' },
     { url: 'https://www.thomann.de/de/clavia_nord_electro_7_hp.htm', country: 'DE', currency: 'EUR', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
-    { url: 'https://www.thomannmusic.com/clavia_nord_electro_7_hp.htm', currency: 'USD', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
+    { url: 'https://www.thomannmusic.com/clavia_nord_electro_7_hp.htm', exportFrom: 'DE', currency: 'USD', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
   ],
 }];
 
