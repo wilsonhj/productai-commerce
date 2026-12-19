@@ -266,6 +266,14 @@ async function compareNordListings(page, rows, decision) {
   assert.equal(await recovered.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await recovered.getByLabel('Offer status').inputValue(), 'pending');
   assert.match(await recovered.innerText(), /Stock is available again/);
+  // The export row is priced in dollars. Its known origin still requires
+  // import charges and approval after recovery.
+  assert.equal(await recovered.locator('[name="origin"]').inputValue(), 'import');
+  assert.equal(await recovered.locator('[name="origin"]').isDisabled(), true);
+  assert.equal(await recovered.getByLabel('Duty').isVisible(), true);
+  await recovered.getByLabel('Checkout total').fill('2400');
+  await recovered.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /check import costs including.*duty/);
   assert.match(await us.innerText(), /Stock is available again/);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
   await us.locator('[name="approved"]').check();
@@ -317,7 +325,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
               priceCents: 240000, stock: 'in_stock', checkedAt },
             { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
               priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : reads === 4 ? 'unknown' : 'in_stock', checkedAt },
-            { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD',
+            { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD', exportFrom: 'DE',
               priceCents: 210000, stock: reads >= 5 ? 'in_stock' : 'out_of_stock', checkedAt },
           ];
         },

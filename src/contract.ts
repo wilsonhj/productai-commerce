@@ -4,6 +4,7 @@ export type Card = {
   id: string; productName: string; claim: string; sourceUrl: string; retailerUrl: string; merchant: string;
 };
 export type RetailerSnapshot = {
+  exportFrom?: string;
   merchant: string;
   url: string;
   currency: 'USD' | 'EUR' | 'GBP';
