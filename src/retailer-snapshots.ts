@@ -128,20 +128,22 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
   if (!scopes.length && meta.size === 4 && meta.get('sku') === sku) return Object.fromEntries(meta);
 }
 
-// A different SKU can reuse the ID of the selected product or one of its nested offers.
-// Follow only the same identity fields that the offer reader accepts.
-function collectRelatedIds(node: Fields, ids: Set<string>) {
+// A standalone offer or another product can refer to our SKU directly or
+// reuse one of its IDs. Follow only the identity fields we accept below.
+function conflictsWithSku(node: Fields, sku: string, ids: Set<string>): boolean {
   const pending: unknown[] = [node];
   while (pending.length) {
     const value = pending.pop();
     if (Array.isArray(value)) {
       for (const entry of value) pending.push(entry);
     } else if (record(value)) {
+      if (matchesSku(value.sku, sku)) return true;
       if (typeof value['@id'] === 'string') ids.add(value['@id']);
       if (value.offers) pending.push(value.offers);
       if (value.itemOffered) pending.push(value.itemOffered);
     }
   }
+  return false;
 }
 
 // JSON.parse silently keeps the last duplicate key. A valid JSON object has one
@@ -179,7 +181,7 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
       for (const node of nodes) {
         if (!record(node)) continue;
         if (node['@type'] === 'Product' && matchesSku(node.sku, sku)) matches.push(node);
-        else collectRelatedIds(node, conflictingIds);
+        else if (conflictsWithSku(node, sku, conflictingIds)) return;
       }
     }
   }
@@ -191,9 +193,11 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
     const offers = product.offers;
     const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
     if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
-    // An explicit item must identify the same product as the outer SKU.
+    // itemOffered may identify the product, but cannot introduce a second offer.
     const item = offer.itemOffered;
+    if (offer.offers !== undefined || product.itemOffered !== undefined) return;
     if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
+      || item.offers !== undefined || item.itemOffered !== undefined
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(id))) return;
     const stock = stockStatus(offer.availability);

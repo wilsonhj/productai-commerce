@@ -59,6 +59,10 @@ test('an exact SKU cannot rescue a conflicting variant on the product or its off
     ['nikon-z6-iii', '1890', 'Nikon Z8'],
     [nord, '1500000477627', 'Nord Electro 6 HP'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V with 28-70mm lens kit'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V + 24-70'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V with FE 28–70'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V (Import)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V International Version'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 IV'],
     [nord, '1500000477627', 'Nord Electro 7 SW 73'],
   ]) {
@@ -97,7 +101,17 @@ test('conflicting SKUs for one JSON-LD identity or two unreadable prices cannot 
   ]) {
     assert.ok((await read(page)).every(row => row.priceCents === null && row.stock === 'unknown'));
   }
+  const clash = product('1890', { sku: '1890', price: '2384.00', availability: 'https://schema.org/OutOfStock' });
+  const unrelated = { ...clash.offers, sku: 'other' };
+  assert.ok((await read(ld([item, unrelated]))).some(row => row.priceCents === 17995));
   for (const fields of [
+    [product('1890', { itemOffered: clash })],
+    [product('1890', { offers: clash.offers })],
+    [{ ...item, itemOffered: clash }],
+    [product('1890', { itemOffered: { sku: 1890, itemOffered: clash } })],
+    [item, clash.offers],
+    [item, { ...clash.offers, sku: undefined, itemOffered: { sku: 1890 } }],
+    [item, product('kit', { sku: '1890' })],
     [item, { ...product('kit'), '@id': '#camera' }],
     [product('1890', { '@id': '#offer' }), product('kit', { '@id': '#offer', price: '2599' })],
     [item, product('kit', { itemOffered: { '@id': '#camera', sku: 'kit' } })],

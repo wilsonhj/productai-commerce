@@ -23,13 +23,16 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   if (name === undefined) return false;
   if (typeof name !== 'string') return true;
   const text = words(name).replace(/α/gi, 'a');
+  // A focal range in a camera name can be the only indication of a bundled lens.
+  if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i.test(name)) return true;
+  if (greyMarket.test(text) || /[([]\s*(?:import(?:ed)?|intl|international)\s*[)\]]/i.test(name)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
   const description = text.replace(/\b(?:out of stock|not in stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;
   if (stock === 'out_of_stock' && /\bin stock\b/i.test(description)) return true;
   // Remove all accepted spellings before looking for another model in the same family.
   const remainder = text.replace(new RegExp(product.aliases, 'gi'), ' ');
-  return conflictingDetails(product.productName, description)
+  return conflictingDetails(product.productName, description === text ? name : description)
     || (product.profile.kind === 'audio' && (accessories.test(description) || rental.test(description)))
     || /\b(?:kits?|bundles?)\b/i.test(text) || product.profile.conflict.test(remainder)
     || products.some(other => other.id !== product.id && other.aliases.test(text));
