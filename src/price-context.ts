@@ -22,3 +22,9 @@ export function isTablePrice(text: unknown): boolean {
   const row = rows[0]?.trim() ?? '';
   return row.indexOf('|') !== row.lastIndexOf('|') && (row.startsWith('|') || row.endsWith('|'));
 }
+
+// A full-frame sensor size in a separate sentence cannot extend a cents amount.
+export function splitAmount(after: string, hasCents: boolean) {
+  if (hasCents && /^\.\s+35\s?mm[- ]full[- ]frame\b/i.test(after)) return false;
+  return /^[^\p{L}\p{N}\n]*\p{Nd}/u.test(after);
+}

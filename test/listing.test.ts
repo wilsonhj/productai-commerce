@@ -349,3 +349,13 @@ test('punctuation cannot turn a negated label, used item or demo into a new body
     assert.deepEqual(result, { browser: [], leads: [['new', null]] }, label);
   }
 });
+
+test('camera specifications after a complete price are distinct from split amounts', async () => {
+  const expected = [['new', 249900]];
+  for (const spec of ['35mm full-frame, 33 MP', 'Battery life 630 shots']) {
+    const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', 'Price: $2,499.00. ' + spec + '.');
+    assert.deepEqual(result, { browser: expected, leads: expected }, spec);
+  }
+  const split = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', 'Price: $2. 499.00.');
+  assert.deepEqual(split, { browser: [], leads: [['new', null]] });
+});

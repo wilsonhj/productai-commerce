@@ -133,7 +133,7 @@ type Kit = ReturnType<typeof requestedKit>;
 // Specifications in prose describe the product. Keep accessory titles, URL
 // labels and explicit add-ons subject to the stricter standalone checks.
 export function conflictingSnippet(title: string, snippet: string, kit?: Kit) {
-  const specifications = /\b(?:35\s?mm[- ]full[- ]frame|e[- ]mount|sd card slots?|sustain pedal input|oled screen)\b/gi;
+  const specifications = /\b(?:35\s?mm[- ]full[- ]frame|battery life|e[- ]mount|sd card slots?|sustain pedal input|oled screen)\b/gi;
   const components = /\b(?:np[- ]?fz100 battery|sd card(?! slots?\b)|power cable)\b/gi;
   const detail = snippet.replace(components, (label, index) => {
     const before = snippet.slice(Math.max(index - 40, 0), index);

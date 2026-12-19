@@ -1,4 +1,4 @@
-import { isTablePrice, hasUnexpectedCurrencyCode } from './price-context.ts';
+import { isTablePrice, hasUnexpectedCurrencyCode, splitAmount } from './price-context.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -50,7 +50,7 @@ export function snippetPrice(title: string, path: string, snippet: string): stri
   if (!price) return undefined;
   // A field boundary may itself be a misplaced thousands separator.
   const after = snippet.slice(snippet.indexOf(price) + price.length);
-  if (/^[^\p{L}\p{N}]*\p{Nd}/u.test(after)) return undefined;
+  if (splitAmount(after.replaceAll('\n', ' '), /\.\d{2}(?:\s*USD)?$/i.test(price))) return undefined;
   // Allow USD attached to this price only. A second currency mark anywhere
   // in the listing can indicate another price or a different dollar market.
   const remaining = title + ' ' + snippet.replace(price, '');
