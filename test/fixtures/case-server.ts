@@ -16,17 +16,18 @@ export const context = { currency: 'USD', purchaseOn: '2026-12-01', destination:
 export const evidence = (id: string, url: string | null = null) => ({ id, source: 'page', url, observedAt: '2026-12-01T17:40:00Z', text: 'Example' });
 
 export function offer(id: string, itemCents: number, taxCents: number, extra: Record<string, unknown> = {}) {
+  const page = extra.channel === 'price_match' ? 'match-page' : 'e1';
   return {
     path: {
       id, seller: id, domain: `${id}.example`,
-      offered: { mpn: MPN, variant: { condition: 'new' }, evidence: 'e1' },
+      offered: { mpn: MPN, variant: { condition: 'new' }, evidence: page },
       channel: 'direct',
-      eligibility: { state: 'eligible', rule: 'Public price', evidence: 'e1', effectiveOn: '2026-12-01' },
-      fulfilment: { method: 'pickup', stock: 'ready', evidence: 'e1' },
-      lines: [['item', itemCents], ['tax', taxCents], ['shipping', 0], ['fee', 0]].map(([kind, cents]) => ({ kind, cents, status: 'confirmed', evidence: 'e1' })),
+      eligibility: { state: 'eligible', rule: 'Public price', evidence: page, effectiveOn: '2026-12-01' },
+      fulfilment: { method: 'pickup', stock: 'ready', evidence: page },
+      lines: [['item', itemCents], ['tax', taxCents], ['shipping', 0], ['fee', 0]].map(([kind, cents]) => ({ kind, cents, status: 'confirmed', evidence: page })),
       ...extra,
     },
-    evidence: [evidence('e1')],
+    evidence: [evidence(page)],
   };
 }
 

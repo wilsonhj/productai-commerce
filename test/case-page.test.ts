@@ -260,6 +260,17 @@ test('price-match links and direct visits require matching items, dated stock an
     'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
     'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
     'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'spaced-name': c => { c.paths[1].seller = 'Micro  Center'; },
+    'one-region': c => { c.paths[0].offered.variant.region = 'Japan'; },
+    'one-page': c => {
+      c.paths[0].domain = 'spec-example.s3.amazonaws.com';
+      c.paths[1].domain = 'amazonaws.com';
+      Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://spec-example.s3.amazonaws.com/offer' });
+    },
+    'later-stock': c => {
+      c.context.asOf = '2026-12-12T12:00:00Z';
+      c.evidence['e-notes'].observedAt = '2026-12-12T12:00:00.000500Z';
+    },
     'sibling-stores': c => {
       c.paths[0].domain = 'pickup.seller.example';
       c.paths[1].domain = 'shop.seller.example';
@@ -664,4 +675,25 @@ test('the page flags unsupported discounts and withholds unsupported credits eve
   assert.match(shown, /\$1,616\.95 \(unconfirmed\) Credit unconfirmed/);
   assert.match(shown, /Confirm stock with the seller/);
   assert.doesNotMatch(shown, /\$499\.00|\$1,117\.95/);
+});
+
+test('a pending seller decision still shows the stock recheck on the direct offer', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.evidence['e-notes'].observedAt = '2024-01-01T12:00:00Z';
+  const app = await casesApp(t, { 'pending.json': c });
+  const shown = text((await page(app, '/cases/pending')).html);
+  assert.match(shown, /Waiting for the seller to approve it/);
+  assert.match(shown, /Recheck stock with the seller/);
+});
+
+test('a later credit estimate stays separate from the amounts to confirm at checkout', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].lines.push({ kind: 'credit', status: 'estimated', cents: 1000, redeem: 'later', evidence: 'e-notes' });
+  const app = await casesApp(t, { 'later.json': c });
+  const shown = text((await page(app, '/cases/later')).html);
+  assert.match(shown, /paid later, an estimate/);
+  assert.doesNotMatch(shown, /checkout confirms the credit/);
 });

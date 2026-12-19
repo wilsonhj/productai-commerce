@@ -314,3 +314,102 @@ test('a policy or store verdict cannot confirm a listing, stock, price, fee or d
     }
   }
 });
+
+test('a single seller page cannot establish both offers, even across a delegated domain', () => {
+  for (const url of [null, 'https://spec-example.s3.amazonaws.com/offer']) {
+    const c = macbook();
+    const [direct, match] = c.paths;
+    if (url) {
+      direct.domain = new URL(url).hostname;
+      match.domain = 'amazonaws.com';
+    }
+    Object.assign(c.evidence['e-notes'], { source: 'page', url });
+    for (const status of ['estimated', 'confirmed'] as const) {
+      match.lines.find(line => line.kind === 'fee')!.status = status;
+      const result = compareCase(c);
+      assert.ok(result.provisional.some(a => a.path === direct.id));
+      assert.ok(![...result.ranked, ...result.provisional].some(a => a.path === match.id));
+      assert.throws(() => checkoutBrief(c, match.id), { code: 'not_available' });
+    }
+  }
+});
+
+test('a page must be under the seller host and share its registrable domain', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  c.paths = [p];
+  for (const [seller, host, usable] of [
+    ['shop.example', 'checkout.shop.example', true],
+    ['shop.seller.example', 'other.seller.example', false],
+    ['myshopify.com', 'spec-example.myshopify.com', false],
+    ['amazonaws.com', 'spec-example.s3.amazonaws.com', false],
+  ] as const) {
+    p.domain = seller;
+    Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://' + host + '/offer' });
+    const result = compareCase(c);
+    assert.equal(result.provisional.length, usable ? 1 : 0, host);
+    if (!usable) {
+      assert.equal(result.unranked[0].stockIssue, 'unknown_stock');
+      assert.deepEqual(result.unranked[0].unconfirmed, ['item', 'shipping']);
+      assert.ok(result.unranked[0].reasons.includes('unknown_eligibility'));
+    }
+  }
+});
+
+test('repeated whitespace and a variant stated on only one side cannot create a match', () => {
+  for (const edit of [
+    (c: PurchaseCase) => { c.paths[0].seller = ' BEST  Buy '; },
+    (c: PurchaseCase) => { c.paths[0].offered.variant.region = 'Japan'; },
+    (c: PurchaseCase) => { c.paths[1].offered.variant.region = 'Japan'; },
+  ]) {
+    const c = macbook(edit);
+    confirmFee(c, 'bb-match');
+    assert.equal(compareCase(c).first, null);
+    assert.throws(() => checkoutBrief(c, 'bb-match'), /match_unavailable/);
+  }
+});
+
+test('both ends of the stock window respect fractional milliseconds and timezone offsets', () => {
+  const c = macbook();
+  c.paths = c.paths.slice(0, 1);
+  c.context.asOf = '2026-12-12T12:00:00.0005-08:00';
+  for (const [time, issue] of [
+    ['2026-12-11T20:00:00.0004999Z', 'stale_stock'],
+    ['2026-12-11T20:00:00.00050Z', undefined],
+    ['2026-12-12T20:00:00.000500Z', undefined],
+    ['2026-12-12T20:00:00.0005001Z', 'future_stock'],
+  ] as const) {
+    c.evidence['e-notes'].observedAt = time;
+    assert.equal(compareCase(c).unranked[0].stockIssue, issue, time);
+    assert.equal(checkoutBrief(c, c.paths[0].id).stockIssue, issue, time);
+  }
+});
+
+test('the brief keeps independent holds and checks when pending approval masks old stock', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  p.eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  p.fulfilment.evidence = 'old';
+  p.lines = p.lines.filter(l => l.kind !== 'fee');
+  for (const row of [compareCase(c).unranked[0], checkoutBrief(c, p.id)]) {
+    assert.equal(row.reason, 'pending');
+    assert.equal(row.stockIssue, 'stale_stock');
+    assert.equal(row.stockObservedAt, c.evidence.old.observedAt);
+    assert.deepEqual(row.reasons, ['pending', 'stale_stock', 'missing_line', 'estimated']);
+    for (const check of [/approval/i, /recheck stock/i, /fee/i, /tax/i]) assert.match(row.nextCheck!, check);
+  }
+});
+
+test('estimated later credits are labelled without holding back confirmed cash', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  for (const line of p.lines) line.status = 'confirmed';
+  p.lines.push({ kind: 'credit', redeem: 'later', cents: 1000, status: 'estimated', evidence: 'e-notes' });
+  for (const row of [compareCase(c).ranked[0], checkoutBrief(c, p.id)]) {
+    assert.equal(row.ranked, true);
+    assert.equal(row.creditCents, 1000);
+    assert.deepEqual(row.estimated, ['credit']);
+    assert.equal(row.outOfPocketCents, row.totalCents);
+  }
+});

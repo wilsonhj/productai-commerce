@@ -103,9 +103,9 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/engine-case.test.ts` | 30 | none | Offline comparisons, eligibility and the decision time. |
 | `test/engine-server.test.ts` | 94 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: tools, validation, refusals before any outside call, store and code checks, previews and approvals, offer search and saving. |
 | `test/engine-offers.test.ts` | 43 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
-| `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
+| `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
-| `test/engine-macbook.test.ts` | 23 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
+| `test/engine-macbook.test.ts` | 29 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
 | `test/engine-espresso.test.ts` | 8 | none | A worked espresso-machine case with estimated lines. |
 | `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
 | `test/comparison-perplexity.test.ts` | 10 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
@@ -119,7 +119,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
-| `test/case-page.test.ts` | 48 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
+| `test/case-page.test.ts` | 50 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
@@ -670,7 +670,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 |---|---|
 | `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
-| Case with unknown, stale or future stock | “Stock unconfirmed” with a prompt to confirm or recheck availability. The quote stays off both rankings. |
+| Case with unknown, stale or future stock | “Stock unconfirmed” with a prompt to confirm or recheck availability. The quote stays off both rankings. The prompt remains visible even when seller approval is pending. |
 | Case without evidence of eligibility | “Eligibility not confirmed” with no recommendation or price-match sheet for that offer. |
 | Case with unsupported amounts | “(unconfirmed)” beside a total that depends on an unsupported charge or discount. “Credit unconfirmed” replaces unsupported credit amounts, even when stock is also unknown. |
 | `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
@@ -679,7 +679,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 
 The case and sheet show the stock assessment time. In the espresso example, change Kitchen A’s stock to `unknown`. The quote stays visible with “Confirm stock with the seller.” Maker direct becomes the only confirmed option. Change the observation date in the MacBook example to January 1, 2024. The page asks for a new stock check and omits the sheet. Restore the dated evidence and the sheet becomes available again.
 
-In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
+In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration, a variant given by only one seller or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
 
 The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name, a long code after a state code (`CA92780`, withheld) and inside a model name (`Model A10001`, kept), and a short code inside a part number (`MX2026LL/A`, which stays whole). Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
 

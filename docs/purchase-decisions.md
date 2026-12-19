@@ -8,7 +8,7 @@ The purchase adviser is a repository-local skill for any product. Open this chec
 
 For a new decision, pass `context.purchaseOn` and the time you are comparing offers as `context.asOf` to `case_open`. For example, use `"purchaseOn": "2026-12-15"` with `"asOf": "2026-12-15T10:00:00-08:00"`. The date in the given time zone must match the purchase date. If you omit `asOf`, Commerce evaluates stock at the end of the purchase date in UTC.
 
-A seller needs ready or orderable stock observed in the 24 hours ending at that instant, including both endpoints. A price match requires ready stock at both sellers. A quoted amount stays visible when stock is unknown, too old or observed later. Check `nextCheck` in the comparison or checkout brief for what to verify.
+A seller needs ready or orderable stock observed in the 24 hours ending at that instant, including both endpoints. The comparison respects all fractional seconds in the timestamps. A price match requires ready stock at both sellers. A quoted amount stays visible when stock is unknown, too old or observed later. In the comparison and checkout brief, `reason` gives the first hold, `reasons` lists all holds, and `nextCheck` tells you what to verify. Check `stockIssue` and `stockObservedAt` even when seller approval is pending. The `estimated` list includes estimated credits paid later. Those credits leave the cash ranking unchanged.
 
 Saved pages replay a dated decision. For a later purchase, open a new case with the new decision time. Confirm availability with each seller and record each updated observation under a fresh evidence ID. A store offer or policy alone cannot establish product availability or the price in your cart.
 

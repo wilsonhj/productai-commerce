@@ -1,4 +1,6 @@
 // Policy search: finds a seller's own policy pages through the Tavily search API.
+import { getDomain } from 'tldts';
+
 export type PolicyTopic = 'price_match' | 'returns' | 'warranty';
 export type PolicyPage = { url: string; title: string; text: string };
 export class PolicyError extends Error {
@@ -20,13 +22,24 @@ const userContent = /^(questions?|qa|q-and-a|reviews?|product-reviews?|ratings?|
 const sharedSuffix = /^(co|com|org|net|ac|gov|edu|ne|or)\.[a-z]{2}$/;
 const hostName = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
+// A hosting platform and its independent tenants can have the same hostname suffix.
+export function sellerDomain(host: string | null): string | null {
+  return host && getDomain(host, { allowPrivateDomains: true });
+}
+
+export function belongsToSeller(host: string, seller: string): boolean {
+  if (host !== seller && !host.endsWith('.' + seller)) return false;
+  const domain = sellerDomain(seller);
+  return domain !== null && domain === sellerDomain(host);
+}
+
 /** The page's stored link (origin and path) when it is an https page on the seller's own site. */
 function sellerPage(url: unknown, domain: string): string | null {
   if (typeof url !== 'string') return null;
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== 'https:' || parsed.port || (host !== domain && !host.endsWith('.' + domain))) return null;
+  if (parsed.protocol !== 'https:' || parsed.port || !belongsToSeller(host, domain)) return null;
   // Shopper questions, reviews and forum threads sit on the seller's site but are not its policy.
   let parts: string[];
   try { parts = decodeURIComponent(parsed.pathname).split('/'); } catch { return null; }

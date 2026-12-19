@@ -1242,6 +1242,9 @@ test('case tools check stock against the shopper’s explicit instant and keep t
   assert.deepEqual([review.ranked, review.reason, review.totalCents], [false, 'future_stock', 19000]);
   assert.equal(review.asOf, '2026-12-01T09:30:00-08:00');
   assert.match(review.nextCheck, /later than/);
+  assert.deepEqual(review.reasons, ['future_stock']);
+  assert.equal(review.stockIssue, 'future_stock');
+  assert.equal(review.stockObservedAt, row.evidence[0].observedAt);
   row.path.fulfilment.evidence = 'earlier';
   row.evidence = [{ ...evidence('earlier'), observedAt: '2026-12-01T17:30:00Z' }];
   await call('case_record_offer', { caseId, ...row });

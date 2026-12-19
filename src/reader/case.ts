@@ -142,11 +142,17 @@ function stockText(c: PurchaseCase, p: Path, issue?: Assessment['stockIssue']): 
   return observed && stock !== 'unknown' ? `${what}, observed ${observed}` : what;
 }
 
-function statusText(c: PurchaseCase, a: Assessment, rank: number): string {
+// Credits paid later are labelled beside the total, outside the checkout instructions.
+function checkoutEstimates(a: Assessment, p: Path): string {
+  return joined(a.estimated.filter(kind => kind !== 'credit' ||
+    p.lines.some(line => line.kind === 'credit' && line.status === 'estimated' && takenAtCheckout(line, p))));
+}
+
+function statusText(c: PurchaseCase, p: Path, a: Assessment, rank: number): string {
   if (a.ranked) return rank === 0 ? 'First choice' : rank === 1 ? 'Fallback' : `Ranked ${rank + 1}`;
   // One case per reason the engine gives, so a new reason fails to compile until it has wording.
   switch (a.reason) {
-    case 'estimated': return `Until checkout confirms the ${joined(a.estimated)}`;
+    case 'estimated': return `Until checkout confirms the ${checkoutEstimates(a, p)}`;
     case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
     case 'sold_out': return 'Sold out';
     case 'unconfirmed_amount':
@@ -242,7 +248,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
   const leader = result.provisional[0];
   if (leader) {
     lines.push('No total is confirmed yet.');
-    lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${joined(leader.estimated)}.`);
+    lines.push(`${seller(leader.path)} leads at ${money(leader.totalCents as number, currency)} until checkout confirms the ${checkoutEstimates(leader, pathOf(leader.path))}.`);
     const credit = creditText(leader, pathOf(leader.path), currency);
     if (credit) lines.push(`${credit}.`);
     return lines;
@@ -284,12 +290,14 @@ export function renderCase(id: string, original: PurchaseCase): string {
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
     const amount = a.totalCents == null ? '—' : money(a.totalCents, currency);
     const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
+    const primary = statusText(c, p, a, rank);
+    const status = a.stockIssue && a.reason !== a.stockIssue ? primary + '. ' + a.nextCheck : primary;
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
-          <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
+          <td data-label="Status">${escapeHtml(status)}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;

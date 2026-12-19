@@ -262,6 +262,8 @@ test('a rule that takes effect after the purchase date does not make a path elig
 
   const onTheDay = macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' });
   assert.equal(compareCase(onTheDay).first, null);
+  // One set of shopper notes records both sellers, including their new stock observations.
+  for (const entry of Object.values(onTheDay.evidence)) entry.source = 'shopper';
   onTheDay.evidence['e-page'].observedAt = '2027-01-01T13:00:00Z';
   assert.equal(compareCase(onTheDay).first, 'best-buy-match');
 });
