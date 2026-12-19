@@ -261,7 +261,7 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol || text.split('\n').some(isTablePrice)) return null;
+  if (!symbol) return null;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
@@ -346,7 +346,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);
-        const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        // Inspect the raw fields before clean() removes table markup and truncates long cells.
+        const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
+        const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
         const priceCents = country.toUpperCase() === 'US' && greyMarketSnippet(snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
         leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });
