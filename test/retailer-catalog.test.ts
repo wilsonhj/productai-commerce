@@ -80,6 +80,36 @@ test('offer and seller links must agree with the reviewed storefront', async () 
   assert.equal(calls, accepted.length + rejected.length);
 });
 
+test('local seller references are checked against linked JSON-LD identities only', async () => {
+  const target = { url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const;
+  const catalog: Product[] = [{ ...products.find(row => row.id === 'nikon-z6-iii')!, targets: [target] }];
+  const offer = product('1890', { seller: { '@id': '#seller' } });
+  const foreign = { '@id': '#seller', '@type': 'Organization', url: 'https://another-seller.example/' };
+  const own = { ...foreign, url: 'https://photo.example/' };
+  const unrelated = { ...foreign, '@id': '#unrelated' };
+  const cycle = { ...own, '@list': [{ '@id': '#next' }] };
+  const read = async (page: string) => (await retailerSnapshots('nikon-z6-iii', async url => {
+    assert.equal(url, target.url);
+    return html(page);
+  }, catalog))[0];
+  for (const graph of [[offer], [offer, own, unrelated], [offer, unrelated],
+    [offer, cycle, { '@id': '#next', '@set': [{ '@id': '#seller' }] }]]) {
+    const row = await read(ld({ '@graph': graph }));
+    assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
+  }
+  for (const page of [
+    ld({ '@graph': [foreign, offer] }),
+    ld(offer) + ld({ '@graph': [foreign] }),
+    ld({ '@graph': [offer, own, foreign] }),
+    ld({ '@graph': [offer, { ...foreign, '@id': target.url + '#seller' }] }),
+    ld({ '@graph': [product('1890', { seller: '#seller' }), foreign] }),
+    ld({ '@graph': [offer, cycle, { '@id': '#next', '@set': [{ '@id': '#seller' }], url: foreign.url }] }),
+  ]) {
+    const row = await read(page);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous']);
+  }
+});
+
 test('an exact SKU cannot rescue a conflicting variant on the product or its offer', async () => {
   const correct = { ...product('ILCE7M5/B', { availability: 'https://schema.org/OutOfStock' }), name: 'Sony a7 V Sold out' };
   const sony = await retailerSnapshots('sony-a7-v', async () => html(ld(correct)));
