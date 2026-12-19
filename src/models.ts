@@ -22,18 +22,24 @@ export function catalogSearch(name: string) {
 export function conflictingVariant(product: Product, name: unknown, stock: 'in_stock' | 'out_of_stock' | 'unknown') {
   if (name === undefined) return false;
   if (typeof name !== 'string') return true;
-  const text = words(name).replace(/α/gi, 'a');
+  // These phrases describe the body or exclude an accessory. Keep the rest of the name
+  // for contradiction checks, including a second model or an actual focal length.
+  const text = words(name).replace(/α/gi, 'a')
+    .replace(/\b(?:no (?:lens|stand)(?: included)?|(?:lens|stand) not included|sony e mount|no import fees?|(?:never|not) used)\b/gi, ' ');
+  const tokens = text.toLowerCase().split(' ');
+  if (products.some(other => other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))) return true;
+  if (/\b(?:used|pre ?owned|second ?hand|open box|refurb(?:ished)?|renewed|demo|display model|no u ?s warranty)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
-  if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i.test(name)) return true;
+  if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b(?!\s*fps\b)/i.test(name)) return true;
   const regionTag = /[([]\s*(?:import(?:ed)?|intl|international|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese)(?:\s+(?:version|model|edition|import))?\s*[)\]]/i;
   if (greyMarket.test(text) || regionTag.test(name)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
-  const description = text.replace(/\b(?:out of stock|not in stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
+  const description = text.replace(/\b(?:out of stock|not in stock|sold out|not available|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;
   if (stock === 'out_of_stock' && /\bin stock\b/i.test(description)) return true;
   // Remove all accepted spellings before looking for another model in the same family.
   const remainder = text.replace(new RegExp(product.aliases, 'gi'), ' ');
-  return conflictingDetails(product.productName, description === text ? name : description)
+  return conflictingDetails(product.productName, description)
     || (product.profile.kind === 'audio' && (accessories.test(description) || rental.test(description)))
     || /\b(?:kits?|bundles?)\b/i.test(text) || product.profile.conflict.test(remainder)
     || products.some(other => other.id !== product.id && other.aliases.test(text));

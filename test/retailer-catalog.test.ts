@@ -35,6 +35,12 @@ test('an exact SKU cannot rescue a conflicting variant on the product or its off
     ['scarlett-solo', 'MOSC0032', 'Focusrite Scarlett Solo Fourth Generation'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony Alpha a7 V Body (ILCE-7M5/B) In Stock'],
     ['sony-a7-v', 'ILCE7M5/B', 'α7 V Body'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Body Only (No Lens)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Body Only (Sony E Mount)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Body Only, 24-30 fps'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V, no import fees, never used'],
+    ['nikon-z6-iii', '1890', 'Nikon Z6 III body only, no lens included'],
+    [nord, '1500000477627', 'Nord Electro 7 HP (stand not included)'],
     ['canon-r6-iii', '7084C002', 'Canon EOS R6 Mark III Mirrorless Camera Body'],
     ['nikon-z6-iii', '1890', 'Nikon Z6III Camera Body'],
     [nord, '1500000477627', 'Nord Electro 7HP 73-Key Hammer Action Digital Piano'],
@@ -52,6 +58,12 @@ test('an exact SKU cannot rescue a conflicting variant on the product or its off
     ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 2i2 Third Generation'],
     ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 4i4 4th Gen'],
     ['scarlett-solo', 'MOSC0032', 'Focusrite Scarlett 18i20 Gen 4'],
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Clarett+ 2Pre'],
+    [nord, '1500000477627', 'Nord Stage 4 73'],
+    ['nikon-z6-iii', '1890', 'Nikon D850 DSLR body'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony FX3 Cinema Camera'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V - No US warranty'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V - currently not available'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Out of Stock'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Not In Stock'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony Alpha a9 III'],
@@ -145,6 +157,67 @@ test('microdata names cannot contradict the Nord HP SKU in flat, product or offe
     piano('<h1 itemprop="name">Nord Electro 7 SW 73</h1>'),
     piano('<span itemprop="name">Nord Electro 7 <b>SW</b> 73</span>')]) {
     const row = await read(data);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous']);
+  }
+});
+
+const sonySku = 'ILCE7M5/B';
+const sonyBody = { ...product(sonySku), name: 'Sony a7 V' };
+async function procam(page: string) {
+  const rows = await retailerSnapshots('sony-a7-v', async () => html(page));
+  const row = rows.find(row => row.merchant === 'procam.com')!;
+  return [row.priceCents, row.stock, row.reason];
+}
+
+test('the product, offer and item offered must agree with the new camera body', async () => {
+  const identity = { brand: { '@type': 'Brand', name: 'Sony' }, mpn: 'ILCE-7M5/B',
+    model: { name: 'Sony Alpha 7 V' }, itemCondition: 'https://schema.org/NewCondition' };
+  assert.deepEqual(await procam(ld({ ...sonyBody, ...identity })), [17995, 'in_stock', undefined]);
+  for (const fields of [
+    { name: 'Nikon D850' }, { name: 'Canon EOS 5D Mark IV' }, { name: 'Sony a7 V Japan Import' },
+    { brand: 'Nikon' }, { brand: { name: 'Canon' } }, { model: 'Nikon Z6III' }, { mpn: 'ILCE-7M4' },
+    { itemCondition: 'https://schema.org/UsedCondition' }, { itemCondition: { '@id': 'https://schema.org/RefurbishedCondition' } },
+    { name: 'Sony a7 V (Demo)' }, { name: 'Sony a7 V Refurbished' }, { name: 'Sony a7 V Open Box' },
+  ]) {
+    for (const item of [{ ...sonyBody, ...fields }, product(sonySku, fields), product(sonySku, { itemOffered: { sku: sonySku, ...fields } })]) {
+      assert.deepEqual(await procam(ld([{ '@graph': [item] }])), [null, 'unknown', 'ambiguous'], JSON.stringify(fields));
+    }
+  }
+});
+
+test('a related JSON-LD node may contradict the SKU without being a top-level product', async () => {
+  const sold = product(sonySku, { price: '3599', availability: 'https://schema.org/OutOfStock' });
+  const other = { ...sold, sku: 'other' };
+  const seller = (name: string) => product(sonySku, { seller: { name } });
+  for (const node of [
+    { '@type': 'WebPage', mainEntity: sold }, { '@type': 'ProductGroup', hasVariant: [sold] },
+    { '@included': [{ '@graph': [sold] }] }, { mainEntity: { hasVariant: [sold] } },
+    { mainEntity: { ...other, '@id': '#camera' } }, { '@included': [{ ...sold.offers, sku: sonySku }] },
+    product(sonySku, { '@included': [sold] }), product('other', { mainEntity: sold }),
+    product(sonySku, { itemCondition: 'https://schema.org/UsedCondition' }),
+  ]) {
+    assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, node])), [null, 'unknown', 'ambiguous']);
+  }
+  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store B')])), [null, 'unknown', 'ambiguous']);
+  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store A')])), [17995, 'in_stock', undefined]);
+  assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, { mainEntity: { '@id': '#camera' } }])),
+    [17995, 'in_stock', undefined]);
+  assert.deepEqual(await procam(ld([sonyBody, { hasVariant: [other] }])), [17995, 'in_stock', undefined]);
+});
+
+test('inert HTML cannot supply or contradict the active JSON-LD', async () => {
+  for (const tag of ['template', 'textarea', 'title', 'style', 'noscript']) {
+    const wrap = (body: string) => '<' + tag + '>' + body + '</' + tag + '>';
+    const inert = wrap((tag === 'template' ? wrap('') : '') + ld(sonyBody));
+    assert.deepEqual(await procam(inert), [null, 'unknown', 'ambiguous'], tag);
+    assert.deepEqual(await procam(wrap(ld(product(sonySku, { price: 999 }))) + ld(sonyBody)), [17995, 'in_stock', undefined], tag);
+  }
+});
+
+test('flat microdata identity and condition can contradict a matching SKU', async () => {
+  for (const metadata of ['<meta itemprop="brand" content="Sony">', '<meta itemprop="model" content="Nord Stage 4 73">',
+    '<meta itemprop="mpn" content="ILCE-7M4">', '<link itemprop="itemCondition" href="https://schema.org/UsedCondition">']) {
+    const row = (await retailerSnapshots(nord, async () => html(metadata + thomann('EUR'))))[2];
     assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous']);
   }
 });

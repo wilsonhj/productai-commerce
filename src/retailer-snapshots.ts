@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { products, type Product, type SellerTarget } from './cards.ts';
 import { conflictingVariant } from './models.ts';
 import type { RetailerSnapshot } from './contract.ts';
@@ -58,21 +59,69 @@ function matchesSku(value: unknown, sku: string): boolean {
   return value === sku || (Number.isSafeInteger(value) && String(value) === sku);
 }
 
+// Scan both formats in the same HTML contexts. In particular a script inside a
+// template or a string in a textarea is not metadata for the active page.
+function* pageTags(html: string) {
+  const tags = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
+  let templates = 0;
+  for (let match; (match = tags.exec(html));) {
+    if (!match[2]) continue;
+    const tag = match[2].toLowerCase();
+    const closing = Boolean(match[1]);
+    if (tag === 'template') {
+      templates = Math.max(0, templates + (closing ? -1 : 1));
+      continue;
+    }
+    const start = tags.lastIndex;
+    let body: string | undefined;
+    if (!closing && /^(?:script|style|textarea|title|noscript|iframe|xmp|noembed|noframes)$/.test(tag)) {
+      const end = new RegExp('</' + tag + '\\s*>', 'gi');
+      end.lastIndex = start;
+      const close = end.exec(html);
+      if (!close) return;
+      tags.lastIndex = end.lastIndex;
+      if (tag !== 'script') continue;
+      body = html.slice(start, close.index);
+    }
+    if (!templates) yield { tag, closing, raw: match[3], start, body };
+  }
+}
+
+function contradicts(product: Product, sku: string, fields: Fields, stock: RetailerSnapshot['stock']) {
+  const { name, brand, model, mpn, itemCondition } = fields;
+  if (conflictingVariant(product, name, stock)) return true;
+  if (brand !== undefined) {
+    const label = record(brand) ? brand.name : brand;
+    if (typeof label !== 'string' || label.trim().toLowerCase() !== product.brand.toLowerCase()) return true;
+  }
+  if (model !== undefined) {
+    const label = record(model) ? model.name : model;
+    if (typeof label !== 'string' || conflictingVariant(product, label, stock)) return true;
+  }
+  if (mpn !== undefined) {
+    if (typeof mpn !== 'string' && !Number.isSafeInteger(mpn)) return true;
+    // Without a catalog part number only the seller's exact SKU can corroborate it.
+    if (product.mpn ? !product.mpn.test(String(mpn).replace(/[-/ ]/g, '')) : !matchesSku(mpn, sku)) return true;
+  }
+  if (itemCondition !== undefined) {
+    const value = record(itemCondition) ? itemCondition['@id'] : itemCondition;
+    if (typeof value !== 'string' || !/^(?:https?:\/\/schema\.org\/)?NewCondition$/.test(value)) return true;
+  }
+  return false;
+}
+
 // Thomann uses both flat metadata and a Product with one nested Offer.
 // Never fill a missing field from another scope or combine two partial offers.
 function microdataOffer(html: string, expectedProduct: Product, sku: string): Fields | undefined {
   type Owner = 'page' | 'product' | 'offer' | 'other';
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
-  const titles: string[] = [];
-  const tracked = new Set(['name', 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
+  const identities: Fields[] = [];
+  const tracked = new Set(['name', 'model', 'mpn', 'brand', 'itemCondition', 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let product = false;
   let offer = false;
-  const tags = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template)(?=[\s>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
-  for (const match of html.matchAll(tags)) {
-    const [, , closing, name, raw] = match;
-    if (!name) continue;
-    const tag = name.toLowerCase();
+  for (const { tag, closing, raw, start } of pageTags(html)) {
+    if (tag === 'script') continue;
     const parent = scopes.at(-1);
     if (closing) {
       if (parent?.tag === tag) scopes.pop();
@@ -83,7 +132,12 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
     const properties = attrs?.get('itemprop');
     // This reader does not decode HTML entities. An encoded character could hide a duplicate price.
     if (properties?.includes('&')) return;
-    const keys = properties?.trim().split(/\s+/).filter(key => tracked.has(key));
+    let keys = properties?.trim().split(/\s+/).filter(key => tracked.has(key));
+    // A seller can use a single value as both its SKU and part number.
+    if (keys?.includes('sku') && keys.includes('mpn')) {
+      identities.push({ mpn: attrs?.get('content') });
+      keys = keys.filter(key => key !== 'mpn');
+    }
     if (keys && keys.length > 1) return;
     const key = keys?.[0];
     let owner: Owner = parent?.owner ?? 'page';
@@ -104,18 +158,19 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
     // Same-name wrappers must close before the enclosing scope closes.
     if (scoped || parent?.tag === tag) scopes.push({ tag, owner });
     if (!attrs || !key || key === 'offers') continue;
-    if (key === 'name') {
+    if (['name', 'model', 'mpn', 'brand', 'itemCondition'].includes(key)) {
+      if (scoped) return;
       if (owner === 'other') continue;
       // Accept a literal meta value or plain text. Nested markup and entities need a manual check.
       let title = attrs.get('content');
-      if (tag !== 'meta') {
-        const start = match.index + match[0].length;
+      if (tag === 'link' && key === 'itemCondition') title = attrs.get('href');
+      else if (tag !== 'meta') {
         const text = /^([^<]+)<\/([a-z0-9:-]+)\s*>/i.exec(html.slice(start, start + 512));
         if (!text || text[2].toLowerCase() !== tag) return;
         title = text[1];
       }
       if (!title?.trim() || title.includes('&')) return;
-      titles.push(title);
+      identities.push({ [key]: title });
       continue;
     }
     const expected = !product ? 'page' : key === 'sku' || !offer ? 'product' : 'offer';
@@ -124,26 +179,44 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
     meta.set(key, attrs.get(link ? 'href' : 'content') ?? '');
   }
   const stock = stockStatus(meta.get('availability'));
-  if (titles.some(title => conflictingVariant(expectedProduct, title, stock))) return;
+  if (identities.some(fields => contradicts(expectedProduct, sku, fields, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === sku) return Object.fromEntries(meta);
 }
 
-// A standalone offer or another product can refer to our SKU directly or
-// reuse one of its IDs. Follow only the identity fields we accept below.
-function conflictsWithSku(node: Fields, sku: string, ids: Set<string>): boolean {
-  const pending: unknown[] = [node];
-  while (pending.length) {
-    const value = pending.pop();
-    if (Array.isArray(value)) {
-      for (const entry of value) pending.push(entry);
-    } else if (record(value)) {
-      if (matchesSku(value.sku, sku)) return true;
-      if (typeof value['@id'] === 'string') ids.add(value['@id']);
-      if (value.offers) pending.push(value.offers);
-      if (value.itemOffered) pending.push(value.itemOffered);
+// Only a Product in a page or graph relationship may supply an offer. Nested
+// identities under another seller's offer can disqualify it but cannot supply it.
+function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>) {
+  const pending = [{ node: root, identityOnly: false }];
+  function related(fields: unknown) {
+    if (!record(fields)) return;
+    for (const key of ['@graph', '@included', 'mainEntity', 'hasVariant']) {
+      if (fields[key]) pending.push({ node: fields[key], identityOnly: false });
     }
   }
-  return false;
+  while (pending.length) {
+    const { node, identityOnly } = pending.pop()!;
+    if (Array.isArray(node)) {
+      for (const entry of node) pending.push({ node: entry, identityOnly });
+      continue;
+    }
+    if (!record(node)) continue;
+    related(node);
+    if (matchesSku(node.sku, sku)) {
+      if (identityOnly || node['@type'] !== 'Product') throw new Error('Conflicting SKU');
+      const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+      related(offer);
+      if (record(offer)) related(offer.itemOffered);
+      yield node;
+      continue;
+    }
+    // A bare reference to the product is harmless. A second definition is ambiguous.
+    if (typeof node['@id'] === 'string' && (identityOnly || Object.keys(node).length > 1)) {
+      conflictingIds.add(node['@id']);
+    }
+    for (const key of ['offers', 'itemOffered']) {
+      if (node[key]) pending.push({ node: node[key], identityOnly: true });
+    }
+  }
 }
 
 // JSON.parse silently keeps the last duplicate key. A valid JSON object has one
@@ -173,28 +246,16 @@ function readJsonLd(body: string): unknown {
 function jsonLdOffer(html: string, expected: Product, sku: string, repeated = false): Fields | undefined {
   const matches: Fields[] = [];
   const conflictingIds = new Set<string>();
-  const tags = /<!--[\s\S]*?(?:-->|$)|<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi;
-  for (const [, script, body] of html.matchAll(tags)) {
-    if (script && attributes(script).get('type')?.toLowerCase() === 'application/ld+json') {
-      const data = readJsonLd(body);
-      // A graph can coexist with a product on the same node. Check both, including nested graphs.
-      const nodes: unknown[] = [data];
-      while (nodes.length) {
-        const node = nodes.pop();
-        if (Array.isArray(node)) {
-          for (const entry of node) nodes.push(entry);
-          continue;
-        }
-        if (!record(node)) continue;
-        if (node['@graph']) nodes.push(node['@graph']);
-        if (node['@type'] === 'Product' && matchesSku(node.sku, sku)) matches.push(node);
-        else if (conflictsWithSku(node, sku, conflictingIds)) return;
+  for (const { body, raw } of pageTags(html)) {
+    if (body && attributes(raw).get('type')?.toLowerCase() === 'application/ld+json') {
+      for (const product of matchingProducts(readJsonLd(body), sku, conflictingIds)) {
+        matches.push(product);
+        if (matches.length > (repeated ? 2 : 1)) return;
       }
     }
   }
   // PROCAM emits two representations of the same offer. A different field
   // in either copy or an array of variants makes the observation ambiguous.
-  if (matches.length > (repeated ? 2 : 1)) return;
   let result: Fields | undefined;
   for (const product of matches) {
     const offers = product.offers;
@@ -208,8 +269,9 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(id))) return;
     const stock = stockStatus(offer.availability);
-    if ([product.name, offer.name, item?.name].some(name => conflictingVariant(expected, name, stock))) return;
+    if ([product, offer, item].some(fields => fields && contradicts(expected, sku, fields, stock))) return;
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
+      || !isDeepStrictEqual(result.seller, offer.seller)
       || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
     result = offer;
   }

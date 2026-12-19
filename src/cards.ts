@@ -9,21 +9,23 @@ export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & (
 export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
 export const audioInterface = {
   kind: 'audio', category: 'USB audio interface',
-  conflict: /\b(?:power suppl(?:y|ies)|scarlett ?(?:solo|\d+i\d+)|(?:[1235-9](?:st|nd|rd|th)|first|second|third|fifth) ?gen(?:eration)?|gen(?:eration)? ?[1235-9]|studio)\b/i,
+  conflict: /\b(?:power suppl(?:y|ies)|clarett|scarlett ?(?:solo|\d+i\d+)|(?:[1235-9](?:st|nd|rd|th)|first|second|third|fifth) ?gen(?:eration)?|gen(?:eration)? ?[1235-9]|studio)\b/i,
   sites: productSites,
 } as const;
 const cameraBody = {
   kind: 'camera', category: 'full frame mirrorless camera body only',
-  conflict: /(?<!\w)(?:ilce ?|alpha ?|a|[rz] ?)\d[a-z0-9]*\b/i,
+  conflict: /(?<!\w)(?:ilce ?|alpha ?|fx ?|[adrz] ?|eos ?)\d[a-z0-9]*\b/i,
   sites: '(site:bhphotovideo.com OR site:adorama.com OR site:bestbuy.com)',
 } as const;
 const hammer73 = {
   kind: 'keyboard', category: 'Nord Electro 7 HP 73 hammer action',
-  conflict: /\b(?:electro ?[1-689](?:d|hp|sw)?|sw ?(?:61|73)|61|hp ?61)\b/i,
+  conflict: /\b(?:nord (?:stage|piano|lead|wave|grand)|electro ?[1-689](?:d|hp|sw)?|sw ?(?:61|73)|61|hp ?61)\b/i,
   sites: '(site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)',
 } as const;
 
 export type Product = Pick<Card, 'id' | 'productName' | 'claim' | 'sourceUrl'> & {
+  brand: string;
+  mpn?: RegExp;
   aliases: RegExp;
   profile: typeof cameraBody | typeof hammer73 | typeof audioInterface;
   targets: [SellerTarget, ...SellerTarget[]];
@@ -41,7 +43,7 @@ const nikon = 'https://www.nikonusa.com/p/z6iii/1890';
 
 // Only these server-owned targets can receive a page request. The first is the card's ordinary retailer link.
 export const products: Product[] = [{
-  id: 'scarlett-2i2',
+  id: 'scarlett-2i2', brand: 'Focusrite', mpn: /^MOSC0033$/i,
   productName: 'Focusrite Scarlett 2i2 (4th Generation)',
   claim: 'Two microphone preamps make the fourth-generation Scarlett 2i2 a fit for recording a voice and an acoustic instrument with separate microphones.',
   sourceUrl: scarlett2i2,
@@ -51,7 +53,7 @@ export const products: Product[] = [{
     usd(scarlett2i2, 'MOSC0033'),
   ],
 }, {
-  id: 'scarlett-solo',
+  id: 'scarlett-solo', brand: 'Focusrite', mpn: /^MOSC0032$/i,
   productName: 'Focusrite Scarlett Solo (4th Generation)',
   claim: 'One microphone preamp and a separate instrument input make the fourth-generation Scarlett Solo a fit for recording one voice or one guitar at a time.',
   sourceUrl: scarlettSolo,
@@ -61,7 +63,7 @@ export const products: Product[] = [{
     usd(scarlettSolo, 'MOSC0032'),
   ],
 }, {
-  id: 'sony-a7-v',
+  id: 'sony-a7-v', brand: 'Sony', mpn: /^ILCE7M5B?$/i,
   productName: 'Sony a7 V',
   claim: 'The Sony a7 V pairs a 33 MP sensor with blackout-free electronic shooting at up to 30 fps, useful for following action and cropping later.',
   sourceUrl: sony,
@@ -74,7 +76,7 @@ export const products: Product[] = [{
     usd('https://www.glazerscamera.com/products/sony-a7v-body', '32317'),
   ],
 }, {
-  id: 'canon-r6-iii',
+  id: 'canon-r6-iii', brand: 'Canon', mpn: /^7084C002$/i,
   productName: 'Canon EOS R6 Mark III',
   claim: 'The Canon EOS R6 Mark III records 7K open-gate video at up to 29.97p. Its 3:2 frame gives you room to cut vertical and horizontal clips from one take.',
   sourceUrl: canon,
@@ -87,7 +89,7 @@ export const products: Product[] = [{
     usd('https://www.pictureline.com/products/canon-eos-r6-mark-iii-mirrorless-camera-body', '7084C002'),
   ],
 }, {
-  id: 'nikon-z6-iii',
+  id: 'nikon-z6-iii', brand: 'Nikon', mpn: /^1890$/,
   productName: 'Nikon Z6 III',
   claim: 'The Nikon Z6 III combines a 24.5 MP partially stacked sensor with internal 6K/60p RAW video, so you can capture RAW footage without an external recorder.',
   sourceUrl: nikon,
@@ -99,7 +101,7 @@ export const products: Product[] = [{
     procam('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890'),
   ],
 }, {
-  id: 'nord-electro-7-hp',
+  id: 'nord-electro-7-hp', brand: 'Nord',
   productName: 'Nord Electro 7 HP',
   claim: 'The Nord Electro 7 HP has 73 keys with Kawai hammer action for a piano feel. The standard Electro 7 73 uses a semi-weighted waterfall keyboard.',
   sourceUrl: 'https://www.nordkeyboards.com/products/nord-electro-7/specifications/',

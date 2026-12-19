@@ -166,11 +166,13 @@ No provider call is made. The page shows the recommendation, the source link and
 
 ### Retailer prices and stock
 
-All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on seller, price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
 
 To add a seller, append a target in [the catalog](../src/cards.ts) and add a synthetic response in [the catalog tests](../test/retailer-catalog.test.ts). Keep the first target as the recommendation’s ordinary retailer. Use a reviewed HTTPS product URL without a query, fragment, credentials or port. Set the seller’s exact SKU, currency and `json-ld` or `microdata` format. Select `manual` and omit the SKU for a link that the server should never request. The search domain list controls which links [comparison](../src/comparison.ts) accepts separately.
 
-The [reader](../src/retailer-snapshots.ts) checks the target’s configured format only. It requires a single matching offer and rejects explicit variant conflicts, including a conflicting name under the correct SKU. Unrelated JSON-LD products with their own identities are ignored. Microdata supports flat metadata and a product with one nested offer. A name that needs HTML decoding or contains nested markup requires a manual check. [Response fields](api.md#post-apiretailerscheck)
+The [reader](../src/retailer-snapshots.ts) checks the target’s configured format only. It ignores HTML comments, templates and text areas. It requires a single matching offer. A conflicting name, brand, model, known manufacturer part number or condition on the product, offer or item offered prevents both price and stock claims. When the catalog lacks a part number, a supplied part number must match the seller’s SKU. Descriptions may specify a body without a lens, a frame rate or an excluded stand. A kit, rental, import or used item needs a manual check.
+
+The JSON-LD reader checks arrays, `@graph`, `@included`, `mainEntity` and `hasVariant` for conflicting products or offers. It ignores unrelated products with distinct identities. A reference by ID alone supplies no facts. Microdata supports flat metadata and a product with one nested offer. A name that needs HTML decoding or contains nested markup requires a manual check. [Response fields](api.md#post-apiretailerscheck)
 
 ```mermaid
 sequenceDiagram
