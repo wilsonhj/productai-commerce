@@ -10,7 +10,7 @@ export function retailerPageTitle(value: string, domain: string): string {
 }
 
 // Use the same condition vocabulary for title labels and for amounts in free text.
-const openBox = /\b(?:open[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])]))\b/i;
+const openBox = /\b(?:open[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*[.!]?$))\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
@@ -31,7 +31,7 @@ export const conditionRightAfter = new RegExp(String.raw`^[\s(\[:,–—-]*used\
 
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {
-  if (openBox.test(value) || (label && /^(?:demo\b)|(?<!video )\bdemo$/i.test(value.trim()))) return 'open_box';
+  if (openBox.test(value) || (label && /^demo\b|(?<!video )\bdemo$/i.test(value.trim()))) return 'open_box';
   if (refurbished.test(value)) return 'refurbished';
   if (used.test(value)) return 'used';
   if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
