@@ -1,12 +1,13 @@
 import { interpretListing, productCondition, retailerPageTitle } from './listing.ts';
-import { catalogSearch } from './models.ts';
+import { comparisonTargets, markets, regionalPrice, regionalProduct, type Country, type Target } from './comparison-search.ts';
+import { cameraMentions, catalogSearch } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
-  id: string; title: string; merchant: string; priceCents: number; currency: 'USD'; url: string;
+  id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: Country; url: string;
   relation: 'matching_title' | 'alternative';
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
   observedAt: string;
@@ -16,6 +17,7 @@ export type ComparisonEvidence = {
   field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
   status: 'published' | 'needs_confirmation';
   text: string; url: string | null;
+  relation?: ComparisonOption['relation']; currency?: ComparisonOption['currency']; country?: Country;
 };
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
@@ -158,12 +160,13 @@ const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
-function preferences(input: ComparisonRequest) {
+export function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
   const required = new Set<ComparisonOption['condition']>(
     [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
   );
+  if (!required.size && cameraMentions(prompt).some(model => model.newRequired)) required.add('new');
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
   let excludedEnd = -1;
@@ -204,41 +207,43 @@ function preferences(input: ComparisonRequest) {
 }
 
 type ListingRow = {
-  title: string; source: string; link: string; listing: ReturnType<typeof interpretListing>;
+  country: Country; title: string; source: string; link: string; listing: ReturnType<typeof interpretListing>;
 };
 
-function shoppingResults(rows: unknown[], card: Card, retailers: ReadonlyMap<string, string>): ListingRow[] {
+function shoppingResults(rows: unknown[], card: Card, retailers: ReadonlyMap<string, string>, country: Country): ListingRow[] {
   const listings: ListingRow[] = [];
   for (const row of rows) {
     if (!object(row)) continue;
     const title = text(row.title, 180);
     const source = text(row.source, 85);
-    const link = shoppingLink(row.link, source, card.merchant, retailers);
-    if (!title || !source || !link) continue;
-    const listing = interpretListing({ country: 'US', product: card.productName, title, url: new URL(link),
-      currency: 'USD', priceCents: dollars(row.price) });
-    if (!listing.excluded) listings.push({ title, source, link, listing });
+    const link = country === 'US' ? shoppingLink(row.link, source, card.merchant, retailers) : row.link;
+    const url = publicLink(link);
+    if (!title || !source || typeof link !== 'string' || !url) continue;
+    if (country !== 'US' && (!regionalProduct(url, country, source) || !standalone(title, url.pathname))) continue;
+    const listing = interpretListing({ country, product: card.productName, title, url,
+      currency: markets[country].currency, priceCents: country === 'US' ? dollars(row.price) : regionalPrice(row.price, country) });
+    if (!listing.excluded) listings.push({ country, title, source, link, listing });
   }
   return listings;
 }
 
-function optionsFrom(rows: ListingRow[], card: Card, observedAt: string, accepts: ReturnType<typeof preferences>['accepts']): ComparisonOption[] {
+function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): ComparisonOption[] {
   const offers = new Map<string, ComparisonOption>();
   const anchor = titleKey(card.productName);
-  for (const { title, source: merchant, link: url, listing } of rows) {
+  for (const { country, title, source: merchant, link: url, listing } of rows) {
     const { condition, priceCents } = listing;
-    if (!priceCents || !accepts(priceCents, condition)) continue;
+    if (!priceCents) continue;
     const name = titleKey(title);
     const relation = listing.relation === 'unresolved'
       ? name === anchor && name ? 'matching_title' : 'alternative'
       : listing.relation;
     if (!relation || (listing.relation === 'unresolved' && relation === 'alternative' && !related(title, card.productName))) continue;
-    const fingerprint = JSON.stringify([name, normalized(merchant), priceCents]);
+    const fingerprint = JSON.stringify([name, normalized(merchant), country, priceCents]);
     const existing = offers.get(fingerprint);
     if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
     offers.set(fingerprint, {
       id: createHash('sha256').update(fingerprint).digest('hex').slice(0, 20),
-      title, merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
+      title, merchant, priceCents, currency: markets[country].currency, country, url, relation, condition, observedAt,
     });
   }
   const items = [...offers.values()];
@@ -443,7 +448,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
 // Keep search results separate from structured Shopping rows. In particular,
 // never consume provider-supplied merchant, price or link fields here.
 function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
-  retailers: ReadonlyMap<string, string>) {
+  retailers: ReadonlyMap<string, string>, { country, card: target }: Target) {
   const pages = new Map<string, ComparisonEvidence>();
   const items = new Map<string, ListingRow & { snippet: string; unconfirmed: boolean }>();
   const domains = new Set([card.merchant, ...retailers.values()]);
@@ -453,10 +458,11 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const url = publicLink(row.url);
     if (!url) continue;
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
-    if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
+    if (country === 'US' ? !domains.has(domain) || !directProduct(url, target.retailerUrl) : !regionalProduct(url, country)) continue;
     const raw = text(row.title, 180);
-    const listing = interpretListing({ country: 'US', product: card.productName, title: raw, url, snippet: row.snippet,
-      currency: 'USD', priceCents: dollars(snippetPrice(raw, url.pathname, row.snippet)) });
+    const priceCents = country === 'US' ? dollars(snippetPrice(raw, url.pathname, row.snippet)) : regionalPrice(row.snippet, country);
+    const listing = interpretListing({ country, product: card.productName, title: raw, url, snippet: row.snippet,
+      currency: markets[country].currency, priceCents: country !== 'US' && intent.budgetCents !== null ? null : priceCents });
     const { title } = listing;
     if (!standalone(title, url.pathname)) continue;
     if (listing.excluded || (listing.relation === 'unresolved' && !related(title, card.productName))) continue;
@@ -472,20 +478,24 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
       }
       continue;
     }
-    items.set(url.href, { title, source: domain, link: row.url, listing: unconfirmed ? { ...listing, priceCents: null } : listing, snippet: row.snippet, unconfirmed });
+    items.set(url.href, { country, title, source: domain, link: row.url, listing: unconfirmed ? { ...listing, priceCents: null } : listing, snippet: row.snippet, unconfirmed });
   }
   const scarlett = normalized(card.productName).match(/\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/)?.[0];
-  // The product page stands for the card's own item, so another model never fills it, whatever the result order.
+  // Only an explicitly requested alternative can contribute its own unpriced page.
+  const alternative = target.id !== card.id;
   for (const item of items.values()) {
-    if (item.listing.priceCents || pages.has(item.source) || item.listing.relation === 'alternative') continue;
+    if (item.listing.priceCents || pages.has(item.source) || (item.listing.relation === 'alternative') !== alternative) continue;
     if (item.listing.relation === 'unresolved' && mixedModels(card.productName + ' ' + item.title)) continue;
     if (scarlett && !normalized(item.title).includes(scarlett)) continue;
     const warning = item.listing.saleWarning ? `The search mentions a ${item.listing.saleWarning === 'rental' ? 'rental' : 'possible import'}. ` : '';
+    const currency = markets[country].currency;
+    const label = alternative ? 'Alternative · ' : '';
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
-      text: item.unconfirmed
-        ? `${item.title}. ${warning}The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
-        : `${item.title}. ${warning}Check the exact configuration and current price on the retailer’s page.`,
+      country, currency, relation: alternative ? 'alternative' : 'matching_title',
+      text: `${label}${country} · ${currency} · ${item.title}. ${warning}` + (item.unconfirmed
+        ? 'The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.'
+        : 'Check the exact configuration and current price on the retailer’s page.'),
     });
   }
   return { listings: [...items.values()], pages };
@@ -505,21 +515,22 @@ export function createLiveComparison(
       return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
     }
     const intent = preferences(input);
-    const product = text(card.productName, 120).replace(/[^\p{L}\d-]+/gu, ' ').trim();
+    const targets = comparisonTargets(card, input.prompt);
+    if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported market matches these preferences.' };
+    const focused = targets.length > 1 || targets[0].country !== 'US';
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const profile = catalogSearch(card.productName);
-    const exact = [product, profile?.kind === 'camera' ? 'body only' : '', intent.condition].filter(Boolean).join(' ');
     const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;
     const policy = intent.zip ? `${intent.policy} store pickup ${intent.zip}` : intent.policy;
     const signal = AbortSignal.timeout(TIMEOUT_MS);
 
-    async function query(q: string, kind: 'shopping' | 'organic', deadline: AbortSignal): Promise<unknown[]> {
+    async function query(q: string, kind: 'shopping' | 'organic', deadline: AbortSignal, country: Country = 'US'): Promise<unknown[]> {
       const endpoint = perplexity ? perplexitySearch : kind === 'shopping' ? SHOPPING : SEARCH;
       const response = await fetchProvider(endpoint, {
         method: 'POST', redirect: 'error', signal: deadline,
         headers: perplexity ? { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` }
           : { 'Content-Type': 'application/json', 'X-API-KEY': credential },
-        body: JSON.stringify(perplexity ? { query: q, country: 'US', max_results: 12 } : { q, gl: 'us', hl: 'en', num: 12 }),
+        body: JSON.stringify(perplexity ? { query: q, country, max_results: 12 } : { q, gl: country.toLowerCase(), hl: country === 'DE' ? 'de' : 'en', num: 12 }),
       });
       const data = await boundedJson(response);
       const field = perplexity ? 'results' : kind;
@@ -530,33 +541,66 @@ export function createLiveComparison(
     }
 
     const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
-    const searches = [...new Set([exact, alternatives])].filter(Boolean)
-      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? productSites}` : q, 'shopping', shoppingSignal));
+    const searches = targets.flatMap(({ card: target, country }) => {
+      const product = text(target.productName, 120).replace(/[^\p{L}\d-]+/gu, ' ').trim();
+      const variant = profile?.kind === 'camera' ? 'body only' : profile?.kind === 'keyboard' ? '73 hammer action' : '';
+      const exact = [product, variant, intent.condition].filter(Boolean).join(' ');
+      const sites = country === 'US' ? profile?.sites ?? productSites : `site:${markets[country].domain}`;
+      const terms = focused || alternatives === exact ? [exact] : [exact, alternatives];
+      const suffix = perplexity ? ` price ${markets[country].currency} buy ${sites}` : country === 'US' ? '' : ` ${sites}`;
+      return terms.map(q => query(q + suffix, 'shopping', shoppingSignal, country));
+    });
     const shopping = await Promise.allSettled(searches);
-    const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-    const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
-    const listings = products?.listings ?? shoppingResults(found, card, retailers);
-    const options = optionsFrom(listings, card, new Date(now()).toISOString(), intent.accepts);
-    const scopes = merchantScopes(card, options, retailers, products?.pages);
+    const groups = targets.map((target, index) => {
+      const responses = focused ? [shopping[index]] : shopping;
+      const rows = responses.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      const found = focused ? rows.filter(row => object(row) && typeof row.title === 'string'
+        && catalogSearch(text(row.title, 180))?.model === target.card.id) : rows;
+      if (perplexity) return productResults(found, card, intent, retailers, target);
+      const listings = shoppingResults(found, card, retailers, target.country);
+      return { listings, pages: new Map<string, ComparisonEvidence>() };
+    });
+    // Give each named model/market a turn before one seller or model exhausts a display limit.
+    const choices = groups.map(group => group.listings.filter(({ country, listing }) =>
+      (country === 'US' || intent.budgetCents === null) && listing.priceCents && intent.accepts(listing.priceCents, listing.condition)));
+    const rows: ListingRow[] = [];
+    for (let i = 0; choices.some(items => i < items.length); i++) {
+      for (const items of choices) if (items[i]) rows.push(items[i]);
+    }
+    const options = optionsFrom(rows, card, new Date(now()).toISOString());
+    const pages = groups[0].pages;
+    const scopes = targets.some(target => target.country === 'US')
+      ? merchantScopes(card, options, retailers, pages) : [];
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
-    const [research] = scopes.length
+    const [research] = scopes.length && shopping.length < 3
       ? await Promise.allSettled([query(`${scopeQuery} ${policy}`, 'organic', signal)]) : [];
     if (shopping.every(result => result.status === 'rejected') && research?.status !== 'fulfilled') {
       throw new Error('Comparison provider unavailable');
     }
     const sources = research?.status === 'fulfilled' ? research.value : [];
-    const evidenceRows = products ? [...sources, ...products.listings] : sources;
+    const evidenceRows = perplexity ? [...sources, ...groups.flatMap(group => group.listings)] : sources;
     const evidence = scopes.flatMap(scope => {
-      const page = products?.pages.get(scope.domain);
+      const page = focused ? undefined : pages.get(scope.domain);
       const facts = evidenceFor(scope, evidenceRows, now());
       return page ? [page, ...facts] : facts;
     });
+    if (focused) {
+      for (const group of groups) {
+        const page = group.pages.values().next().value;
+        if (page) evidence.push(page);
+      }
+    }
     let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')
       + ' Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';
     if (!options.length) notice = evidence.some(row => row.field === 'product_page')
       ? 'Perplexity Search found product pages. Check prices and availability directly with each seller.'
       : `No usable live listings were found. ${notice}`;
+    if (shopping.length === 3) notice += ' All three searches covered products. Check retailer policies separately.';
+    if (targets.some(target => target.country !== 'US')) {
+      notice += ' Foreign listings do not establish US delivery, import costs, warranty or price-match eligibility.';
+      if (intent.budgetCents !== null) notice += ' Foreign prices are withheld for a US dollar budget.';
+    }
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
       notice = `Some live sources were unavailable. ${notice}`;
     }
