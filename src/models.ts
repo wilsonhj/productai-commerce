@@ -35,8 +35,8 @@ const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|parallel imports?|parallel imported)\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
-export const notForSale = (...details: string[]) => details.some(detail => rental.test(words(detail)) || greyMarket.test(words(detail))
-  || regionLabel.test(detail));
+export const rentalOrGreyMarket = (...details: string[]) => details.some(detail =>
+  rental.test(words(detail)) || greyMarket.test(words(detail)) || regionLabel.test(detail));
 
 // A search snippet is prose about the page, so only a statement about the unit counts:
 // "International model; no US warranty" does, "No import fees" does not.

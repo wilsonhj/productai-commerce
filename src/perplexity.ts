@@ -1,4 +1,4 @@
-import { notForSale } from './models.ts';
+import { rentalOrGreyMarket } from './models.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -28,7 +28,7 @@ export function mixedModels(value: string): boolean {
 
 export function standalone(title: string, path: string): boolean {
   const item = `${title} ${path.replace(/[-_]/g, ' ')}`;
-  return !packageWords.test(item) && !mixedModels(item) && !notForSale(title, path)
+  return !packageWords.test(item) && !mixedModels(item) && !rentalOrGreyMarket(title, path)
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 

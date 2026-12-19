@@ -1,4 +1,4 @@
-import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, notForSale } from './models.ts';
+import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
@@ -237,9 +237,9 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
-    if (notForSale(title, new URL(url).pathname)) continue;
+    const path = new URL(url).pathname;
+    if (rentalOrGreyMarket(title, path) || (model && conflictingDetails(title, path))) continue;
     const name = titleKey(title);
-    if (model && conflictingDetails(title, new URL(url).pathname)) continue;
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
     if (!relation) continue;
     if (relation === 'alternative' && !related(title, card.productName)) continue;
@@ -475,9 +475,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
     const pathCondition = productCondition(url.pathname);
-    const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
-    if ((!intent.accepts(null, condition) && !unconfirmed)
-      || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
+    const accepted = intent.accepts(null, condition);
+    const unconfirmed = !accepted && intent.unconfirmedNew(condition);
+    if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
     const snippetCondition = productCondition(row.snippet);
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
     // A snippet that calls the unit international or grey market leaves the page for the shopper to check, unpriced.
