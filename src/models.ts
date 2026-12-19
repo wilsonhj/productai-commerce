@@ -25,7 +25,8 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   const text = words(name).replace(/α/gi, 'a');
   // A focal range in a camera name can be the only indication of a bundled lens.
   if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i.test(name)) return true;
-  if (greyMarket.test(text) || /[([]\s*(?:import(?:ed)?|intl|international)\s*[)\]]/i.test(name)) return true;
+  const regionTag = /[([]\s*(?:import(?:ed)?|intl|international|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese)(?:\s+(?:version|model|edition|import))?\s*[)\]]/i;
+  if (greyMarket.test(text) || regionTag.test(name)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
   const description = text.replace(/\b(?:out of stock|not in stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;

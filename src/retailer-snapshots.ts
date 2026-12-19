@@ -177,9 +177,16 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
   for (const [, script, body] of html.matchAll(tags)) {
     if (script && attributes(script).get('type')?.toLowerCase() === 'application/ld+json') {
       const data = readJsonLd(body);
-      const nodes = record(data) && Array.isArray(data['@graph']) ? data['@graph'] : Array.isArray(data) ? data : [data];
-      for (const node of nodes) {
+      // A graph can coexist with a product on the same node. Check both, including nested graphs.
+      const nodes: unknown[] = [data];
+      while (nodes.length) {
+        const node = nodes.pop();
+        if (Array.isArray(node)) {
+          for (const entry of node) nodes.push(entry);
+          continue;
+        }
         if (!record(node)) continue;
+        if (node['@graph']) nodes.push(node['@graph']);
         if (node['@type'] === 'Product' && matchesSku(node.sku, sku)) matches.push(node);
         else if (conflictsWithSku(node, sku, conflictingIds)) return;
       }

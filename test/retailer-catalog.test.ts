@@ -62,6 +62,9 @@ test('an exact SKU cannot rescue a conflicting variant on the product or its off
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V + 24-70'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V with FE 28–70'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V (Import)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V (Asia)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V (Japan)'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V [EU]'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V International Version'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 IV'],
     [nord, '1500000477627', 'Nord Electro 7 SW 73'],
@@ -102,6 +105,10 @@ test('conflicting SKUs for one JSON-LD identity or two unreadable prices cannot 
     assert.ok((await read(page)).every(row => row.priceCents === null && row.stock === 'unknown'));
   }
   const clash = product('1890', { sku: '1890', price: '2384.00', availability: 'https://schema.org/OutOfStock' });
+  for (const data of [{ ...item, '@graph': [clash] }, [item, { '@graph': [clash] }]]) {
+    const rows = await read(ld(data));
+    assert.ok(rows.every(row => row.priceCents === null && row.stock === 'unknown'));
+  }
   const unrelated = { ...clash.offers, sku: 'other' };
   assert.ok((await read(ld([item, unrelated]))).some(row => row.priceCents === 17995));
   for (const fields of [
