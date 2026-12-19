@@ -9,9 +9,11 @@ const normalize = (name: string) => name.replace(/[^a-z0-9α]+/gi, ' ').trim().t
 // Require a complete product name. Never fetch a URL supplied in a case.
 function catalogProduct({ item }: PurchaseCase) {
   const { variant, mpn, gtin } = item;
-  if (gtin || variant.condition !== 'new' || variant.region || variant.configuration || variant.voltage) return;
+  if (variant.condition !== 'new' || variant.region || variant.configuration || variant.voltage) return;
   const name = normalize(item.name);
   return products.find(product => {
+    if (gtin !== undefined && (!product.gtin12 || !/^\d{12,14}$/.test(gtin)
+      || gtin.padStart(14, '0') !== product.gtin12.padStart(14, '0'))) return false;
     if (mpn && !product.mpn?.test(mpn.replace(/[-/ ]/g, ''))) return false;
     if (name === normalize(product.productName)) return true;
     const label = product.profile.kind === 'keyboard' ? name.replace(/^clavia /, '') : name;

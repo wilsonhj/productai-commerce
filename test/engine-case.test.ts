@@ -211,6 +211,22 @@ test('a search lead can support a provisional price, while store and category ev
   }
 });
 
+test('a seller page must belong to the quoted seller to support a provisional price', () => {
+  const offer = path('example-seller', 100, 0);
+  offer.lines[0] = { ...offer.lines[0], status: 'estimated', evidence: 'e-price' };
+  const c = macbook([microCenter(), offer]);
+  c.evidence['e-price'] = { ...c.evidence['e-page'], id: 'e-price', url: 'https://checkout.example-seller.example/offer' };
+  assert.deepEqual(compareCase(c).provisional.map(row => [row.path, row.totalCents]), [[offer.id, 100]]);
+  c.evidence['e-price'].url = 'https://another-seller.example/offer';
+  const result = compareCase(c);
+  assert.deepEqual(result.provisional, []);
+  assert.equal(result.first, 'micro-center');
+  const held = find(result, offer.id);
+  assert.equal(held.reason, 'unconfirmed_amount');
+  assert.equal(held.totalCents, null);
+  assert.deepEqual(held.unconfirmed, ['item']);
+});
+
 test('an estimated line gives a total but keeps the path out of the ranking', () => {
   const estimatedTax = path('best-buy', 270000, 21600);
   estimatedTax.lines[1].status = 'estimated';

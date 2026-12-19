@@ -214,7 +214,7 @@ function listingHost(p: Path): string | null {
 // has a URL, it needs to belong to this seller, even if another seller has the same item.
 function supports(p: Path, evidence: Evidence, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
   if (evidence.source === 'shopper') return true;
-  if (fact === 'estimate') return evidence.source === 'page' || evidence.source === 'search';
+  if (fact === 'estimate' && evidence.source === 'search') return true;
   if (evidence.source !== 'page' && !(fact === 'eligibility' && evidence.source === 'policy')) return false;
   if (evidence.url === null) return true;
   const host = new URL(evidence.url).hostname;

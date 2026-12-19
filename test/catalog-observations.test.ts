@@ -53,6 +53,31 @@ test('unrelated models, conflicting parts, variants and private queries cannot i
   assert.equal(reads, 0);
 });
 
+test('matching catalog GTINs allow checks only when the title, parts and variant agree', async t => {
+  const reads: string[] = [];
+  const { client, call } = await connect(undefined, undefined, undefined, {
+    offers: { find: async () => [] }, snapshots: async id => { reads.push(id); return []; },
+  });
+  t.after(() => client.close());
+  const read = async (product: object) => {
+    const { data } = await call('case_open', { item: product, context });
+    return (await call('case_find_offers', { caseId: data.caseId, checkRetailers: true })).data.retailerStatus;
+  };
+  const gtin = '027242934061';
+  for (const identifier of [gtin, '0' + gtin, '00' + gtin]) {
+    assert.equal(await read({ ...sony, mpn: undefined, gtin: identifier }), 'checked');
+  }
+  for (const product of [
+    { ...sony, gtin: '018208018901' },
+    { ...sony, gtin: gtin.slice(1) },
+    { ...sony, gtin, mpn: 'ILCE-7M4' },
+    { ...sony, gtin, name: 'Sony a7 V kit' },
+    { ...sony, gtin, variant: { condition: 'used' } },
+    { ...nord, gtin },
+  ]) assert.equal(await read(product), 'unsupported');
+  assert.deepEqual(reads, ['sony-a7-v', 'sony-a7-v', 'sony-a7-v']);
+});
+
 test('catalog checks disclose whether a seller was queried and cover other exact catalog names', async t => {
   const offers = { find: async () => [] };
   const request = async (product: object, snapshots?: Parameters<typeof connect>[3]) => {
