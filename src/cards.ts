@@ -2,8 +2,8 @@ import type { Card, RetailerSnapshot } from './contract.ts';
 
 export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & (
   | { format: 'manual' }
-  | { format: 'json-ld'; sku: string; repeated?: boolean }
-  | { format: 'microdata'; sku: string }
+  | { format: 'json-ld'; sku: string; repeated?: boolean; productMpnAlias?: string; defaultTitleGtin12?: string; brandAlias?: string }
+  | { format: 'microdata'; sku: string; brandAlias?: string }
 );
 
 export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
@@ -33,7 +33,7 @@ export type Product = Pick<Card, 'id' | 'productName' | 'claim' | 'sourceUrl'> &
 
 const manual = (url: string): SellerTarget => ({ url, currency: 'USD', format: 'manual' });
 const usd = (url: string, sku: string): SellerTarget => ({ url, sku, currency: 'USD', format: 'json-ld' });
-const procam = (url: string, sku: string): SellerTarget => ({ url, sku, currency: 'USD', format: 'json-ld', repeated: true });
+const procam = (url: string, sku: string, productMpnAlias: string): SellerTarget => ({ url, sku, productMpnAlias, currency: 'USD', format: 'json-ld', repeated: true });
 
 const scarlett2i2 = 'https://us.focusrite.com/products/scarlett-2i2';
 const scarlettSolo = 'https://us.focusrite.com/products/scarlett-solo';
@@ -72,8 +72,9 @@ export const products: Product[] = [{
     manual('https://www.bhphotovideo.com/c/product/1935439-REG/sony_a7_v_mirrorless_camera.html'),
     manual('https://www.adorama.com/sony-alpha-a7-v-mirrorless-camera/p/isoa7m5'),
     manual(sony),
-    procam('https://procam.com/products/sony-a7-v-mirrorless-camera', 'ILCE7M5/B'),
-    usd('https://www.glazerscamera.com/products/sony-a7v-body', '32317'),
+    procam('https://procam.com/products/sony-a7-v-mirrorless-camera', 'ILCE7M5/B', '027242934061'),
+    { url: 'https://www.glazerscamera.com/products/sony-a7v-body', sku: '32317', currency: 'USD', format: 'json-ld',
+      productMpnAlias: '27242934061' },
   ],
 }, {
   id: 'canon-r6-iii', brand: 'Canon', mpn: /^7084C002$/i,
@@ -85,8 +86,9 @@ export const products: Product[] = [{
     manual('https://www.bhphotovideo.com/c/product/1928858-REG/canon_eos_r6_mark_iii.html'),
     manual('https://www.adorama.com/canon-eos-r6-mark-iii-mirrorless-camera-body-only/p/car6m3'),
     manual(canon),
-    procam('https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera', '7084C002'),
-    usd('https://www.pictureline.com/products/canon-eos-r6-mark-iii-mirrorless-camera-body', '7084C002'),
+    procam('https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera', '7084C002', '013803385540'),
+    { url: 'https://www.pictureline.com/products/canon-eos-r6-mark-iii-mirrorless-camera-body', sku: '7084C002',
+      currency: 'USD', format: 'json-ld', defaultTitleGtin12: '013803385540' },
   ],
 }, {
   id: 'nikon-z6-iii', brand: 'Nikon', mpn: /^1890$/,
@@ -98,7 +100,7 @@ export const products: Product[] = [{
     manual('https://www.bhphotovideo.com/c/product/1834803-REG/nikon_z6_iii_mirrorless_camera.html'),
     manual('https://www.adorama.com/nikon-z6iii-mirrorless-camera/p/nkz6m3'),
     usd(nikon, '1890'),
-    procam('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890'),
+    procam('https://procam.com/products/nikon-z6-iii-mirrorless-camera', '1890', '018208018901'),
   ],
 }, {
   id: 'nord-electro-7-hp', brand: 'Nord',
@@ -108,9 +110,9 @@ export const products: Product[] = [{
   aliases: /\bnord electro 7 ?(?:73 ?)?hp\b/i, profile: hammer73,
   targets: [
     usd('https://www.guitarcenter.com/Nord/Electro-7HP-73-Key-Hammer-Action-Digital-Piano-1500000477627.gc', '1500000477627'),
-    { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', currency: 'GBP', sku: 'NOR0055', format: 'json-ld' },
-    { url: 'https://www.thomann.de/de/clavia_nord_electro_7_hp.htm', currency: 'EUR', sku: '634971', format: 'microdata' },
-    { url: 'https://www.thomannmusic.com/clavia_nord_electro_7_hp.htm', currency: 'USD', sku: '634971', format: 'microdata' },
+    { url: 'https://www.andertons.co.uk/nord-electro-7-hp-stage-piano/', currency: 'GBP', sku: 'NOR0055', format: 'json-ld', brandAlias: 'Clavia Nord' },
+    { url: 'https://www.thomann.de/de/clavia_nord_electro_7_hp.htm', currency: 'EUR', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
+    { url: 'https://www.thomannmusic.com/clavia_nord_electro_7_hp.htm', currency: 'USD', sku: '634971', format: 'microdata', brandAlias: 'Clavia Nord' },
   ],
 }];
 

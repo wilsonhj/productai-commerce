@@ -223,6 +223,8 @@ Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local li
 
 A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
 
+A row with observed price or stock may include `condition: "new"` when the matching product or offer explicitly declares schema.org `NewCondition`. A missing condition leaves the item’s condition unverified. The SKU alone cannot establish it.
+
 When both facts are unknown, the row keeps its seller link and supplies a fixed `reason`. A row with a price or stock omits this field.
 
 | `reason` | What happened |

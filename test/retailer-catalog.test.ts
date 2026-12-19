@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { products, type Product } from '../src/cards.ts';
 import { retailerSnapshots } from '../src/retailer-snapshots.ts';
-import { html, ld, nord, product, thomann } from './fixtures/retailer-metadata.ts';
+import { html, ld, nord, product, scopedPiano, thomann } from './fixtures/retailer-metadata.ts';
 
 test('seller links distinguish manual checks, unreadable pages and conflicting offers without leaking details', async () => {
   const rows = await retailerSnapshots('nikon-z6-iii', async url => {
@@ -266,4 +266,92 @@ test('retailer condition and import labels disqualify an otherwise matching body
     assert.deepEqual(await procam(ld({ ...sonyBody, name })), [null, 'unknown', 'ambiguous'], label);
   }
   assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V (No import fees)' })), [17995, 'in_stock', undefined]);
+});
+
+test('camera UPC aliases apply only to the reviewed seller, body and product field', async () => {
+  for (const [id, merchant, sku, name, mpn] of [
+    ['sony-a7-v', 'procam.com', sonySku, 'Sony a7 V', '027242934061'],
+    ['canon-r6-iii', 'procam.com', '7084C002', 'Canon EOS R6 Mark III', '013803385540'],
+    ['nikon-z6-iii', 'procam.com', '1890', 'Nikon Z6 III', '018208018901'],
+    ['sony-a7-v', 'glazerscamera.com', '32317', 'Sony Alpha a7 V', '27242934061'],
+  ]) {
+    const read = async (data: unknown) => (await retailerSnapshots(id, async () => html(ld(data))))
+      .find(row => row.merchant === merchant)!;
+    const body = { ...product(sku), name, mpn };
+    const copy = { ...body, offers: { ...body.offers, sku, mpn: sku, gtin12: mpn, itemCondition: 'https://schema.org/NewCondition' } };
+    const row = await read(merchant === 'procam.com' ? [body, copy] : body);
+    assert.deepEqual([row.priceCents, row.stock, row.condition], [17995, 'in_stock', merchant === 'procam.com' ? 'new' : undefined]);
+    for (const data of [
+      { ...body, mpn: mpn + '1' }, { ...body, sku: mpn }, { ...body, name: undefined },
+      { ...body, name: name + ' (Import)' }, { ...body, offers: { ...body.offers, mpn } },
+      { ...body, offers: { ...body.offers, gtin12: '012345678905' } },
+      { ...body, offers: { ...body.offers, itemCondition: 'UsedCondition' } },
+    ]) {
+      const result = await read(data);
+      assert.deepEqual([result.priceCents, result.stock, result.condition], [null, 'unknown', undefined]);
+    }
+  }
+  const nikon = { ...product('1890'), name: 'Nikon Z6III', mpn: '018208018901' };
+  const rows = await retailerSnapshots('nikon-z6-iii', async () => html(ld(nikon)));
+  assert.equal(rows.find(row => row.merchant === 'nikonusa.com')?.reason, 'ambiguous');
+});
+
+test('Pictureline’s placeholder offer requires the Canon body name, exact offer SKU and UPC', async () => {
+  const sku = '7084C002';
+  const body = { ...product(sku, { sku, name: 'Default Title', gtin12: '013803385540' }), name: 'Canon EOS R6 Mark III Body' };
+  const read = (data: unknown) => retailerSnapshots('canon-r6-iii', async () => html(ld(data)));
+  assert.deepEqual((await read(body)).slice(3).map(row => row.priceCents), [null, 17995]);
+  for (const data of [
+    { ...body, name: 'Canon EOS R6 Mark II' }, { ...body, name: undefined }, { ...body, name: body.name + ' Used' },
+    ...[{ name: 'Default Title (Demo)' }, { sku: undefined }, { gtin12: undefined }, { sku: 'kit' }, { gtin12: '027242934061' }]
+      .map(fields => ({ ...body, offers: { ...body.offers, ...fields } })),
+  ]) assert.ok((await read(data)).every(row => row.priceCents === null && row.stock === 'unknown'));
+});
+
+test('Clavia Nord is a reviewed brand on the UK and Thomann targets only', async () => {
+  const read = async (brand: string) => retailerSnapshots(nord, async url => {
+    const uk = String(url).includes('andertons');
+    return html(ld({ ...product(uk ? 'NOR0055' : '1500000477627', { priceCurrency: uk ? 'GBP' : 'USD' }),
+      name: 'Nord Electro 7 73HP Stage Piano', brand: { name: brand }, itemCondition: 'NewCondition' }));
+  });
+  const [us, uk] = await read('Clavia Nord');
+  assert.equal(us.reason, 'ambiguous');
+  assert.deepEqual([uk.priceCents, uk.condition], [17995, 'new']);
+  assert.equal((await read('Clavia Nord Other'))[1].reason, 'ambiguous');
+});
+
+test('Thomann accepts one nested Brand with one name, isolated from offer fields', async () => {
+  for (const currency of ['EUR', 'USD']) {
+    const read = async (text: string) => (await retailerSnapshots(nord, async () => html(text)))[currency === 'EUR' ? 2 : 3];
+    const piano = scopedPiano(currency);
+    const name = '<meta itemprop="name" content="Clavia Nord">';
+    const row = await read(piano);
+    assert.deepEqual([row.priceCents, row.stock, row.condition], [224900, 'out_of_stock', undefined]);
+    const condition = '<link itemprop="itemCondition" href="https://schema.org/NewCondition">';
+    assert.equal((await read(piano.replace('<h1', condition + '<h1'))).condition, 'new');
+    for (const text of [
+      piano.replace(name, ''), piano.replace(name, name + name), piano.replace(name, name.replace('Clavia Nord', 'Other')),
+      piano.replace('/Brand', '/Organization'), piano.replace(name, name + condition),
+      piano.replace(name, name + '<meta itemprop="price" content="100">'),
+      piano.replace('<h1', '<meta itemprop="brand" content="Nord"><h1'),
+      piano.replace('Electro 7 HP', 'Electro 7 SW73'), piano.replace('634971', '634970'),
+      piano.replace('<h1', '<div itemprop="offers" itemscope itemtype="https://schema.org/Offer"></div><h1'),
+    ]) {
+      const invalid = await read(text);
+      assert.deepEqual([invalid.priceCents, invalid.stock, invalid.condition], [null, 'unknown', undefined]);
+    }
+  }
+});
+
+test('only a validated product or offer condition can establish new condition', async () => {
+  const read = async (data: unknown) => (await retailerSnapshots('nikon-z6-iii', async () => html(ld(data))))[2];
+  const itemCondition = { '@id': 'https://schema.org/NewCondition' };
+  assert.equal((await read(product('1890', { itemCondition }))).condition, 'new');
+  for (const data of [
+    { ...product('1890', { isNew: true }), name: 'New Nikon Z6 III' },
+    [product('1890'), product('other', { itemCondition })],
+    product('1890', { itemOffered: { sku: '1890', itemCondition } }),
+  ]) assert.equal((await read(data)).condition, undefined);
+  const clash = await read({ ...product('1890', { itemCondition: 'UsedCondition' }), itemCondition });
+  assert.deepEqual([clash.condition, clash.priceCents, clash.stock], [undefined, null, 'unknown']);
 });

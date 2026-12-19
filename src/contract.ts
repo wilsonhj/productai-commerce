@@ -9,6 +9,7 @@ export type RetailerSnapshot = {
   currency: 'USD' | 'EUR' | 'GBP';
   priceCents: number | null;
   stock: 'in_stock' | 'out_of_stock' | 'unknown';
+  condition?: 'new';
   checkedAt: string;
   reason?: 'manual' | 'unavailable' | 'ambiguous';
 };
