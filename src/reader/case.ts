@@ -13,7 +13,8 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 /**
  * A text with every standalone occurrence of the postal code replaced. The code may be written with or
- * without separators between its characters (a space, hyphen, plus or their URL encodings), and may
+ * without spaces, dashes, underscores, invisible characters or their URL encodings between its characters, any
+ * other punctuation where the stored code has a separator (see `postalSeparators`), and may
  * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
  */
 function redact(value: string, postalCode: string | undefined, identifier = false): string {
@@ -28,9 +29,7 @@ function redact(value: string, postalCode: string | undefined, identifier = fals
     return '(?:' + [plain, ...new Set(escapes)].join('|') + ')';
   }).reduce((joined, part, index) => index ? joined + separators[index - 1] + part : part, '');
   const { before, after } = postalBoundaries(characters, identifier);
-  // A URL escape such as %20 ends in a letter or digit but never joins the code into a longer token.
-  const start = before ? `(?:${before}|(?<=%[0-9a-f]{2}))` : '';
-  return value.replace(new RegExp(`${start}${pattern}${after}`, 'gi'), '[postal code]');
+  return value.replace(new RegExp(`${before}${pattern}${after}`, 'giu'), '[postal code]');
 }
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,

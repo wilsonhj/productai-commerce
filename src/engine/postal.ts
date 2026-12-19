@@ -14,8 +14,9 @@ export function postalCharacters(postalCode: string | undefined): string[] {
 
 /**
  * The pattern between two of the code's characters. Where the stored code has a separator there, any short run
- * of other characters may stand for it (92780–1234 with an en dash, SW1A·1AA); elsewhere only a space, dot, plus
- * or hyphen may, so other text that happens to hold the code's digits ($9.27, 80) is not taken for it.
+ * of other characters may stand for it (92780–1234 with an en dash, SW1A·1AA); elsewhere only a space, dot, plus,
+ * dash, underscore or invisible character may (92_780), so other text that happens to hold the code's digits
+ * ($9.27, 80) is not taken for it.
  */
 export function postalSeparators(postalCode: string | undefined): string[] {
   const code = (postalCode ?? '').normalize('NFKC');
@@ -28,8 +29,11 @@ export function postalSeparators(postalCode: string | undefined): string[] {
       separated = false;
     } else if (seen) separated = true;
   }
-  const narrow = '(?:[\\s.+\\-\\uFF0B\\uFF0D\\uFF0E]|%2[0bde])*';
-  const wide = `(?:[^${letterClass}${digitClass}%]|%[0-9a-f]{2}){0,3}`;
+  // Read with the u flag: spaces, dots, plus, any dash, an underscore or an invisible character (a zero-width space
+  // or soft hyphen) may stand between any two characters, in plain or URL-encoded text.
+  const narrow = String.raw`(?:[\s.+\uFF0B\uFF0E\p{Pd}\p{Pc}\p{Cf}]|%2[0bde]|%5f)*`;
+  // An escaped byte stands for a separator unless it encodes an ASCII letter or digit (%30-%39, %41-%5A, %61-%7A).
+  const wide = `(?:[^${letterClass}${digitClass}%]|%(?:[01289a-f][\\da-f]|3[a-f]|[46]0|[57][b-f])){0,3}`;
   return gaps.map(gap => gap ? wide : narrow);
 }
 
@@ -38,7 +42,8 @@ const fullWidth = (character: string) => String.fromCharCode(character.charCodeA
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
 const digitClass = '0-9\\uFF10-\\uFF19';
 // Letters that mark a postal code joined to them as a place: the US state and territory codes.
-const placePrefixes = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR';
+const placePrefixes = 'ZIP|AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR'
+  .replace(/[A-Z]/g, c => `[${c}${fullWidth(c)}]`);
 
 /** A pattern for one of the code's characters, in either case and in plain or full-width form. */
 export function postalCharacterPattern(character: string): string {
@@ -55,10 +60,11 @@ export function postalCharacterPattern(character: string): string {
  * its own characters: there the code must stand alone whatever its length.
  */
 export function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
-  const strict = { before: `(?<![${letterClass}${digitClass}])`, after: `(?![${letterClass}${digitClass}])` };
+  // A URL escape such as %20 can precede the digits or a state prefix in a source note.
+  const strict = { before: `(?:(?<![${letterClass}${digitClass}])|(?<=%[0-9a-f]{2}))`, after: `(?![${letterClass}${digitClass}])` };
   if (identifier || characters.length < joinedPostalCharacters) return strict;
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };
   if (kinds.has('letter')) return { before: `(?<![${letterClass}])`, after: `(?![${letterClass}])` };
-  return { before: `(?:${strict.before}|(?<=${strict.before}(?:zip|${placePrefixes})))`, after: strict.after };
+  return { before: `(?:${strict.before}|(?<=${strict.before}(?:${placePrefixes})))`, after: strict.after };
 }
