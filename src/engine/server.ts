@@ -17,6 +17,7 @@ import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
+import { hasPostalCode } from './postal.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
@@ -61,15 +62,11 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
   return null;
 }
 
-function hasPostalCode(text: string, postalCode?: string): boolean {
-  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const code = normalize(postalCode ?? '');
-  return code.length > 0 && normalize(text).includes(code);
-}
-
 function checkProductLink(parsed: URL, postalCode?: string): void {
   let retained = parsed.host + parsed.pathname;
-  // Inspect the retained fields after decoding. Reject ambiguous or deeply nested encodings.
+  // Inspect every postal spelling before decoding can consume a literal percent separator.
+  if (hasPostalCode(retained, postalCode)) throw invalid('Use a public product link without personal details.');
+  // Reject ambiguous or deeply nested encodings before checking other private details.
   try {
     for (let n = 0; n < 3 && retained.includes('%'); n++) retained = decodeURIComponent(retained);
   } catch {
@@ -77,7 +74,7 @@ function checkProductLink(parsed: URL, postalCode?: string): void {
   }
   // A numeric product id in its own path segment is common. Check for the postal code before masking it.
   const words = retained.replace(/^www\./i, '').replace(/\/\d{7,}(?=\.p$|\/|$)/g, '/sku').replace(/[-_/]/g, ' ');
-  if (retained.includes('%') || hasPostalCode(retained, postalCode) || personalDetail(words, undefined)) {
+  if (retained.includes('%') || personalDetail(words, undefined)) {
     throw invalid('Use a public product link without personal details.');
   }
 }

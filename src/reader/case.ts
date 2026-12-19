@@ -2,6 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
+import { redactPostal as redact } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -10,31 +11,16 @@ import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
-/**
- * A text with every standalone occurrence of the postal code replaced. The code may be written with or
- * without separators between its characters (a space, hyphen, plus or their URL encodings), and may
- * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
- */
-function redact(value: string, postalCode: string | undefined): string {
-  const characters = [...(postalCode ?? '').replace(/[\s+-]/g, '')];
-  if (characters.length < 3) return value;
-  const pattern = characters.map(character => {
-    if (!value.includes('%') || !/[a-z0-9]/i.test(character)) return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
-    const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
-    return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
-  }).join('(?:[\\s+-]|%2[0bd])*');
-  return value.replace(new RegExp(`(?:(?<![A-Za-z0-9])|(?<=%[0-9a-f]{2}))${pattern}(?![A-Za-z0-9])`, 'gi'), '[postal code]');
-}
-
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
 const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+// Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
+const identifiers = new Set(['mpn', 'gtin']);
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode) : withheldFrom(entry, postalCode)]));
+    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode, identifiers.has(key)) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
 function withheldCase(c: PurchaseCase): PurchaseCase {
