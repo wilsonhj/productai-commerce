@@ -256,6 +256,21 @@ test('the web source keeps no price from a term payment, a reference price, a tr
     texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
 });
 
+test('the web source keeps no price from a graded or abbreviated used, refurbished or open-box amount, a starting price or a member rate', async () => {
+  const qualified = ['Used - Good $1,199.00', 'Refurbished (Excellent) $899.00', 'Renewed Premium $949.00', 'Open-box Excellent $1,049.00', 'Pre-Owned Very Good $999.00',
+    '$999.00 refurb', 'Like New $1,050.00', 'Used, Grade B: $899.00', 'Starting price $999.00', 'Members pay $949.00'];
+  const plain = ['Price: $1,499.00', 'Good price $1,499.00', 'Excellent value at $1,499.00', 'Used by professionals. Price $1,499.00'];
+  const texts = [...qualified, ...plain];
+  const prices: (number | null)[] = [];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    const { fetch } = webStub(batch.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+    prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
+  }
+  assert.deepEqual(prices.map((cents, i) => [texts[i], cents]),
+    texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
+});
+
 // The Perplexity Search API source. Values are invented.
 const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
 function perplexityStub(results: unknown[] | Response) {
@@ -303,6 +318,48 @@ test('both web sources omit recurring payments even when a currency code precede
   await assertWebPrices(
     ['Monthly $9.99', '$99 per year', '$99/day', 'US$99 annually', '$99 a day', 'Daily: $99', '$99 USD every 2 years', '$99 each'],
     [null, null, null, null, null, null, null, 9900]);
+});
+
+test('both web sources keep no price from an amount in a table, whose row and column labels it cannot see', async () => {
+  await assertWebPrices(
+    ['### ESP-900XL plans\n|Seller|Plans|Priced From|\n|--|--|--|\n|Example Wireless|8|$10|\n|**View All Plans**|||',
+      '|Condition|Price|\n|Used - Good|$219.00|', '|Store|Price|\n|Kitchen A|$1,499.00|', '| Kitchen A | **$1,499.00** |',
+      'Kitchen A | $1,499.00 in stock', 'In stock $1,499.00 | Free shipping'],
+    [null, null, null, null, 149900, 149900]);
+});
+
+test('both web sources keep no price from a member rate however the member is named', async () => {
+  await assertWebPrices(
+    ['Member pays $949.00', 'Members pay $949.00', 'Member price $949.00', 'Price for members $949.00', 'Members only: $949.00',
+      'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
+});
+
+test('a new label in the title or before the amount never outweighs a condition stated right after the amount', async () => {
+  const cases = [
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00 used, ships today.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'New $899.00 (refurbished)' },
+    { title: 'Dual-boiler espresso machine ESP-900XL New', content: '$899.00 - Open box' },
+    // A new label in the title does not carry over to an amount in the snippet that a condition elsewhere qualifies.
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00. Used units also listed.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'Brand new $1,499.00. Used units also listed.' },
+  ];
+  const { fetch } = webStub(cases.map((c, i) => page({ ...c, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, 149900]);
+});
+
+test('both web sources keep a price beside a stated used, refurbished or other non-new condition only when the amount is labelled new', async () => {
+  const qualified = ['Used ESP-900XL Good condition $899.00', '$899.00 - Used', '$899.00 · Pre-owned', 'Refurbished Excellent condition. $899.00',
+    'Condition: Used - Very Good. Price $225.95', 'Used - Like New $899.00', 'Demo unit $899.00', '$899.00 demo unit', 'Scratch and dent $899.00',
+    '$899.00 scratch & dent', 'Second-hand $899.00', '$899.00 second hand', 'Ex-display $899.00', '$899.00 ex-display', 'B-Stock $899.00', '$899.00 B-stock'];
+  const plain = ['Used by professionals. Price $1,499.00', 'Refurbished models also available. New $1,499.00', 'Refurbished units sold out, new $1,499.00',
+    'Not used, brand new $1,499.00', '$1,499.00 each', 'Good price $1,499.00', 'Price: $1,499.00'];
+  const texts = [...qualified, ...plain];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    await assertWebPrices(batch, batch.map(text => qualified.includes(text) ? null : 149900));
+  }
 });
 
 test('a comparison in a snippet cannot identify a different product in the title', async () => {

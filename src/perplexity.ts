@@ -1,4 +1,4 @@
-import { notForSale } from './models.ts';
+import { rentalOrGreyMarket } from './models.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -18,7 +18,8 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
 
 const packageWords = /\b(?:bundles?|packages?|kits?|variants?|(?:multi[- ]?)?packs?|sets?|combo|pair)\b/i;
 
-function mixedModels(value: string): boolean {
+// True when the text names more than one Scarlett model or generation.
+export function mixedModels(value: string): boolean {
   const words = value.toLowerCase().replace(/[-_]/g, ' ');
   const models = words.match(/\b(?:solo|2i2|4i4|8i6|16i16|18i20)\b/g);
   const generations = words.matchAll(/\b(?:(\d)(?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? (\d))\b/g);
@@ -27,7 +28,7 @@ function mixedModels(value: string): boolean {
 
 export function standalone(title: string, path: string): boolean {
   const item = `${title} ${path.replace(/[-_]/g, ' ')}`;
-  return !packageWords.test(item) && !mixedModels(item) && !notForSale(title, path)
+  return !packageWords.test(item) && !mixedModels(item) && !rentalOrGreyMarket(title, path)
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 

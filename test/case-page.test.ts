@@ -369,6 +369,61 @@ test('a postal code stored without its space is withheld where it is written wit
   for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /sw1a[\s-]*1aa/i, path);
 });
 
+test('a postal code joined to letters is withheld on the page and the sheet, in text and in a link address', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].text = 'Store CA92780 page; ZIP92780 tax quote.';
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/CA92780';
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.evidence = 'e-notes';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+  // Digits joined to the code's digits make a different number, and stay.
+  macbook.evidence['e-notes'].text = 'Order 1927805 and SKU 927801 placed.';
+  macbook.evidence['e-notes'].url = null;
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 and SKU 927801 placed\./);
+});
+
+test('a short postal code is not cut out of part numbers or model names that contain it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'AU', postalCode: '2026' };
+  macbook.item.mpn = 'MX2026LL/A';
+  for (const p of macbook.paths) if (p.offered.mpn === 'MJ2W4LL/A') p.offered.mpn = 'MX2026LL/A';
+  macbook.evidence['e-notes'].text = 'FY2026 model, sold as Sony A2026 too. Delivery quote for 2026.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /MX2026LL\/A/);
+  assert.match(shown, /FY2026 model, sold as Sony A2026 too\. Delivery quote for \[postal code\]\./);
+  assert.match(text((await page(app, '/cases/macbook/counter/bb-match')).html), /Part number MX2026LL\/A/);
+});
+
+test('a long postal code is withheld wherever letters touch it, but a part number keeps its own characters', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A.1AA' };
+  macbook.evidence['e-notes'].text = 'Store GBSW1A1AA and SW1A 1AA.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  assert.doesNotMatch((await page(app, '/cases/macbook')).html, /sw1a[\s.]*1aa/i);
+  const us = fixture('macbook-2026-12-12.json');
+  us.context.destination = { country: 'US', postalCode: '92780' };
+  us.item.mpn = 'XB92780LL/A';
+  us.evidence['e-notes'].text = 'Store CA92780.';
+  const other = await casesApp(t, { 'macbook.json': us });
+  const shown = text((await page(other, '/cases/macbook')).html);
+  assert.match(shown, /XB92780LL\/A/);
+  assert.match(shown, /Store CA\[postal code\]\./);
+});
+
+test('a postal code stored in full-width characters is withheld in that spelling and in plain digits', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'JP', postalCode: '\uFF19\uFF12\uFF17\uFF18\uFF10' };
+  macbook.evidence['e-notes'].text = 'Store \uFF19\uFF12\uFF17\uFF18\uFF10 and 92780.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const { html } = await page(app, '/cases/macbook');
+  assert.doesNotMatch(html, /\uFF19\uFF12\uFF17\uFF18\uFF10|92780/);
+  assert.match(text(html), /Store \[postal code\] and \[postal code\]\./);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };
