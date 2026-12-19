@@ -258,7 +258,7 @@ export function saveQuote(quotes, updated, now = Date.now()) {
   return saved;
 }
 
-export function initQuotes(root, { stores = [] } = {}) {
+export function initQuotes(root, { stores = [], live = false } = {}) {
   const controls = root.querySelector('#quote-controls');
   const editor = root.querySelector('#quote-editor');
   const results = root.querySelector('#quote-results');
@@ -344,7 +344,7 @@ export function initQuotes(root, { stores = [] } = {}) {
         ...(book.neededBy && { neededBy: book.neededBy }),
       };
       const response = await fetch('/api/shortlist/quotes', {
-        method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+        method: 'POST', mode: 'same-origin', credentials: live ? 'same-origin' : 'omit', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
       });
       if (!response.ok) throw new Error('Unavailable');

@@ -91,7 +91,7 @@ export function renderComparison(comparison, { compact = false, onlyDifferences 
   if (comparison.state === 'empty') {
     return `<div class="shortlist-empty">
       <h3>Your shortlist is empty</h3>
-      <p>Add configurations from this example to start a comparison.</p>
+      <p>Add configurations to start a comparison.</p>
     </div>`;
   }
   const { candidates, rows } = comparison;
@@ -178,7 +178,7 @@ function initShortlist(root, shortlistExamples, live) {
   const dialogClose = root.querySelector('[data-action="close-dialog"]');
   const examples = root.querySelectorAll('[data-example]');
   const decisions = new Map();
-  const quotes = initQuotes(root.querySelector('#shortlist-quotes'), { stores: live?.stores });
+  const quotes = initQuotes(root.querySelector('#shortlist-quotes'), { stores: live?.stores, live: Boolean(live) });
   const research = live?.initResearch(root.querySelector('#shortlist-research'), quotes, live.stores);
 
   let view;

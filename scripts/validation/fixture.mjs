@@ -247,6 +247,34 @@ async function checkSellerPreview(page, local, dispatched) {
   assert.equal(await page.locator('.quote-rank').count(), 0);
   assert.equal(await section.locator('[data-results]').innerText(), '');
   assert.equal(dispatched.length, 3);
+
+  const results = section.locator('[data-results]');
+  const intent = section.locator('[name=intent]');
+  const search = section.locator('[value=search]');
+  const run = async () => {
+    await preview.click();
+    await approve.click();
+    await section.getByText(/Check complete/).waitFor();
+  };
+  await section.locator('[name=candidate]').selectOption('sony-a7-v');
+  await search.check();
+  await run();
+  assert.match(await results.innerText(), /Listed sold out online/);
+  await search.uncheck();
+  await run();
+  assert.match(await results.innerText(), /Stale · formerly sold out/, 'changing search must keep unrelated stock history');
+
+  await search.check();
+  await intent.selectOption('pickup');
+  await section.locator('[name=share]').check();
+  await section.locator('[name=zip]').fill('01234');
+  await run();
+  assert.match(await results.innerText(), /Pickup policy/);
+  await intent.selectOption('shipping');
+  await intent.selectOption('pickup');
+  assert.equal(await section.locator('[name=zip]').inputValue(), '');
+  assert.doesNotMatch(await results.innerText(), /Pickup policy/, 'clearing consent retires ZIP-scoped results');
+  assert.match(await results.innerText(), /Product discovery/);
 }
 
 async function compareWrittenQuotes(page, live = false) {
@@ -279,7 +307,10 @@ async function compareWrittenQuotes(page, live = false) {
   await audit(page, !live);
   await editor.getByRole('button', { name: 'Save quote' }).click();
   assert.deepEqual(sent, [], 'editing and saving stay in the tab');
+  const comparison = page.waitForRequest('**/api/shortlist/quotes');
   await section.getByRole('button', { name: 'Compare quotes' }).click();
+  const cookie = await (await comparison).headerValue('cookie');
+  assert.equal(Boolean(cookie), live, 'only live quote assessment needs the reader cookie');
   await section.locator('summary').click();
   const totals = await section.locator('.quote-totals').innerText();
   assert.match(totals, /USD 2,101\.25/);
@@ -377,7 +408,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         fetch: async url => {
           const host = new URL(url).hostname;
           dispatched.push(host);
-          if (host === 'procam.com') {
+          if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
+          if (host === 'procam.com' && dispatched.filter(item => item === host).length <= 2) {
             const product = {
               '@type': 'Product', sku: 'ILCE7M5/B',
               offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/OutOfStock' },

@@ -170,18 +170,17 @@ export function initResearch(root, quotes, stores) {
   }
 
   function reset() {
-    clearTimeout(refreshTimer);
     ++version;
     clearTimeout(timer);
     if (pending) void post('cancel', { approval: pending.approval }).catch(() => {});
     pending = null;
     preview.replaceChildren();
     status.textContent = '';
-    results.replaceChildren();
     submit.disabled = false;
   }
 
-  function configure() {
+  let selection;
+  function configure(event) {
     reset();
     const item = current()?.candidate;
     const pickup = intent.value === 'pickup';
@@ -189,7 +188,15 @@ export function initResearch(root, quotes, stores) {
     if (retailer.disabled) retailer.checked = false;
     const canShare = pickup && market.value === 'US' && search.checked;
     root.querySelector('[data-pickup]').hidden = !canShare;
-    if (!canShare) share.checked = false;
+    // Postal consent belongs to one configuration and market. Never retain
+    // a location-specific lead after a reset, even in an inactive panel.
+    if (!canShare || selection !== key()) share.checked = false;
+    if (selection !== key() || !canShare || event?.target === share || event?.target === zip) {
+      for (const [scope, items] of history) {
+        history.set(scope, items.filter(({ row }) => row.scope !== 'policy'));
+      }
+    }
+    selection = key();
     zip.disabled = !canShare || !share.checked;
     zip.parentElement.hidden = zip.disabled;
     if (zip.disabled) zip.value = '';
@@ -221,13 +228,7 @@ export function initResearch(root, quotes, stores) {
     status.focus();
   }
 
-  form.addEventListener('input', event => {
-    // A pickup lead cannot be reused for a different postal scope.
-    if (event.target === share || event.target === zip || event.target === search) {
-      history.delete(key());
-    }
-    configure();
-  });
+  form.addEventListener('input', configure);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     reset();
