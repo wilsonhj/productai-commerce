@@ -500,3 +500,20 @@ test('member benefits away from an amount leave public prices intact, while poss
   ], [149900, 149900, 149900, 569900, 569900, null, null, null]);
   await assertWebPrices(['Members’ price: $899.00'], [null]);
 });
+
+test('both web sources distinguish membership price labels from unrelated benefits and staff', async () => {
+  const title = 'Sony a7 V Body';
+  const rows = [
+    'Members-only price of $2,599.00', 'Member price is $2,599.00',
+    'Members only. Price: $2,599.00', 'Price: $2,599.00 · Members only',
+    'Price: $2,599.00 · Members get free shipping', 'Team members: Alex and Sam. Price: $2,599.00',
+    'Free shipping for members. Price: $2,599.00', 'Price: $2,599.00 · Team members available to help',
+  ].map((snippet, i) => result({ title, url: 'https://shop' + i + '.example/item', snippet, content: snippet }));
+  for (const source of [
+    createWebOfferSource('example-only', webStub(rows)),
+    createPerplexityOfferSource('example-only', perplexityStub(rows)),
+  ]) {
+    const leads = await source.find({ text: title, country: 'US', currency: 'USD' });
+    assert.deepEqual(leads.map(lead => lead.priceCents), [null, null, null, null, 259900, 259900, 259900, 259900]);
+  }
+});
