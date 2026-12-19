@@ -12,7 +12,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
-| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
+| [`/style.css`, `/client.js`, `/compare.js`, `/stock.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
 | [`/api/claims/check`](#post-apiclaimscheck) | `POST` | Check the displayed product claim | Live on loopback with an Axioms key | Disabled | Disabled |
@@ -281,6 +281,7 @@ Hosted and pilot access checks still run before this handler.
 | Path | `Content-Type` | Source |
 |---|---|---|
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
+| `/stock.js` | `text/javascript; charset=utf-8` | [Shared stock history](../src/reader/stock.js) |
 | `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |
 | `/client.js` | `text/javascript; charset=utf-8` | [`../src/reader/client.js`](../src/reader/client.js) |
 

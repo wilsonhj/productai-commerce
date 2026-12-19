@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStockTracker } from '../src/reader/compare.js';
+import { createStockTracker } from '../src/reader/stock.js';
 import { researchForm } from './fixtures/research-form.ts';
 
 test('refresh stock after live research only from direct retailer observations', async () => {

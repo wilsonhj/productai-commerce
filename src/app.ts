@@ -17,6 +17,7 @@ import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
+  ['/stock.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/stock.js', import.meta.url)) }],
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
