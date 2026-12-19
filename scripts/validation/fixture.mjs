@@ -93,9 +93,10 @@ for (const profile of ['hosted', 'pilot']) {
     const cookie = access.split(';')[0];
     const admitted = { ...json, cookie };
     assert.match((await request(card, 200, { cookie })).text, /data-mode="fixture"/);
+    await request('/api/shortlist/quotes', 404, admitted, '{}');
     assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
     for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
-      '/shortlist/model.js', '/shortlist/examples.js']) {
+      '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js']) {
       await request(path, 404, { cookie });
     }
     await request(offers, 403, { ...admitted, origin: 'http://' + host }, check);
@@ -185,6 +186,45 @@ async function checkWideComparison(page) {
   assert.deepEqual(await positions(), before, 'the baseline heading and its facts stay pinned together');
   await audit(page);
   await page.setViewportSize(desktop);
+}
+
+async function compareWrittenQuotes(page) {
+  await page.getByRole('button', { name: 'MacBook for AI' }).click();
+  const section = page.locator('#shortlist-quotes');
+  const editor = section.locator('form');
+  const field = name => editor.locator('[name="' + name + '"]');
+  const sent = [];
+  const observe = request => sent.push(request.method() + ' ' + new URL(request.url()).pathname);
+  page.on('request', observe);
+  const observed = await page.evaluate(() => {
+    const date = new Date(Date.now() - 3600000);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  await section.locator('[name=candidateId]').selectOption('m5-24');
+  await section.getByRole('button', { name: 'Add quote' }).click();
+  await field('partNumber').selectOption('EX-M5P-24-1TB');
+  await field('stock').selectOption('ready');
+  for (const name of ['observedAt', 'stockAt']) await field(name).fill(observed);
+  for (const name of ['shipping', 'duty', 'fee', 'discount', 'bonus']) await field(name).fill('0');
+  await field('item').fill('1950');
+  await field('tax').fill('150');
+  await field('appraisal').fill('400');
+  await field('redeem').selectOption('same_transaction');
+  await field('confirmed').check();
+  await field('tax').fill('151.25');
+  assert.equal(await field('confirmed').isChecked(), false);
+  await field('confirmed').check();
+  await audit(page);
+  await editor.getByRole('button', { name: 'Save quote' }).click();
+  assert.deepEqual(sent, [], 'editing and saving stay in the tab');
+  await section.getByRole('button', { name: 'Compare quotes' }).click();
+  await section.locator('summary').click();
+  const totals = await section.locator('.quote-totals').innerText();
+  assert.match(totals, /USD 2,101\.25/);
+  assert.match(totals, /USD 1,701\.25/);
+  await audit(page);
+  assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
+  page.off('request', observe);
 }
 
 async function compareConfigurations(page, mobile) {
@@ -292,6 +332,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
+    await page.goto(preview);
+    await page.goto(preview + '/shortlist');
+    await compareWrittenQuotes(page);
     await page.goto(preview);
     await compareConfigurations(page, viewport.width === 390);
     await page.goto(preview);

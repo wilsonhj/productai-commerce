@@ -10,6 +10,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 |---|---|---|---|---|---|
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
 | [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare example configurations in the browser | Fixture only | Not served | Not served |
+| [`/api/shortlist/quotes`](#post-apishortlistquotes) | `POST` | Assess written quotes | Fixture only | Disabled | Disabled |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
@@ -89,7 +90,7 @@ All six API POST routes check the method, access grant and origin. Claim checks 
 | Feature availability | Disabled profiles refuse `/api/comparison`, `/api/retailers/check` and `/api/claims/check` even at the pilot write limit | `404` |
 | Write limit | A pilot accepts 30 writes per grant in 60 seconds across offers, outcomes and events | `429`, error `too_many_requests` |
 | `Content-Type` header | `application/json`. Parameters such as `; charset=utf-8` are allowed. | `415` |
-| Body size | At most 4096 bytes | `413` |
+| Body size | At most 4096 bytes, except 32 KiB for shortlist quotes | `413` |
 | Body | One JSON object with exactly the keys the route names. No extra keys. | `400` |
 
 The checks run in the order of the table. `Origin` is compared with the `Host` the client used, so a request to `http://localhost:3000` needs `Origin: http://localhost:3000`.
@@ -157,9 +158,27 @@ Cache-Control: no-store
 
 ### `GET /shortlist`
 
-The local fixture server returns a labelled HTML comparison page. Use `GET` or `HEAD`. Its additional assets are `/reader/shortlist.css`, `/reader/shortlist.js`, `/shortlist/model.js` and `/shortlist/examples.js`. The page and these four assets set `Cache-Control: no-store` and issue no reader cookie. The standard `/style.css` is also used.
+The local fixture server returns a labelled comparison page. Its dedicated assets are `/reader/shortlist.css`, `/reader/shortlist.js`, `/reader/shortlist-quotes.css`, `/reader/shortlist-quotes.js`, `/shortlist/model.js` and `/shortlist/examples.js`. The page and these assets support `GET` and `HEAD`, set `Cache-Control: no-store` and issue no reader cookie.
 
-The comparison runs in the browser without a POST endpoint. The page blocks network connections from scripts and form submissions. Changes disappear on reload. In live mode or after authentication on hosted and pilot servers, the page and its four assets return `404`. The usual host, method and access checks still apply.
+Changing the shortlist makes no request. Only **Compare quotes** sends the structured terms to this server. The page allows same-origin connections and blocks form submissions. Reloading clears edits. Live, hosted and pilot profiles do not serve this example page.
+
+### `POST /api/shortlist/quotes`
+
+In the local fixture profile, **Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). No cookie or key is required. No provider, file, cart or payment operation runs. The response is uncached.
+
+| Field | Meaning |
+|---|---|
+| `exampleId`, `currency`, `quotes` | The selected decision, comparison currency and array of quotes. Currencies are USD, CAD, EUR and GBP. |
+| `id`, `candidateId`, `partNumber`, `condition` | Unique quote ID, candidate in this decision, quoted part and `new` or `open-box`. The server resolves the case, hardware and accessory list from its own catalog. |
+| `storeId`, optional `unitId`, `method` | One store label per location, a specific unit if applicable, and `delivery` or `pickup`. |
+| `currency`, `item`, `tax`, `shipping`, `fee`, `duty`, `discount`, `accessories` | Quote currency and integer cents from 0 to 999999999, or `null` for unknown. Enter a positive discount amount. Include one amount per accessory in candidate order. |
+| `appraisal`, `bonus`, `redeem`, optional `bonusRedeem`, `stackingConfirmed` | Trade value and promotional credit in cents, timing of each (`same_transaction` or `later`) and explicit confirmation of combined eligibility. Bonus timing defaults to appraisal timing. |
+| `stock`, `stockAt`, `observedAt`, `expiresAt`, `confirmedAt` | Stock is `ready`, `unknown`, `sold_out` or `online`. Dates include seconds and a zone, or `null` for missing. Reset confirmation after edits. |
+| Optional `fx` | Positive decimal string `rate` in comparison currency per quote currency unit, up to eight fractional digits, `source` of `bank`, `card` or `seller`, and `observedAt`. Round half up to a cent on each converted line. |
+
+A `200` response contains the decision ID, currency, shared `asOf` time and `cases`. Each case has a candidate ID, case ID, first and fallback quote IDs, any saving and assessed quotes. Inspect `holds` before using amounts. Unsupported rows retain their dated sources and line items but have no ranked total. A valid result expires at `validUntil`. The client must stop showing its recommendation then.
+
+Malformed or out-of-catalog input returns `400`. The route returns `404` outside enabled profiles. See a [complete request and assertions](../test/shortlist-http.test.ts).
 
 ### `GET /cards/<id>`
 

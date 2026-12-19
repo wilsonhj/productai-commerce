@@ -652,6 +652,10 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
 | Reload the page | The original examples return. No shortlist is saved. |
 
+#### Seller quote regression
+
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+
 ### 4.6 Buying-options worksheet
 
 An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.

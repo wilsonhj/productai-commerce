@@ -42,11 +42,13 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`, `reader/shortlist.ts`. Reads the browser assets once at load. |
+| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`, `reader/shortlist.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
 | [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
+| [`../src/shortlist/quotes.ts`](../src/shortlist/quotes.ts) | Resolves the case for each configuration, checks dated shopper evidence and converts amounts. | `engine/case.ts`, `engine/brief.ts`, `engine/schema.ts`, `shortlist/examples.js` |
+| [`../src/reader/shortlist-quotes.js`](../src/reader/shortlist-quotes.js) | Edits quotes in tab memory, resets confirmations and shows the printable brief. | [Quote API](api.md#post-apishortlistquotes), [styles](../src/reader/shortlist-quotes.css) |
 | [`../src/shortlist/model.js`](../src/shortlist/model.js) | Validates configurations, units and evidence. Maintains the baseline and derives feature differences and requirement fit. | None |
 | [`../src/shortlist/examples.js`](../src/shortlist/examples.js) | Creates independent, labelled [shortlist examples](shortlist.md) for a cinema rig and an AI development laptop. | `shortlist/model.js` |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
@@ -156,7 +158,26 @@ Notes on the order:
 
 ### Local configuration comparison
 
-The [shortlist](shortlist.md) runs at `/shortlist` in the local fixture profile, including the loopback Docker preview. The catalog links to it in that profile only. The page reads two example sets from local modules and keeps selections in the tab. It has no server session of its own. No provider, case file or purchase tool is involved.
+The [shortlist](shortlist.md) runs at `/shortlist` in the local fixture profile, including the loopback Docker preview. The catalog links to it in that profile only. The page reads two example sets from local modules and keeps selections in the tab. It has no server session of its own. **Compare quotes** sends the current entries to the [quote endpoint](api.md#post-apishortlistquotes). The server resolves each candidate, groups quotes by case and returns the breakdown for one decision time. It reads no case file and calls no provider.
+
+```mermaid
+sequenceDiagram
+  actor Shopper
+  participant Tab as Shortlist
+  participant App as Local server
+  participant Engine as Purchase case
+  Shopper->>Tab: Add and confirm written terms
+  Shopper->>Tab: Compare quotes
+  Tab->>App: POST /api/shortlist/quotes
+  loop Each configuration
+    App->>App: Check identity, amounts, dates and eligibility
+    App->>Engine: Compare supported paths
+    Engine-->>App: Ranked paths and evidence
+  end
+  App-->>Tab: Breakdown and holds at one instant
+  Tab-->>Shopper: Review or print checklist
+```
+
 
 ### A page view
 
@@ -239,7 +260,7 @@ The browser can report only the four click events. `check`, `cache_reuse` and `f
 
 ## Purchase cases
 
-The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The browser worksheet does not call it; the local [case pages](api.md#get-cases) call it to show case files. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
+The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The single-card worksheet runs in the browser. The shortlist uses the library for submitted quotes and the [case pages](api.md#get-cases) use it for saved files. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
 
 - `checkCase` rejects a record that cannot be compared: duplicate path IDs, a reference to evidence that is not in the case, or an invalid amount.
 - `relationOf` decides whether a seller's listing is the item asked for, from its identifiers, condition and required variant attributes.
