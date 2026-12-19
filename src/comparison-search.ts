@@ -84,26 +84,52 @@ export function cameraMentions(prompt: string) {
     excluded, exclusive };
 }
 
+// Recognize other markets without making them search targets. A positive
+// request for one of these must not trigger the default US policy lookup.
+type MarketChoice = Country | 'unsupported';
+const otherMarkets = [
+  'canada', 'canadian', 'mexico', 'mexican', 'france', 'french', 'australia', 'australian',
+  'new zealand', 'singapore', 'hong kong', 'japan', 'japanese', 'china', 'chinese', 'korea', 'korean',
+  'austria', 'austrian', 'belgium', 'belgian', 'spain', 'spanish', 'finland', 'finnish', 'greece', 'greek',
+  'ireland', 'irish', 'italy', 'italian', 'luxembourg', 'netherlands', 'dutch', 'portugal', 'portuguese',
+];
+const regions = new RegExp(String.raw`\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center|${otherMarkets.join('|')})\b`, 'gi');
+
+function shopperLocation(before: string, after: string, prefix: string) {
+  const residence = /\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:(?:based|located|living|live|reside)\s+in|(?:shopping )?from|in)(?:\s+the)?(?:\s+[\w -]+,)?$/i;
+  const address = /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence|home)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?$/i;
+  // Keep origin and destination together in "ship from Germany to the US".
+  const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+the)?$/i;
+  if (residence.test(before) || address.test(before) || delivery.test(prefix) || /^\s+residents?\b/i.test(after)) return true;
+  // "Stores in Germany shipping to ..." names a seller. "With US shipping"
+  // describes a delivery requirement, even when the destination follows.
+  const origin = /\b(?:from|(?:sellers?|shops?|stores?|retailers?) in)(?:\s+the)?$/i;
+  return !origin.test(before) && /^\s+(?:delivery|shipment|shipping)\b/i.test(after);
+}
+
 function marketSelection(prompt: string) {
-  prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
-  const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
-  const mentions: Mention<Country>[] = [];
+  // Pickup selects a storefront, just like "UK stores only". Shipping and
+  // residence can name a destination independently of the requested seller.
+  prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only')
+    .replace(/\bpick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
+    .replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
+  const mentions: Mention<MarketChoice>[] = [];
   let end = 0;
+  let lastSeller = 0;
   for (const match of prompt.matchAll(regions)) {
     const before = prompt.slice(end, match.index).trim();
     end = match.index + match[0].length;
     const after = prompt.slice(end);
-    // Ignore the pronoun in “show us UK stores” and destinations in delivery terms.
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
-    if (/\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:(?:based|located|living|live|reside)\s+in|from|in)(?:\s+the)?$/i.test(before)
-      || /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?$/i.test(before)
-      || /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+the)?$/i.test(before)
-      || /^\s+(?:shipping|shipment|delivery|pickup)\b/i.test(after)) continue;
+    if (shopperLocation(before, after, prompt.slice(0, match.index).trimEnd())) continue;
     const region = match[0];
-    const values: Country[] = /^europe/i.test(region) ? ['DE', 'GB']
+    const values: MarketChoice[] = /^europe/i.test(region) ? ['DE', 'GB']
       : /^(?:eu|german|de|thomann)/i.test(region) ? ['DE']
-      : /^(?:uk|gb|brit|united kingdom|andertons)/i.test(region) ? ['GB'] : ['US'];
-    mentions.push({ before, after, values });
+      : /^(?:uk|gb|brit|united kingdom|andertons)/i.test(region) ? ['GB']
+      : /^(?:usa?|united states|american|guitar center)$/i.test(region) ? ['US'] : ['unsupported'];
+    // Preserve the negation in "no US shipping or American retailers".
+    mentions.push({ before: prompt.slice(lastSeller, match.index).trim(), after, values });
+    lastSeller = end;
   }
   const intent = selection(mentions);
   if (!intent.exclusive && !intent.requested.size) intent.requested.add('US');

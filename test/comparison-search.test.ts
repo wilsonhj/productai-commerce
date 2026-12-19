@@ -185,6 +185,24 @@ for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' respects shopping exclusions before sending product, policy and seller requests', async () => {
     const { withRetailerObservations } = await import('../src/research-retailers.ts');
     for (const [prompt, wanted] of [
+      ['UK pickup only', ['GB']],
+      ['Only UK pickup', ['GB']],
+      ['I live in the US, UK pickup only.', ['GB']],
+      ['Only stores in Germany shipping to the US.', ['DE']],
+      ['Check German sellers with US delivery to California.', ['DE']],
+      ['Search only UK pickup locations.', ['GB']],
+      ['US sellers or UK sellers? UK pickup only.', ['GB']],
+      ['Check German sellers. I live in California, USA.', ['DE']],
+      ['I am a US resident. Compare German retailers.', ['DE']],
+      ['Compare UK shops. My home is in the US.', ['GB']],
+      ['Please check German sellers (I’m shopping from the US).', ['DE']],
+      ['Only stores shipping from Germany to the US.', ['DE']],
+      ['US sellers only, ship to Canada.', ['US']],
+      ['No United States shipping or American retailers; use the UK.', ['GB']],
+      ['Only Canadian sellers', []],
+      ['Only shops in Canada, please', []],
+      ['France only.', []],
+      ['I live in the US. Check Canadian sellers.', []],
       ['US stores only. No sellers from Europe', ['US']],
       ['Do not check Germany or the UK', ['US']],
       ['US-only storefronts', ['US']],
@@ -252,7 +270,9 @@ for (const provider of ['perplexity', 'serper'] as const) {
     }
     assert.deepEqual(ids, cameraPrompts.map(() => sony.id));
     const count = calls.length;
-    await lookup(sony, { prompt: 'Germany only. Do not check any US sellers.', zip: '01234' });
+    for (const prompt of ['Germany only. Do not check any US sellers.', 'UK pickup only', 'Only Canadian sellers']) {
+      await lookup(sony, { prompt, zip: '01234' });
+    }
     assert.equal(calls.length, count);
     assert.equal(ids.length, cameraPrompts.length);
     assert.ok(calls.every(q => !/nikon|canon/i.test(q.terms)));
@@ -263,6 +283,8 @@ test('a requested market limits actual outbound seller hosts and keeps postal da
   const { withRetailerObservations } = await import('../src/research-retailers.ts');
   const { retailerSnapshots } = await import('../src/retailer-snapshots.ts');
   for (const [prompt, wanted] of [
+    ['Search only UK pickup locations.', ['www.andertons.co.uk']],
+    ['Only Canadian sellers', []],
     ['Germany only (US shipping required)', ['www.thomann.de']],
     ['US only, no imports', ['www.guitarcenter.com']],
     ['Do not check Germany or the UK', ['www.guitarcenter.com']],
