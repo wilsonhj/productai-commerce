@@ -23,15 +23,16 @@ export function catalogSearch(name: string) {
 }
 
 const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
-const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
+const variants = /\b(?:(?:nikon )?z ?r|(?:sony )?fx ?[13569]|(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
 
 // Whatever the card, a title or URL path can show that a listing is not the item a US shopper buys:
 // a rental, lease or hire is not a purchase, and a grey-market unit usually lacks the US warranty
 // and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
-const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
-const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|british|united kingdom|german(?:y)?|hong kong|china|chinese|intl|international)';
+const usWarranty = 'u ?s(?: ?a)? (?:(?:manufacturer|factory)(?: s)? )?warranty';
+const warrantyGap = `(?:(?:no|without) ${usWarranty}|${usWarranty} not included)`;
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
