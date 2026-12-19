@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { StorefrontScope } from '../src/retailer-snapshots.ts';
 import type { RetailerSnapshot } from '../src/contract.ts';
 import { connect, context, item } from './fixtures/case-server.ts';
 
@@ -9,7 +10,7 @@ const seller = { merchant: 'Demo', url: 'https://seller.example/model', stock: '
   checkedAt: '2026-12-01T18:20:00Z', priceCents: 12345 };
 
 test('seller checks require opt-in, stay separate from search and create no ranked path', async t => {
-  const reads: [string, readonly string[]][] = [];
+  const reads: [string, StorefrontScope][] = [];
   const { client, call } = await connect(undefined, undefined, undefined, {
     offers: { find: async () => [] },
     snapshots: async (id, markets) => {
@@ -28,7 +29,10 @@ test('seller checks require opt-in, stay separate from search and create no rank
     assert.deepEqual(data.retailerObservations, [{ ...seller, currency }]);
     assert.deepEqual((await call('case_compare', { caseId })).data.ranked, []);
   }
-  assert.deepEqual(reads, [['sony-a7-v', ['USD']], ['nord-electro-7-hp', ['EUR']]]);
+  assert.deepEqual(reads, [
+    ['sony-a7-v', { countries: ['US'], includeExports: false }],
+    ['nord-electro-7-hp', { countries: ['DE'], includeExports: false }],
+  ]);
 });
 
 test('unrelated models, conflicting parts, variants and private queries cannot initiate seller checks', async t => {

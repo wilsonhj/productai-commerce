@@ -5,7 +5,7 @@ import { products } from '../cards.ts';
 import { catalogSearch, conflictingDetails, modelRelation, saleIssue } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
 import { demoLabel, openBox } from '../condition-labels.ts';
-import { isTablePrice } from '../price-context.ts';
+import { hasMemberOrTradeInTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -29,6 +29,7 @@ export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
 const responseLimit = 512 * 1024;
+const listingTextLimit = 8192;
 // The countries searched, each once: its currency, the symbol its prices carry and the name Tavily knows it by.
 // A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
 // published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
@@ -160,8 +161,10 @@ export function createShoppingOfferSource(
       const leads: OfferLead[] = [];
       for (const row of rows.slice(0, 40)) {
         if (typeof row !== 'object' || row === null) continue;
-        const { title: rawTitle, source, price, link } = row as Record<string, unknown>;
-        const title = clean(rawTitle, 180), seller = clean(source, 85);
+        const { title: rawTitle, source, price, link, snippet: rawSnippet } = row as Record<string, unknown>;
+        if (typeof rawTitle !== 'string' || rawTitle.length > listingTextLimit) continue;
+        const title = clean(rawTitle, listingTextLimit), seller = clean(source, 85);
+        const snippet = clean(rawSnippet, listingTextLimit);
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
         if (saleIssue(country, title, url.pathname)) continue;
@@ -173,10 +176,15 @@ export function createShoppingOfferSource(
         if (kept >= 2) continue;
         perSeller.set(key, kept + 1);
         const host = url.hostname.toLowerCase();
+        const condition = conditionIn(title);
+        const snippetCondition = conditionIn(snippet);
+        const holdPrice = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit)
+          || saleIssue(country, snippet) || hasMemberOrTradeInTerms(title, snippet)
+          || (snippetCondition !== 'unspecified' && snippetCondition !== condition);
         leads.push({
-          seller, title, url: link as string,
+          seller, title: title.slice(0, 180), url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          priceCents: priceIn(price, expectedSymbol(country, currency)), condition: conditionIn(title),
+          priceCents: holdPrice ? null : priceIn(price, expectedSymbol(country, currency)), condition,
           namesPartNumber: names,
         });
         if (leads.length === 8) break;
@@ -274,7 +282,8 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol) return null;
+  if (!symbol || hasMemberOrTradeInTerms(text)) return null;
+  text = withoutMemberShipping(text);
   const found = new Set<number>();
   const statesOtherCondition = otherCondition.test(text) || demoLabel(text.split('\n', 1)[0]);
   for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
@@ -373,8 +382,10 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (typeof row !== 'object' || row === null) continue;
         const fields = row as Record<string, unknown>;
         const url = publicLink(fields.url);
-        const title = clean(fields.title, 181), snippet = clean(fields[provider.snippetField], 8193);
-        if (!url || !title || title.length > 180 || articlePath.test(url.pathname)) continue;
+        if (typeof fields.title !== 'string' || fields.title.length > listingTextLimit) continue;
+        const rawSnippet = fields[provider.snippetField];
+        const title = clean(fields.title, listingTextLimit), snippet = clean(rawSnippet, listingTextLimit);
+        if (!url || !title || articlePath.test(url.pathname)) continue;
         if (catalog && domains && (modelRelation(title, catalog.model) !== 'matching_title'
           || conflictingDetails(title, url.pathname) || /\b(?:kits?|bundles?)\b/i.test(url.pathname))) continue;
         if (saleIssue(country, title, url.pathname)) continue;
@@ -386,11 +397,11 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         seen.add(domain);
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
-        const ambiguous = table || snippet.length > 8192;
+        const ambiguous = table || (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit);
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
         const priceCents = saleIssue(country, snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
-        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });
+        leads.push({ seller: domain, domain, title: title.slice(0, 180), url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;
