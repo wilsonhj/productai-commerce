@@ -335,6 +335,20 @@ test('both web sources keep no price from a member rate however the member is na
     [null, null, null, null, null, null, 149900, 149900]);
 });
 
+test('a new label in the title or before the amount never outweighs a condition stated right after the amount', async () => {
+  const cases = [
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00 used, ships today.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'New $899.00 (refurbished)' },
+    { title: 'Dual-boiler espresso machine ESP-900XL New', content: '$899.00 - Open box' },
+    // A new label in the title does not carry over to an amount in the snippet that a condition elsewhere qualifies.
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00. Used units also listed.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'Brand new $1,499.00. Used units also listed.' },
+  ];
+  const { fetch } = webStub(cases.map((c, i) => page({ ...c, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, 149900]);
+});
+
 test('both web sources keep a price beside a stated used, refurbished or other non-new condition only when the amount is labelled new', async () => {
   const qualified = ['Used ESP-900XL Good condition $899.00', '$899.00 - Used', '$899.00 · Pre-owned', 'Refurbished Excellent condition. $899.00',
     'Condition: Used - Very Good. Price $225.95', 'Used - Like New $899.00', 'Demo unit $899.00', '$899.00 demo unit', 'Scratch and dent $899.00',

@@ -204,6 +204,8 @@ const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? a
 const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|for|with|as|on)\b)|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+// The same conditions attached right after an amount ("$899.00 used", "$899.00 (refurbished)"), which no new label outweighs.
+const conditionRightAfter = new RegExp(`^[\\s(\\[·:,–—-]*${otherCondition.source}`, 'i');
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
@@ -232,7 +234,7 @@ function serviceCharge(before: string, after: string): boolean {
   if (/^(?:for )?(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i.test(right)
     && !/^(?:shipping|delivery|postage|handling) (?:is )?(?:included|free)\b/i.test(right)) return true;
   const recurring = /^(?:daily|(?:bi-?)?(?:weekly|monthly)|yearly|annually)$/i;
-  if (recurring.test(left.split(' ').at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
+  if (recurring.test(left.split(/\s/).at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
   return /^(?:\/\s*|per |a |every (?:(?:\d+|two|other) )?)(?:days?|wks?|weeks?|mos?|months?|yrs?|years?)\b/i.test(right);
 }
 
@@ -264,7 +266,11 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
-    if (statesOtherCondition && !labelledNew.test(before) && !labelledNew.test(unmarked)) return null;
+    if (conditionRightAfter.test(unmarkedAfter)) return null;
+    // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
+    // labels an amount in the snippet.
+    const ownLine = (value: string) => value.slice(value.lastIndexOf('\n') + 1);
+    if (statesOtherCondition && !labelledNew.test(ownLine(before)) && !labelledNew.test(ownLine(unmarked))) return null;
     if (serviceCharge(unmarked, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
@@ -326,7 +332,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (seen.has(domain)) continue;
         seen.add(domain);
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol, currency), condition: conditionIn(title), namesPartNumber: names });
+        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title}\n${snippet}`, symbol, currency), condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;
