@@ -21,3 +21,12 @@ test('single-line search breadcrumbs keep a price while table cells do not', asy
     assert.deepEqual(leads.map(lead => lead.priceCents), [149900, 249900, 149900, null, null, null]);
   }
 });
+
+test('a return or warranty period in the next field cannot extend the price', () => {
+  for (const policy of ['30-day returns', '2-year warranty', '30 days to return', '12 month guarantee', '14-day return policy']) {
+    assert.equal(snippetPrice('Example', '/item', 'Price: $149.99. ' + policy + '.'), '$149.99', policy);
+  }
+  for (const fragment of ['599.99', '499', '49.90 warranty']) {
+    assert.equal(snippetPrice('Example', '/item', 'Price: $2. ' + fragment), undefined);
+  }
+});
