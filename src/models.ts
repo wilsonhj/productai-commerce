@@ -39,7 +39,7 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   if (germanCondition.test(name) || negatedNew.test(name)) return true;
   // Condition labels are normalized to words, including hyphens and ampersands.
   if (/\b(?:used|pre ?owned|second ?hand|refurb(?:ished)?|renewed|reconditioned|like new|as new|(?:one|single) owner)\b/i.test(text)
-    || /\b(?:open ?box|demo|display (?:units?|models?)|floor models?|ex ?(?:display|demo)|b ?stock)\b/i.test(text)
+    || /\b(?:open(?:ed)? ?box|demo|display (?:units?|models?)|floor models?|ex ?(?:display|demo)|b ?stock)\b/i.test(text)
     || /\bscratch(?:ed)? ?(?:and|n)? ?dent(?:ed)?\b/i.test(text)
     || /\b(?:grade ?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
