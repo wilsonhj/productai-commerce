@@ -21,7 +21,7 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
     return [home, ...others.map(({ id }) => ({ card: cards.find(item => item.id === id)!, country: 'US' as const }))];
   }
   if (profile?.kind !== 'keyboard') return [home];
-  prompt = prompt.replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', ''));
+  prompt = prompt.replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
   const requested = new Set<Country>();
   const excluded = new Set<Country>();
   const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
@@ -30,13 +30,15 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
   for (const match of prompt.matchAll(regions)) {
     const between = prompt.slice(previousEnd, match.index).trim();
     previousEnd = match.index + match[0].length;
-    // A delivery destination is not another storefront to query.
-    if (/\b(?:ship(?:ping|s)?|deliver(?:y|ing|s)?)\s+to(?:\s+the)?$/i.test(between)) continue;
+    // In “show us UK sellers”, “us” refers to the shoppers.
+    if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(between)) continue;
+    // A delivery destination does not specify a storefront.
+    if (/\b(?:ship(?:ped|ping|s)?|deliver(?:y|ed|ing|s|ies)?)\s+to(?:\s+the)?$/i.test(between)) continue;
     // "No US sellers or UK sellers" continues the exclusion. "UK, US only"
     // starts a new market request after the comma.
     const list = /^(?:(?:sellers?|stores?|retailers?|offers?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between);
     const only = /^\s+(?:(?:sellers?|stores?|retailers?)\s+)?only\b/i.test(prompt.slice(previousEnd));
-    excluding = /\b(?:exclude|avoid|without|no|not|except|skip)(?:\s+the)?$/i.test(between)
+    excluding = /\b(?:exclud(?:e|ing)|avoid(?:ing)?|without|no|not|except|skip(?:ping)?)(?:\s+the)?$/i.test(between)
       || (excluding && list && !(between.includes(',') && only));
     const set = excluding ? excluded : requested;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
