@@ -328,6 +328,13 @@ test('both web sources keep no price from an amount in a table, whose row and co
     [null, null, null, null, 149900, 149900]);
 });
 
+test('both web sources keep no price from a member rate however the member is named', async () => {
+  await assertWebPrices(
+    ['Member pays $949.00', 'Members pay $949.00', 'Member price $949.00', 'Price for members $949.00', 'Members only: $949.00',
+      'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
+});
+
 test('a comparison in a snippet cannot identify a different product in the title', async () => {
   const { fetch } = perplexityStub([result({ title: 'Other model', snippet: 'Compare with ESP-900XL.' })]);
   const [lead] = await createPerplexityOfferSource('example-only', { fetch }).find(query);

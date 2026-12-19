@@ -194,12 +194,13 @@ function pageCountry(domain: string): string {
 
 // Words that make an amount something other than the price to pay for a new item: a starting, old or reference
 // price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
-// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, member, student, rental or bundle rate,
-// or a used, refurbished, open-box or graded-condition price.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|member|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
+// member rate however the member is named ("Member pays", "Price for members", "Members only"), or a used,
+// refurbished, open-box or graded-condition price.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 // A used, refurbished or open-box amount, even with a grade between the condition and the amount
-// ("Used - Good", "Refurbished (Excellent)", "Pre-Owned Very Good", "Like New"), a starting price or a member rate.
-const conditionBefore = /\b(?:(?:pre[- ]?owned|used|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new)\b[^$£€\d.;|!]{0,24}|starting price|members? pay)\s*:?\s*$/i;
+// ("Used - Good", "Refurbished (Excellent)", "Pre-Owned Very Good", "Like New").
+const conditionBefore = /\b(?:pre[- ]?owned|used|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new)\b[^$£€\d.;|!]{0,24}\s*:?\s*$/i;
 const conditionAfter = /^\s*\(?(?:refurb(?:ished)?|like[- ]new)\b/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|(?:excellent|very good|good|fair|acceptable)\s+condition|\(?(?:refurbished|renewed|reconditioned|used|pre[- ]?owned|open[- ]box)\b|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
