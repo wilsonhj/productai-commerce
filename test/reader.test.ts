@@ -5,6 +5,10 @@ import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, render
 import { renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
+// Register the reader states here so the focused command and npm test run each once.
+import './reader-claims.ts';
+import './reader-research.ts';
+
 const card: Card = {
   id: 'recording-card',
   productName: 'Recording <Interface>',
