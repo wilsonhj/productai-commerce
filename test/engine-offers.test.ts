@@ -517,3 +517,12 @@ test('both web sources distinguish membership price labels from unrelated benefi
     assert.deepEqual(leads.map(lead => lead.priceCents), [null, null, null, null, 259900, 259900, 259900, 259900]);
   }
 });
+
+test('membership disclaimers and shipping benefits beside a public price do not restrict it', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00 (membership not required).', 'Price: $1,499.00, members get free shipping.',
+    'Price: $1,499.00 (membership is not required).', 'Price: $1,499.00, members receive free delivery.',
+    'Price: $1,499.00 (membership required).', 'Price: $1,499.00, members only.',
+    'Members-only price: $1,499.00, members get free shipping.', 'Price: $1,499.00 for members.',
+  ], [149900, 149900, 149900, 149900, null, null, null, null]);
+});

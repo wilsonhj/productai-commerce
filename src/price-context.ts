@@ -23,8 +23,9 @@ export function isTablePrice(text: unknown): boolean {
   return row.indexOf('|') !== row.lastIndexOf('|') && (row.startsWith('|') || row.endsWith('|'));
 }
 
-// A full-frame sensor size in a separate sentence cannot extend a cents amount.
+// A policy duration or sensor size in its own field cannot extend a price.
 export function splitAmount(after: string, hasCents: boolean) {
+  if (/^\s*[.·•;|]\s*\d{1,3}[- ](?:days?|months?|years?)\s+(?:returns?|to return|warranty|guarantee)\b/i.test(after)) return false;
   if (hasCents && /^\.\s+35\s?mm[- ]full[- ]frame\b/i.test(after)) return false;
   return /^[^\p{L}\p{N}\n]*\p{Nd}/u.test(after);
 }
