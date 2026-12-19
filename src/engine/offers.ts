@@ -195,11 +195,17 @@ function pageCountry(domain: string): string {
   return code in markets ? code : 'US';
 }
 
-// Member pricing can qualify a whole field or follow the price in parentheses.
-// Match whole words and keep ordinary descriptions such as “remember” intact.
-const membershipRate = /\b(?:members?(?:hip)? (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?)|(?:for|with|only) members?(?:hip)?)\b|\bmembers?\s*[:$£€)]/i;
+// A price can be qualified on either side. Do not mistake unrelated
+// shipping perks, team members or a rewards club for a restricted price.
+function memberPrice(before: string, after: string) {
+  const words = (value: string) => value.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '');
+  const left = words(before);
+  return /\b(?:only )?members?(?:hip)?(?: (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?|just|for|available))*\s*[:(]?\s*$/i.test(left)
+    || /^\s*[(,]?\s*(?:(?:for|with|only) )?members?(?:hip)?\b/i.test(words(after));
+}
+
 // Other qualifiers describe the amount immediately following them.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
@@ -219,7 +225,7 @@ const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|
 
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -263,7 +269,6 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
   if (!symbol) return null;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
-  if (membershipRate.test(text.replace(/[\s\p{Pd}]+/gu, ' '))) return null;
   const found = new Set<number>();
   const statesOtherCondition = otherCondition.test(text);
   // The amount must end where its digits end: a further digit group after a comma, dot or space
@@ -278,6 +283,7 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // A fee or discount label can span title and snippet. Only a new-condition
     // label must stay on the same line as its amount.
     const left = unmarked.replaceAll('\n', ' ');
+    if (memberPrice(unmarked, unmarkedAfter)) return null;
     if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
     if (conditionRightAfter.test(unmarkedAfter)) return null;
