@@ -248,3 +248,13 @@ test('spaces cannot disguise a duplicate store unit or hide the follow-up for a 
   }
   assert.equal(compareShortlist(shortlist).rows[0]!.cells[0]!.question, 'How much memory is installed?');
 });
+
+test('a different seller cannot turn a new configuration into a second hardware choice', () => {
+  const decision = createShortlist({
+    id: 'build', title: 'Which build?', hardwareGroups: [laptop], candidates: [option('original')],
+  });
+  const seller = { name: 'Example Shop', storeId: 'pasadena' };
+  for (const listing of [seller, { ...seller, unitId: 'inventory-1' }]) {
+    assert.throws(() => addCandidate(decision, option('copy', laptop.id, 'new', listing)), /duplicate configuration/i);
+  }
+});

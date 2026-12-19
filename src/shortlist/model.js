@@ -63,8 +63,10 @@ function validateHardwareGroups(groups) {
 /** @param {Candidate} candidate */
 function variantKey(candidate) {
   const { seller } = candidate;
-  if (seller?.unitId) return JSON.stringify([seller.storeId.trim(), seller.unitId.trim()]);
-  return JSON.stringify([candidate.hardwareGroupId, candidate.condition, seller?.storeId.trim()]);
+  if (candidate.condition === 'open-box' && seller?.unitId) {
+    return JSON.stringify(['unit', seller.storeId.trim(), seller.unitId.trim()]);
+  }
+  return JSON.stringify([candidate.hardwareGroupId, candidate.condition]);
 }
 
 /** @param {string} timestamp */
