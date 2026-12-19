@@ -1,15 +1,7 @@
 import { products, type Product, type SellerTarget } from './cards.ts';
 import { conflictingVariant } from './models.ts';
-
-export type RetailerSnapshot = {
-  merchant: string;
-  url: string;
-  currency: SellerTarget['currency'];
-  priceCents: number | null;
-  stock: 'in_stock' | 'out_of_stock' | 'unknown';
-  checkedAt: string;
-  reason?: 'manual' | 'unavailable' | 'ambiguous';
-};
+import type { RetailerSnapshot } from './contract.ts';
+export type { RetailerSnapshot } from './contract.ts';
 
 type Fields = Record<string, unknown>;
 const byteLimit = 4 * 1024 * 1024;
@@ -72,6 +64,7 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
   type Owner = 'page' | 'product' | 'offer' | 'other';
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
+  const titles: string[] = [];
   const tracked = new Set(['name', 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let product = false;
   let offer = false;
@@ -121,7 +114,8 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
         if (!text || text[2].toLowerCase() !== tag) return;
         title = text[1];
       }
-      if (!title?.trim() || title.includes('&') || conflictingVariant(expectedProduct, title)) return;
+      if (!title?.trim() || title.includes('&')) return;
+      titles.push(title);
       continue;
     }
     const expected = !product ? 'page' : key === 'sku' || !offer ? 'product' : 'offer';
@@ -129,7 +123,25 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
     if (owner !== expected || meta.has(key) || tag !== (link ? 'link' : 'meta')) return;
     meta.set(key, attrs.get(link ? 'href' : 'content') ?? '');
   }
+  const stock = stockStatus(meta.get('availability'));
+  if (titles.some(title => conflictingVariant(expectedProduct, title, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === sku) return Object.fromEntries(meta);
+}
+
+// A different SKU can reuse the ID of the selected product or one of its nested offers.
+// Follow only the same identity fields that the offer reader accepts.
+function collectRelatedIds(node: Fields, ids: Set<string>) {
+  const pending: unknown[] = [node];
+  while (pending.length) {
+    const value = pending.pop();
+    if (Array.isArray(value)) {
+      for (const entry of value) pending.push(entry);
+    } else if (record(value)) {
+      if (typeof value['@id'] === 'string') ids.add(value['@id']);
+      if (value.offers) pending.push(value.offers);
+      if (value.itemOffered) pending.push(value.itemOffered);
+    }
+  }
 }
 
 // Require a single Offer per matching Product. Ignore recommendations,
@@ -146,8 +158,7 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
       for (const node of nodes) {
         if (!record(node)) continue;
         if (node['@type'] === 'Product' && matchesSku(node.sku, sku)) matches.push(node);
-        // Other products are common. Reject a second identity claim for the same node.
-        else if (typeof node['@id'] === 'string') conflictingIds.add(node['@id']);
+        else collectRelatedIds(node, conflictingIds);
       }
     }
   }
@@ -164,7 +175,8 @@ function jsonLdOffer(html: string, expected: Product, sku: string, repeated = fa
     if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(id))) return;
-    if ([product.name, offer.name, item?.name].some(name => conflictingVariant(expected, name))) return;
+    const stock = stockStatus(offer.availability);
+    if ([product.name, offer.name, item?.name].some(name => conflictingVariant(expected, name, stock))) return;
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
       || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
     result = offer;
@@ -179,6 +191,12 @@ function cents(price: unknown): number | null {
   return (Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))) || null;
 }
 
+function stockStatus(availability: unknown): RetailerSnapshot['stock'] {
+  return availability === 'https://schema.org/InStock' || availability === 'http://schema.org/InStock'
+    ? 'in_stock' : availability === 'https://schema.org/OutOfStock' || availability === 'http://schema.org/OutOfStock'
+    ? 'out_of_stock' : 'unknown';
+}
+
 // Both formats must prove a single matching offer in the configured currency.
 // No provider text or parsing error crosses this interface.
 function observation(html: string, product: Product, source: Exclude<SellerTarget, { format: 'manual' }>)
@@ -188,9 +206,7 @@ function observation(html: string, product: Product, source: Exclude<SellerTarge
       : jsonLdOffer(html, product, source.sku, source.repeated);
     if (offer?.priceCurrency !== source.currency) return;
     const priceCents = cents(offer.price);
-    const stock = offer.availability === 'https://schema.org/InStock' || offer.availability === 'http://schema.org/InStock'
-      ? 'in_stock' : offer.availability === 'https://schema.org/OutOfStock' || offer.availability === 'http://schema.org/OutOfStock'
-      ? 'out_of_stock' : 'unknown';
+    const stock = stockStatus(offer.availability);
     if (priceCents || stock !== 'unknown') return { priceCents, stock };
   } catch {
     return;

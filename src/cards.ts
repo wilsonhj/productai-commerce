@@ -1,6 +1,6 @@
-import type { Card } from './contract.ts';
+import type { Card, RetailerSnapshot } from './contract.ts';
 
-export type SellerTarget = { url: string; currency: 'USD' | 'EUR' | 'GBP' } & (
+export type SellerTarget = Pick<RetailerSnapshot, 'url' | 'currency'> & (
   | { format: 'manual' }
   | { format: 'json-ld'; sku: string; repeated?: boolean }
   | { format: 'microdata'; sku: string }
@@ -9,17 +9,17 @@ export type SellerTarget = { url: string; currency: 'USD' | 'EUR' | 'GBP' } & (
 export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
 export const audioInterface = {
   kind: 'audio', category: 'USB audio interface',
-  conflict: /\b(?:[1235-9](?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? [1235-9]|studio)\b/i,
+  conflict: /\b(?:power suppl(?:y|ies)|scarlett ?(?:solo|\d+i\d+)|(?:[1235-9](?:st|nd|rd|th)|first|second|third|fifth) ?gen(?:eration)?|gen(?:eration)? ?[1235-9]|studio)\b/i,
   sites: productSites,
 } as const;
 const cameraBody = {
   kind: 'camera', category: 'full frame mirrorless camera body only',
-  conflict: /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i,
+  conflict: /(?<!\w)(?:ilce ?|alpha ?|a|[rz] ?)\d[a-z0-9]*\b/i,
   sites: '(site:bhphotovideo.com OR site:adorama.com OR site:bestbuy.com)',
 } as const;
 const hammer73 = {
   kind: 'keyboard', category: 'Nord Electro 7 HP 73 hammer action',
-  conflict: /\b(?:sw ?(?:61|73)|61|hp ?61)\b/i,
+  conflict: /\b(?:electro ?[1-689](?:d|hp|sw)?|sw ?(?:61|73)|61|hp ?61)\b/i,
   sites: '(site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)',
 } as const;
 

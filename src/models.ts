@@ -19,14 +19,19 @@ export function catalogSearch(name: string) {
 }
 
 // A page SKU establishes identity only if its own product and offer names do not contradict it.
-export function conflictingVariant(product: Product, name: unknown) {
+export function conflictingVariant(product: Product, name: unknown, stock: 'in_stock' | 'out_of_stock' | 'unknown') {
   if (name === undefined) return false;
   if (typeof name !== 'string') return true;
-  const text = words(name);
-  // A stock label disqualifies a search lead, but is a valid status on an exact retailer page.
-  const description = text.replace(/\b(?:out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, '');
+  const text = words(name).replace(/α/gi, 'a');
+  // Stock labels can contradict an offer, but never establish stock on their own.
+  const description = text.replace(/\b(?:out of stock|not in stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
+  if (stock === 'in_stock' && description !== text) return true;
+  if (stock === 'out_of_stock' && /\bin stock\b/i.test(description)) return true;
+  // Remove all accepted spellings before looking for another model in the same family.
+  const remainder = text.replace(new RegExp(product.aliases, 'gi'), ' ');
   return conflictingDetails(product.productName, description)
-    || /\b(?:kits?|bundles?)\b/i.test(text) || product.profile.conflict.test(text)
+    || (product.profile.kind === 'audio' && (accessories.test(description) || rental.test(description)))
+    || /\b(?:kits?|bundles?)\b/i.test(text) || product.profile.conflict.test(remainder)
     || products.some(other => other.id !== product.id && other.aliases.test(text));
 }
 

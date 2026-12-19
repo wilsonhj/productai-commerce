@@ -31,8 +31,33 @@ test('an exact SKU cannot rescue a conflicting variant on the product or its off
   const sony = await retailerSnapshots('sony-a7-v', async () => html(ld(correct)));
   assert.equal(sony.find(row => row.merchant === 'procam.com')?.stock, 'out_of_stock');
   for (const [id, sku, name] of [
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 2i2 (Gen4) USB-C Audio Interface'],
+    ['scarlett-solo', 'MOSC0032', 'Focusrite Scarlett Solo Fourth Generation'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony Alpha a7 V Body (ILCE-7M5/B) In Stock'],
+    ['sony-a7-v', 'ILCE7M5/B', 'α7 V Body'],
+    ['canon-r6-iii', '7084C002', 'Canon EOS R6 Mark III Mirrorless Camera Body'],
+    ['nikon-z6-iii', '1890', 'Nikon Z6III Camera Body'],
+    [nord, '1500000477627', 'Nord Electro 7HP 73-Key Hammer Action Digital Piano'],
+  ]) {
+    const rows = await retailerSnapshots(id, async () => html(ld({ ...product(sku), name })));
+    assert.ok(rows.some(row => row.stock === 'in_stock' && row.priceCents === 17995), name);
+  }
+  for (const [id, sku, name] of [
     ['scarlett-2i2', '1500000401653', 'Scarlett 2i2 3rd Generation'],
     ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett Solo (4th Gen)'],
+    ['scarlett-2i2', 'MOSC0033', 'USB cable for Focusrite Scarlett 2i2'],
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 2i2 Rental'],
+    ['scarlett-2i2', 'MOSC0033', 'Power Supply for Scarlett 2i2'],
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 2i2 (Gen3)'],
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 2i2 Third Generation'],
+    ['scarlett-2i2', 'MOSC0033', 'Focusrite Scarlett 4i4 4th Gen'],
+    ['scarlett-solo', 'MOSC0032', 'Focusrite Scarlett 18i20 Gen 4'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Out of Stock'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V Not In Stock'],
+    ['sony-a7-v', 'ILCE7M5/B', 'Sony Alpha a9 III'],
+    ['canon-r6-iii', '7084C002', 'Canon EOS R5 Mark II'],
+    ['nikon-z6-iii', '1890', 'Nikon Z8'],
+    [nord, '1500000477627', 'Nord Electro 6 HP'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 V with 28-70mm lens kit'],
     ['sony-a7-v', 'ILCE7M5/B', 'Sony a7 IV'],
     [nord, '1500000477627', 'Nord Electro 7 SW 73'],
@@ -64,6 +89,8 @@ test('conflicting SKUs for one JSON-LD identity or two unreadable prices cannot 
   const item = { ...product('1890'), '@id': '#camera' };
   for (const fields of [
     [item, { ...product('kit'), '@id': '#camera' }],
+    [product('1890', { '@id': '#offer' }), product('kit', { '@id': '#offer', price: '2599' })],
+    [item, product('kit', { itemOffered: { '@id': '#camera', sku: 'kit' } })],
     [product('1890', { price: '100/mo' }), product('1890', { price: '200/mo' })],
   ]) {
     const rows = await retailerSnapshots('nikon-z6-iii', async () => html(ld({ '@graph': fields })));
@@ -80,7 +107,10 @@ test('microdata names cannot contradict the Nord HP SKU in flat, product or offe
     + '<div itemprop="offers" itemscope itemtype="https://schema.org/Offer">' + offer + quote + '</div></div>';
   const read = async (body: string) => (await retailerSnapshots(nord, async () => html(body)))[2];
   assert.equal((await read(piano('<h1 itemprop="name">Nord Electro 7 HP</h1>'))).priceCents, 239999);
-  for (const data of [name + thomann('EUR'), piano(name), piano('', name),
+  const soldOut = '<meta itemprop="name" content="Nord Electro 7 HP Sold Out">';
+  assert.equal((await read(soldOut + thomann('EUR'))).stock, 'out_of_stock');
+  const inStock = '<meta itemprop="name" content="Nord Electro 7 HP In Stock">';
+  for (const data of [inStock + thomann('EUR'), piano(soldOut), piano('', soldOut), name + thomann('EUR'), piano(name), piano('', name),
     piano('<h1 itemprop="name">Nord Electro 7 SW 73</h1>'),
     piano('<span itemprop="name">Nord Electro 7 <b>SW</b> 73</span>')]) {
     const row = await read(data);
