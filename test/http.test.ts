@@ -174,3 +174,37 @@ test('B5 a catalog with a repeated card id refuses to start', () => {
     /scarlett-2i2/,
   );
 });
+
+const shortlistPaths = ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
+  '/shortlist/model.js', '/shortlist/examples.js'];
+
+test('the local fixture index opens a read-only shortlist without a provider or a new session', async t => {
+  const calls = recordCalls();
+  const { request, visit } = await startApp(t, { cards, mode: 'fixture', deals: calls.deals });
+  assert.match((await visit()).html, /href="\/shortlist"/);
+  for (const path of shortlistPaths) {
+    const type = path.endsWith('.css') ? 'text/css' : path.endsWith('.js') ? 'text/javascript' : 'text/html';
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.headers.get('content-type'), type + '; charset=utf-8');
+    const body = await response.text();
+    assert.ok(body, path);
+    if (path === '/shortlist') {
+      assert.match(body, /Example data/);
+      assert.match(response.headers.get('content-security-policy') ?? '', /connect-src 'none'/);
+    }
+    const head = await request(path, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+    assert.equal((await request(path, { method: 'POST' })).status, 405);
+  }
+  assert.deepEqual(calls.lookups, []);
+  assert.equal(calls.writes(), 0);
+});
+
+test('live readers never advertise or serve the example shortlist or its modules', async t => {
+  const { request, visit } = await startApp(t, { cards, mode: 'live', deals: recordCalls().deals });
+  assert.doesNotMatch((await visit()).html, /href="\/shortlist"/);
+  for (const path of shortlistPaths) assert.equal((await request(path)).status, 404, path);
+});

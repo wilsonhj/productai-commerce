@@ -637,6 +637,19 @@ Not run by the author of this guide:
 | 28 | Middle-click an offer link. | It opens in a new tab and is counted once. |
 | 29 | Open `examples/example-guide.html` from disk and follow its card link. | The card opens. The example guide links to port 43173, so start the fixture server with `PORT=43173` first. |
 
+#### Compare configurations
+
+Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Repeat with **Cinema camera rig** and **MacBook for AI** at 1440 and 390 pixels. The page must show **Example data**. After the page and local modules load, no action below should make a request.
+
+| Action | Expected result |
+|---|---|
+| Choose **Add configurations** and select an extra option | A body and a kit stay distinct. Two open-box computers of the same configuration can be identified by unit. |
+| Pin an option and change the comparison on a narrow screen | The baseline stays visible beside the selected alternative. |
+| Select **Only differences** and adjust requirements | Shared facts disappear. An unknown fact never becomes a verified match. |
+| Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
+| Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
+| Reload the page | The original examples return. No shortlist is saved. |
+
 ### 4.6 Buying-options worksheet
 
 An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.

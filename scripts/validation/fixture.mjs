@@ -93,6 +93,11 @@ for (const profile of ['hosted', 'pilot']) {
     const cookie = access.split(';')[0];
     const admitted = { ...json, cookie };
     assert.match((await request(card, 200, { cookie })).text, /data-mode="fixture"/);
+    assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
+    for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
+      '/shortlist/model.js', '/shortlist/examples.js']) {
+      await request(path, 404, { cookie });
+    }
     await request(offers, 403, { ...admitted, origin: 'http://' + host }, check);
     await request('/api/comparison', 404, admitted, check);
     await request('/api/claims/check', 404, admitted, check);
@@ -135,6 +140,65 @@ async function audit(page, fixture = true) {
       .map(v => ({ rule: v.id, targets: v.nodes.map(n => n.target) }));
   });
   assert.deepEqual(failures, []);
+}
+
+async function compareConfigurations(page, mobile) {
+  await tabTo(page, 'a[href="/shortlist"]');
+  await page.keyboard.press('Enter');
+  await page.waitForURL(preview + '/shortlist');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const peer = page.getByLabel('Compare with baseline');
+  const baseline = page.locator('thead th.shortlist-baseline');
+  const fact = page.locator('td button[data-action="evidence"]').first();
+  await fact.waitFor();
+  await audit(page);
+  const requests = [];
+  const track = request => requests.push(request.method() + ' ' + request.resourceType());
+  page.on('request', track);
+  for (const [example, extra] of [['Cinema camera rig', /PYXIS 12K/i], ['MacBook for AI', /A42/]]) {
+    await button(example).click();
+    assert.equal(await peer.isVisible(), mobile);
+    if (mobile) await peer.selectOption({ index: 1 });
+
+    // Open and close evidence without a mouse. Inline on mobile, modal on desktop.
+    await fact.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'Evidence', exact: true }).waitFor();
+    assert.equal(await page.getByRole('dialog').isVisible(), !mobile);
+    if (mobile) await button('Close evidence').click();
+    else await page.keyboard.press('Escape');
+    assert.ok(await fact.evaluate(node => document.activeElement === node));
+
+    const facts = page.locator('td button[data-action="evidence"]');
+    const count = await facts.count();
+    const requirement = page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first();
+    await requirement.uncheck();
+    assert.ok(await facts.count() < count);
+    await requirement.check();
+    assert.equal(await facts.count(), count);
+    const differences = page.getByLabel('Only differences');
+    await differences.check();
+    if (example === 'MacBook for AI') assert.ok(await facts.count() < count, 'shared SSD row should be hidden');
+    await differences.uncheck();
+    const pin = page.getByRole('button', { name: /^Pin .* as baseline$/ }).first();
+    const chosen = await pin.getAttribute('data-id');
+    await pin.click();
+    const remove = baseline.getByRole('button', { name: /^Remove / });
+    assert.equal(await remove.getAttribute('data-id'), chosen);
+    await remove.click();
+    assert.notEqual(await remove.getAttribute('data-id'), chosen);
+    await button('Clear shortlist').click();
+    await page.getByRole('heading', { name: 'Your shortlist is empty' }).waitFor();
+    await button('Add configurations').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('checkbox', { name: extra }).check();
+    await button('Add selected').click();
+    assert.match(await baseline.innerText(), extra);
+    assert.equal(await peer.isVisible(), false);
+    await audit(page);
+  }
+  page.off('request', track);
+  assert.deepEqual(requests, [], 'shortlist actions stay in the tab');
 }
 
 async function tabTo(page, selector) {
@@ -181,6 +245,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
+    await page.goto(preview);
+    await compareConfigurations(page, viewport.width === 390);
     await page.goto(preview);
     await audit(page);
     await tabTo(page, 'a[href="' + card + '"]');

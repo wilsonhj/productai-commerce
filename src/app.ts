@@ -13,6 +13,7 @@ import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './c
 import type { ComparisonDecision } from './comparison-ai.ts';
 import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
+import { renderShortlist } from './reader/shortlist.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
@@ -20,6 +21,13 @@ const assets = new Map([
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
+// Use only these fixed paths. The browser loads the pure comparison model directly.
+const shortlistAssets = new Map([
+  '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js', '/shortlist/examples.js',
+].map(path => [path, {
+  type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
+  data: readFileSync(new URL('.' + path, import.meta.url)),
+}]));
 const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicable']);
 const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
@@ -213,6 +221,7 @@ type AppOptions = {
 export function createApp(options: AppOptions) {
   const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
   const { claims } = options;
+  const shortlist = mode === 'fixture' && !hosted && !pilot;
   if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
   const checkClaim = claims && createClaimCheck(claims, now);
   const catalog = catalogOf(cards);
@@ -432,7 +441,7 @@ export function createApp(options: AppOptions) {
         const page = pageFor(path);
         if (page) {
           readerSession();
-          if (page === 'index') return html(res, 200, renderIndex(cards, mode));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist }));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
             retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
@@ -443,8 +452,13 @@ export function createApp(options: AppOptions) {
           const casePage = await renderCaseRequest(caseFiles, path);
           if (casePage) return html(res, casePage.status, casePage.html);
         }
-        const asset = assets.get(path);
+        if (shortlist && path === '/shortlist') {
+          res.setHeader('Content-Security-Policy', "connect-src 'none'; form-action 'none'; base-uri 'none'");
+          return html(res, 200, renderShortlist());
+        }
+        const asset = assets.get(path) ?? (shortlist ? shortlistAssets.get(path) : undefined);
         if (asset) {
+          if (shortlistAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
           res.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8' });
           res.end(asset.data);
           return;

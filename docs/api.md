@@ -9,6 +9,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | Route | Method | Purpose | Local | Hosted | Pilot |
 |---|---|---|---|---|---|
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
+| [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare example configurations in the browser | Fixture only | Not served | Not served |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
@@ -67,14 +68,14 @@ Headers that Node adds by default, such as `Date` and `Connection`, are not list
 
 | Cookie | Value | Attributes | Set when |
 |---|---|---|---|
-| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A page view or a store check arrives without a valid `reader` cookie |
+| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A card, catalog, worksheet or store check request arrives without a valid `reader` cookie |
 | `access` | 64 hex characters | `Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`. `SameSite=Lax` in a pilot. | The access link or the passphrase form succeeds |
 
 The `reader` cookie identifies one browser session to the feedback logic. The server does not store it. The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
 
 ### `HEAD`
 
-Every `GET` route also answers `HEAD` with the same status and headers and no body. A `HEAD` to a page sets the `reader` cookie like a `GET`.
+Every `GET` route also answers `HEAD` with the same status and headers and no body. The catalog, card and worksheet pages set the `reader` cookie on both methods.
 
 ### POST requests
 
@@ -153,6 +154,12 @@ Set-Cookie: reader=<uuid>; Path=/; HttpOnly; SameSite=Strict
 Content-Type: text/html; charset=utf-8
 Cache-Control: no-store
 ```
+
+### `GET /shortlist`
+
+The local fixture server returns a labelled HTML comparison page. Use `GET` or `HEAD`. Its additional assets are `/reader/shortlist.css`, `/reader/shortlist.js`, `/shortlist/model.js` and `/shortlist/examples.js`. The page and these four assets set `Cache-Control: no-store` and issue no reader cookie. The standard `/style.css` is also used.
+
+The comparison runs in the browser without a POST endpoint. The page blocks network connections from scripts and form submissions. Changes disappear on reload. In live mode or after authentication on hosted and pilot servers, the page and its four assets return `404`. The usual host, method and access checks still apply.
 
 ### `GET /cards/<id>`
 

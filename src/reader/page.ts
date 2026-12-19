@@ -159,7 +159,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
 }
 
 // Lists the cards when the catalog holds more than one.
-export function renderIndex(cards: Card[], mode: SourceMode): string {
+export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlist?: boolean } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -180,6 +180,7 @@ export function renderIndex(cards: Card[], mode: SourceMode): string {
       <div class="index-intro">
         <h1 class="index-heading">Recommendations</h1>
         <p>Choose a product to check its specifications, find store offers and compare checkout totals.</p>
+        ${options.shortlist ? '<a class="source" href="/shortlist">Compare camera and MacBook configurations</a>' : ''}
       </div>
       <ul class="card-list">
         ${cards.map((card) => `<li class="card-entry">
