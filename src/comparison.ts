@@ -2,7 +2,7 @@ import { interpretListing, productCondition, retailerPageTitle } from './listing
 import { catalogSearch } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -461,8 +461,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!standalone(title, url.pathname)) continue;
     if (listing.excluded || (listing.relation === 'unresolved' && !related(title, card.productName))) continue;
     const { condition, snippetCondition } = listing;
-    const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
-    if (!intent.accepts(null, condition) && !unconfirmed) continue;
+    const accepted = intent.accepts(null, condition);
+    const unconfirmed = !accepted && intent.unconfirmedNew(condition);
+    if (!accepted && !unconfirmed) continue;
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
     const previous = items.get(url.href);
     if (previous) {
@@ -471,8 +472,10 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     }
     items.set(url.href, { title, source: domain, link: row.url, listing: unconfirmed ? { ...listing, priceCents: null } : listing, snippet: row.snippet, unconfirmed });
   }
+  // The product page stands for the card's own item, so another model never fills it, whatever the result order.
   for (const item of items.values()) {
-    if (item.listing.priceCents || pages.has(item.source)) continue;
+    if (item.listing.priceCents || pages.has(item.source) || item.listing.relation === 'alternative') continue;
+    if (item.listing.relation === 'unresolved' && mixedModels(card.productName + ' ' + item.title)) continue;
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
       text: item.unconfirmed

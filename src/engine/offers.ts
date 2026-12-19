@@ -188,10 +188,19 @@ function pageCountry(domain: string): string {
 
 // Words that make an amount something other than the price to pay for a new item: a starting, old or reference
 // price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
-// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, member, student, rental or bundle rate,
-// or a used, refurbished, open-box or graded-condition price.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|member|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|(?:excellent|very good|good|fair|acceptable)\s+condition|\(?(?:refurbished|renewed|reconditioned|used|pre[- ]?owned|open[- ]box)\b|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
+// member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
+// from the whole text instead, by `otherCondition`.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+// A condition other than new, stated anywhere in a text as a label: used, refurbished, open-box, a grade, or a demo,
+// display or seconds unit. A snippet that states one can be listing that unit, wherever its words sit from the amount
+// ("Condition: Used - Very Good. Price $225.95"). "Used" before by, to, for, with, as or on is the verb, not a condition.
+const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|for|with|as|on)\b)|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
+// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
+const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+// The same conditions attached right after an amount ("$899.00 used", "$899.00 (refurbished)"), which no new label outweighs.
+const conditionRightAfter = new RegExp(`^[\\s(\\[·:,–—-]*${otherCondition.source}`, 'i');
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -219,38 +228,57 @@ function serviceCharge(before: string, after: string): boolean {
   if (/^(?:for )?(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i.test(right)
     && !/^(?:shipping|delivery|postage|handling) (?:is )?(?:included|free)\b/i.test(right)) return true;
   const recurring = /^(?:daily|(?:bi-?)?(?:weekly|monthly)|yearly|annually)$/i;
-  if (recurring.test(left.split(' ').at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
+  if (recurring.test(left.split(/\s/).at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
   return /^(?:\/\s*|per |a |every (?:(?:\d+|two|other) )?)(?:days?|wks?|weeks?|mos?|months?|yrs?|years?)\b/i.test(right);
 }
 
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
- * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
- * cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
- * or "USD") also leaves the text with no price, since the symbol alone would relabel it.
+ * or when any amount in the text is qualified or sits in a table, since a snippet with a saving, an
+ * instalment or a table of plans in it cannot be read for the price to pay. A text that states a used,
+ * refurbished or other non-new condition keeps a price only for an amount labelled new. An amount marked
+ * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
+ * symbol alone would relabel it.
  */
-function singlePrice(text: string, symbol: string | null, currency: string): number | null {
+function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
   if (!symbol) return null;
+  const text = title + '\n' + snippet;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
+  // A title can label the entire listing as used. A separate "Price: $…" field then
+  // belongs to that listing, unless the snippet itself qualifies the amount.
+  const listingPrice = /^price\s*:\s*(?:[A-Z]{2,3}\s*)?[$£€]/i.test(snippet) && !/\p{Sc}/u.test(title);
+  const statesOtherCondition = otherCondition.test(listingPrice ? snippet : text);
+  let labelledAsNew = false;
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
     const before = text.slice(Math.max(0, match.index - 32), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32);
+    // A column separator on each side puts the amount in a table cell. Its row and column labels (a carrier
+    // and "Priced From", a condition and "Price") lie outside this window, so it cannot be read as the item's price.
+    if (before.includes('|') && after.includes('|')) return null;
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
+    if (conditionRightAfter.test(unmarkedAfter)) return null;
+    // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
+    // labels an amount in the snippet.
+    const ownLine = (value: string) => value.slice(value.lastIndexOf('\n') + 1);
+    const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
+    if (statesOtherCondition && !isNew) return null;
+    labelledAsNew ||= isNew;
     if (serviceCharge(unmarked, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     const cents = plainCents(match[2], match[3]);
     if (cents != null) found.add(cents);
   }
-  return found.size === 1 ? [...found][0] : null;
+  return found.size === 1 ? { priceCents: [...found][0], labelledAsNew } : null;
 }
 
 type WebProvider = {
@@ -304,11 +332,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        // A separately labelled price belongs to the listing. Do not treat a title ending in
-        // "Used" plus "Price: $99" as a graded secondary price inside an unlabelled snippet.
-        const separator = /^price\s*:/i.test(snippet) ? ' | ' : ' ';
+        const price = singlePrice(title, snippet, symbol, currency);
         const listing = interpretListing({ product: text, title, url, snippet, currency,
-          priceCents: singlePrice(title + separator + snippet, symbol, currency) });
+          priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
         if (listing.excluded || listing.relation === 'alternative') continue;
         seen.add(domain);
         leads.push({ seller: domain, domain, title, url: fields.url as string,

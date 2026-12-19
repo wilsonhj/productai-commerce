@@ -61,7 +61,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
 | [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `models.ts`, types from `engine/case.ts` |
 | [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `listing.ts`, types from `case.ts` |
-| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. | None |
+| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`saleIssue`) and grey-market notes in a snippet (`greyMarketSnippet`). | None |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
 | [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
@@ -70,8 +70,9 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases; the local case pages use it, the browser worksheet does not. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
 | [`../src/case-settings.ts`](../src/case-settings.ts) | `caseSettings`: reads `CASES_DIR` and refuses it outside the local profile. | `node:fs`, `node:path` |
 | [`../src/cases.ts`](../src/cases.ts) | `caseStore`: lists, reads and writes purchase-case files in that directory, by plain file name only (`isCaseId`). A write publishes one whole file by renaming its own temporary file, and writes of one case run in order. `case_save` writes through it. | `node:fs`, `engine/load.ts` |
-| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `reader/client.js` (`escapeHtml`) |
+| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `engine/postal.ts`, `reader/client.js` (`escapeHtml`) |
 | [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
+| [`../src/engine/postal.ts`](../src/engine/postal.ts) | How a postal code is found in text: its letters and digits, the three-character minimum, and which neighbouring characters make a match part of a longer token. The case server refuses text holding it; the case pages withhold it. | None |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 

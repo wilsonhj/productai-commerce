@@ -16,7 +16,8 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
 
 const packageWords = /\b(?:bundles?|packages?|kits?|variants?|(?:multi[- ]?)?packs?|sets?|combo|pair)\b/i;
 
-function mixedModels(value: string): boolean {
+// True when the text names more than one Scarlett model or generation.
+export function mixedModels(value: string): boolean {
   const words = value.toLowerCase().replace(/[-_]/g, ' ');
   const models = words.match(/\b(?:solo|2i2|4i4|8i6|16i16|18i20)\b/g);
   const generations = words.matchAll(/\b(?:(\d)(?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? (\d))\b/g);

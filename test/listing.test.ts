@@ -30,6 +30,7 @@ const camera = 'Sony a7 V ILCE-7M5';
 for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' reads title condition consistently in catalog research and case search', async () => {
     for (const [label, condition] of [
+      ['- Demo', 'open_box'], ['B-Stock', 'open_box'], ['Ex-display', 'open_box'],
       ['Body Only', 'unspecified'], ['Used', 'used'], ['(New)', 'new'], ['Open Box', 'open_box'],
       ['(New) | Shop', 'new'], ['- New — Shop', 'new'], ['(New) | Other', 'unspecified'],
       ['Like New', 'used'], ['Renewed', 'refurbished'], ['can be used with Mac', 'unspecified'],
@@ -45,6 +46,7 @@ for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' excludes non-purchases and incompatible variants before accepting a price', async () => {
     const hp = 'Nord Electro 7 73 HP';
     for (const [id, title, path] of [
+      ['sony-a7-v', camera + ' (Asia)'], ['sony-a7-v', camera, 'sony-intl-version'],
       ['sony-a7-v', camera + ' Rental'], ['sony-a7-v', camera, 'sony-rentals'],
       ['sony-a7-v', camera + ' (International Version)'], ['sony-a7-v', camera + ' 28-70mm Lens Kit'],
       ['sony-a7-v', 'Sony a7 IV ILCE-7M5'], ['sony-a7-v', camera, 'sony-a7-iv'],
@@ -59,7 +61,13 @@ for (const provider of ['perplexity', 'serper'] as const) {
 }
 
 test('contradictory or missing snippet evidence leaves a link without a price on both surfaces', async () => {
+  const ordinary = [['unspecified', 249900]];
+  for (const snippet of ['Price: $2,499.00. No import fees.', 'Price: $2,499.00. Demo video available.']) {
+    assert.deepEqual(await search('sony-a7-v', camera, 'perplexity', 'item', snippet),
+      { browser: ordinary, leads: ordinary }, snippet);
+  }
   for (const snippet of [
+    'Price: $2,499.00. No U.S. warranty.', 'Price: $2,499.00. Intl version.',
     'Check in store', 'Price: $2,499.00 · Used - Good', 'Price: $2,499.00 · Rental',
     'Price: $2,499.00 · Canon EOS R6 Mark III', 'Price: $2,499.00 · Lens kit',
     'Price: $2,499.00 · International model', 'Price: $2,499.00 · Sold out',
@@ -105,5 +113,15 @@ test('a conflicting URL label is recognized even when the separator is encoded o
     }
     const expected = [['used', 249900]];
     assert.deepEqual(await search('sony-a7-v', camera + ' Used', provider, 'sony_a7_v_used'), { browser: expected, leads: expected });
+  }
+});
+
+test('a new price for another unit cannot price a used listing, or the reverse', async () => {
+  for (const [label, price, condition] of [
+    ['Used', 'New $2,499.00', 'used'], ['Open Box', 'Brand New $2,499.00', 'open_box'],
+    ['(New)', 'Price: $2,499.00 used', 'new'], ['Used', 'Used - Good $2,499.00', 'used'],
+  ]) {
+    const result = await search('sony-a7-v', camera + ' ' + label, 'perplexity', 'item', price);
+    assert.deepEqual(result, { browser: [], leads: [[condition, null]] }, label + ' ' + price);
   }
 });
