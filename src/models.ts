@@ -1,13 +1,9 @@
+import { products, type Product } from './cards.ts';
+
 // A model name is stronger evidence than word overlap for short names such as a7 V.
 // Keep incompatible variants out, even if they share the same brand and family.
-const cameras = [
-  ['sony-a7-v', /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5)\b/i],
-  ['canon-r6-iii', /\b(?:canon )?(?:eos )?r6 ?(?:mark |mk ?)?(?:iii|3)\b/i],
-  ['nikon-z6-iii', /\b(?:nikon )?z ?6 ?(?:iii|3)\b/i],
-] as const;
-const hp = /\bnord electro 7 ?(?:73 ?)?hp\b/i;
-const cameraSites = '(site:bhphotovideo.com OR site:adorama.com OR site:bestbuy.com)';
-const pianoSites = '(site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
+const cameras = products.filter(product => product.profile.kind === 'camera').map(({ id, aliases }) => [id, aliases] as const);
+const hp = products.find(product => product.id === 'nord-electro-7-hp')!.aliases;
 const words = (s: string) => s.replace(/[^a-z0-9α]+/gi, ' ').trim();
 
 function cameraModel(title: string) {
@@ -16,10 +12,22 @@ function cameraModel(title: string) {
 }
 
 export function catalogSearch(name: string) {
-  const body = cameraModel(name);
-  if (body) return { kind: 'camera' as const, category: 'full frame mirrorless camera body only', sites: cameraSites, model: body };
-  if (hp.test(words(name))) return { kind: 'keyboard' as const, category: 'Nord Electro 7 HP 73 hammer action', sites: pianoSites, model: 'nord-electro-7-hp' };
-  return undefined;
+  // Recording interfaces use the existing generation-aware title and category checks.
+  const id = cameraModel(name) ?? (hp.test(words(name)) ? 'nord-electro-7-hp' : undefined);
+  const product = products.find(entry => entry.id === id);
+  if (product) return { ...product.profile, model: product.id };
+}
+
+// A page SKU establishes identity only if its own product and offer names do not contradict it.
+export function conflictingVariant(product: Product, name: unknown) {
+  if (name === undefined) return false;
+  if (typeof name !== 'string') return true;
+  const text = words(name);
+  // A stock label disqualifies a search lead, but is a valid status on an exact retailer page.
+  const description = text.replace(/\b(?:out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, '');
+  return conflictingDetails(product.productName, description)
+    || /\b(?:kits?|bundles?)\b/i.test(text) || product.profile.conflict.test(text)
+    || products.some(other => other.id !== product.id && other.aliases.test(text));
 }
 
 const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;

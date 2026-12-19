@@ -39,12 +39,14 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 
 ## Module map
 
+The shared catalog dependency for [model matching](../src/models.ts) and [comparison](../src/comparison.ts) appears once in the `cards.ts` row.
+
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
 | [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
-| [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
+| [`../src/cards.ts`](../src/cards.ts) | Owns product IDs, claims, model aliases, variants, search domains and seller targets. Projects the six public cards from that catalog. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
@@ -60,7 +62,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
 | [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. | None |
-| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
+| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Reads fixed pages and checks JSON-LD and microdata through `observation`. Returns exact-SKU facts or a reason to check the link manually. | `cards.ts`, `models.ts` |
 | [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
@@ -165,6 +167,10 @@ No provider call is made. The page shows the recommendation, the source link and
 ### Retailer prices and stock
 
 All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+
+To add a seller, append a target in [the catalog](../src/cards.ts) and add a synthetic response in [the snapshot tests](../test/retailer-snapshots.test.ts). Keep the first target as the recommendation’s ordinary retailer. Use a reviewed HTTPS product URL without a query, fragment, credentials or port. Set the seller’s exact SKU, currency and `json-ld` or `microdata` format. Select `manual` and omit the SKU for a link that the server should never request. The search domain list controls which links [comparison](../src/comparison.ts) accepts separately.
+
+The [reader](../src/retailer-snapshots.ts) checks the target’s configured format only. It requires a single matching offer and rejects explicit variant conflicts, including a conflicting name under the correct SKU. Unrelated JSON-LD products with their own identities are ignored. Microdata supports flat metadata and a product with one nested offer. A name that needs HTML decoding or contains nested markup requires a manual check. [Response fields](api.md#post-apiretailerscheck)
 
 ```mermaid
 sequenceDiagram

@@ -1,7 +1,8 @@
 import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { directProduct, perplexitySearch, snippetPrice, standalone } from './perplexity.ts';
+import { audioInterface, retailerDomains } from './cards.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -26,15 +27,6 @@ const SEARCH = 'https://google.serper.dev/search';
 const RESPONSE_LIMIT = 512 * 1024;
 const TIMEOUT_MS = 6500;
 const SHOPPING_TIME_MS = 4000;
-const retailerDomains = new Map([
-  ['apple', 'apple.com'], ['apple store', 'apple.com'], ['b h photo video audio', 'bhphotovideo.com'],
-  ['b h photo video', 'bhphotovideo.com'], ['b h photo', 'bhphotovideo.com'], ['best buy', 'bestbuy.com'],
-  ['costco', 'costco.com'], ['crutchfield', 'crutchfield.com'], ['focusrite', 'focusrite.com'],
-  ['guitar center', 'guitarcenter.com'], ['micro center', 'microcenter.com'],
-  ['musician s friend', 'musiciansfriend.com'], ['adorama', 'adorama.com'],
-  ['rei', 'rei.com'], ['reverb', 'reverb.com'], ['sweetwater', 'sweetwater.com'],
-  ['target', 'target.com'], ['the home depot', 'homedepot.com'], ['walmart', 'walmart.com'],
-]);
 const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, string> = {
   online_availability: 'Confirm that this exact item is available to order.',
   pickup: 'Confirm pickup and stock with the selected store.',
@@ -116,7 +108,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function category(productName: string): string {
   const search = catalogSearch(productName);
   if (search) return search.category;
-  if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return 'USB audio interface';
+  if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return audioInterface.category;
   return normalized(productName).split(' ').slice(0, 5).join(' ');
 }
 
@@ -532,7 +524,7 @@ export function createLiveComparison(
 
     const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
     const searches = [...new Set([exact, alternatives])].filter(Boolean)
-      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? productSites}` : q, 'shopping', shoppingSignal));
+      .map(q => query(perplexity ? `${q} price USD buy ${profile?.sites ?? audioInterface.sites}` : q, 'shopping', shoppingSignal));
     const shopping = await Promise.allSettled(searches);
     const found = shopping.flatMap(result => result.status === 'fulfilled' ? result.value : []);
     const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
