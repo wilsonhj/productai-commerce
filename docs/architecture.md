@@ -47,6 +47,8 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
+| [`../src/shortlist/model.js`](../src/shortlist/model.js) | Validates configurations, units and evidence. Maintains the baseline and derives feature differences and requirement fit. | None |
+| [`../src/shortlist/examples.js`](../src/shortlist/examples.js) | Creates independent, labelled [shortlist examples](shortlist.md) for a cinema rig and an AI development laptop. | `shortlist/model.js` |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/deals/fixture.ts`](../src/deals/fixture.ts) | The fixture adapter. Returns one fixed example answer. Its `report` always throws. | `contract.ts` (types) |
 | [`../src/deals/live.ts`](../src/deals/live.ts) | The live adapter. An MCP client over Streamable HTTP: one shared session, a deadline per call, HTTP status mapping, budget counting. | `node:async_hooks`, `@modelcontextprotocol/sdk`, `contract.ts`, `deals/result.ts`, `deals/budget.ts` (type) |
