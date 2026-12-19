@@ -28,6 +28,13 @@ const cases = [
   ['A trade in is required.', null],
   ['Charges every month', null],
   ['Pay in 12 interest-free installments', null],
+  ['With eligible trade.', null],
+  ['After a qualifying trade.', null],
+  ['Price is for the down payment.', null],
+  ['This is the down payment only. Total due later.', null],
+  ['This price is a deposit only.', null],
+  // A zero down payment can still refer to a financing offer.
+  ['No down payment required.', null],
   ['Pay in full at checkout.', 249900],
   ['Free standard delivery for members.', 249900],
   ['Members receive free shipping.', 249900],
