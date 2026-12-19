@@ -137,6 +137,10 @@ test('an international, import or grey-market listing is never presented as the 
   const canon = cards.find(row => row.id === 'canon-r6-iii')!;
   const scarlett = cards.find(row => row.id === 'scarlett-2i2')!;
   for (const [card, title, path] of [
+    [canon, 'Canon EOS R6 Mark III Body - Japan Import', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Import (No US Warranty)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Imported from Japan', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-japan-import'],
     [canon, 'Canon EOS R6 Mark III Body (International Model) 7084C002', 'canon-eos-r6-mark-iii'],
     [canon, 'Canon EOS R6 Mark III Body - International Version', 'item'],
     [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-international-model'],
@@ -174,7 +178,7 @@ test('a snippet that calls the unit international or grey market withholds its p
     fetch: async () => Response.json({ results: [{ title, url, snippet }] }) })(canon, { prompt: '' });
   for (const snippet of ['Price: $2299.00. International model; no US warranty.', 'Price: $2299.00. Intl version.',
     'Price: $2299.00. Grey-market unit.', 'Price: $2299.00. Gray market.', 'Price: $2299.00. No U.S. warranty.',
-    'Price: $2299.00. Non-US version.']) {
+    'Price: $2299.00. Non-US version.', 'Price: $2299.00. Japan Import.', 'Price: $2299.00. No USA warranty.']) {
     const result = await lookup(snippet);
     assert.deepEqual(result.options, [], snippet);
     assert.doesNotMatch(JSON.stringify(result), /\$|2299/, snippet);

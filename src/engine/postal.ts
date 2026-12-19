@@ -12,31 +12,39 @@ export function postalCharacters(postalCode: string | undefined): string[] {
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
-/**
- * The pattern between two of the code's characters. Where the stored code has a separator there, any short run
- * of other characters may stand for it (92780–1234 with an en dash, SW1A·1AA); elsewhere only a space, dot, plus,
- * dash, underscore or invisible character may (92_780), so other text that happens to hold the code's digits
- * ($9.27, 80) is not taken for it.
- */
-export function postalSeparators(postalCode: string | undefined): string[] {
-  const code = (postalCode ?? '').normalize('NFKC');
-  const gaps: boolean[] = [];
-  let seen = false, separated = false;
-  for (const character of code) {
-    if (/[A-Za-z0-9]/.test(character)) {
-      if (seen) gaps.push(separated);
-      seen = true;
-      separated = false;
-    } else if (seen) separated = true;
+// Decode only for comparison. Record the original offsets so replacing a postal code
+// leaves everything else, including the spelling of legitimate links, byte-for-byte intact.
+function decodedText(value: string) {
+  const offsets: number[] = [];
+  let text = '';
+  for (const token of value.matchAll(/%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}|%[0-9a-f]{2}|./gisu)) {
+    let part = token[0];
+    if (part.startsWith('%')) {
+      try { part = decodeURIComponent(part); } catch { /* Keep an invalid escape verbatim. */ }
+    }
+    for (let i = 0; i < part.length; i++) offsets.push(token.index + i);
+    text += part;
   }
-  // Read with the u flag: spaces, dots, plus, any dash, an underscore or an invisible character (a zero-width space
-  // or soft hyphen) may stand between any two characters, in plain or URL-encoded text.
-  // Treat a percent-encoded multibyte UTF-8 character as one possible separator too.
-  // This covers encoded Unicode dashes and invisible characters in copied links.
-  const narrow = String.raw`(?:[\s.+\uFF0B\uFF0E\p{Pd}\p{Pc}\p{Cf}]|%2[0bde]|%5f|%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3})*`;
-  // An escaped byte stands for a separator unless it encodes an ASCII letter or digit (%30-%39, %41-%5A, %61-%7A).
-  const wide = `(?:[^${letterClass}${digitClass}%]|%(?:[01289a-f][\\da-f]|3[a-f]|[46]0|[57][b-f])){0,3}`;
-  return gaps.map(gap => gap ? wide : narrow);
+  offsets.push(value.length);
+  return { text, offsets };
+}
+
+export function redactPostal(value: string, postalCode: string | undefined, identifier = false): string {
+  const characters = postalCharacters(postalCode);
+  if (!characters.length) return value;
+  const { before, after } = postalBoundaries(characters, identifier);
+  // Decode before classifying separators. Full-width digits in a longer identifier
+  // stay digits, whereas copied spaces and punctuation can occur in any quantity.
+  const body = characters.map(postalCharacterPattern).join(String.raw`[\s\p{P}\p{Cf}+＋]*`);
+  const pattern = new RegExp(before + body + after, 'giu');
+  if (!value.includes('%')) return value.replace(pattern, '[postal code]');
+  const { text, offsets } = decodedText(value);
+  let result = '', start = 0;
+  for (const match of text.matchAll(pattern)) {
+    result += value.slice(start, offsets[match.index]) + '[postal code]';
+    start = offsets[match.index + match[0].length];
+  }
+  return result + value.slice(start);
 }
 
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
@@ -48,7 +56,7 @@ const placePrefixes = 'ZIP|AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA
   .replace(/[A-Z]/g, c => `[${c}${fullWidth(c)}]`);
 
 /** A pattern for one of the code's characters, in either case and in plain or full-width form. */
-export function postalCharacterPattern(character: string): string {
+function postalCharacterPattern(character: string): string {
   const forms = new Set([character.toLowerCase(), character.toUpperCase()].flatMap(c => [c, fullWidth(c)]));
   return `[${[...forms].map(c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}]`;
 }
@@ -61,9 +69,8 @@ export function postalCharacterPattern(character: string): string {
  * (Model A10001), before letters or inside a longer number (1927805). An identifier such as a part number keeps
  * its own characters: there the code must stand alone whatever its length.
  */
-export function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
-  // A URL escape such as %20 can precede the digits or a state prefix in a source note.
-  const strict = { before: `(?:(?<![${letterClass}${digitClass}])|(?<=%[0-9a-f]{2}))`, after: `(?![${letterClass}${digitClass}])` };
+function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
+  const strict = { before: `(?<![${letterClass}${digitClass}])`, after: `(?![${letterClass}${digitClass}])` };
   if (identifier || characters.length < joinedPostalCharacters) return strict;
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };
