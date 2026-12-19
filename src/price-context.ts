@@ -25,7 +25,7 @@ export function isTablePrice(text: unknown): boolean {
 
 // A policy duration or sensor size in its own field cannot extend a price.
 export function splitAmount(after: string, hasCents: boolean) {
-  if (/^\s*[.·•;|]\s*\d{1,3}[- ](?:days?|months?|years?)\s+(?:returns?|to return|warranty|guarantee)\b/i.test(after)) return false;
+  if (/^\s*[.·•;|\n]\s*\d{1,3}[- ](?:days?|months?|years?)\s+(?:returns?|to return|(?:(?:limited|manufacturer) )?warranty|guarantee)\b/i.test(after)) return false;
   if (hasCents && /^\.\s+35\s?mm[- ]full[- ]frame\b/i.test(after)) return false;
-  return /^[^\p{L}\p{N}\n]*\p{Nd}/u.test(after);
+  return /^[^\p{L}\p{N}]*\p{Nd}/u.test(after);
 }

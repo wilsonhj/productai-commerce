@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cards } from '../src/cards.ts';
 import { createLiveComparison } from '../src/comparison.ts';
-import { createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
+import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
 
 test('a rental is never a purchase, and demo stock is labelled in shopping results', async () => {
   for (const [country, currency] of [['GB', 'GBP'], ['US', 'USD']]) {
@@ -26,12 +26,53 @@ test('new-only product links reject demo paths and unpriced lookalikes with anot
   for (const [productName, title, slug] of [
     ['Scarlett 2i2', 'Scarlett 2i2', 'demo-scarlett-2i2'],
     ['Scarlett 2i2', 'Scarlett 2i2', 'scarlett-2i2-demo'],
+    ['Scarlett 2i2', 'Scarlett 2i2', 'scarlett-2i2_demo'],
+    ['Focusrite Scarlett 2i2 (4th Generation)', 'Universal Audio Volt 2 USB Audio Interface', 'volt-2'],
+    ['Focusrite Scarlett 2i2 (4th Generation)', 'Scarlett 2i2', 'scarlett-2i2'],
     ['Widget Pro 500', 'Widget Pro 300', 'widget-pro-300'],
     ['Widget Pro 500', 'Widget Pro 500', 'widget-pro-500'],
   ]) {
     const fetch = async () => Response.json({ results: [{ title, url: 'https://shop.example/products/' + slug, snippet: 'Details' }] });
     const lookup = createLiveComparison('example-only', { provider: 'perplexity', fetch, retailers: new Map([['shop', 'shop.example']]) });
     const answer = await lookup({ ...cards[0], productName }, { prompt: 'New only' });
-    assert.equal(answer.evidence.some(row => row.field === 'product_page'), slug === 'widget-pro-500', slug);
+    assert.equal(answer.evidence.some(row => row.field === 'product_page'), slug === 'widget-pro-500' || slug === 'scarlett-2i2', slug);
+  }
+});
+
+test('web prices respect demo and open-box labels without treating a video as demo stock', async () => {
+  for (const label of ['- Demo', 'Openbox', 'Demo unit', 'B-Stock', 'Ex-Display', 'Scratch and Dent', 'Demo video available']) {
+    const title = 'ESP-900XL ' + label;
+    const url = 'https://shop.example/p/esp-900xl';
+    const fetch = async () => Response.json({ results: [{ title, url, content: '$50.00', snippet: '$50.00' }],
+      shopping: [{ title, link: url, source: 'Example', price: '$50.00' }] });
+    for (const adapter of [createWebOfferSource, createPerplexityOfferSource, createShoppingOfferSource]) {
+      const [lead] = await adapter('example-only', { fetch }).find({ text: 'ESP-900XL', country: 'US', currency: 'USD' });
+      const video = label.includes('video');
+      assert.equal(lead.condition, video ? 'unspecified' : 'open_box', label);
+      assert.equal(lead.priceCents, video || adapter === createShoppingOfferSource ? 5000 : null, label);
+    }
+  }
+});
+
+test('domestic editions remain eligible while imports and rentals are never priced as US purchases', async () => {
+  for (const [country, currency, price, domain] of [['US', 'USD', '$50', 'shop.example'], ['GB', 'GBP', '£50', 'shop.example.co.uk']]) {
+    for (const label of ['UK Version', 'Rental']) {
+      const title = 'ESP-900XL (' + label + ')';
+      const url = 'https://' + domain + '/p/esp-900xl';
+      const fetch = async () => Response.json({ results: [{ title, url, content: price, snippet: price }],
+        shopping: [{ title, link: url, source: 'Example', price }] });
+      for (const adapter of [createWebOfferSource, createPerplexityOfferSource, createShoppingOfferSource]) {
+        const rows = await adapter('example-only', { fetch }).find({ text: 'ESP-900XL', country, currency });
+        assert.deepEqual(rows.map(row => row.priceCents), country === 'GB' && label === 'UK Version' ? [5000] : []);
+      }
+    }
+  }
+  for (const detail of ['UK Version', 'Rental']) {
+    const snippet = 'Price: $50. ' + detail;
+    const fetch = async () => Response.json({ results: [{ title: 'ESP-900XL', url: 'https://shop.example/p', snippet, content: snippet }] });
+    for (const adapter of [createWebOfferSource, createPerplexityOfferSource]) {
+      const rows = await adapter('example-only', { fetch }).find({ text: 'ESP-900XL', country: 'US', currency: 'USD' });
+      assert.deepEqual(rows.map(row => row.priceCents), [null]);
+    }
   }
 });
