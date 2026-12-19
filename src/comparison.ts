@@ -2,7 +2,7 @@ import { demoLabel, openBox } from './condition-labels.ts';
 import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
-import { hasMemberOrTradeInTerms } from './price-context.ts';
+import { hasQualifiedPurchaseTerms } from './price-context.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
@@ -248,7 +248,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const path = new URL(url).pathname;
-    if (rentalOrGreyMarket(title, path, snippet) || hasMemberOrTradeInTerms(title, snippet)
+    if (rentalOrGreyMarket(title, path, snippet) || hasQualifiedPurchaseTerms(title, snippet)
       || (model && conflictingDetails(title, path))) continue;
     const snippetCondition = productCondition(snippet, false);
     if (snippetCondition !== 'unspecified' && snippetCondition !== condition) continue;
