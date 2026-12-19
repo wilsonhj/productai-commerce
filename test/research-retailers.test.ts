@@ -64,3 +64,18 @@ test('the dollar advisor is never asked to score amounts in other currencies', a
     condition: 'new', relation: 'matching_title', observedAt: row.checkedAt }] });
   assert.equal(sent, false);
 });
+
+test('an unavailable German storefront stays a manual link without creating an empty search group or an offer', async () => {
+  const unavailable = { ...row, priceCents: null, currency: 'EUR' as const, stock: 'unknown' as const, reason: 'unavailable' as const };
+  const result = await withRetailerObservations(search, async () => [
+    row, unavailable, { ...unavailable, priceCents: 100 }, { ...unavailable, reason: 'manual' },
+  ])(nord, { prompt: 'Compare US and German prices' });
+  assert.deepEqual(result.retailerObservations?.map(o => o.priceCents), [row.priceCents, null]);
+  assert.deepEqual(result.options, []);
+  const form = researchForm(async () => Response.json(result), 'live');
+  await form.submit();
+  const text = form.results.descendants.map(node => node.textContent).join(' ');
+  assert.match(text, /Check price at seller \(EUR\)/);
+  assert.match(text, /Stock unconfirmed/);
+  assert.doesNotMatch(text, /No listings found in this group/);
+});

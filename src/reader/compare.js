@@ -487,7 +487,7 @@ function renderResearch(results, answer) {
     results.append(decision);
   }
   const pages = answer.evidence.filter(row => row.field === 'product_page');
-  if (rows.length || !pages.length) {
+  if (rows.length || (!pages.length && !byModel.size)) {
     results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
       listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode));
   }
@@ -575,7 +575,7 @@ export function renderRetailers(list, rows) {
     const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
-      : 'Check price at seller';
+      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {

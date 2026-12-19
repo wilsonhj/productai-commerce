@@ -4,16 +4,20 @@ import { comparisonTargets, markets } from './comparison-search.ts';
 import { catalogSearch } from './models.ts';
 import type { RetailerSnapshot } from './retailer-snapshots.ts';
 
-export type ResearchObservation = RetailerSnapshot & {
+type SellerPage = RetailerSnapshot & {
+  condition?: 'new';
+  reason?: 'unavailable' | 'ambiguous' | 'manual';
+};
+
+export type ResearchObservation = SellerPage & {
   title: string;
   relation: ComparisonOption['relation'];
-  condition?: 'new';
 };
 
 // Keep seller observations separate from provider results. A search snippet and a seller
 // page can disagree about price, stock or condition. Neither is a checkout quote.
 export function withRetailerObservations(search: ComparisonAdapter,
-  read: (id: string) => Promise<(RetailerSnapshot & { condition?: 'new' })[]>): ComparisonAdapter {
+  read: (id: string) => Promise<SellerPage[]>): ComparisonAdapter {
   return async (card, input) => {
     if (!catalogSearch(card.productName)) return search(card, input);
     const intent = preferences(input);
@@ -24,7 +28,12 @@ export function withRetailerObservations(search: ComparisonAdapter,
       const rows = await read(product.id);
       return rows.flatMap((row): ResearchObservation[] => {
         if (!currencies.includes(row.currency) || (intent.budgetCents !== null && row.currency !== 'USD')) return [];
-        if (!Number.isSafeInteger(row.priceCents) || !row.priceCents || row.priceCents < 0
+        // Keep the requested storefront visible during an outage. An unavailable
+        // page is only a link, never evidence of price, stock or condition.
+        const unavailable = row.reason === 'unavailable' || row.reason === 'ambiguous';
+        if (unavailable) {
+          if (row.priceCents !== null || row.stock !== 'unknown' || row.condition) return [];
+        } else if (!Number.isSafeInteger(row.priceCents) || !row.priceCents || row.priceCents < 0
           || !intent.accepts(row.priceCents, row.condition ?? 'unspecified')) return [];
         return [{ ...row, title: product.productName, relation: product.id === card.id ? 'matching_title' : 'alternative' }];
       });
