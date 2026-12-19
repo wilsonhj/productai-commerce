@@ -1,3 +1,4 @@
+import { demoLabel, openBox } from './condition-labels.ts';
 import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
@@ -105,11 +106,7 @@ function dollars(value: unknown): number | null {
  * stated conditions only.
  */
 function productCondition(value: string, label = true): ComparisonOption['condition'] {
-  if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
-  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end
-  // of a title or path, so a snippet that mentions a demo video still says nothing about the unit.
-  if (/\b(?:b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i.test(value)
-    || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
+  if (openBox.test(value) || (label && demoLabel(value))) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
   // Ignore the verb in "can be used with" without losing a separate "Used" label.
   const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
@@ -148,7 +145,9 @@ function related(title: string, productName: string): boolean {
 function sameModel(title: string, productName: string): boolean {
   const search = catalogSearch(productName);
   if (search) return modelRelation(title, search.model) === 'matching_title';
-  if (!/\bscarlett\b/i.test(productName)) return titleKey(title) === titleKey(productName);
+  const model = normalized(productName).match(/\bscarlett (?:solo|\d+i\d+)\b/)?.[0];
+  if (!model) return titleKey(title) === titleKey(productName);
+  if (!normalized(title).includes(model)) return false;
   return !mixedModels(`${productName} ${title}`);
 }
 
@@ -481,7 +480,10 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const title = retailerPageTitle(text(row.title, 180), domain);
     if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
-    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(url.pathname) ? 'open_box' : productCondition(url.pathname);
+    let path: string;
+    try { path = decodeURIComponent(url.pathname).replaceAll('_', '-'); } catch { continue; }
+    if (/%[0-9a-f]{2}/i.test(path)) continue;
+    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(path) ? 'open_box' : productCondition(path);
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);
     if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
