@@ -277,4 +277,17 @@ test('retailer checks without observations, busy, allowance and failure states e
     await harness.click();
     assert.equal(harness.status.textContent, expected, `${name}: a second click works`);
   }
+
+  // Each unconfirmed seller keeps its link and explains only a known reason.
+  const retailers = ['manual', 'unavailable', 'ambiguous', 'private error'].map((reason, index) => ({
+    ...unobserved, url: 'https://example.org/p/' + index, reason,
+  }));
+  const { list, click } = retailerCheck(async () => Response.json({ mode: 'live', retailers }));
+  await click();
+  const copy = list.children.map(row => row.descendants.map(node => node.textContent).join(' '));
+  assert.match(copy[0], /Check this listing manually/);
+  assert.match(copy[1], /Could not reach the listing/);
+  assert.match(copy[2], /Could not verify a single offer for this model/);
+  assert.doesNotMatch(copy.join(' '), /private|Checked /);
+  assert.deepEqual(list.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href), retailers.map(row => row.url));
 });

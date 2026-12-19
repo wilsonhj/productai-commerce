@@ -109,6 +109,24 @@ test('camera cages, mismatched URLs and accessory or conflicting model snippets 
   assert.ok(result.evidence.every(row => !row.url?.includes('canon-eos') && !row.url?.includes('cage')));
 });
 
+test('another camera model is never shown as the retailer product page, even when it is found first', async () => {
+  const card = cards.find(row => row.id === 'sony-a7-v')!;
+  const nikon = { title: 'Nikon Z6III Mirrorless Camera', url: 'https://example.org/nikon-z6iii-mirrorless-camera/p/nkz6m3',
+    snippet: 'Nikon Z6III Full-Frame Mirrorless Camera Body. In Stock.' };
+  const sony = { title: 'Sony Alpha a7 V Mirrorless Camera', url: 'https://example.org/sony-alpha-a7-v-mirrorless-camera/p/isoa7m5',
+    snippet: 'Sony Alpha a7 V Full-Frame Mirrorless Camera Body. In Stock.' };
+  for (const [rows, expected] of [[[nikon, sony], sony.url], [[nikon], undefined]] as const) {
+    for (const prompt of ['Sony a7 V body only, new only.', 'Sony a7 V body only.']) {
+      const adapter = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+        fetch: async () => Response.json({ results: rows }) });
+      const result = await adapter(card, { prompt });
+      const pages = result.evidence.filter(row => row.field === 'product_page');
+      assert.deepEqual(pages.map(row => row.url), expected ? [expected] : [], `${rows.length} ${prompt}`);
+      assert.doesNotMatch(JSON.stringify(result), /Nikon/, `${rows.length} ${prompt}`);
+    }
+  }
+});
+
 test('a partial catalog never sends shoppers to missing cameras', () => {
   const sony = cards.find(card => card.id === 'sony-a7-v')!;
   const page = renderReader(sony, 'live', { catalog: [sony] });
@@ -119,11 +137,27 @@ test('an international, import or grey-market listing is never presented as the 
   const canon = cards.find(row => row.id === 'canon-r6-iii')!;
   const scarlett = cards.find(row => row.id === 'scarlett-2i2')!;
   for (const [card, title, path] of [
+    [canon, 'Canon EOS R6 Mark III Body (Canada Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Korea Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Australian Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Japan Import', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Import (No US Warranty)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Imported from Japan', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Imported from Germany', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - International Unit', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-imported-from-korea'],
+    [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-japan-import'],
     [canon, 'Canon EOS R6 Mark III Body (International Model) 7084C002', 'canon-eos-r6-mark-iii'],
     [canon, 'Canon EOS R6 Mark III Body - International Version', 'item'],
     [canon, 'Canon EOS R6 Mark III Body', 'canon-r6-mark-iii-international-model'],
     [canon, 'Canon EOS R6 Mark III Mirrorless Camera (Import)', 'item'],
     [canon, 'Canon EOS R6 Mark III Body Gray Market', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Intl Version)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body - Intl Model', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Asia)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body [Japan]', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (International)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body', 'canon-eos-r6-mark-iii-intl-version'],
     [scarlett, 'Focusrite Scarlett 2i2 4th Gen (International Version)', 'scarlett-2i2'],
     [scarlett, 'Focusrite Scarlett 2i2 4th Gen Grey Market Import', 'scarlett-2i2'],
   ] as const) {
@@ -140,6 +174,28 @@ test('an international, import or grey-market listing is never presented as the 
     });
     assert.deepEqual((await serper(card, { prompt: '' })).options, [], label);
   }
+});
+
+test('a snippet that calls the unit international or grey market withholds its price, but an import fee note does not', async () => {
+  const canon = cards.find(row => row.id === 'canon-r6-iii')!;
+  const title = 'Canon EOS R6 Mark III Body';
+  const url = 'https://example.org/products/canon-eos-r6-mark-iii';
+  const lookup = (snippet: string) => createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+    fetch: async () => Response.json({ results: [{ title, url, snippet }] }) })(canon, { prompt: '' });
+  for (const snippet of ['Price: $2299.00. International model; no US warranty.', 'Price: $2299.00. Intl version.',
+    'Price: $2299.00. Grey-market unit.', 'Price: $2299.00. Gray market.', 'Price: $2299.00. No U.S. warranty.',
+    'Price: $2299.00. Non-US version.', 'Price: $2299.00. Japan Import.', 'Price: $2299.00. No USA warranty.']) {
+    const result = await lookup(snippet);
+    assert.deepEqual(result.options, [], snippet);
+    assert.doesNotMatch(JSON.stringify(result), /\$|2299/, snippet);
+  }
+  for (const snippet of ['Price: $2299.00. No import fees.', 'Price: $2299.00. Imported.', 'Price: $2299.00. USA model.']) {
+    assert.deepEqual((await lookup(snippet)).options.map(row => row.priceCents), [229900], snippet);
+  }
+  assert.deepEqual((await lookup('Price: $2299.00')).options.map(row => row.title), [title]);
+  const usa = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+    fetch: async () => Response.json({ results: [{ title: `${title} (USA)`, url, snippet: 'Price: $2299.00' }] }) });
+  assert.deepEqual((await usa(canon, { prompt: '' })).options.map(row => row.priceCents), [229900]);
 });
 
 test('a rental, a lens kit, a memory card and an unavailable listing cannot set a camera body price', async () => {

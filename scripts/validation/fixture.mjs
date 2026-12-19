@@ -124,9 +124,14 @@ const require = createRequire(import.meta.url);
 const preview = 'http://127.0.0.1:3000';
 
 async function audit(page, fixture = true) {
-  // The masthead label covers the whole page. A worksheet with research enabled repeats it in that section.
-  if (fixture) assert.equal(await page.locator('.masthead .fixture-label').innerText(), 'Example data');
-  else assert.equal(await page.locator('.fixture-label').count(), 0);
+  // The masthead label covers the whole page. A worksheet with research enabled repeats it in that section,
+  // which a default local fixture server shows and the container profile leaves out.
+  if (fixture) {
+    const research = await page.locator('.buying-research').count();
+    const expected = Array(1 + research).fill('Example data');
+    assert.deepEqual(await page.locator('.masthead .fixture-label, .buying-research .fixture-label').allInnerTexts(), expected);
+    assert.equal(await page.locator('.fixture-label').count(), expected.length);
+  } else assert.equal(await page.locator('.fixture-label').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const failures = await page.evaluate(async () => {

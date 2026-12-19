@@ -606,6 +606,12 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   form.hidden = false;
 }
 
+const retailerReasons = new Map([
+  ['manual', 'Check this listing manually.'],
+  ['unavailable', 'Could not reach the listing. Open it directly or try again later.'],
+  ['ambiguous', 'Could not verify a single offer for this model. Check the seller’s page.'],
+]);
+
 // Prices here are observations only. Never fill a checkout quote or confirm eligibility.
 export function renderRetailers(list, rows) {
   const doc = list.ownerDocument;
@@ -620,6 +626,8 @@ export function renderRetailers(list, rows) {
       : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
+    const reason = retailerReasons.get(row.reason);
+    if (reason && !observed(row)) item.append(researchElement(doc, 'p', 'muted', reason));
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
