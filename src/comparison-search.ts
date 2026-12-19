@@ -18,15 +18,15 @@ export type Country = keyof typeof markets;
 export type Target = { card: Card; country: Country; includeExports?: boolean; exactModelOnly?: boolean };
 
 type Mention<T> = { before: string; after: string; values: T[] };
-const listJoin = /^(?:(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bodies|cameras?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor|vs\.?))(?:\s+the)?$/i;
-const negative = /\b(?:excl\.?|exclud(?:e|ing)|avoid(?:ing)?|ignor(?:e|ing)|skip(?:ping)?|without|except|no(?! more than)|not(?!\s+(?:sure|certain)\b)|don['’]t|never|omit|leave out|rule out)\b/i;
+const listJoin = /^(?:(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bod(?:y|ies)|cameras?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor|vs\.?))(?:\s+the)?$/i;
+const negative = /\b(?:excl\.?|exclud(?:e|ing)|avoid(?:ing)?|ignor(?:e|ing)|skip(?:ping)?|without|except|no(?! more than)|not(?!\s+(?:sure|certain|know)\b)|don['’]t(?!\s+know\b)|never|omit|leave out|rule out)\b/i;
 function negativeAfter(text: string) {
-  const predicate = text.trimStart().replace(/^(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bodies|cameras?)\s+/i, '');
-  return /^(?:(?:must|should|will|can|to)\s+be\s+|(?:is|are)\s+)?(?:excluded|ignored|omitted|skipped|off limits|out of scope)\b/i.test(predicate)
+  const predicate = text.trimStart().replace(/^(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bod(?:y|ies)|cameras?)\s+/i, '');
+  return /^(?:(?:must|should|will|can|to)\s+be\s+|(?:is|are)\s+)?(?:excluded|ignored|omitted|skipped|off[-\s]+limits|out[-\s]+of[-\s]+scope)\b/i.test(predicate)
     || /^(?:(?:must|should|will|can)\s+not\s+be|(?:is|are)\s+not)\s+(?:allowed|included|considered)\b/i.test(predicate);
 }
 const onlyAfter = /^\s+(?:(?:sellers?|shops?|stores?|retailers?|offers?|cameras?)\s+)?(?:only|exclusively)\b/i;
-const onlyBefore = /\b(?:only|exclusively)(?:\s+(?:want|need|use|buy|order|shop|include|search|check|consider|show|compare|look|for|from|in|the|new|sellers?|shops?|stores?|retailers?))*$/i;
+const onlyBefore = /\b(?:only|exclusively)(?:\s+(?:want|need|use|buy|order|shop|include|search|check|consider|show|compare|look|for|from|in|the|new|prices?|pricing|availability|stock|and|deals?|offers?|sellers?|shops?|stores?|retailers?))*$/i;
 
 // Treat a coordinated list as one request. Exclusions remove earlier choices,
 // and independent exclusive lists must agree before any request can be made.
@@ -63,7 +63,7 @@ function selection<T>(mentions: Mention<T>[]) {
 
 // In "not only A but also B", both choices are requested.
 function inclusiveLists(prompt: string) {
-  return prompt.replace(/\bnot\s+only\s+(?=[^;.!?]*\bbut\b)/gi, '');
+  return prompt.replace(/\bnot\s+(?:only|just|merely)\s+(?=[^;.!?]*\bbut\b)/gi, '');
 }
 
 export function cameraMentions(prompt: string) {
@@ -95,8 +95,8 @@ function marketSelection(prompt: string) {
     const after = prompt.slice(end);
     // Ignore the pronoun in “show us UK stores” and destinations in delivery terms.
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
-    if (/\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:based|located|living|live|reside)\s+in(?:\s+the)?$/i.test(before)
-      || /\b(?:(?:shipping|delivery|home|billing) address|(?:my|our) (?:address|location|residence))\b[^,;.!?]*\b(?:is|in|at|to)(?:\s+the)?$/i.test(before)
+    if (/\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:(?:based|located|living|live|reside)\s+in|from|in)(?:\s+the)?$/i.test(before)
+      || /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?$/i.test(before)
       || /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+the)?$/i.test(before)
       || /^\s+(?:shipping|shipment|delivery|pickup)\b/i.test(after)) continue;
     const region = match[0];

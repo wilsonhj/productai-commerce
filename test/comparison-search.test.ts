@@ -165,6 +165,10 @@ for (const provider of ['perplexity', 'serper'] as const) {
     for (const [prompt, wanted] of [
       ['Compare not only Sony a7 V but also Nikon Z6 III.', [sony.id, 'nikon-z6-iii']],
       ['Please compare only Canon R6 Mark III and Nikon Z6 III.', ['canon-r6-iii', 'nikon-z6-iii']],
+      ['Only compare prices for Canon R6 Mark III and Nikon Z6 III.', ['canon-r6-iii', 'nikon-z6-iii']],
+      ['Only check price and availability for the Nikon Z6 III.', ['nikon-z6-iii']],
+      ['Compare only the Canon R6 Mark III body and the Nikon Z6 III body.', ['canon-r6-iii', 'nikon-z6-iii']],
+      ['Compare not just Sony a7 V but also Nikon Z6 III.', [sony.id, 'nikon-z6-iii']],
       ['Look for Nikon Z6 III only.', ['nikon-z6-iii']],
     ] as const) {
       const { compare, calls } = search(provider, () => [body(0, 'New'), body(1, 'New'), body(2, 'New')]);
@@ -186,6 +190,13 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['US-only storefronts', ['US']],
       ['Please avoid any retailers based in Germany or the UK.', ['US']],
       ['Only use US retailers', ['US']],
+      ['Compare German shops; shipping address: United States.', ['DE']],
+      ['Compare Germany. UK sellers are off-limits.', ['DE']],
+      ['Compare Germany. UK retailers are out-of-scope.', ['DE']],
+      ['Compare Germany. Shipping destination = US.', ['DE']],
+      ['Look for German sellers. I’m from the US.', ['DE']],
+      ['I don’t know whether Germany or the UK has better prices. Please compare them.', ['DE', 'GB']],
+      ['I do not know if Germany or the UK has better prices.', ['DE', 'GB']],
       ['Look for German sellers. I am based in the US.', ['DE']],
       ['Compare German shops; my delivery address is in the US.', ['DE']],
       ['I’m not sure whether Germany or the UK has better prices. Please compare them.', ['DE', 'GB']],
