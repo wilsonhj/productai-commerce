@@ -149,6 +149,51 @@ async function tabTo(page, selector) {
   assert.fail('Tab could not reach ' + selector);
 }
 
+async function compareNordListings(page, rows, decision) {
+  const add = page.locator('#retailer-results').getByRole('button', { name: /Compare this listing/i });
+  assert.equal(await add.count(), 3);
+  await add.first().press('Enter');
+  await add.nth(1).click();
+  const [eu, us] = [rows.first(), rows.nth(1)];
+  assert.equal(await eu.getByLabel('Checkout total').inputValue(), '');
+  assert.equal(await eu.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await eu.locator('a').first().getAttribute('href'), 'https://example.org/product');
+
+  await us.locator('[name="origin"]').selectOption('us');
+  await us.getByLabel('Checkout total').fill('2875');
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  await page.getByRole('button', { name: 'Compare quotes' }).click();
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total at \$2,875\.00/);
+  await eu.getByLabel('Checkout total').fill('2450');
+  await eu.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total at \$2,875\.00/);
+  for (const charge of ['shipping', 'tax', 'fees', 'duty']) {
+    await eu.locator('[name="' + charge + '"]').fill('0');
+  }
+  await eu.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  await eu.locator('[name="importConfirmed"]').check();
+  assert.match(await decision.innerText(), /example\.org has the lowest confirmed total at \$2,450\.00/);
+  await eu.getByLabel('Duty').fill('100');
+  await eu.getByLabel('Duty').blur();
+  assert.equal(await eu.locator('[name="importConfirmed"]').isChecked(), false);
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+
+  await us.locator('[name="match"]').check();
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+  await us.locator('[name="approved"]').check();
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  await us.getByLabel('Checkout total').fill('2650');
+  await us.getByLabel('Checkout total').blur();
+  assert.equal(await us.locator('[name="approved"]').isChecked(), false);
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+
+  await add.last().click();
+  assert.equal(await rows.nth(2).getByLabel('Checkout total').isVisible(), false);
+  assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test('Chromium keyboard and accessibility at ' + viewport.width, async t => {
     const { chromium } = require('playwright');
@@ -163,8 +208,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         lookup: async () => { throw new Error('Unexpected search'); },
         snapshots: async () => {
           reads++;
-          return [{ merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
-            priceCents: 240000, stock: 'out_of_stock', checkedAt: '2026-01-01T01:00:00Z' }];
+          const checkedAt = '2026-01-01T01:00:00Z';
+          return [
+            { merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
+              priceCents: 240000, stock: 'in_stock', checkedAt },
+            { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
+              priceCents: 280000, stock: 'in_stock', checkedAt },
+            { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD',
+              priceCents: 210000, stock: 'out_of_stock', checkedAt },
+          ];
         },
       },
     });
@@ -221,6 +273,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await page.getByText(/Listed out of stock/).waitFor();
       assert.match(await page.locator('#retailer-results').innerText(), /EUR\s2,400/);
       assert.equal(await rows.first().getByLabel('Checkout total').inputValue(), '');
+      if (id === 'nord-electro-7-hp') await compareNordListings(page, rows, decision);
       assert.equal(reads, previous + 1);
       await audit(page, false);
     }
