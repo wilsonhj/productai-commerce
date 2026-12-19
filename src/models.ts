@@ -31,8 +31,9 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
 const region = '(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
+const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?)`
-  + String.raw`|(?:grey|gray) (?:markets?|imports?)|parallel imports?|parallel imported)\b`, 'i');
+  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|${region}) imports?|parallel imported|imported from ${region}|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 export const rentalOrGreyMarket = (...details: string[]) => details.some(detail =>
@@ -40,8 +41,8 @@ export const rentalOrGreyMarket = (...details: string[]) => details.some(detail 
 
 // A search snippet is prose about the page, so only a statement about the unit counts:
 // "International model; no US warranty" does, "No import fees" does not.
-const greyMarketNote = /\b(?:(?:international|intl|non u ?s) (?:models?|versions?|editions?|units?)|(?:grey|gray) market|no u ?s warranty)\b/i;
-export const greyMarketSnippet = (snippet: string) => greyMarketNote.test(words(snippet));
+export const greyMarketSnippet = (snippet: string) =>
+  greyMarket.test(words(snippet)) || regionLabel.test(snippet) || /\b(?:international|intl|non u ?s) units?\b/i.test(words(snippet));
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {
