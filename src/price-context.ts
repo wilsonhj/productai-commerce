@@ -30,22 +30,31 @@ export function splitAmount(after: string, hasCents: boolean) {
   return /^[^\p{L}\p{N}]*\p{Nd}/u.test(after);
 }
 
+// Recognize member groups by their position in a phrase, regardless of the retailer's tier names.
+const memberGroup = String.raw`(?:[\p{L}\p{N}]+[\s\p{Pd}]+){0,3}members?`;
 // An optional shipping perk can name members without qualifying the item price.
 const shipping = String.raw`free\s+(?:standard\s+)?(?:shipping|delivery)`;
-const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shipping}\s+(?:for\s+(?:rewards\s+)?members?|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
-  + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'gi');
+const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shipping}\s+(?:for\s+${memberGroup}|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
+  + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
 
 export function withoutMemberShipping(text: string): string {
   return text.replace(memberShipping, ' ');
 }
 
-const membership = new RegExp(String.raw`\b(?:(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
-  + String.raw`|(?:requires?|(?:only|exclusively) with) (?:an? )?(?:(?:active|paid) )?membership`
+const membership = new RegExp(String.raw`\b(?:(?<!\bno )(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
+  + String.raw`|(?:requires?|(?<!\b(?:not|never) )needs?|(?:only|exclusively) with) (?:an? )?(?:(?:active|paid) )?membership`
   + String.raw`|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?|(?:get|receive) (?:this|the|a) (?:price|rate))`
-  + String.raw`|(?:for|exclusive(?:ly)? to|only available to) (?:rewards )?members?)\b`, 'i');
-const tradeIn = /\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in|trade ?in (?:credit|value|prices?|pricing|required|bonus|savings)(?!\b (?:(?:is )?available|(?:is )?optional)\b)|(?:requires?|includes?) (?:an? )?(?:(?:qualifying|eligible) )?trade ?in)\b/i;
+  + String.raw`|(?:for|exclusive(?:ly)? to|only available to) ${memberGroup})\b`, 'iu');
 
-const financing = /\b(?:with (?:(?:approved|eligible|qualifying) )?financing|financing (?:is )?(?:required|mandatory)|pay (?:in|over) \d+ (?:months?|weeks?|installments?|payments?))\b/i;
+const tradeIn = new RegExp(String.raw`\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in`
+  + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`
+  + String.raw`|(?<!\bno )trade ?ins? (?:is |are )?(?:required|mandatory|needed)`
+  + String.raw`|(?:requires?|includes?) (?:an? )?(?:(?:qualifying|eligible) )?trade ?in)\b`, 'i');
+
+const paymentPeriod = String.raw`(?:days?|weeks?|months?|years?)`;
+const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|eligible|qualifying) )?financing|financing (?:is )?(?:required|mandatory)`
+  + String.raw`|(?:pay|payments?|charg(?:e|ed|es)) (?:every|each|per) (?:\d+ )?${paymentPeriod}`
+  + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
