@@ -33,7 +33,7 @@ export function offer(id: string, itemCents: number, taxCents: number, extra: Re
 
 export type Stores = { checkStore(domain: string): Promise<StoreCheck | null> };
 
-export type Extra = { truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number; casesDir?: string };
+export type Extra = { snapshots?: import('../../src/engine/catalog-observations.ts').ReadCatalog; truth?: TruthSource; claimLimit?: number; now?: () => Date; checkout?: CheckoutSource; checkoutLimit?: number; offers?: OfferSource; offerSearchLimit?: number; casesDir?: string };
 
 export async function connect(stores?: Stores, policy?: PolicySource, policyLimit?: number, extra: Extra = {}) {
   let n = 0;

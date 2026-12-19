@@ -1,3 +1,4 @@
+import { catalogObservations, type ReadCatalog } from './catalog-observations.ts';
 // The local MCP server over the purchase case. The five core case tools make no outside call.
 // The explicit-action tools do, only when called: store checks, policy search, offer search, category
 // guidance, the capped code check and outcome reports.
@@ -180,7 +181,7 @@ const tools = [
   { name: 'case_report_outcome', description: 'Outside call, only after the shopper says they really tried an offer at checkout: report what happened to SimplyCodes, once, for an offer a code check on this case returned. Never report a guess, and never report because a link was opened.',
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
   { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item across whatever sellers the search returns. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
-    inputSchema: obj({ caseId }) },
+    inputSchema: obj({ caseId, 'checkRetailers?': { type: 'boolean', description: 'Only with explicit permission, also read fixed seller pages for a supported model. No case details go to retailers.' } }) },
   { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
     inputSchema: obj({ caseId }) },
 ];
@@ -206,7 +207,7 @@ export function createCaseServer(options: {
   policy?: PolicySource; policyLimit?: number;
   truth?: TruthSource; claimLimit?: number;
   checkout?: CheckoutSource; checkoutLimit?: number;
-  offers?: OfferSource; offerSearchLimit?: number;
+  offers?: OfferSource; offerSearchLimit?: number; snapshots?: ReadCatalog;
   // The local directory the case page reads case files from.
   casesDir?: string;
 } = {}): Server {
@@ -493,7 +494,7 @@ export function createCaseServer(options: {
   };
 
   handlers.case_find_offers = async args => {
-    const { caseId } = need(args, 'case_find_offers');
+    const { caseId, checkRetailers } = need(args, 'case_find_offers');
     const c = caseOf(caseId);
     if (!options.offers) throw new ToolError('not_configured', 'this server has no shopping search; start it with a search key');
     // The search text is the item's own name and identifier, nothing else from the case.
@@ -528,7 +529,10 @@ export function createCaseServer(options: {
         text: clipped(`Search listing at ${lead.seller}: ${lead.title}${lead.priceCents == null ? '' : `, listed at ${amount(lead.priceCents)}`}`),
       }))) });
     }
+    const retailerObservations = checkRetailers ? await catalogObservations(c, options.snapshots) : undefined;
     return {
+      ...(retailerObservations && { retailerObservations,
+        retailerNote: 'Separate catalog page observations. Verify condition, stock, destination and checkout total with the seller. No purchase path was recorded.' }),
       caseId, status: leads.length ? 'found' : 'none_found', source: 'web search', observedAt, query: text, currency: c.context.currency, leads,
       note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
     };
