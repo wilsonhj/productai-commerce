@@ -281,14 +281,14 @@ function initComparison(form) {
     if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
     const hold = soldOut.has(row.dataset.listingUrl);
     if (hold === Boolean(row.dataset.stockHold)) return;
-    row.dataset.stockHold = hold ? 'latest check lists this item out of stock' : '';
+    row.dataset.stockHold = hold ? 'last known status is out of stock' : '';
     const fields = row.elements;
     fields.eligibility.value = 'pending';
     fields.eligibility.disabled = hold;
     fields.importConfirmed.checked = false;
     if (fields.approved) fields.approved.checked = false;
     row.querySelector('.estimate-only').textContent = hold
-      ? 'Latest check lists this item out of stock. This quote is on hold.'
+      ? 'Last known status is out of stock. This quote is on hold.'
       : 'Stock is available again. Confirm the quote again before comparing.';
   }
   return function refreshStock(observations) {

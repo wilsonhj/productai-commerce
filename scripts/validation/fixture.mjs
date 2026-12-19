@@ -239,7 +239,11 @@ async function compareNordListings(page, rows, decision) {
   await copySearch.click();
   const duplicate = rows.nth(4);
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
-  assert.match(await duplicate.innerText(), /latest check lists this item out of stock/i);
+  assert.match(await duplicate.innerText(), /last known status is out of stock/i);
+  // An inconclusive response cannot overturn the last known stock observation.
+  await refresh();
+  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
+  assert.match(await decision.innerText(), /last known status is out of stock/i);
   await refresh();
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
@@ -280,7 +284,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             { merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
               priceCents: 240000, stock: 'in_stock', checkedAt },
             { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
-              priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : 'in_stock', checkedAt },
+              priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : reads === 4 ? 'unknown' : 'in_stock', checkedAt },
             { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD',
               priceCents: 210000, stock: 'out_of_stock', checkedAt },
           ];
@@ -350,7 +354,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         assert.match(await rows.first().innerText(), /Estimate only/);
         assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
       }
-      assert.equal(reads, id === 'nord-electro-7-hp' ? 4 : 1);
+      assert.equal(reads, id === 'nord-electro-7-hp' ? 5 : 1);
       await audit(page, false);
     }
     assert.deepEqual(errors, []);
