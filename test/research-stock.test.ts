@@ -23,6 +23,11 @@ test('live research forwards stock changes even without a displayed seller price
   await researchForm(async () => Response.json(answer), 'live', rows => calls.push(rows)).submit();
   assert.deepEqual(calls, [[update]]);
   await researchForm(async () => Response.json({ ...answer, mode: 'fixture' }), 'fixture', rows => calls.push(rows)).submit();
+  for (const invalid of [[null], { length: 1 }, [{ ...update, checkedAt: 'invalid' }]]) {
+    const bad = researchForm(async () => Response.json({ ...answer, stockUpdates: invalid }), 'live', rows => calls.push(rows));
+    await bad.submit();
+    assert.match(bad.status.textContent, /response could not be read/);
+  }
   assert.equal(calls.length, 1);
 });
 

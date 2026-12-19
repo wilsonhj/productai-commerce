@@ -138,6 +138,16 @@ function readEstimate(row) {
   };
 }
 
+// Only worksheets with a published match policy offer these controls.
+function readMatch(fields) {
+  return { match: fields.match?.checked, approved: fields.approved?.checked };
+}
+
+function resetApprovals(fields) {
+  if (fields.approved) fields.approved.checked = false;
+  if (fields.importConfirmed) fields.importConfirmed.checked = false;
+}
+
 function updateEstimate(row) {
   const estimate = readEstimate(row);
   const imported = isImport(estimate);
@@ -217,7 +227,7 @@ export function createStockTracker() {
   };
 }
 
-function initComparison(form) {
+function initComparison(form, stock) {
   bindRetailerClicks(form.closest('main') ?? document, form.dataset.cardId);
   const grid = form.querySelector('.quote-grid');
   const template = document.querySelector('#quote-row');
@@ -245,15 +255,15 @@ function initComparison(form) {
   // A stock reply may arrive between keystrokes. Reuse the last committed text
   // while applying the new availability and confirmation state immediately.
   const committed = new WeakMap();
-  function updateResult({ stockRefresh = false } = {}) {
+  function updateResult({ keepCommitted = false } = {}) {
     const quotes = Array.from(grid.children, row => {
       const fields = row.elements;
-      if (!stockRefresh) committed.set(row, {
+      if (!keepCommitted) committed.set(row, {
         seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value,
       });
       return {
         ...committed.get(row), eligibility: fields.eligibility.value,
-        estimate: readEstimate(row), match: fields.match?.checked, approved: fields.approved?.checked,
+        estimate: readEstimate(row), ...readMatch(fields),
       };
     });
     const decision = compareQuotes(quotes, coverage.checked);
@@ -263,7 +273,7 @@ function initComparison(form) {
     const empty = Array.from(grid.children).find(row => {
       const fields = row.elements;
       return !row.dataset.currency && !fields.seller.value && !fields.base.value && !fields.plan.value
-        && fields.eligibility.value === 'pending' && !fields.match?.checked;
+        && fields.eligibility.value === 'pending' && !readMatch(fields).match;
     });
     const row = empty || addRow();
     showListing(row, event.detail);
@@ -280,13 +290,12 @@ function initComparison(form) {
     const fields = row.elements;
     const name = event.target.name;
     if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
-      if (fields.approved) fields.approved.checked = false;
-      if (fields.importConfirmed) fields.importConfirmed.checked = false;
-      if (row.dataset.currency || fields.match?.checked || name === 'match') {
+      resetApprovals(fields);
+      if (row.dataset.currency || readMatch(fields).match || name === 'match') {
         const wasConfirmed = fields.eligibility.value === 'confirmed';
         fields.eligibility.value = 'pending';
         // An edit followed by undo may never fire change. Withdraw the prior quote immediately.
-        if (wasConfirmed && result.textContent) updateResult();
+        if (wasConfirmed && result.textContent) updateResult({ keepCommitted: true });
       }
     }
   });
@@ -295,6 +304,10 @@ function initComparison(form) {
     if (row.dataset.currency) updateEstimate(row);
     const fields = row.elements;
     if (fields.approved) fields.approved.parentElement.hidden = !fields.match.checked;
+    if (event.target === fields.eligibility && fields.eligibility.value === 'confirmed'
+        && row.dataset.listingUrl && !row.dataset.estimateOnly && !row.dataset.stockHold) {
+      row.querySelector('.estimate-only').textContent = '';
+    }
   });
   // Enter can submit a text input before the browser emits its change event.
   form.addEventListener('submit', () => {
@@ -305,7 +318,6 @@ function initComparison(form) {
 
   // A shopper can still copy an earlier search result after a retailer recheck.
   // Keep the latest known stock for this page, including URLs with no quote yet.
-  const stock = createStockTracker();
   function applyStock(row) {
     if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
     const hold = stock.soldOut(row.dataset.listingUrl);
@@ -314,16 +326,23 @@ function initComparison(form) {
     const fields = row.elements;
     fields.eligibility.value = 'pending';
     fields.eligibility.disabled = hold;
-    fields.importConfirmed.checked = false;
-    if (fields.approved) fields.approved.checked = false;
+    resetApprovals(fields);
     row.querySelector('.estimate-only').textContent = hold
       ? 'Last known status is out of stock. This quote is on hold.'
       : 'Stock is available again. Confirm the quote again before comparing.';
   }
   return function refreshStock(observations) {
     stock.update(observations);
+    // A direct check can contradict a recommendation that is already visible.
+    const picks = form.closest('main').querySelector('.research-picks');
+    if (picks) {
+      for (const link of picks.querySelectorAll('a')) {
+        if (stock.soldOut(link.href)) link.closest('li').remove();
+      }
+      if (!picks.childElementCount) picks.closest('.research-decision').remove();
+    }
     for (const row of grid.children) applyStock(row);
-    if (result.textContent) updateResult({ stockRefresh: true });
+    if (result.textContent) updateResult({ keepCommitted: true });
   };
 }
 
@@ -405,8 +424,8 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
   button.setAttribute('type', 'button');
   button.setAttribute('aria-label', 'Compare this listing from ' + row.merchant);
   button.onclick = () => {
-    const estimateOnly = mode === 'fixture' ? 'example listing' : row.relation === 'alternative'
-      ? 'alternative model' : row.field === 'product_page' ? 'unverified product page'
+    const estimateOnly = mode === 'fixture' ? 'example listing' : row.field === 'product_page'
+      ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model'
       : row.stock === 'out_of_stock' ? 'listed out of stock' : '';
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly,
@@ -475,7 +494,7 @@ function evidenceGroup(document, evidence, mode, pages = false) {
   return section;
 }
 
-function renderResearch(results, answer) {
+function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
   if (answer.notice) results.append(researchElement(document, 'p', 'research-notice muted', answer.notice));
@@ -497,8 +516,9 @@ function renderResearch(results, answer) {
     if (answer.decision.model) decision.append(researchElement(document, 'p', 'muted', answer.decision.model));
     const picks = researchElement(document, 'ol', 'research-picks');
     for (const pick of Array.isArray(answer.decision.picks) ? answer.decision.picks : []) {
+      if (!pick?.reason) continue;
       const row = rows.find(option => option.id === pick.id);
-      if (!row || !pick.reason) continue;
+      if (!row || soldOut(row.url)) continue;
       const item = researchElement(document, 'li');
       item.append(researchElement(document, 'strong', '', row.title),
         researchElement(document, 'p', '', [row.merchant, listedPrice(row)].filter(Boolean).join(' · ')),
@@ -507,8 +527,10 @@ function renderResearch(results, answer) {
       if (anchor) item.append(anchor);
       picks.append(item);
     }
-    if (picks.childElementCount) decision.append(picks);
-    results.append(decision);
+    if (picks.childElementCount) {
+      decision.append(picks);
+      results.append(decision);
+    }
   }
   const pages = answer.evidence.filter(row => row.field === 'product_page');
   if (rows.length || (!pages.length && !byModel.size)) {
@@ -519,7 +541,14 @@ function renderResearch(results, answer) {
   results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));
 }
 
-export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}) {
+const objectRows = value => Array.isArray(value) && value.every(row => row && typeof row === 'object' && !Array.isArray(row));
+function stockRows(value) {
+  return objectRows(value) && value.every(row => typeof row.url === 'string' && stockKey(row.url)
+    && ['in_stock', 'out_of_stock', 'unknown'].includes(row.stock)
+    && typeof row.checkedAt === 'string' && Number.isFinite(Date.parse(row.checkedAt)));
+}
+
+export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}, soldOut = () => false) {
   const status = form.querySelector('.research-status');
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
@@ -567,15 +596,17 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
           + ' You can still compare your checkout quotes below.' + previousNote;
         return;
       }
-      const rows = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
-      if (answer?.mode !== form.dataset.mode || !rows(answer.options) || !rows(answer.evidence)) {
+      if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
+          || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
+          || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
         status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
-      renderResearch(nextResults, answer);
       const updates = answer.stockUpdates ?? answer.retailerObservations;
-      if (answer.mode === 'live' && rows(updates) && updates.length) refreshStock(updates);
+      if (answer.mode === 'live' && updates?.length) refreshStock(updates);
+      // Research may have waited for advice while a newer direct check completed.
+      renderResearch(nextResults, answer, soldOut);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
@@ -612,7 +643,7 @@ export function renderRetailers(list, rows) {
     const reason = retailerReasons.get(row.reason);
     if (reason && !observed(row)) item.append(researchElement(doc, 'p', 'muted', reason));
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
-      item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
+      item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
     if (row.relation) item.append(researchElement(doc, 'p', 'muted',
       row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
@@ -640,7 +671,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
           : 'Another retailer check is running or the page is sending too many. Try again in a moment.';
         return;
       }
-      if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
+      if (!response.ok || result?.mode !== 'live' || !stockRows(result.retailers)) throw new Error('Retailer check failed');
       renderRetailers(list, result.retailers);
       refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
@@ -656,11 +687,12 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
 
 if (typeof document !== 'undefined') {
   const worksheet = document.querySelector('#quote-comparison');
-  const refreshStock = worksheet ? initComparison(worksheet) : undefined;
+  const stock = createStockTracker();
+  const refreshStock = worksheet ? initComparison(worksheet, stock) : stock.update;
   const retailerButton = document.querySelector('#check-retailers');
   if (retailerButton) {
     bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'), globalThis.fetch, refreshStock);
   }
   const research = document.querySelector('#automatic-comparison');
-  if (research) initAutomaticComparison(research, globalThis.fetch, refreshStock);
+  if (research) initAutomaticComparison(research, globalThis.fetch, refreshStock, stock.soldOut);
 }
