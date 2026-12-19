@@ -206,7 +206,7 @@ const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 const count = /(?:\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|several|a few|a couple of)/;
 const owner = /(?:previous|prior|former|original|first|last)/;
 const byOwner = String.raw`by (?:me|(?:the |its |${count.source} )?(?:${owner.source} )?owners?)`;
-const duration = String.raw`for (?:(?:less than|more than|about|over|only|just|nearly) )?${count.source} (?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)`;
+const duration = String.raw`for (?:(?:less than|more than|about|over|only|just|nearly|(?:the )?(?:past|last)) )?${count.source} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
 const priorUse = String.raw`(?:${byOwner}|on ${count.source} \w+|${duration})`;
 const label = /(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on|for)\b)/;
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
@@ -241,7 +241,7 @@ function markedCurrency(before: string, after: string): string | null {
 function serviceCharge(before: string, after: string): boolean {
   const left = before.trimEnd().replace(/\s*[:–—-]$/, '');
   const right = after.trimStart();
-  const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: (?:of|for|is|costs?))?(?: (?:only|just))?$/i;
+  const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: costs?)?(?: (?:of|for|is))?(?: (?:only|just))?$/i;
   const free = /\bfree (?:standard )?(?:shipping|delivery|postage|handling)$/i;
   if (charge.test(left) && !free.test(left)) return true;
   if (/^(?:for )?(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i.test(right)
@@ -260,7 +260,7 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol || text.split('\n').some(isTablePrice)) return null;
+  if (!symbol) return null;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   if (membershipRate.test(text.replace(/[\s\p{Pd}]+/gu, ' '))) return null;
@@ -346,7 +346,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);
-        const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        // Inspect the raw fields before clean() removes table markup and truncates long cells.
+        const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
+        const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
         const priceCents = country.toUpperCase() === 'US' && greyMarketSnippet(snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
         leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });

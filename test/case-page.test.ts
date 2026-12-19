@@ -490,8 +490,13 @@ test('a source link whose address holds the postal code is shown as text, not as
 test('compact postal input hides spaced or punctuated text and encoded store links on all case pages', async t => {
   const c = fixture('macbook-2026-12-12.json');
   for (const [country, postalCode, shown, link] of [
+    ['GB', 'SW1A 1AA', 'SW1A%25201AA', 'SW1A%25201AA'],
     ['GB', 'SW1A 1AA', 'SW1A    1AA', 'SW1A%20%20%20%201AA'],
     ['GB', 'SW1A 1AA', 'SW1A   –  1AA', 'SW1A%20%20%20%E2%80%93%20%201AA'],
+    ...['−', '|', '~', '⁄'].map(separator => {
+      const code = '92780' + separator + '1234';
+      return ['US', code, code, encodeURIComponent(code)];
+    }),
     ['US', '92780', '92:780', '92%3A780'],
     ['US', '92780', '92/780', '92%2F780'],
     ['US', '92780', '92%09780', '92%09780'],

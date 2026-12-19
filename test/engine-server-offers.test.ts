@@ -94,6 +94,13 @@ test('offer searches reject postal codes in the final query before calling the p
     const { call, caseId } = await withOffers(stub, { item: product, context: { ...context, destination: { country: 'US', postalCode: '00000' } } });
     assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input');
   }
+  for (const location of ['SW1A%201AA', 'SW1A%2D1AA', 'SW1A%25201AA', 'SW1A%E2%80%931AA', '%53W1A%201AA']) {
+    const { call, caseId } = await withOffers(stub, {
+      item: { ...item, name: 'Laptop near ' + location },
+      context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } },
+    });
+    assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input', location);
+  }
   assert.deepEqual(stub.asked, []);
 });
 
