@@ -533,4 +533,11 @@ test('membership disclaimers and shipping benefits beside a public price do not 
     'Price: $1,499.00 (members earn 2% rewards).',
     'Price: $1,499.00, members get free returns.',
   ], [569900, 149900, 149900, 149900, 149900, 149900]);
+  await assertWebPrices([
+    'Price: $1,499.00 (with membership).',
+    'Price: $1,499.00 USD with a paid membership.',
+    'Price: $1,499.00 for members only.',
+    'Price: $1,499.00 with free standard delivery for members.',
+    'Price: $1,499.00 with help from a staff member.',
+  ], [null, null, null, 149900, 149900]);
 });

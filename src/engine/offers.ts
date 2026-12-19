@@ -205,13 +205,12 @@ function pageCountry(domain: string): string {
 }
 
 // Match member-rate labels directly beside an amount that snippet-wide purchase terms do not catch
-// (singular "Member pays", a closed "(members)" tag, or a post-price "with membership" clause),
+// (singular "Member pays", a closed "(members)" tag or "(with membership)"),
 // without mistaking unrelated shipping perks, staff or optional membership notes for restricted prices.
 function memberPrice(before: string, after: string): boolean {
   const left = before.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '').trimEnd().replace(/[:(]\s*$/, '');
   return /\bmembers?(?:hip)? (?:(?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?) )*(?:only|exclusive|sale|special|discounted|deals?|pays?|pric(?:e|ing)|rates?)(?: (?:just|of|is))?$/i.test(left)
-    || /^\s*\(\s*(?:for\s+)?members?(?:hip)?\s*\)/i.test(after)
-    || /^\s*(?:with|when)\b[^.;]{0,24}\bmembers?(?:hip)?\b/i.test(after);
+    || /^\s*\(\s*(?:(?:for|with)\s+)?(?:members?|membership)\s*\)/i.test(after);
 }
 
 // Other qualifiers describe the amount immediately following them.
@@ -234,7 +233,7 @@ const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|
 
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student)|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -249,6 +248,15 @@ function markedCurrency(before: string, after: string): string | null {
   const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
   if (prefix && suffix && prefix !== suffix) return '?';
   return prefix ?? suffix ?? null;
+}
+
+function hasQualifierAfter(after: string): boolean {
+  // Staff assistance is a service, not a membership requirement.
+  const terms = after.replace(/\b(?:help|support|assistance) from (?:a )?(?:staff|team) members?\b/gi, '');
+  const label = qualifiedAfter.exec(terms)?.[0];
+  if (!label) return false;
+  // The qualifier matches the stem "member". Require a complete word.
+  return !/members?$/i.test(label) || /\b(?:members?|membership)\b/i.test(terms);
 }
 
 // Check the words immediately beside an amount after removing its currency code.
@@ -294,7 +302,7 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // label must stay on the same line as its amount.
     const left = unmarked.replaceAll('\n', ' ');
     if (memberPrice(unmarked, unmarkedAfter)) return null;
-    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || hasQualifierAfter(after) || hasQualifierAfter(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
     if (conditionRightAfter.test(unmarkedAfter)) return null;
     // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
