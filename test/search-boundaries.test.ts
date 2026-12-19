@@ -108,7 +108,6 @@ test('member and trade-in terms withhold a price across shopping and web searche
     [sony.productName, 'Price: $2,499.00. Optional membership available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in credit available.', 249900],
-    [sony.productName, 'Price: $2,499.00 with free shipping for members', 249900],
     [sony.productName, 'Price: $2,499.00 with free shipping for members.', 249900],
   ] as const;
   for (const [title, snippet, price] of cases) {

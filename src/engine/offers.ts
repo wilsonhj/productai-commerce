@@ -204,18 +204,14 @@ function pageCountry(domain: string): string {
   return code in markets ? code : 'US';
 }
 
-// A price can be qualified on either side. Do not mistake unrelated
-// shipping perks, team members or a rewards club for a restricted price.
-function memberPrice(before: string, after: string) {
-  const words = (value: string) => value.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '');
-  // Cross a field break only for a restriction. “Shipping for members.
-  // Price: …” still describes a public price.
-  const left = words(before).replace(/\b(members? (?:only|exclusive))\s*[.·•|;:]\s*/gi, '$1 ');
-  if (/\b(?:only )?members?(?:hip)?(?: (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?|just|for|available))*(?: (?:of|is))?\s*[:(]?\s*$/i.test(left)) return true;
-  const right = words(after).replace(/^\s*[(,]?\s*/, '');
-  if (/^(?:membership (?:is )?not required|members (?:get|receive) free (?:shipping|delivery))\b/i.test(right)) return false;
-  return /^(?:(?:for|with|only) )?members?(?:hip)?\b/i.test(right)
-    || /^\s*[.·•|;:]\s*(?:members? (?:only|exclusive)|(?:only )?for members?)\b/i.test(right);
+// Match member-rate labels directly beside an amount that snippet-wide purchase terms do not catch
+// (singular "Member pays", a closed "(members)" tag, or a post-price "with membership" clause),
+// without mistaking unrelated shipping perks, staff or optional membership notes for restricted prices.
+function memberPrice(before: string, after: string): boolean {
+  const left = before.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '').trimEnd().replace(/[:(]\s*$/, '');
+  return /\bmembers?(?:hip)? (?:(?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?) )*(?:only|exclusive|sale|special|discounted|deals?|pays?|pric(?:e|ing)|rates?)(?: (?:just|of|is))?$/i.test(left)
+    || /^\s*\(\s*(?:for\s+)?members?(?:hip)?\s*\)/i.test(after)
+    || /^\s*(?:with|when)\b[^.;]{0,24}\bmembers?(?:hip)?\b/i.test(after);
 }
 
 // Other qualifiers describe the amount immediately following them.
@@ -238,7 +234,7 @@ const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|
 
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student)|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {

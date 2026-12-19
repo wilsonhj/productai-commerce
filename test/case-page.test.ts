@@ -538,7 +538,7 @@ test('a spaced postal code with an encoded space-dash-space separator is withhel
     assert.equal(status, 200);
     assert.doesNotMatch(html, /%E2%80%93/i);
     assert.ok(text(html).includes(`Reference ${kept}.`));
-    assert.match(text(html), /postal code/);
+    assert.ok(text(html).includes('Quote for [postal code]'));
   }
 });
 

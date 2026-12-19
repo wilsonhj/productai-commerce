@@ -339,7 +339,7 @@ test('both web sources keep no price from a member rate however the member is na
       'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
     [null, null, null, null, null, null, 149900, 149900]);
   await assertWebPrices(
-    ['Members‑only price: $899.00', 'Members only sale price: $899.00', 'Price: $899.00 (members only)',
+    ['Members\u2011only price: $899.00', 'Members only sale price: $899.00', 'Price: $899.00 (members only)',
       'Members pay just $899.00', 'Only $899.00 for members', 'Member exclusive: $899.00', 'Price: $899.00. Free shipping.'],
     [null, null, null, null, null, null, 89900]);
   await assertWebPrices(
@@ -525,4 +525,12 @@ test('membership disclaimers and shipping benefits beside a public price do not 
     'Price: $1,499.00 (membership required).', 'Price: $1,499.00, members only.',
     'Members-only price: $1,499.00, members get free shipping.', 'Price: $1,499.00 for members.',
   ], [149900, 149900, 149900, 149900, null, null, null, null]);
+  await assertWebPrices([
+    'Nord Stage 4 88, loved by band members - $5,699.00',
+    'Trusted by faculty members: $1,499.00',
+    'Price: $1,499.00 (membership optional).',
+    'Price: $1,499.00 (membership not needed).',
+    'Price: $1,499.00 (members earn 2% rewards).',
+    'Price: $1,499.00, members get free returns.',
+  ], [569900, 149900, 149900, 149900, 149900, 149900]);
 });
