@@ -509,6 +509,18 @@ test('a source link whose address holds the postal code is shown as text, not as
   assert.doesNotMatch(html, /92780/);
   assert.doesNotMatch(html, /href="[^"]*postal code/);
   assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes.*Withheld: this may contain your postal code/);
+
+  // Resolving dot segments exposes a match absent from the raw URL.
+  const url = 'https://shop.example/u/92/x/../780';
+  macbook.evidence['e-notes'].url = url;
+  macbook.evidence['e-notes'].text = 'Repeated address ' + url;
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    const response = await page(other, path);
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(response.html, /Repeated address|shop\.example\/u\//);
+    assert.match(text(response.html), /Withheld: this may contain your postal code/);
+  }
 });
 
 test('compact postal input hides spaced or punctuated text and encoded store links on all case pages', async t => {

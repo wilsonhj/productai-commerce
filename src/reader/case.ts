@@ -82,7 +82,9 @@ function sourceLink(c: PurchaseCase, url: string | null, label?: string): string
     return escapeHtml(text ?? '');
   };
   const fallback = note('[link withheld]');
-  const hiddenLink = label && label !== withheld ? escapeHtml(label) + ' · ' + withheld : withheld;
+  const hiddenLink = url && label && label !== withheld && !label.includes(url)
+    ? escapeHtml(label) + ' · ' + withheld
+    : withheld;
   if (url && hasPostalCode(url, c.context.destination.postalCode)) return hiddenLink;
   if (!url || !/^https?:\/\//i.test(url)) return fallback;
   try {
