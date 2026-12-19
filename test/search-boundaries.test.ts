@@ -222,6 +222,56 @@ test('Serper browser comparison preserves product selectors in original URLs', a
   assert.deepEqual(result.options.map(row => [row.url, row.priceCents]), [[control.url, 249900], [differentVariant.url, 89900]]);
 });
 
+for (const [provider] of offerProviders) {
+  test(`${provider} reconciles one page across separately focused camera searches`, async () => {
+    const opaque = 'https://shop.example/products/camera';
+    const nikon = { title: 'Nikon Z6 III Body', snippet: 'Price: $1,500.00.', price: '$1,500.00' };
+    for (const mode of ['overlap', 'distinct', 'misrouted'] as const) {
+      const terms: string[] = [];
+      const lookup = createLiveComparison('example-only', { provider, retailers: shop, fetch: async (address, init) => {
+        if (String(address).endsWith('/search') && provider === 'serper') return Response.json({ organic: [] });
+        const body = JSON.parse(String(init?.body));
+        const query = body.q ?? body.query;
+        const camera = /^Sony a7 V/i.test(query) ? retailOffer : /^Nikon Z6 III/i.test(query) ? nikon : undefined;
+        if (!camera) return Response.json({ results: [] });
+        terms.push(query);
+        const url = mode === 'overlap' || camera === retailOffer ? opaque : opaque + '-nikon';
+        if (mode === 'misrouted') return searchRows(camera === retailOffer
+          ? [{ ...retailOffer, url }, { ...nikon, url: opaque + '-nikon' }] : [])();
+        return searchRows([{ ...camera, url }])();
+      } });
+      const result = await lookup(sony, { prompt: 'Compare Sony a7 V and Nikon Z6 III' });
+      assert.deepEqual(terms.map(query => query.split(' body only')[0]), ['Sony a7 V', 'Nikon Z6 III']);
+      const expected = mode === 'overlap' ? [] : mode === 'misrouted' ? [[opaque, 249900]]
+        : [[opaque, 249900], [opaque + '-nikon', 150000]];
+      assert.deepEqual(result.options.map(row => [row.url, row.priceCents]), expected, mode);
+    }
+  });
+}
+
+test('Serper browser and case search group tracking URLs without discarding product selectors', async () => {
+  for (const suffix of ['?utm_source=search', '/?utm_medium=cpc&gclid=abcdefgh', '']) {
+    const alias = suffix.startsWith('?') ? productUrl : productUrl.replace('shop.example', 'www.shop.example');
+    const conflicting = { ...retailOffer, url: alias + suffix, price: usedOffer.price,
+      snippet: 'Price: $899.00. Used by the previous owner.' };
+    for (const rows of [[retailOffer, conflicting], [conflicting, retailOffer]]) {
+      const fetch = searchRows(rows);
+      const result = await createLiveComparison('example-only', { provider: 'serper', fetch, retailers: shop })(sony, { prompt: 'New only' });
+      assert.deepEqual(result.options, [], conflicting.url);
+      const query = { text: sony.productName, country: 'US', currency: 'USD' };
+      const leads = await createShoppingOfferSource('example-only', { fetch }).find(query);
+      assert.deepEqual(leads.map(row => [row.url, row.priceCents]), [[rows[0].url, null]]);
+    }
+  }
+  const body = { ...retailOffer, url: productUrl + '?variant=body&utm_source=search' };
+  const usedBody = { ...usedOffer, url: productUrl + '?variant=used-body' };
+  const fetch = searchRows([body, usedBody]);
+  const result = await createLiveComparison('example-only', { provider: 'serper', fetch, retailers: shop })(sony, { prompt: 'New only' });
+  assert.deepEqual(result.options.map(row => [row.url, row.priceCents]), [[body.url, 249900]]);
+  const leads = await createShoppingOfferSource('example-only', { fetch }).find({ text: sony.productName, country: 'US', currency: 'USD' });
+  assert.deepEqual(leads.map(row => [row.url, row.priceCents]), [[body.url, 249900], [usedBody.url, 89900]]);
+});
+
 test('an older generation in a URL cannot take the requested model’s manual link', async () => {
   const [card] = cards;
   const wrongModel = { title: 'Focusrite Scarlett 2i2', url: 'https://shop.example/products/scarlett-2i2-gen-3', snippet: 'See current price.' };

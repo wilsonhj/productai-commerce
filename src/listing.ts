@@ -102,13 +102,29 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
 
 type PageObservation = { page: URL; listing: ReturnType<typeof interpretListing> };
 
+const trackingParameters = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_term', 'utm_content',
+  'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic',
+  'gclid', 'dclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid',
+]);
+
+function listingPageKey(page: URL): string {
+  const selectors = new URLSearchParams();
+  for (const [name, value] of page.searchParams) {
+    if (!trackingParameters.has(name.toLowerCase())) selectors.append(name, value);
+  }
+  const host = page.host.replace(/^www\./, '');
+  const path = page.pathname.replace(/\/$/, '');
+  const search = selectors.size ? `?${selectors}` : '';
+  return `${page.protocol}//${host}${path}${search}${page.hash}`;
+}
+
 // Group before eligibility or seller limits can hide contradictory observations.
-// Ignore a trailing slash for comparison while keeping selectors and the original link.
+// Use URL normalization only for comparison so the shopper keeps the original link.
 export function groupListingsByPage<T extends PageObservation>(observations: T[]) {
   const pages = new Map<string, T[]>();
   for (const observation of observations) {
-    const { origin, pathname, search, hash } = observation.page;
-    const key = origin + pathname.replace(/\/$/, '') + search + hash;
+    const key = listingPageKey(observation.page);
     const rows = pages.get(key);
     if (rows) rows.push(observation);
     else pages.set(key, [observation]);
