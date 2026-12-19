@@ -237,9 +237,9 @@ Item-level availability and condition evidence must match a displayed listing. R
 
 Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price. Prices, stock and checkout terms still require retailer confirmation.
 
-A published `product_page` includes `observedAt`, the UTC time of the search. A page without a reliable price may describe another model. The worksheet keeps these links as estimates only.
-
 Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
+
+A published `product_page` includes `observedAt`, the UTC time of the search. A page without a reliable price may describe another model. The worksheet keeps these links as estimates only.
 
 | Status | Meaning |
 |---|---|
