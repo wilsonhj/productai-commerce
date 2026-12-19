@@ -216,6 +216,10 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
       continue;
     }
     if (!record(node)) continue;
+    // JSON-LD containers preserve the relationship, even under itemOffered.
+    for (const key of ['@set', '@list']) {
+      if (node[key]) pending.push({ node: node[key], identityOnly });
+    }
     related(node);
     if (node.sku !== undefined && mentionsSku(node.sku, sku)) {
       if (identityOnly || node['@type'] !== 'Product' || !matchesSku(node.sku, sku)) throw new Error('Conflicting SKU');

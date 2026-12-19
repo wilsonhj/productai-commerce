@@ -33,12 +33,16 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   }
   const tokens = text.toLowerCase().split(' ');
   if (products.some(other => other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))) return true;
-  if (/\b(?:used|pre ?owned|second ?hand|open box|refurb(?:ished)?|renewed|reconditioned|like new|as new)\b/i.test(text)
-    || /\b(?:demo|display model|ex ?display|b ?stock|no u ?s warranty)\b/i.test(text)) return true;
+  // Condition labels are normalized to words, including hyphens and ampersands.
+  if (/\b(?:used|pre ?owned|second ?hand|refurb(?:ished)?|renewed|reconditioned|like new|as new|(?:one|single) owner)\b/i.test(text)
+    || /\b(?:open ?box|demo|display (?:units?|models?)|floor models?|ex ?(?:display|demo)|b ?stock)\b/i.test(text)
+    || /\bscratch(?:ed)? ?(?:and|n)? ?dent(?:ed)?\b/i.test(text)
+    || /\b(?:grade ?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
   if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b(?!\s*fps\b)/i.test(name)) return true;
   const regionTag = /[([]\s*(?:import(?:ed)?|intl|international|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese)(?:\s+(?:version|model|edition|import))?\s*[)\]]/i;
-  if (greyMarket.test(text) || regionTag.test(name)) return true;
+  if (greyMarket.test(text) || regionTag.test(name) || /\b(?:no u ?s warranty|import\s*$)/i.test(text)
+    || /\bimport\s*[)\]]/i.test(name)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
   const description = text.replace(/\b(?:out of stock|not in stock|sold out|not available|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;

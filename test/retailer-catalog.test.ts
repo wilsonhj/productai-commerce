@@ -247,3 +247,23 @@ test('a non-scalar SKU or a variant group can contradict a matching camera offer
   assert.deepEqual(await procam(ld(variant('other'))), [89900, 'in_stock', undefined]);
   assert.deepEqual(await procam(ld([body, { ...sold, sku: ['other'] }])), [89900, 'in_stock', undefined]);
 });
+
+test('a wrapped variant can contradict stock without supplying a different seller SKU', async () => {
+  const body = product(sonySku, { price: 899 });
+  const sold = product(sonySku, { price: 3599, availability: 'https://schema.org/OutOfStock' });
+  for (const key of ['@set', '@list']) {
+    const group = (sku: string) => ({ '@type': 'ProductGroup', hasVariant: { [key]: [{ ...sold, sku }] } });
+    assert.deepEqual(await procam(ld([body, group(sonySku)])), [null, 'unknown', 'ambiguous'], key);
+    assert.deepEqual(await procam(ld([body, group('other')])), [89900, 'in_stock', undefined], key);
+    assert.deepEqual(await procam(ld(product('other', { itemOffered: { [key]: [body] } }))), [null, 'unknown', 'ambiguous']);
+  }
+});
+
+test('retailer condition and import labels disqualify an otherwise matching body', async () => {
+  for (const label of ['Floor Model', 'Scratch and Dent', 'OpenBox', 'Australian Import', 'Scratched & Dented',
+    'Scratch-n-Dent', 'ExDemo', 'Display Unit', 'Grade A', 'Grade B', 'Very Good Condition', 'Single Owner', 'One-owner']) {
+    const name = 'Sony a7 V (' + label + ')';
+    assert.deepEqual(await procam(ld({ ...sonyBody, name })), [null, 'unknown', 'ambiguous'], label);
+  }
+  assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V (No import fees)' })), [17995, 'in_stock', undefined]);
+});
