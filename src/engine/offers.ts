@@ -1,8 +1,9 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
+import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket, greyMarketSnippet } from '../models.ts';
+import { webAmounts } from './web-amounts.ts';
 import { isTablePrice } from '../price-context.ts';
-import { rentalOrGreyMarket, greyMarketSnippet } from '../models.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -183,16 +184,16 @@ export function createShoppingOfferSource(
 }
 
 // Pages that discuss a product rather than sell it. A heuristic: a shop can still file a product page under one of these.
-const articlePath = /\/(?:blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
+const articlePath = /\/(?:price-history|blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
 
 /**
- * The country a page is published for, read from a country domain this code knows. Any other domain is
+ * The country a page is published for, read from a country domain. Generic domains and .io are
  * taken as the United States: a heuristic, since a shop elsewhere can sell from a generic domain.
  */
 function pageCountry(domain: string): string {
   const tld = domain.slice(domain.lastIndexOf('.') + 1).toUpperCase();
   const code = tld === 'UK' ? 'GB' : tld;
-  return code in markets ? code : 'US';
+  return code.length === 2 && code !== 'IO' ? code : 'US';
 }
 
 // Member pricing can qualify a whole field or follow the price in parentheses.
@@ -261,16 +262,10 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol) return null;
-  // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
-  for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   if (membershipRate.test(text.replace(/[\s\p{Pd}]+/gu, ' '))) return null;
   const found = new Set<number>();
   const statesOtherCondition = otherCondition.test(text);
-  // The amount must end where its digits end: a further digit group after a comma, dot or space
-  // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
-  for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
-    const before = text.slice(Math.max(0, match.index - 32), match.index);
-    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32);
+  for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
@@ -288,16 +283,36 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
-    const cents = plainCents(match[2], match[3]);
-    if (cents != null) found.add(cents);
+    const cents = plainCents(whole, fraction);
+    if (cents == null) return null;
+    found.add(cents);
   }
   return found.size === 1 ? [...found][0] : null;
+}
+
+// These are search hints, never evidence that a result belongs to a seller,
+// has the requested variant, or can be delivered in this market.
+function sellerDomains(model: string | undefined, country: string) {
+  if (model === 'sony-a7-v' && country === 'US') {
+    return ['bhphotovideo.com', 'adorama.com', 'electronics.sony.com', 'procam.com', 'glazerscamera.com', 'bestbuy.com'];
+  }
+  if (model === 'nord-electro-7-hp') {
+    if (country === 'US') return ['guitarcenter.com', 'sweetwater.com', 'musiciansfriend.com', 'bhphotovideo.com'];
+    if (country === 'DE') return ['thomann.de', 'musicstore.de', 'musik-produktiv.de', 'schlaile.de', 'session.de'];
+  }
+}
+
+function searchTerms(text: string, country: string) {
+  const market = markets[country];
+  if (!market) return text + ' buy online price';
+  return country === 'DE' ? text + ' Deutschland online kaufen Preis EUR'
+    : text + ' buy online price ' + market.tavilyName + ' ' + market.currency;
 }
 
 type WebProvider = {
   endpoint: string;
   // The request body. `country` is an ISO 3166-1 alpha-2 code.
-  body(text: string, country: string): object;
+  body(query: string, country: string, domains?: string[]): object;
   // Status codes that mean the account's plan or balance is used up.
   limitStatuses: number[];
   snippetField: 'content' | 'snippet';
@@ -305,12 +320,12 @@ type WebProvider = {
 const tavily: WebProvider = {
   endpoint: 'https://api.tavily.com/search', limitStatuses: [432, 433], snippetField: 'content',
   // Tavily boosts results from a country it names in lower case; a code it has no name for is left out.
-  body: (text, country) => ({ query: `${text} buy price`, max_results: 10, search_depth: 'basic',
+  body: (query, country, domains) => ({ query, ...(domains && { include_domains: domains }), max_results: 10, search_depth: 'basic',
     ...(markets[country.toUpperCase()] ? { country: markets[country.toUpperCase()].tavilyName } : {}) }),
 };
 const perplexity: WebProvider = {
   endpoint: 'https://api.perplexity.ai/search', limitStatuses: [402], snippetField: 'snippet',
-  body: (text, country) => ({ query: `${text} price`, max_results: 10, max_tokens_per_page: 512,
+  body: (query, country, domains) => ({ query, ...(domains && { search_domain_filter: domains }), max_results: 10, max_tokens_per_page: 512,
     ...(/^[A-Za-z]{2}$/.test(country) ? { country: country.toUpperCase() } : {}) }),
 };
 
@@ -325,8 +340,12 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
   return {
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
+      const destination = country.toUpperCase();
+      const kit = /\b(?:kits?|bundles?|ilce[- ]?7m5k)\b/i.test(text + ' ' + (partNumber ?? ''));
+      const catalog = kit ? undefined : catalogSearch(text);
+      const domains = sellerDomains(catalog?.model, destination);
       const data = await postJson(fetchProvider, provider.endpoint, { Authorization: `Bearer ${credential}` },
-        provider.body(text, country), timeoutMs, provider.limitStatuses);
+        provider.body(searchTerms(text, destination), destination, domains), timeoutMs, provider.limitStatuses);
       const rows = typeof data === 'object' && data !== null ? (data as { results?: unknown }).results : undefined;
       if (!Array.isArray(rows)) throw unavailable();
 
@@ -337,18 +356,21 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (typeof row !== 'object' || row === null) continue;
         const fields = row as Record<string, unknown>;
         const url = publicLink(fields.url);
-        const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
-        if (!url || !title || articlePath.test(url.pathname)) continue;
+        const title = clean(fields.title, 181), snippet = clean(fields[provider.snippetField], 8193);
+        if (!url || !title || title.length > 180 || articlePath.test(url.pathname)) continue;
+        if (catalog && domains && (modelRelation(title, catalog.model) !== 'matching_title'
+          || conflictingDetails(title, url.pathname) || /\b(?:kits?|bundles?)\b/i.test(url.pathname))) continue;
         if (country.toUpperCase() === 'US' && rentalOrGreyMarket(title, url.pathname)) continue;
         const names = namesPart(title, partNumber);
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
-        if (seen.has(domain)) continue;
+        if (seen.has(domain) || (domains && pageCountry(domain) !== destination)) continue;
         seen.add(domain);
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
-        const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        const ambiguous = table || snippet.length > 8192 || (domains && conflictingDetails(title, snippet));
+        const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
         const priceCents = country.toUpperCase() === 'US' && greyMarketSnippet(snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
         leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });

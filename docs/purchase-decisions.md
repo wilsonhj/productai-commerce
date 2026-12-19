@@ -50,6 +50,14 @@ Set `CASES_DIR` (for example `CASES_DIR=cases`, which git ignores) and the `case
 
 With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
 
+## Search one market at a time
+
+Ask for `case_find_offers` to run one search for the item and destination. Perplexity and Tavily use local buying terms and the market currency. For the Sony a7 V body in the US and the Nord Electro 7 HP in the US or Germany, the search requests a short list of online sellers in that market. Coverage is partial. To compare imports, use a separate case for each market and check delivery, warranty, duties and currency conversion before comparing costs.
+
+A search price is an estimate. A German listing can show the same amount as `2.899,95 €` or `EUR 2899,95`. A competing price, an instalment, a shipping charge or an ambiguous condition can leave the link without a price. A part number mentioned only in the description leaves the title match unconfirmed.
+
+If the shopper also wants a check of supported public seller pages, pass `checkRetailers: true`. Keep the dated retailer observations separate from the search leads. Check the exact variant, condition, stock and checkout charges before recording an offer.
+
 ## From research to a shopper-facing comparison
 
 Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
