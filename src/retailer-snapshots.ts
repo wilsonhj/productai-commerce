@@ -406,6 +406,7 @@ export async function retailerSnapshots(cardId: string, fetchProvider = globalTh
     const url = new URL(source.url);
     const row = {
       merchant: url.hostname.replace(/^www\./, ''), url: url.href, currency: source.currency,
+      ...(source.exportFrom && { exportFrom: source.exportFrom }),
       priceCents: null, stock: 'unknown' as const, checkedAt: new Date().toISOString(),
     };
     if (source.format === 'manual' || !source.sku) return { ...row, reason: 'manual' };

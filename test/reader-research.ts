@@ -250,6 +250,12 @@ test('a retailer check shows a loading state, ignores a second click and restore
   assert.deepEqual(JSON.parse(String(sent[0][1].body)), { cardId: 'sony-a7-v' });
 });
 
+test('a dollar-denominated export carries its reviewed origin into the seller results', async () => {
+  const check = retailerCheck(async () => Response.json({ mode: 'live', retailers: [{ ...retailerRow, exportFrom: 'DE' }] }));
+  await check.click();
+  assert.match(check.list.descendants.map(node => node.textContent).join(' '), /USD.*Import from DE/);
+});
+
 test('retailer checks without observations, busy, allowance and failure states each restore the button', async () => {
   const text = (body: string, status: number) => new Response(body, { status });
   const unobserved = { ...retailerRow, priceCents: null, stock: 'unknown' };

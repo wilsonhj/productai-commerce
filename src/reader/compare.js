@@ -184,7 +184,7 @@ function showListing(row, listing) {
   const fields = row.elements;
   fields.seller.value = seller;
   fields.seller.readOnly = true;
-  if (currency !== 'USD') {
+  if (listing.exportFrom || currency !== 'USD') {
     fields.origin.value = 'import';
     fields.origin.disabled = true;
   }
@@ -403,7 +403,7 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
     const estimateOnly = mode === 'fixture' ? 'example listing' : row.field === 'product_page'
       ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model' : '';
     const detail = {
-      seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly,
+      seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly, exportFrom: row.exportFrom,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
       evidence: [listingSource(row, mode, retailer), stock, condition].filter(Boolean).join(' · '),
     };
@@ -508,6 +508,7 @@ function renderResearch(results, answer, soldOut) {
 const objectRows = value => Array.isArray(value) && value.every(row => row && typeof row === 'object' && !Array.isArray(row));
 function stockRows(value) {
   return objectRows(value) && value.every(row => typeof row.url === 'string' && stockKey(row.url)
+    && (row.exportFrom === undefined || (typeof row.exportFrom === 'string' && /^[A-Z]{2}$/.test(row.exportFrom)))
     && ['in_stock', 'out_of_stock', 'unknown'].includes(row.stock)
     && typeof row.checkedAt === 'string' && Number.isFinite(Date.parse(row.checkedAt)));
 }
@@ -598,7 +599,8 @@ export function renderRetailers(list, rows) {
   for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
-    const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
+    const availability = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
+    const stock = row.exportFrom ? availability + ' · Import from ' + row.exportFrom : availability;
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
       : 'Check price at seller';
