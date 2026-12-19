@@ -538,7 +538,10 @@ test('a spaced postal code with an encoded space-dash-space separator is withhel
     assert.equal(status, 200);
     assert.doesNotMatch(html, /%E2%80%93/i);
     assert.ok(text(html).includes(`Reference ${kept}.`));
-    assert.ok(text(html).includes('Quote for [postal code]'));
+    for (const spelling of [hidden, decodeURIComponent(hidden), postalCode, postalCode.replace(/[ -]/g, '')]) {
+      assert.ok(!html.includes(spelling), 'The destination must stay out of the page');
+    }
+    assert.match(html, /<h1>(?:Quote for \[postal code\]|Withheld: this may contain your postal code)<\/h1>/);
   }
 });
 
