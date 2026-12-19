@@ -124,6 +124,7 @@ test('catalog aliases, local requests and exclusions keep the search narrow', ()
 test('Nord market requests accept dotted abbreviations and coordinated exclusions', () => {
   for (const [prompt, expected] of [
     ['US only, excluding Europe', ['US']], ['Europe excluding the UK', ['DE']],
+    ['Europe excl. UK', ['DE']], ['US and Europe excl UK', ['US', 'DE']],
     ['EU sellers only, shipped to the US', ['DE']], ['UK offers delivered to Germany', ['GB']],
     ['Show us UK only', ['GB']], ['Find us German sellers', ['DE']],
     ['Show US and UK offers', ['US', 'GB']], ['Compare us vs uk', ['US', 'GB']],

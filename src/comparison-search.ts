@@ -38,7 +38,7 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
     // starts a new market request after the comma.
     const list = /^(?:(?:sellers?|stores?|retailers?|offers?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between);
     const only = /^\s+(?:(?:sellers?|stores?|retailers?)\s+)?only\b/i.test(prompt.slice(previousEnd));
-    excluding = /\b(?:exclud(?:e|ing)|avoid(?:ing)?|without|no|not|except|skip(?:ping)?)(?:\s+the)?$/i.test(between)
+    excluding = /\b(?:excl(?:\.?|ud(?:e|ing))|avoid(?:ing)?|without|no|not|except|skip(?:ping)?)(?:\s+the)?$/i.test(between)
       || (excluding && list && !(between.includes(',') && only));
     const set = excluding ? excluded : requested;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
