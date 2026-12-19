@@ -7,3 +7,10 @@ export const germanOpenBox = /\b(?:b[- ]?ware|(?<!kostenlose )(?<!kostenfreie )r
 export const germanRefurbished = /\bgeneralüberholt\w*\b/i;
 export const germanCondition = new RegExp([germanUsed, germanOpenBox, germanRefurbished, /\bmiet\w*\b/]
   .map(label => label.source).join('|'), 'i');
+
+// A demo label identifies stock. A video demo describes the product page.
+export const openBox = /\b(?:open(?:ed)?[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?:store|floor)[- ]demo)\b/i;
+
+export function demoLabel(title: string) {
+  return /^demo\b(?![- ]video\b)|(?<!video[- ])\bdemo$|[([]demo[)\]]/i.test(title.trim());
+}

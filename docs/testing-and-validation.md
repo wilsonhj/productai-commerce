@@ -101,7 +101,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
-| `test/engine-postal.test.ts` | 2 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
+| `test/engine-postal.test.ts` | 4 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
 | `test/engine-market-search.test.ts` | 8 | none | Seller markets, complete price tokens and ambiguous amounts. |
 | `test/catalog-observations.test.ts` | 2 | none | Opt-in catalog checks scoped to the purchase case. |
 | `test/retailer-markets.test.ts` | 1 | none | Only requested seller markets receive requests. |
@@ -111,6 +111,8 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
 | `test/engine-macbook.test.ts` | 30 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
