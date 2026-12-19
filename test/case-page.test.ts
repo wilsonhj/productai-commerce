@@ -477,7 +477,7 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
     ['GB', 'SW1A 1AA', 'SW1A%25201AA', 'SW1A%25201AA'],
     ['GB', 'SW1A 1AA', 'SW1A    1AA', 'SW1A%20%20%20%201AA'],
     ['GB', 'SW1A 1AA', 'SW1A   –  1AA', 'SW1A%20%20%20%E2%80%93%20%201AA'],
-    ...['−', '|', '~', '⁄'].map(separator => {
+    ...['−', '|', '~', '⁄', '%'].map(separator => {
       const code = '92780' + separator + '1234';
       return ['US', code, code, encodeURIComponent(code)];
     }),

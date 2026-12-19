@@ -300,6 +300,7 @@ test('both web sources keep the link but omit mixed currencies and instalment am
 });
 
 test('both web sources distinguish shipping and other fees from an item with free shipping', async () => {
+  await assertWebPrices(['Shipping: only $12.00', 'Price: $12.00 (per month)'], [null, null]);
   await assertWebPrices(['Shipping costs of $9', 'Shipping cost is $9', 'Delivery costs: $9', 'Shipping and handling: $9'], [null, null, null, null]);
   await assertWebPrices(
     ['Shipping: $9.99', '$9.99 USD shipping', 'Delivery fee of US$15', '$7.50 handling fee', '$12 for delivery',
@@ -322,6 +323,7 @@ test('both web sources omit recurring payments even when a currency code precede
 });
 
 test('both web sources keep no price from an amount in a table, whose row and column labels it cannot see', async () => {
+  await assertWebPrices(['Plan | Price\n-- | --\nBasic | Price: $99.00'], [null]);
   await assertWebPrices(['<table><tr><td>Price: $10</td></tr></table>', '<TD class="amount">$10</TD>'], [null, null]);
   await assertWebPrices(
     ['### ESP-900XL plans\n|Seller|Plans|Priced From|\n|--|--|--|\n|Example Wireless|8|$10|\n|**View All Plans**|||',
