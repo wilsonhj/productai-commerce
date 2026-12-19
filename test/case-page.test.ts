@@ -232,6 +232,7 @@ test('a price-match path links to a counter page with the competitor, part numbe
   assert.equal(counter.status, 200);
   const shown = text(counter.html);
   assert.match(shown, /Price match request/);
+  assert.match(shown, /Stock assessed at the end of Dec 12, 2026 \(UTC\)/);
   assert.match(shown, /Match Micro Center at \$3,049\.99/);
   assert.match(shown, /Part number MJ2W4LL\/A/);
   assert.match(shown, /Ready for pickup at Tustin, observed Dec 12, 2026/);
@@ -259,6 +260,21 @@ test('price-match links and direct visits require matching items, dated stock an
     'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
     'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
     'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'spaced-name': c => { c.paths[1].seller = 'Micro  Center'; },
+    'one-region': c => { c.paths[0].offered.variant.region = 'Japan'; },
+    'one-page': c => {
+      c.paths[0].domain = 'spec-example.s3.amazonaws.com';
+      c.paths[1].domain = 'amazonaws.com';
+      Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://spec-example.s3.amazonaws.com/offer' });
+    },
+    'later-stock': c => {
+      c.context.asOf = '2026-12-12T12:00:00Z';
+      c.evidence['e-notes'].observedAt = '2026-12-12T12:00:00.000500Z';
+    },
+    'sibling-stores': c => {
+      c.paths[0].domain = 'pickup.seller.example';
+      c.paths[1].domain = 'shop.seller.example';
+    },
     'blackout-start': c => { c.context.purchaseOn = '2026-11-19'; },
     'blackout-end': c => { c.context.purchaseOn = '2026-11-30'; },
     'future-rule': c => { c.paths[0].eligibility.effectiveOn = '2026-12-13'; },
@@ -298,6 +314,8 @@ test('the price-match sheet marks the competitor price as an estimate until it i
   const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
   line.status = 'estimated';
   const app = await casesApp(t, { 'macbook.json': macbook });
+  const decision = text((await page(app, '/cases/macbook')).html);
+  assert.match(decision, /Confirm the competitor’s item price and discounts/);
   const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
   assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
   assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
@@ -368,6 +386,94 @@ test('a postal code stored without its space is withheld where it is written wit
   for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /sw1a[\s-]*1aa/i, path);
 });
 
+test('a postal code joined to letters is withheld on the page and the sheet, in text and in a link address', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'CA', postalCode: '92780' };
+  macbook.evidence['e-notes'].text = 'Store CA92780 page; ZIP92780 tax quote.';
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/CA92780';
+  const bb = macbook.paths.find((p: { id: string }) => p.id === 'bb-match');
+  bb.eligibility.evidence = 'e-notes';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) assert.doesNotMatch((await page(app, path)).html, /92780/, path);
+  // Digits joined to the code's digits make a different number, and stay.
+  macbook.evidence['e-notes'].text = 'Order 1927805 and SKU 927801 placed.';
+  macbook.evidence['e-notes'].url = null;
+  const other = await casesApp(t, { 'macbook.json': macbook });
+  assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 and SKU 927801 placed\./);
+});
+
+test('a short postal code is not cut out of part numbers or model names that contain it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'AU', postalCode: '2026' };
+  macbook.item.mpn = 'MX2026LL/A';
+  for (const p of macbook.paths) if (p.offered.mpn === 'MJ2W4LL/A') p.offered.mpn = 'MX2026LL/A';
+  macbook.evidence['e-notes'].text = 'FY2026 model, sold as Sony A2026 too. Delivery quote for 2026.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /MX2026LL\/A/);
+  assert.match(shown, /FY2026 model, sold as Sony A2026 too\. Delivery quote for \[postal code\]\./);
+  assert.match(text((await page(app, '/cases/macbook/counter/bb-match')).html), /Part number MX2026LL\/A/);
+});
+
+test('a long postal code is withheld wherever letters touch it, but a part number keeps its own characters', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A.1AA' };
+  macbook.evidence['e-notes'].text = 'Store GBSW1A1AA and SW1A 1AA.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  assert.doesNotMatch((await page(app, '/cases/macbook')).html, /sw1a[\s.]*1aa/i);
+  const us = fixture('macbook-2026-12-12.json');
+  us.context.destination = { country: 'US', postalCode: '92780' };
+  us.item.mpn = 'XB92780LL/A';
+  us.evidence['e-notes'].text = 'Store CA92780.';
+  const other = await casesApp(t, { 'macbook.json': us });
+  const shown = text((await page(other, '/cases/macbook')).html);
+  assert.match(shown, /XB92780LL\/A/);
+  assert.match(shown, /Store CA\[postal code\]\./);
+});
+
+test('a postal code stored in full-width characters is withheld in that spelling and in plain digits', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'JP', postalCode: '\uFF19\uFF12\uFF17\uFF18\uFF10' };
+  macbook.evidence['e-notes'].text = 'Store \uFF19\uFF12\uFF17\uFF18\uFF10 and 92780.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const { html } = await page(app, '/cases/macbook');
+  assert.doesNotMatch(html, /\uFF19\uFF12\uFF17\uFF18\uFF10|92780/);
+  assert.match(text(html), /Store \[postal code\] and \[postal code\]\./);
+});
+
+test('a five-digit postal code joined to letters is withheld only after ZIP or a state code, so model names keep it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', region: 'NY', postalCode: '10001' };
+  macbook.item.name = 'Model A10001 speaker, also sold as XB10001';
+  macbook.evidence['e-notes'].text = 'Store NY10001, ZIP10001 and zip 10001; model 10001A. Store ＮＹ１０００１.';
+  macbook.evidence['e-notes'].url = 'https://shop.example/stores/NY10001';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /Model A10001 speaker, also sold as XB10001/);
+  assert.match(shown, /Store NY\[postal code\], ZIP\[postal code\] and zip \[postal code\]; model 10001A\. Store ＮＹ\[postal code\]\./);
+  assert.doesNotMatch((await page(app, '/cases/macbook')).html, /stores\/NY10001/);
+});
+
+test('a postal code stored with any separator is withheld in that spelling, and amounts that share its digits are not', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', postalCode: '92780\u20131234' };
+  macbook.evidence['e-notes'].text = 'Delivery to 92780\u20131234, or 92780-1234, or 927801234. Paid $9.27, 80 items.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /Delivery to \[postal code\], or \[postal code\], or \[postal code\]\. Paid \$9\.27, 80 items\./);
+});
+
+test('a postal code stored in Arabic-Indic digits is withheld in that spelling and in plain digits', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'EG', postalCode: '\u0661\u0662\u0663\u0664\u0665' };
+  macbook.evidence['e-notes'].text = 'Delivery to \u0661\u0662\u0663\u0664\u0665, also written 12345 or \u06f1\u06f2\u06f3\u06f4\u06f5.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    assert.doesNotMatch((await page(app, path)).html, /\u0661\u0662\u0663\u0664\u0665|12345|\u06f1\u06f2\u06f3\u06f4\u06f5/, path);
+  }
+  assert.match(text((await page(app, '/cases/macbook')).html), /Delivery to \[postal code\], also written \[postal code\] or \[postal code\]\./);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };
@@ -394,19 +500,61 @@ test('a source link whose address holds the postal code is shown as text, not as
   assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes/);
 });
 
-test('compact postal input hides spaced text and encoded store links on all case pages', async t => {
+test('compact postal input hides spaced or punctuated text and encoded store links on all case pages', async t => {
   const c = fixture('macbook-2026-12-12.json');
-  c.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
-  c.item.name += ' near SW1A 1AA';
-  c.paths[1].eligibility.rule = 'Only in SW1A-1AA.';
-  c.evidence['e-notes'].text = 'Quote for SW1A 1AA.';
-  c.evidence['e-notes'].url = 'https://shop.example/collect/%53W1A%201AA';
-  const app = await casesApp(t, { 'book.json': c });
-  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
-    const { html, status } = await page(app, path);
-    assert.equal(status, 200, path);
-    assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A/i, path);
-    assert.match(text(html), /near \[postal code\]/, path);
+  for (const [country, postalCode, shown, link] of [
+    ['GB', 'SW1A 1AA', 'SW1A%25201AA', 'SW1A%25201AA'],
+    ['GB', 'SW1A 1AA', 'SW1A    1AA', 'SW1A%20%20%20%201AA'],
+    ['GB', 'SW1A 1AA', 'SW1A   –  1AA', 'SW1A%20%20%20%E2%80%93%20%201AA'],
+    ...['−', '|', '~', '⁄', '%'].map(separator => {
+      const code = '92780' + separator + '1234';
+      return ['US', code, code, encodeURIComponent(code)];
+    }),
+    ['US', '92780', '92:780', '92%3A780'],
+    ['US', '92780', '92/780', '92%2F780'],
+    ['US', '92780', '92%09780', '92%09780'],
+    ['US', '92780', '９２７８０', encodeURIComponent('９２７８０')],
+    ['GB', 'SW1A1AA', 'SW1A 1AA', '%53W1A%201AA'],
+    ['GB', 'SW1A1AA', 'SW1A_1AA', 'SW1A_1AA'],
+    ['US', '92780', 'CA92_780', '92_780'],
+    ['US', '92780', '92780', 'Tustin%20CA92780'],
+    ['US', '92780', '92780', 'Tustin%20ZIP92780'],
+    ['US', '92780', '92\u200b780', '92\u200b780'],
+    ['US', '92780', '92\u00ad780', '92\u00ad780'],
+    ['US', '92780', '92%E2%80%8B780', '92%E2%80%8B780'],
+    ['US', '123456789', '12345%E2%80%916789', '12345%E2%80%916789'],
+    ['US', '92780-1234', '92780‑1234', '92780%E2%80%911234'],
+    ['GB', 'SW1A 1AA', 'SW1A%20%E2%80%93%201AA', 'SW1A%20%E2%80%93%201AA'],
+    ['US', '92780-1234', '92780%20%E2%80%93%201234', '92780%20%E2%80%93%201234'],
+  ]) {
+    c.context.destination = { country, postalCode };
+    c.item.name = `Laptop near ${shown}`;
+    c.paths[1].eligibility.rule = `Only in ${shown}.`;
+    c.evidence['e-notes'].text = `Quote for ${shown} and ${link}.`;
+    c.evidence['e-notes'].url = `https://shop.example/collect/${link}`;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200, path);
+      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780|92%|92[:/]780|%EF%BC%99|92%E2|12345%E2/i, path);
+      assert.match(text(html), /near (?:CA)?\[postal code\]/, path);
+    }
+  }
+});
+
+test('a spaced postal code with an encoded space-dash-space separator is withheld while encoded letters and digits stay', async t => {
+  for (const [country, postalCode, hidden, kept] of [
+    ['GB', 'SW1A 1AA', 'SW1A%20%E2%80%93%201AA', 'SW1A%20%41%201AA and SW1A%20%61%201AA'],
+    ['US', '92780-1234', '92780%20%E2%80%93%201234', '92780%20%31%201234 and 92780%EF%BC%91%EF%BC%921234'],
+  ]) {
+    const c = fixture('macbook-2026-12-12.json');
+    c.context.destination = { country, postalCode };
+    c.evidence['e-notes'].text = `Quote for ${hidden}; ref ${kept}.`;
+    const app = await casesApp(t, { 'book.json': c });
+    const { html, status } = await page(app, '/cases/book');
+    assert.equal(status, 200);
+    assert.doesNotMatch(html, /%E2%80%93/i);
+    assert.match(text(html), new RegExp(`Quote for \\[postal code\\]; ref ${kept}\\.`));
   }
 });
 
@@ -521,4 +669,99 @@ test('case pages run only on a local server with an existing directory', t => {
 test('case pages refuse to start in the hosted or pilot profile', t => {
   const dir = caseDir(t, {});
   assert.throws(() => createApp({ mode: 'fixture', deals: noProvider, cases: { dir }, hosted: { host: 'cards.example', token: 'x'.repeat(32) } }), /local server only/);
+});
+
+test('an unverified quote stays visible without a recommendation or a claim of ready stock', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.asOf = '2026-12-15T10:00:00-08:00';
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].fulfilment.evidence = 'weak';
+  c.paths[1].lines[0].evidence = 'weak';
+  const app = await casesApp(t, { 'quote.json': c });
+  const { html } = await page(app, '/cases/quote');
+  const shown = text(html);
+  assert.match(shown, /Stock assessed as of Dec 15, 2026 at 18:00 UTC/);
+  assert.match(html, /<time datetime="2026-12-15T10:00:00-08:00">/);
+  assert.match(shown, /Kitchen A Direct \$1,616\.95 Confirm stock with the seller\. Stock unconfirmed/);
+  assert.match(shown, /Verify the quoted amounts and discounts with the seller/);
+  assert.doesNotMatch(shown, /Buy from |leads at |First choice|Fallback/);
+});
+
+test('a stale competitor with a valid quote needs a new stock check before a price match', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.evidence.older = { ...c.evidence['e-notes'], id: 'older', observedAt: '2024-01-01T12:00:00Z' };
+  c.paths[0].fulfilment.evidence = 'older';
+  const imported = structuredClone(c);
+  imported.paths[0].channel = 'import';
+  imported.evidence.older.source = 'simplycodes';
+  const app = await casesApp(t, { 'hold.json': c, 'import.json': imported });
+  const { html } = await page(app, '/cases/hold');
+  const importPage = text((await page(app, '/cases/import')).html);
+  assert.match(importPage, /Stock unconfirmed, observed Jan 1, 2024/);
+  assert.doesNotMatch(importPage, /Ready for pickup at Tustin/);
+  assert.match(text(html), /Stock assessed at the end of Dec 12, 2026 \(UTC\)/);
+  assert.match(text(html), /Recheck stock with the seller/);
+  assert.match(text(html), /Stock unconfirmed, observed Jan 1, 2024/);
+  assert.doesNotMatch(html, /\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/hold/counter/bb-match')).status, 404);
+});
+
+test('the page flags unsupported discounts and withholds unsupported credits even when stock is unknown', async t => {
+  const c = fixture('espresso-example.json');
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].fulfilment = { method: 'delivery', stock: 'unknown' };
+  c.paths[0].lines.push({ kind: 'credit', cents: 49900, status: 'confirmed', redeem: 'same_transaction', evidence: 'weak' });
+  c.paths[0].lines.find((l: { kind: string }) => l.kind === 'discount').evidence = 'weak';
+  const app = await casesApp(t, { 'unconfirmed.json': c });
+  const shown = text((await page(app, '/cases/unconfirmed')).html);
+  assert.match(shown, /\$1,616\.95 \(unconfirmed\) Credit unconfirmed/);
+  assert.match(shown, /Confirm stock with the seller/);
+  assert.doesNotMatch(shown, /\$499\.00|\$1,117\.95/);
+});
+
+test('a pending seller decision still shows the stock recheck on the direct offer', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.evidence['e-notes'].observedAt = '2024-01-01T12:00:00Z';
+  const app = await casesApp(t, { 'pending.json': c });
+  const shown = text((await page(app, '/cases/pending')).html);
+  assert.match(shown, /Waiting for the seller to approve it/);
+  assert.match(shown, /Recheck stock with the seller/);
+});
+
+test('a later credit estimate stays separate from the amounts to confirm at checkout', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].lines.push({ kind: 'credit', status: 'estimated', cents: 1000, redeem: 'later', evidence: 'e-notes' });
+  const app = await casesApp(t, { 'later.json': c });
+  const shown = text((await page(app, '/cases/later')).html);
+  assert.match(shown, /paid later, an estimate/);
+  assert.doesNotMatch(shown, /checkout confirms the credit/);
+});
+
+test('a pending offer shows both missing charges and estimates in its status', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.paths[0].lines = c.paths[0].lines.filter((line: { kind: string }) => line.kind !== 'fee');
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">.*?<\/td>/)![0]);
+  assert.match(status, /Waiting for the seller to approve it/);
+  assert.match(status, /missing amounts for fee/);
+  assert.match(status, /estimates for tax/);
+});
+
+test('the pending match row explains why the competitor needs a stock recheck', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths[1].eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  c.paths[0].fulfilment.evidence = 'old';
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">Waiting.*?<\/td>/)![0]);
+  assert.match(status, /competitor.*recheck stock.*24 hours/i);
+  assert.doesNotMatch(html, /\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/pending/counter/bb-match')).status, 404);
 });

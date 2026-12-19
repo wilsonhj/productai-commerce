@@ -80,9 +80,11 @@ export const itemSchema = obj({
   name: str(), 'mpn?': str('Manufacturer part number'), 'gtin?': str(), variant,
   shelf: obj({ slug: str('Truth Graph category slug, such as "laptops"'), status: choice('matched', 'unresolved') }),
 }, 'The item the shopper wants.');
+export const stockTime = instant('Stock decision time on purchaseOn with time zone. Defaults to the end of that UTC day.');
 export const contextSchema = obj({
   currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
   purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
+  'asOf?': stockTime,
   // Searches are localized by this code and prices are kept only in its currency, so a name such as "Canada" is refused.
   destination: obj({
     country: { type: 'string', pattern: '^[A-Z]{2}$', description: 'ISO 3166-1 alpha-2 country code in capitals, such as US, CA or GB' },

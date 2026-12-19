@@ -1,6 +1,7 @@
 // Facts about a purchase path that more than one surface shows: the checkout brief and the case page.
-import { pricedLines } from './case.ts';
-import type { Path, PurchaseCase } from './case.ts';
+import { compareCase, eligibleForMatch, matchPrice } from './case.ts';
+import { sellerHost } from './policy.ts';
+import type { CodeCheckRecord, Path, PurchaseCase } from './case.ts';
 
 export type Source = { id: string; source: string; url: string | null; observedAt: string };
 export type PriceMatchFacts = {
@@ -26,19 +27,71 @@ export function sourcesFor(c: PurchaseCase, ids: (string | undefined)[]): Source
 export function priceMatchFacts(c: PurchaseCase, p: Path): PriceMatchFacts | null {
   const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
   if (!matched) return null;
-  // The competitor's price is unknown unless every item line is known and there is at least one.
-  const items = pricedLines(matched, 'item');
-  const itemCents = items.lines.length ? items.cents : null;
-  // Discounts on the competitor's offer: zero when there are none, unknown when any amount is.
-  const discountCents = pricedLines(matched, 'discount').cents;
-  const netItemCents = itemCents == null || discountCents == null ? null : itemCents - discountCents;
-  const priced = matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount');
   return {
     competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null,
-    itemCents, discountCents, netItemCents,
-    priceStatus: netItemCents == null ? 'unknown' : priced.some(l => l.status !== 'confirmed') ? 'estimated' : 'confirmed',
+    ...matchPrice(matched),
     stock: matched.fulfilment.stock, method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
     observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
     sources: sourcesFor(c, [matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),
+  };
+}
+
+export class BriefError extends Error {
+  code: 'not_found' | 'not_available';
+  constructor(code: BriefError['code'], message: string) { super(message); this.code = code; }
+}
+
+export const storeScope = 'Savings checks cover the store. Confirm whether this product qualifies at checkout.';
+const noClaim = 'SimplyCodes has no claim either way for this store.';
+/** What a code check found, in words that claim no more than SimplyCodes did. */
+export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers'>): string {
+  const stale = shown.freshness === 'stale';
+  if (!shown.freshness && (shown.state === 'scoped_negative' || shown.state === 'empty')) return noClaim;
+  switch (shown.state) {
+    case 'offers': return `SimplyCodes lists ${shown.offers} offer${shown.offers === 1 ? '' : 's'} for this store.${stale ? ' This record may be out of date.' : ''}`;
+    case 'unresolved': return 'SimplyCodes does not list this store.';
+    case 'untested':
+    case 'withheld': return noClaim;
+    // An out-of-date negative is no claim at all.
+    case 'empty': return stale ? noClaim : 'SimplyCodes lists no code offers for this store right now.';
+    case 'scoped_negative': return stale || !shown.channels.length ? noClaim
+      : `SimplyCodes found no offers in the channels it checked: ${shown.channels.join(', ')}. That does not mean no code exists.`;
+    default: { const unhandled: never = shown.state; throw new Error(`no summary for code check state ${String(unhandled)}`); }
+  }
+}
+/** The record kept under a key of a platform map, never one inherited from Object.prototype. */
+const own = <T>(records: Record<string, T> | undefined, key: string): T | undefined => (records && Object.hasOwn(records, key) ? records[key] : undefined);
+
+export function pathOf(c: PurchaseCase, id: string): Path {
+  const found = c.paths.find(p => p.id === id);
+  if (!found) throw new BriefError('not_found', `no path "${id}" in case "${c.id}"`);
+  return found;
+}
+
+/**
+ * For the path the shopper chose: the total, the sources behind it, the seller's store and code checks
+ * as the case keeps them, and for a price match the facts to show at the counter. It reads the case only.
+ */
+export function checkoutBrief(c: PurchaseCase, pathId: string) {
+  const caseId = c.id;
+  const p = pathOf(c, pathId);
+  const result = compareCase(c);
+  const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
+  if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported'
+    || (p.channel === 'price_match' && !eligibleForMatch(assessed))) {
+    throw new BriefError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}${assessed.nextCheck ? '. ' + assessed.nextCheck : ''}`);
+  }
+  const { path, ...details } = assessed;
+  const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
+  const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
+  return {
+    caseId, pathId: path, asOf: result.asOf, seller: p.seller, domain: p.domain, ...details,
+    // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
+    storeCheck: own(c.platform?.stores, p.domain)?.check ?? 'not_checked',
+    storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
+    // The seller's last code check on this case, if the shopper asked for one.
+    codeCheck: last ? { ...last, source: 'SimplyCodes', scope: storeScope, summary: codeSummary(last) } : 'not_checked',
+    sources: sourcesFor(c, [...cited]),
+    priceMatch: priceMatchFacts(c, p),
   };
 }

@@ -4,6 +4,14 @@ The purchase adviser is a repository-local skill for any product. Open this chec
 
 [Skill instructions](../.agents/skills/compare-purchase-options/SKILL.md) · [Black Friday MacBook example](../.agents/skills/compare-purchase-options/references/macbook-us.md) · [Espresso machine example](../.agents/skills/compare-purchase-options/references/espresso-us.md)
 
+## When to refresh stock
+
+For a new decision, pass `context.purchaseOn` and the time you are comparing offers as `context.asOf` to `case_open`. For example, use `"purchaseOn": "2026-12-15"` with `"asOf": "2026-12-15T10:00:00-08:00"`. The date in the given time zone must match the purchase date. If you omit `asOf`, Commerce evaluates stock at the end of the purchase date in UTC.
+
+A seller needs ready or orderable stock observed in the 24 hours ending at that instant, including both endpoints. The comparison respects all fractional seconds in the timestamps. A price match requires ready stock at both sellers. The competitor’s item price and discounts must be confirmed for either ranking. The `competitor_price` hold keeps an incomplete offer available for discussion on the price-match sheet, without treating it as a first choice, fallback or provisional leader. A quoted amount stays visible when stock is unknown, too old or observed later. In the comparison and checkout brief, `reason` gives the first hold, `reasons` lists all holds, and `nextCheck` tells you what to verify. Check `stockIssue` and `stockObservedAt` even when seller approval is pending. The `estimated` list includes estimated credits paid later. Those credits leave the cash ranking unchanged.
+
+Saved pages replay a dated decision. For a later purchase, open a new case with the new decision time. Confirm availability with each seller and record each updated observation under a fresh evidence ID. A store offer or policy alone cannot establish product availability or the price in your cart.
+
 ## Connect the purchase-case tools
 
 The skill works on its own with pasted quotes. When the local purchase-case server is connected, the skill keeps the comparison in a purchase case instead: the tools hold each seller's quote, do the arithmetic, and say why a path is not ranked. The server runs on your own machine only and refuses to start in the hosted or pilot profile.
@@ -41,6 +49,14 @@ cwd = "/path/to/productai-commerce"
 Set `CASES_DIR` (for example `CASES_DIR=cases`, which git ignores) and the `case_save` tool writes the case there. Start the web app with the same setting (`npm start`) and open `http://127.0.0.1:3000/cases/<case id>` for the decision, one row per way to buy, and a printable price-match sheet for a price-match path. To see the two worked examples, start the app with `CASES_DIR=test/fixtures/cases`; both files carry `"example": true`, so their pages say **Example data**.
 
 With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+
+## Search one market at a time
+
+Ask for `case_find_offers` to run one search for the item and destination. Perplexity and Tavily use local buying terms and the market currency. For the Sony a7 V body in the US and the Nord Electro 7 HP in the US or Germany, the search requests a short list of online sellers in that market. Coverage is partial. To compare imports, use a separate case for each market and check delivery, warranty, duties and currency conversion before comparing costs.
+
+A search price is an estimate. A German listing can show the same amount as `2.899,95 €` or `EUR 2899,95`. A competing price, an instalment, a shipping charge or an ambiguous condition can leave the link without a price. A part number mentioned only in the description leaves the title match unconfirmed.
+
+If the shopper also wants a check of supported public seller pages, pass `checkRetailers: true`. This reads up to two domestic catalog pages for a matching new item and currency. Export storefronts are separate in the browser. Check `retailerStatus` for `checked`, `unsupported`, `not_configured` or `unavailable`. A check may yield no usable prices. Keep the dated retailer observations separate from the search leads. Check the exact variant, condition, stock and checkout charges before recording an offer.
 
 ## From research to a shopper-facing comparison
 

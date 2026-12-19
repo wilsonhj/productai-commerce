@@ -1,7 +1,8 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
 import type { Lookup, StoreCheck } from '../contract.ts';
-import { sellerHost } from './policy.ts';
+import { mismatch, stockTime } from './schema.ts';
+import { belongsToSeller, sellerDomain, sellerHost } from './policy.ts';
 
 export type EvidenceId = string;
 export type PathId = string;
@@ -64,6 +65,7 @@ export type PurchaseCase = {
   context: {
     currency: string;
     purchaseOn: string;
+    asOf?: string;
     destination: { country: string; region?: string; postalCode?: string };
     withProtection: boolean;
   };
@@ -74,22 +76,28 @@ export type PurchaseCase = {
 };
 
 export type Relation = 'match' | 'alternative' | 'unresolved';
-export type Reason = 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
-  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'missing_line' | 'estimated';
+type StockIssue = 'unknown_stock' | 'stale_stock' | 'future_stock';
+export type Reason = StockIssue | 'unconfirmed_amount' | 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
+  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'competitor_price' | 'missing_line' | 'estimated';
 export type Assessment = {
   path: PathId;
   relation: Relation;
   totalCents: number | null;
   missing: LineKind[];
-  creditCents: number | null;   // null when a credit line's amount is unknown
+  unconfirmed: LineKind[];     // amounts marked confirmed without supporting evidence
+  creditCents: number | null;   // null when a credit is unknown or lacks supporting evidence
   // The cash total less confirmed credits redeemed in the same transaction; null when either is not known for sure.
   outOfPocketCents: number | null;
-  estimated: LineKind[];        // the counted lines, and same-transaction credits, whose amounts are estimates
+  estimated: LineKind[];        // the counted lines and any credits whose amounts are estimates
   ranked: boolean;
-  reason: Reason | null;
+  reason: Reason | null;  // first hold, retained for callers showing a single status
+  reasons: Reason[];
   stockObservedAt?: string;
+  stockIssue?: StockIssue;
+  nextCheck?: string;
 };
 export type Comparison = {
+  asOf: string;
   ranked: Assessment[];
   unranked: Assessment[];
   // The unranked paths held back only by estimated lines, cheapest first. A view for a pick "until
@@ -141,6 +149,20 @@ export function pricedLines(p: Path, kind: LineKind): { lines: CostLine[]; cents
   return { lines, cents: lines.some(l => l.cents == null) ? null : sum(lines.map(l => l.cents as number)) };
 }
 
+export function matchPrice(matched: Path) {
+  // The competitor's price is unknown unless every item line is known and there is at least one.
+  const items = pricedLines(matched, 'item');
+  const itemCents = items.lines.length ? items.cents : null;
+  // Discounts on the competitor's offer: zero when there are none, unknown when any amount is.
+  const discountCents = pricedLines(matched, 'discount').cents;
+  const netItemCents = itemCents == null || discountCents == null ? null : itemCents - discountCents;
+  const priced = matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount');
+  return {
+    itemCents, discountCents, netItemCents,
+    priceStatus: netItemCents == null ? 'unknown' : priced.some(l => l.status !== 'confirmed') ? 'estimated' : 'confirmed',
+  } as const;
+}
+
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
 function totalOf(c: PurchaseCase, p: Path): { cents: number | null; missing: LineKind[]; estimated: LineKind[] } {
   const required = c.context.withProtection ? [...alwaysRequired, 'plan' as const] : alwaysRequired;
@@ -163,39 +185,119 @@ function excludedOn(e: Eligibility, date: string): boolean {
   return e.state === 'excluded' || (e.excludedDates ?? []).some(range => range.from <= date && date <= range.to);
 }
 
-function assess(c: PurchaseCase, p: Path): Assessment {
-  const relation = relationOf(c.item, p.offered);
+const checks: Partial<Record<Reason, string>> = {
+  pending: 'Get the seller’s approval before checkout.',
+  alternative: 'Check the requested item and condition against this listing.',
+  sold_out: 'Check when the seller can supply this item.',
+  excluded: 'Check the seller’s exclusions for the purchase date.',
+  unsupported: 'Use a domestic offer in the case currency.',
+  unknown_eligibility: 'Confirm eligibility against the seller’s policy.',
+  unresolved: 'Confirm the exact item and condition with the seller.',
+  unknown_stock: 'Confirm stock with the seller.',
+  stale_stock: 'Recheck stock with the seller. The observation is over 24 hours old.',
+  future_stock: 'Check stock again. This observation is later than the decision time.',
+};
+
+// Use the case clock even on replay. A date-only case is assessed at the end of its UTC day.
+function decisionTime(context: PurchaseCase['context']): string {
+  return context.asOf ?? context.purchaseOn + 'T23:59:59.999Z';
+}
+
+function listingHost(p: Path): string | null {
+  return sellerHost(p.domain.trim().replace(/^www\./i, ''));
+}
+
+// A shopper may record a direct observation without a link. When a page or policy
+// has a URL, it needs to belong to this seller, even if another seller has the same item.
+function supports(p: Path, evidence: Evidence, fact: 'eligibility' | 'identity' | 'stock' | 'amount'): boolean {
+  if (evidence.source === 'shopper') return true;
+  if (evidence.source !== 'page' && !(fact === 'eligibility' && evidence.source === 'policy')) return false;
+  if (evidence.url === null) return true;
+  const host = new URL(evidence.url).hostname;
+  const seller = listingHost(p);
+  return seller !== null && belongsToSeller(host, seller);
+}
+
+// Date.parse handles offsets but truncates fractions to milliseconds. At an
+// endpoint compare the remaining decimal digits, treating trailing zeros alike.
+function subMillisecond(instant: string): string {
+  return instant.match(/\.\d{3}(\d+)/)?.[1].replace(/0+$/, '') ?? '';
+}
+
+function stockReason(c: PurchaseCase, p: Path, asOf: string): StockIssue | 'sold_out' | null {
+  const { stock, evidence } = p.fulfilment;
+  if (stock === 'unknown' || !supports(p, c.evidence[evidence], 'stock')) return 'unknown_stock';
+  const observedAt = c.evidence[evidence].observedAt;
+  if (mismatch(observedAt, stockTime, 'observedAt')) return 'unknown_stock';
+  const age = Date.parse(asOf) - Date.parse(observedAt);
+  if (!Number.isFinite(age)) return 'unknown_stock';
+  if (age < 0 || (age === 0 && subMillisecond(observedAt) > subMillisecond(asOf))) return 'future_stock';
+  const day = 24 * 60 * 60 * 1000;
+  if (age > day || (age === day && subMillisecond(observedAt) < subMillisecond(asOf))) return 'stale_stock';
+  return stock === 'sold_out' ? 'sold_out' : null;
+}
+
+export function listingRelation(c: PurchaseCase, p: Path): Relation {
+  return supports(p, c.evidence[p.offered.evidence], 'identity') ? relationOf(c.item, p.offered) : 'unresolved';
+}
+
+function assess(c: PurchaseCase, p: Path, asOf: string): Assessment {
+  const relation = listingRelation(c, p);
   const credits = p.lines.filter(l => l.kind === 'credit');
-  const creditCents = credits.some(l => l.cents == null) ? null : sum(credits.map(l => l.cents as number));
-  // The first release takes single-currency cases only, and no import paths.
-  if (p.channel === 'import' || p.lines.some(l => l.observed)) {
-    return { path: p.id, relation, totalCents: null, missing: [], creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
+  // Keep unsupported amounts distinct from estimates, even when stock or eligibility
+  // is the first reason the path cannot be ranked.
+  const unconfirmed = [...new Set(p.lines.filter(line => line.status === 'confirmed'
+    && (line.kind !== 'plan' || c.context.withProtection)
+    && !supports(p, c.evidence[line.evidence], 'amount')).map(line => line.kind))];
+  const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
+    ? null : sum(credits.map(l => l.cents as number));
+  // Imports and foreign-currency lines have no comparable total. The page still displays stock.
+  const unsupported = p.channel === 'import' || p.lines.some(l => l.observed);
+  const total = unsupported ? { cents: null, missing: [], estimated: [] } : totalOf(c, p);
+  const stock = stockReason(c, p, asOf);
+  const reasons: Reason[] = [];
+  if (unsupported) reasons.push('unsupported');
+  const excluded = excludedOn(p.eligibility, c.context.purchaseOn);
+  if (excluded) reasons.push('excluded');
+  if (stock === 'sold_out') reasons.push(stock);
+  if (relation !== 'match') reasons.push(relation);
+  if (!excluded) {
+    if (p.eligibility.state === 'pending') reasons.push('pending');
+    else if (p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn
+      || !supports(p, c.evidence[p.eligibility.evidence], 'eligibility')) reasons.push('unknown_eligibility');
   }
-  const total = totalOf(c, p);
-  const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
-    : p.fulfilment.stock === 'sold_out' ? 'sold_out'
-    : relation !== 'match' ? relation
-    : p.eligibility.state === 'pending' ? 'pending'
-    // A rule that takes effect after the purchase date says nothing about that date.
-    : p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn ? 'unknown_eligibility'
-    : total.cents == null ? 'missing_line'
-    : total.estimated.length ? 'estimated'
-    : null;
+  if (stock && stock !== 'sold_out') reasons.push(stock);
+  if (unconfirmed.length) reasons.push('unconfirmed_amount');
+  if (total.missing.length) reasons.push('missing_line');
+  if (total.estimated.length) reasons.push('estimated');
+  const nextCheck = [
+    ...reasons.map(reason => checks[reason]),
+    total.missing.length && 'Get the missing amounts for ' + total.missing.join(', ') + '.',
+    total.estimated.length && 'Confirm the estimates for ' + total.estimated.join(', ') + ' at checkout.',
+    unconfirmed.some(kind => kind !== 'credit') && 'Verify the quoted amounts and discounts with the seller.',
+    unconfirmed.includes('credit') && 'Confirm the credit and redemption terms with the seller.',
+  ].filter(Boolean).join(' ');
   const atCheckout = credits.filter(l => takenAtCheckout(l, p));
   // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
-  const outOfPocketCents = total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
+  const outOfPocketCents = unconfirmed.length || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
-  const estimated = atCheckout.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
+  const estimated = credits.some(l => l.status === 'estimated') ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
-    path: p.id, relation, totalCents: total.cents, missing: total.missing, creditCents, outOfPocketCents,
-    ...(p.fulfilment.stock === 'sold_out' ? { stockObservedAt: c.evidence[p.fulfilment.evidence].observedAt } : {}),
-    estimated: estimated.sort(), ranked: reason == null, reason,
+    path: p.id, relation, totalCents: total.cents, missing: total.missing, unconfirmed, creditCents, outOfPocketCents,
+    ...(stock && stock !== 'sold_out' && { stockIssue: stock }),
+    ...(stock && p.fulfilment.evidence ? { stockObservedAt: c.evidence[p.fulfilment.evidence].observedAt } : {}),
+    ...(nextCheck && { nextCheck }),
+    estimated: estimated.sort(), ranked: !reasons.length, reason: reasons[0] ?? null, reasons,
   };
 }
 
 /** Reasons the record cannot be compared; an empty list means it is valid. */
 export function checkCase(c: PurchaseCase): string[] {
   const errors: string[] = [];
+  const asOf = decisionTime(c.context);
+  if (mismatch(asOf, stockTime, 'asOf') || asOf.slice(0, 10) !== c.context.purchaseOn) {
+    errors.push('asOf must be an instant on purchaseOn in the supplied time zone');
+  }
   // A link is kept only as its origin and path: credentials, a query or a fragment can carry a secret,
   // and a case file must not bring one in that the tools would have dropped.
   for (const [id, e] of Object.entries(c.evidence)) {
@@ -260,36 +362,61 @@ export function checkCase(c: PurchaseCase): string[] {
 
 /** A match can be discussed with costs still to confirm, but no other obstacle. */
 export function eligibleForMatch(a: Assessment): boolean {
-  return a.ranked || a.reason === 'estimated' || a.reason === 'missing_line';
+  return a.ranked || a.reason === 'competitor_price' || a.reason === 'estimated' || a.reason === 'missing_line';
 }
 
-function readyStock(c: PurchaseCase, p: Path): boolean {
-  const { stock, evidence } = p.fulfilment;
-  return stock === 'ready' && Number.isFinite(Date.parse(c.evidence[evidence].observedAt));
+// Shopper notes can document multiple offers. One seller page, even when
+// recorded without its URL, cannot serve as both sellers' evidence.
+function offerPages(c: PurchaseCase, p: Path): string[] {
+  const ids = [p.offered.evidence, p.fulfilment.evidence, p.eligibility.evidence, ...p.lines.map(l => l.evidence)];
+  return ids.filter((id): id is string => !!id && ['page', 'policy'].includes(c.evidence[id].source));
 }
 
-function independentSellers(a: Path, b: Path): boolean {
-  const host = (p: Path) => sellerHost(p.domain.trim().replace(/^www\./i, ''));
-  const left = host(a), right = host(b);
-  if (!left || !right || left === right || same(a.seller, b.seller)) return false;
-  return !left.endsWith('.' + right) && !right.endsWith('.' + left);
+function independentOffers(c: PurchaseCase, a: Path, b: Path): boolean {
+  const left = sellerDomain(listingHost(a)), right = sellerDomain(listingHost(b));
+  if (!left || !right || left === right || same(a.seller.replace(/\s+/g, ' '), b.seller.replace(/\s+/g, ' '))) return false;
+  const pages = new Set(offerPages(c, a));
+  return !offerPages(c, b).some(id => pages.has(id));
 }
 
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */
 export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
   if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
-  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p) }]));
+  const asOf = decisionTime(c.context);
+  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p, asOf) }]));
   // Assess each listing first. A price match needs an independent offer, never another proposed match.
   for (const { path, assessment } of byId.values()) {
-    if (path.channel !== 'price_match' || !eligibleForMatch(assessment)) continue;
+    if (path.channel !== 'price_match') continue;
     const other = path.matches && byId.get(path.matches);
-    if (other && other.path.channel !== 'price_match' && independentSellers(path, other.path)
-      && eligibleForMatch(other.assessment) && readyStock(c, path) && readyStock(c, other.path)
+    if (other && other.path.channel !== 'price_match' && independentOffers(c, path, other.path)
+      && eligibleForMatch(other.assessment) && path.fulfilment.stock === 'ready' && other.path.fulfilment.stock === 'ready'
       // The seller may specify a configuration or identifier the shopper left open.
-      && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match') continue;
-    assessment.ranked = false;
-    assessment.reason = 'match_unavailable';
+      && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match'
+      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match') {
+      // The seller's own quote can be complete while the competitor price it depends on is missing.
+      // Keep the sheet available for discussion, without declaring a winner or a provisional saving.
+      if (eligibleForMatch(assessment) && matchPrice(other.path).priceStatus !== 'confirmed') {
+        assessment.ranked = false;
+        assessment.reason = 'competitor_price';
+        assessment.reasons.unshift('competitor_price');
+        assessment.nextCheck = ['Confirm the competitor’s item price and discounts.', assessment.nextCheck].filter(Boolean).join(' ');
+      }
+      continue;
+    }
+    // Keep an existing seller hold first. A failed match takes priority over
+    // cost-only holds so the path cannot appear in the provisional ranking.
+    if (eligibleForMatch(assessment)) {
+      assessment.ranked = false;
+      assessment.reason = 'match_unavailable';
+      assessment.reasons.unshift('match_unavailable');
+    } else {
+      assessment.reasons.push('match_unavailable');
+    }
+    const matchCheck = other && other.path.channel !== 'price_match' && !eligibleForMatch(other.assessment) && other.assessment.nextCheck
+      ? 'Check the competitor offer. ' + other.assessment.nextCheck
+      : 'Check both sellers, product details, eligibility and ready stock.';
+    assessment.nextCheck = [assessment.nextCheck, matchCheck].filter(Boolean).join(' ');
   }
   const all = Array.from(byId.values(), entry => entry.assessment);
   // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.
@@ -300,7 +427,7 @@ export function compareCase(c: PurchaseCase): Comparison {
   const ranked = all.filter(a => a.ranked).sort(byCost);
   const [first, fallback] = ranked;
   return {
-    ranked,
+    asOf, ranked,
     unranked: all.filter(a => !a.ranked),
     provisional: all.filter(a => a.reason === 'estimated').sort(byCost),
     first: first?.path ?? null,
