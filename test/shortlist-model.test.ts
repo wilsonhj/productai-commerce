@@ -233,3 +233,18 @@ test('rejects invalid display fields and impossible calendar observation dates',
     }],
   }), /dated evidence/i);
 });
+
+test('spaces cannot disguise a duplicate store unit or hide the follow-up for a missing fact', () => {
+  const seller = { name: 'Notebook Outlet', storeId: 'tustin', unitId: 'A42' };
+  const shortlist = createShortlist({
+    id: 'build', title: 'Which build?', hardwareGroups: [laptop], requirements,
+    candidates: [{
+      ...option('first', laptop.id, 'open-box', seller),
+      observations: [{ ...memory, status: 'unverified', question: '   ' }],
+    }],
+  });
+  for (const padded of [{ ...seller, unitId: ' A42 ' }, { ...seller, storeId: ' tustin ' }]) {
+    assert.throws(() => addCandidate(shortlist, option('copy', laptop.id, 'open-box', padded)), /duplicate.*seller unit/i);
+  }
+  assert.equal(compareShortlist(shortlist).rows[0]!.cells[0]!.question, 'How much memory is installed?');
+});

@@ -63,8 +63,8 @@ function validateHardwareGroups(groups) {
 /** @param {Candidate} candidate */
 function variantKey(candidate) {
   const { seller } = candidate;
-  if (seller?.unitId) return JSON.stringify([seller.storeId, seller.unitId]);
-  return JSON.stringify([candidate.hardwareGroupId, candidate.condition, seller?.storeId]);
+  if (seller?.unitId) return JSON.stringify([seller.storeId.trim(), seller.unitId.trim()]);
+  return JSON.stringify([candidate.hardwareGroupId, candidate.condition, seller?.storeId.trim()]);
 }
 
 /** @param {string} timestamp */
@@ -101,7 +101,6 @@ function validateObservation(observation, requirements) {
 function validateCandidates({ candidates, hardwareGroups, requirements, baselineCandidateId }) {
   assertUnique(candidates.map(candidate => candidate.id), 'candidate ID');
   assertUnique(candidates.map(candidate => candidate.caseId), 'case ID');
-  assertUnique(candidates.map(variantKey), 'configuration variant or seller unit');
 
   for (const candidate of candidates) {
     requireText(candidate.id, 'candidate ID');
@@ -126,6 +125,7 @@ function validateCandidates({ candidates, hardwareGroups, requirements, baseline
       validateObservation(observation, requirements);
     }
   }
+  assertUnique(candidates.map(variantKey), 'configuration variant or seller unit');
   if (baselineCandidateId !== null && !candidates.some(candidate => candidate.id === baselineCandidateId)) {
     throw new Error('Unknown baseline candidate');
   }
@@ -219,7 +219,7 @@ function observationCell(candidate, requirement) {
     value: observation?.value ?? 'Unknown',
     reason: observation?.reason ?? 'No observation has been recorded for this configuration.',
     evidence: observation?.evidence ?? null,
-    question: status === 'unverified' ? observation?.question || requirement.question : null,
+    question: status === 'unverified' ? observation?.question?.trim() || requirement.question : null,
   };
 }
 

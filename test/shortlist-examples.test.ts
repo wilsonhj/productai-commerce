@@ -45,3 +45,15 @@ test('laptop examples distinguish memory and two units at the same store and reo
   assert.equal(shortened.candidates.some(candidate => candidate.id === new24.candidate.id), false);
   assert.equal(example.create().baselineCandidateId, new24.candidate.id);
 });
+
+test('the AI development example asks about workloads without assuming benchmark results', () => {
+  const catalog = shortlistExamples.find(example => example.id === 'macbooks')!.create();
+  const { rows } = compareShortlist(catalog);
+  for (const workload of [/inference/i, /parallel builds/i, /API agents/i, /battery/i]) {
+    const row = rows.find(({ requirement }) => workload.test(requirement.label));
+    assert.ok(row, String(workload));
+    assert.equal(row.requirement.priority, 'optional');
+    assert.equal(row.cells[0]!.status, 'unverified');
+    assert.match(row.cells[0]!.question!, /\?$/);
+  }
+});

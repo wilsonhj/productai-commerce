@@ -130,6 +130,9 @@ const laptopRequirements = [
   { id: 'storage', label: '1 TB internal SSD', priority: 'required', question: 'What is the internal SSD capacity?' },
   { id: 'identity', label: 'Exact build identified', priority: 'required', question: 'What model code and revision identify this build?' },
   { id: 'inference', label: 'Comparable local inference run', priority: 'optional', question: 'Can you test the same model, quantization, context and backend?' },
+  { id: 'builds', label: 'Parallel builds', priority: 'optional', question: 'How long do two clean builds of the same project take while the editor is running?' },
+  { id: 'agents', label: 'API agents', priority: 'optional', question: 'How many API agents, containers and editor windows need to run together without swapping?' },
+  { id: 'battery', label: 'Battery life under load', priority: 'optional', question: 'How many hours of editing and testing do you need away from power?' },
   { id: 'display', label: '14-inch standard glass', priority: 'optional', question: 'Which display and glass option are included?' },
   { id: 'condition', label: 'Known condition and warranty', priority: 'optional', question: 'What is this unit’s condition and remaining warranty?' },
 ];
@@ -146,7 +149,12 @@ const newCondition = exampleFact('condition', 'met', 'New, sample warranty liste
 const unresolvedInference = exampleFact('inference', 'unverified', 'Comparable run needed', 'The worksheet lacks a matched local inference run.', {
   label: 'Example inference worksheet', note: 'No results on the same workload and backend are recorded for this build.',
 });
-const facts24 = [memory24, storage, match24, unresolvedInference, standardDisplay];
+const workloadChecks = [
+  exampleFact('builds', 'unverified', 'Build timing needed', 'The example has no parallel build timings.', buildSheet('Use the same repository, toolchain and cache settings for each build.')),
+  exampleFact('agents', 'unverified', 'Concurrency unknown', 'The worksheet leaves the number of agents open.', buildSheet('Check memory pressure with your editor, local services and agent sessions running together.')),
+  exampleFact('battery', 'unverified', 'Runtime unknown', 'The example has no battery test under development load.', buildSheet('Measure time away from power with the same screen brightness and workload.')),
+];
+const facts24 = [memory24, storage, match24, unresolvedInference, standardDisplay, ...workloadChecks];
 const outlet = { name: 'Notebook Outlet, Tustin', storeId: 'notebook-outlet-tustin' };
 
 /** @type {ShortlistInput} */
@@ -164,7 +172,7 @@ const laptopExample = {
       id: 'm6-24', caseId: 'example-m6-24-new', hardwareGroupId: m6_24.id, condition: 'new',
       requiredAccessories: [],
       observations: [
-        memory24, storage, newCondition,
+        memory24, storage, newCondition, ...workloadChecks,
         exampleFact('identity', 'unverified', 'Revision to confirm', 'The model revision is unresolved in this fictional example.', buildSheet('Request the original configuration label and exact part number.')),
         exampleFact('inference', 'unverified', 'Indirect benchmark', 'The recorded run used a different test machine and backend.', {
           label: 'Example inference worksheet', note: 'The fictional report cannot establish equivalent performance on the selected machine.',
@@ -177,7 +185,7 @@ const laptopExample = {
       requiredAccessories: [],
       observations: [
         exampleFact('memory', 'met', '48 GB unified memory', 'The worksheet lists 48 GB.', buildSheet('The 48 GB configuration uses a different part number from the 24 GB build.')),
-        storage, standardDisplay, newCondition,
+        storage, standardDisplay, newCondition, ...workloadChecks,
         exampleFact('identity', 'met', 'M5 Pro · 48 GB · 1 TB', 'The example configuration is documented.', buildSheet('The EX-M5P-48-1TB fixture code identifies this exact configuration.')),
         exampleFact('inference', 'met', 'Matched test protocol', 'The fictional sample used the comparison workload.', {
           label: 'Example inference worksheet', note: 'The sample run records the same 8B model, 4-bit quantization, 8K context and backend.',
