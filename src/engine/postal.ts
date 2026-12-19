@@ -6,9 +6,24 @@ export const minPostalCharacters = 3;
 /** From this length a code is distinctive enough to withhold even where letters touch it, as in CA92780. */
 const joinedPostalCharacters = 5;
 
+// The zero of each decimal digit block that NFKC leaves as it is, so a code written in those digits (Arabic-Indic
+// ١٢٣٤٥, Devanagari, Thai and others) reads as the same code as its ASCII digits.
+const digitZeros = [0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6,
+  0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620,
+  0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0];
+
+/** The text after NFKC, with every decimal digit from another script written as its ASCII digit. */
+function asciiDigits(value: string): string {
+  return value.normalize('NFKC').replace(/\p{Nd}/gu, digit => {
+    const point = digit.codePointAt(0)!;
+    const zero = digitZeros.find(z => point >= z && point < z + 10);
+    return zero === undefined ? digit : String(point - zero);
+  });
+}
+
 /** The code's letters and digits, without spaces or punctuation, or an empty list for a code too short to find. */
 function postalCharacters(postalCode: string | undefined): string[] {
-  const characters = [...(postalCode ?? '').normalize('NFKC').replace(/[^A-Za-z0-9]/g, '')];
+  const characters = [...asciiDigits(postalCode ?? '').replace(/[^A-Za-z0-9]/g, '')];
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
@@ -45,7 +60,7 @@ function decodedText(value: string) {
 export function hasPostalCode(value: string, postalCode?: string): boolean {
   const code = postalCharacters(postalCode).join('').toLowerCase();
   if (!code) return false;
-  const contains = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '').includes(code);
+  const contains = (text: string) => asciiDigits(text).toLowerCase().replace(/[^a-z0-9]/g, '').includes(code);
   return contains(value) || (value.includes('%') && contains(decodedText(value).text));
 }
 
@@ -76,14 +91,16 @@ export function redactPostal(value: string, postalCode: string | undefined, iden
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
 const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
-const digitClass = '0-9\\uFF10-\\uFF19';
+// Read with the u flag: any decimal digit, in any script, is a digit neighbour.
+const digitClass = '\\p{Nd}';
 // Letters that mark a postal code joined to them as a place: the US state and territory codes.
 const placePrefixes = 'ZIP|AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR'
   .replace(/[A-Z]/g, c => `[${c}${fullWidth(c)}]`);
 
-/** A pattern for one of the code's characters, in either case and in plain or full-width form. */
+/** A pattern for one of the code's characters, in either case and in plain or full-width form; a digit also in any script. */
 function postalCharacterPattern(character: string): string {
   const forms = new Set([character.toLowerCase(), character.toUpperCase()].flatMap(c => [c, fullWidth(c)]));
+  if (/[0-9]/.test(character)) for (const zero of digitZeros) forms.add(String.fromCodePoint(zero + Number(character)));
   return `[${[...forms].map(c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}]`;
 }
 
