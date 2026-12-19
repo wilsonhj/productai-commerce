@@ -384,6 +384,35 @@ test('a postal code joined to letters is withheld on the page and the sheet, in 
   assert.match(text((await page(other, '/cases/macbook')).html), /Order 1927805 and SKU 927801 placed\./);
 });
 
+test('a short postal code is not cut out of part numbers or model names that contain it', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'AU', postalCode: '2026' };
+  macbook.item.mpn = 'MX2026LL/A';
+  for (const p of macbook.paths) if (p.offered.mpn === 'MJ2W4LL/A') p.offered.mpn = 'MX2026LL/A';
+  macbook.evidence['e-notes'].text = 'FY2026 model, sold as Sony A2026 too. Delivery quote for 2026.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /MX2026LL\/A/);
+  assert.match(shown, /FY2026 model, sold as Sony A2026 too\. Delivery quote for \[postal code\]\./);
+  assert.match(text((await page(app, '/cases/macbook/counter/bb-match')).html), /Part number MX2026LL\/A/);
+});
+
+test('a long postal code is withheld wherever letters touch it, but a part number keeps its own characters', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'GB', postalCode: 'SW1A.1AA' };
+  macbook.evidence['e-notes'].text = 'Store GBSW1A1AA and SW1A 1AA.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  assert.doesNotMatch((await page(app, '/cases/macbook')).html, /sw1a[\s.]*1aa/i);
+  const us = fixture('macbook-2026-12-12.json');
+  us.context.destination = { country: 'US', postalCode: '92780' };
+  us.item.mpn = 'XB92780LL/A';
+  us.evidence['e-notes'].text = 'Store CA92780.';
+  const other = await casesApp(t, { 'macbook.json': us });
+  const shown = text((await page(other, '/cases/macbook')).html);
+  assert.match(shown, /XB92780LL\/A/);
+  assert.match(shown, /Store CA\[postal code\]\./);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };

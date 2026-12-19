@@ -2,6 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
+import { postalBoundaries, postalCharacters } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -15,30 +16,31 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
  * without separators between its characters (a space, hyphen, plus or their URL encodings), and may
  * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
  */
-function redact(value: string, postalCode: string | undefined): string {
-  const characters = [...(postalCode ?? '').replace(/[\s+-]/g, '')];
-  if (characters.length < 3) return value;
+function redact(value: string, postalCode: string | undefined, identifier = false): string {
+  const characters = postalCharacters(postalCode);
+  if (!characters.length) return value;
   const pattern = characters.map(character => {
-    if (!value.includes('%') || !/[a-z0-9]/i.test(character)) return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!value.includes('%')) return character;
     // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
     const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
     return '(?:' + [character, ...new Set(escapes)].join('|') + ')';
-  }).join('(?:[\\s+-]|%2[0bd])*');
-  // Only a neighbour of the same kind joins the code into a longer token: digits beside a digit make another
-  // number (1927805), but letters beside a digit (CA92780, ZIP92780) still leave the code standing.
-  const kind = (character: string) => /\d/.test(character) ? '0-9' : 'A-Za-z';
-  const [first, last] = [kind(characters[0]), kind(characters.at(-1)!)];
-  return value.replace(new RegExp(`(?:(?<![${first}])|(?<=%[0-9a-f]{2}))${pattern}(?![${last}])`, 'gi'), '[postal code]');
+  }).join('(?:[\\s.+-]|%2[0bde])*');
+  const { before, after } = postalBoundaries(characters, identifier);
+  // A URL escape such as %20 ends in a letter or digit but never joins the code into a longer token.
+  const start = before ? `(?:${before}|(?<=%[0-9a-f]{2}))` : '';
+  return value.replace(new RegExp(`${start}${pattern}${after}`, 'gi'), '[postal code]');
 }
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
 const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+// Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
+const identifiers = new Set(['mpn', 'gtin']);
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode) : withheldFrom(entry, postalCode)]));
+    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode, identifiers.has(key)) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
 function withheldCase(c: PurchaseCase): PurchaseCase {
