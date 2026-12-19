@@ -308,15 +308,40 @@ function readJsonLd(body: string): unknown {
   return data;
 }
 
+const bareSellerHost = /^(?:[a-z0-9-]+\.)+[a-z]{2,}\.?(?=[:/?#]|$)/i;
+const sellerLinkPrefix = /^(?:[a-z][a-z0-9+.-]*:|[\\/#]|\.{1,2}\/)/i;
+
 // Compare the parsed hosts to the reviewed storefront, allowing its www alias.
 function storefrontLink(value: unknown, storefront: URL): URL | null {
   const link = record(value) ? value['@id'] : value;
   if (typeof link !== 'string' || !link.trim() || /[\s\\]/.test(link.trim())) return null;
-  const parsed = URL.parse(link, storefront);
+  const address = link.trim();
+  const parsed = URL.parse(bareSellerHost.test(address) ? '//' + address : address, storefront);
   if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
     || parsed.username || parsed.password || parsed.port
     || parsed.hostname.replace(/^www\./, '') !== storefront.hostname.replace(/^www\./, '')) return null;
   return parsed;
+}
+
+function sellerIdentifier(value: unknown, storefront: URL): boolean {
+  if (typeof value !== 'string') return false;
+  const id = value.trim();
+  if (/^_:[\w.-]+$/.test(id)) return true; // A JSON-LD blank-node identifier is local.
+  return Boolean(storefrontLink(id, storefront));
+}
+
+function conflictingSellerLinks(seller: unknown, storefront: URL): boolean {
+  if (Array.isArray(seller)) return seller.some(entry => conflictingSellerLinks(entry, storefront));
+  if (record(seller)) {
+    return (seller.url !== undefined && !storefrontLink(seller.url, storefront))
+      || (seller['@id'] !== undefined && !sellerIdentifier(seller['@id'], storefront))
+      || conflictingSellerLinks(seller['@list'], storefront)
+      || conflictingSellerLinks(seller['@set'], storefront);
+  }
+  if (typeof seller !== 'string') return false;
+  const label = seller.trim();
+  // A text-only seller name does not make a claim about a linked storefront.
+  return (sellerLinkPrefix.test(label) || bareSellerHost.test(label)) && !sellerIdentifier(label, storefront);
 }
 
 function conflictingOfferLinks(offer: Fields, product: Product, storefront: URL): boolean {
@@ -324,8 +349,7 @@ function conflictingOfferLinks(offer: Fields, product: Product, storefront: URL)
     const page = storefrontLink(offer.url, storefront);
     if (!page || conflictingDetails(product.productName, decodeURIComponent(page.pathname))) return true;
   }
-  const sellers = Array.isArray(offer.seller) ? offer.seller : [offer.seller];
-  return sellers.some(seller => record(seller) && seller.url !== undefined && !storefrontLink(seller.url, storefront));
+  return conflictingSellerLinks(offer.seller, storefront);
 }
 
 // Require a single Offer per matching Product. Ignore recommendations,
