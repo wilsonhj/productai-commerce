@@ -45,7 +45,8 @@ export function withoutMemberShipping(text: string): string {
 
 const membership = new RegExp(String.raw`\b(?:(?<!\bno )(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
   + String.raw`|(?<!\b(?:not|never) )(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
-  + String.raw`|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?|(?:get|receive) (?:this|the|a) (?:price|rate))`
+  + String.raw`|(?:members?|membership) (?:only|exclusive|prices?|rates?|pays?|pricing|discounts?|(?:get|receive) (?:this|the|a) (?:price|rate))`
+  + String.raw`|(?:price|rate|[0-9]+(?: usd| eur| gbp)?) with (?:an? )?(?:(?:store|rewards|club|paid|active|loyalty) ){0,3}membership`
   + String.raw`|(?:for|(?:exclusive(?:ly)?|only) (?:available )?to) ${memberGroup})\b`, 'iu');
 
 const tradeIn = new RegExp(String.raw`\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in`
