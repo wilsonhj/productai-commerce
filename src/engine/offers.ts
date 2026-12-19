@@ -235,8 +235,8 @@ function serviceCharge(before: string, after: string): boolean {
 
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
- * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
- * cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
+ * or when any amount in the text is qualified or sits in a table, since a snippet with a saving, an
+ * instalment or a table of plans in it cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
  * or "USD") also leaves the text with no price, since the symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
@@ -249,6 +249,9 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
     const before = text.slice(Math.max(0, match.index - 32), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32);
+    // A column separator on each side puts the amount in a table cell. Its row and column labels (a carrier
+    // and "Priced From", a condition and "Price") lie outside this window, so it cannot be read as the item's price.
+    if (before.includes('|') && after.includes('|')) return null;
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
