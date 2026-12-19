@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { startApp } from './fixtures/http.ts';
+import { liveCatalog } from '../src/shortlist/catalog.ts';
+import { createShortlistChecks } from '../src/shortlist/checks.ts';
+import { assessQuotes } from '../src/shortlist/quotes.ts';
+import { createStockHistory } from '../src/shortlist/stock.ts';
+
+const now = Date.parse('2026-12-19T12:00:00Z');
+const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+const quote = {
+  id: 'q1', candidateId: 'sony-a7-v', storeId: 'procam-com', method: 'delivery',
+  partNumber: 'ILCE7M5/B', condition: 'new', currency: 'USD',
+  item: 100000, tax: 10000, shipping: 0, duty: 0, fee: 0, accessories: [], discount: 0,
+  appraisal: 0, bonus: 0, redeem: 'later', stackingConfirmed: false,
+  observedAt: at(-120), expiresAt: null, stock: 'ready', stockAt: at(-60), confirmedAt: at(-50),
+};
+
+const scope = { cardId: quote.candidateId, version: 1, market: 'US', condition: 'new', intent: 'shipping', providers: ['retailers'] };
+type Stock = 'InStock' | 'OutOfStock' | 'unavailable';
+
+function retailer(availability: Stock, host = 'procam.com'): typeof fetch {
+  return async url => {
+    if (new URL(String(url)).hostname !== host || availability === 'unavailable') return new Response('', { status: 503 });
+    const product = {
+      '@type': 'Product', sku: host === 'procam.com' ? 'ILCE7M5/B' : '32317',
+      offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/' + availability },
+    };
+    return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
+      { headers: { 'Content-Type': 'text/html' } });
+  };
+}
+
+function setup() {
+  const history = createStockHistory();
+  function compare(changes = {}, session = 'reader') {
+    const input = { exampleId: 'camera-bodies', currency: 'USD', quotes: [{ ...quote, ...changes }] };
+    return assessQuotes(input, now, liveCatalog, history.forReader(session)).cases[0].quotes[0];
+  }
+  async function check(minutes: number, availability: Stock, host?: string) {
+    const checks = createShortlistChecks({
+      now: () => Date.parse(at(minutes)),
+      fetch: retailer(availability, host),
+    });
+    const preview = checks.preview('reader', scope);
+    assert.ok(!('error' in preview) && preview.approval);
+    const answer = await checks.execute('reader', { ...scope, approval: preview.approval });
+    assert.ok(!('error' in answer));
+    assert.equal(answer.results.some(result => result.status === 'ok'), availability !== 'unavailable');
+    history.record('reader', answer.cardId, answer.results);
+  }
+  return { compare, check };
+}
+
+test('a sellout affects only this reader’s matching new delivery quote', async () => {
+  const { check, compare } = setup();
+  assert.equal(compare().ranked, true);
+  await check(-30, 'OutOfStock');
+  const held = compare();
+  assert.equal(held.totalCents, null);
+  assert.match(held.holds.join(' '), /sold out/i);
+  assert.ok(held.holds.join(' ').includes(at(-30)));
+  assert.equal(compare({}, 'another-reader').ranked, true);
+  assert.equal(compare({ method: 'pickup' }).ranked, true);
+  assert.equal(compare({ storeId: 'glazerscamera-com' }).ranked, true);
+  assert.equal(compare({ candidateId: 'canon-r6-iii', partNumber: '7084C002' }).ranked, true);
+  const openBox = compare({ candidateId: 'sony-a7-v-open-box', condition: 'open-box' });
+  assert.doesNotMatch(openBox.holds.join(' '), /sold out/i);
+  await check(-20, 'OutOfStock', 'www.glazerscamera.com');
+  assert.equal(compare({ storeId: 'glazerscamera-com' }).ranked, false);
+});
+
+test('a later restock or failed read never revives an old quote or refreshes the shopper’s evidence', async () => {
+  const { check, compare } = setup();
+  const original = compare();
+  await check(-20, 'InStock');
+  await check(-19, 'unavailable');
+  const retry = compare();
+  assert.equal(retry.stockAgeMs, original.stockAgeMs);
+  assert.equal(retry.validUntil, original.validUntil);
+  assert.equal(retry.totalCents, original.totalCents);
+  assert.equal(compare({ stockAt: at(-1441) }).ranked, false);
+  await check(-18, 'OutOfStock');
+  await check(-17, 'unavailable');
+  assert.equal(compare().ranked, false);
+  await check(-16, 'InStock');
+  assert.equal(compare().ranked, false);
+  assert.equal(compare({ confirmedAt: at(-1) }).ranked, false);
+  assert.equal(compare({ stockAt: at(-2) }).ranked, false);
+  assert.equal(compare({ stockAt: at(-2), confirmedAt: at(-1) }).ranked, true);
+});
+
+test('older stock cannot override a newer observation and a sellout wins ties', async () => {
+  const { check, compare } = setup();
+  await check(-1441, 'OutOfStock');
+  await check(-61, 'OutOfStock');
+  assert.equal(compare().ranked, true);
+  await check(-60, 'OutOfStock');
+  await check(-90, 'OutOfStock');
+  assert.equal(compare().ranked, false);
+});
+
+test('the quote endpoint checks the reader’s latest sellout without sending the quote to a retailer', async t => {
+  const calls: unknown[] = [];
+  const { post, visit } = await startApp(t, {
+    cards, mode: 'live', now: () => now, deals: fixtureDeals,
+    comparison: { mode: 'live', provider: 'perplexity', lookup: async () => { throw new Error('Unexpected research'); } },
+    shortlistResearch: {
+      fetch: async (url, init) => {
+        calls.push([init?.method, init?.body]);
+        return retailer('OutOfStock')(url, init);
+      },
+    },
+  });
+  const first = await visit();
+  const other = await visit();
+  const route = '/api/shortlist/quotes';
+  const body = { exampleId: 'camera-bodies', currency: 'USD', quotes: [quote] };
+  assert.equal((await post(route, body)).status, 403);
+  async function result(cookie: string) {
+    const response = await post(route, body, cookie);
+    assert.equal(response.status, 200);
+    return (await response.json()).cases[0].quotes[0];
+  }
+  assert.equal((await result(first.cookie)).ranked, true);
+  const { approval } = await (await post('/api/shortlist/preview', scope, first.cookie)).json();
+  assert.deepEqual(calls, []);
+  const checked = await post('/api/shortlist/check', { ...scope, approval }, first.cookie);
+  assert.equal(checked.status, 200);
+  assert.equal((await result(first.cookie)).ranked, false);
+  assert.equal((await result(other.cookie)).ranked, true);
+  assert.deepEqual(calls, [['GET', undefined], ['GET', undefined]]);
+});
