@@ -660,7 +660,7 @@ For the [research walkthrough](comparison-validation.md), enable fixture researc
 |---|---|
 | Choose **Compare this listing** on a retailer result or research listing | Focus moves to the item price in an unused option. The model, source link, seller, original currency and amount, stock and any observed date stay visible. A link alone supplies no price. The checkout total stays blank. |
 | Edit the estimate | **Known subtotal** adds only the entered amounts in the original currency. **Still needed** names missing costs. Enter zero for an included charge. The original listing stays unchanged. |
-| Compare a sample, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |
+| Compare a sample, unpriced search page, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |
 | Compare a USD listing | Choose where it ships from. A domestic offer needs a separate final USD amount and confirmation of the exact available item. |
 | Compare a EUR, GBP or USD import | A cheaper sticker price alone never wins. Check US delivery, destination tax, duty, fees, the exchange rate and timestamp where applicable, warranty and regional compatibility. Complete all cost fields, enter the final USD charge and separately confirm the import terms and offer status. Changing a cost clears approval. |
 | Mark a Nord quote as a **Proposed price match** | Keep the US seller’s match separate from the foreign offer. Require explicit seller approval and a confirmed quote before ranking. Changing the price clears approval. |

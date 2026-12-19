@@ -174,7 +174,10 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
   await eu.locator('[name="importConfirmed"]').check();
   assert.match(await decision.innerText(), /example\.org has the lowest confirmed total at \$2,450\.00/);
-  await eu.getByLabel('Duty').fill('100');
+  // Undoing the edit can suppress the native change event. Approval still expired.
+  await eu.getByLabel('Duty').press('End');
+  await eu.getByLabel('Duty').press('1');
+  await eu.getByLabel('Duty').press('Backspace');
   await eu.getByLabel('Duty').blur();
   assert.equal(await eu.locator('[name="importConfirmed"]').isChecked(), false);
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
@@ -205,7 +208,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const demo = createApp({
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
-        lookup: async () => { throw new Error('Unexpected search'); },
+        lookup: async () => ({
+          mode: 'live', options: [], evidence: [{
+            merchant: 'example.org', field: 'product_page', status: 'published', url: 'https://example.org/body',
+            text: 'Canon EOS R6 Mark III. Check the price at the seller.', observedAt: '2026-01-02T10:00:00Z',
+          }],
+        }),
         snapshots: async () => {
           reads++;
           const checkedAt = '2026-01-01T01:00:00Z';
@@ -273,7 +281,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await page.getByText(/Listed out of stock/).waitFor();
       assert.match(await page.locator('#retailer-results').innerText(), /EUR\s2,400/);
       assert.equal(await rows.first().getByLabel('Checkout total').inputValue(), '');
-      if (id === 'nord-electro-7-hp') await compareNordListings(page, rows, decision);
+      if (id === 'nord-electro-7-hp') {
+        await compareNordListings(page, rows, decision);
+      } else {
+        await page.getByRole('button', { name: 'Find buying options' }).click();
+        await page.locator('.research-results').getByRole('button', { name: /Compare this listing/i }).click();
+        assert.match(await rows.first().innerText(), /Canon EOS R6 Mark III/);
+        assert.match(await rows.first().innerText(), /Searched .*2026/);
+        assert.match(await rows.first().innerText(), /Estimate only/);
+        assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
+      }
       assert.equal(reads, previous + 1);
       await audit(page, false);
     }

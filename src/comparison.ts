@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
+import type { ComparisonEvidence } from './contract.ts';
+
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
   id: string; title: string; merchant: string; priceCents: number; currency: 'USD'; url: string;
@@ -10,12 +12,7 @@ export type ComparisonOption = {
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
   observedAt: string;
 };
-export type ComparisonEvidence = {
-  merchant: string;
-  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
-  status: 'published' | 'needs_confirmation';
-  text: string; url: string | null;
-};
+export type { ComparisonEvidence } from './contract.ts';
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
 };
@@ -550,7 +547,7 @@ export function createLiveComparison(
     const evidence = scopes.flatMap(scope => {
       const page = products?.pages.get(scope.domain);
       const facts = evidenceFor(scope, evidenceRows, now());
-      return page ? [page, ...facts] : facts;
+      return page ? [{ ...page, observedAt: new Date(now()).toISOString() }, ...facts] : facts;
     });
     let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')
       + ' Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';

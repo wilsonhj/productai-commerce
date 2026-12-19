@@ -245,7 +245,12 @@ function initComparison(form) {
     if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
       if (fields.approved) fields.approved.checked = false;
       if (fields.importConfirmed) fields.importConfirmed.checked = false;
-      if (row.dataset.currency || fields.match?.checked || name === 'match') fields.eligibility.value = 'pending';
+      if (row.dataset.currency || fields.match?.checked || name === 'match') {
+        const wasConfirmed = fields.eligibility.value === 'confirmed';
+        fields.eligibility.value = 'pending';
+        // An edit followed by undo may never fire change. Withdraw the prior quote immediately.
+        if (wasConfirmed && result.textContent) updateResult();
+      }
     }
   });
   grid.addEventListener('change', event => {
@@ -317,9 +322,13 @@ function listedPrice(row) {
     : 'Listed price unavailable';
 }
 
+const supportedCurrency = currency => ['USD', 'GBP', 'EUR'].includes(currency);
+const observed = row => (Number.isSafeInteger(row.priceCents) && row.priceCents > 0)
+  || row.stock === 'in_stock' || row.stock === 'out_of_stock';
+
 function listingSource(row, mode, retailer) {
   if (mode === 'fixture') return 'Example data';
-  if (retailer && !row.priceCents && !['in_stock', 'out_of_stock'].includes(row.stock)) return 'Seller link';
+  if (retailer && !observed(row)) return 'Seller link';
   const date = retailer ? row.checkedAt : row.observedAt;
   if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) return retailer ? 'Seller link' : 'Search result';
   if (!retailer && !date.includes('T')) return researchDateText(date, mode);
@@ -328,13 +337,14 @@ function listingSource(row, mode, retailer) {
 
 // Keep the listing in this tab. Only a link that passed researchLink gets this action.
 function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition, retailer = false }) {
-  if (!row.merchant || !['USD', 'GBP', 'EUR'].includes(row.currency)) return;
+  if (!row.merchant || !supportedCurrency(row.currency)) return;
   const button = researchElement(item.ownerDocument, 'button', 'action action-retailer compare-listing', 'Compare this listing');
   button.setAttribute('type', 'button');
   button.setAttribute('aria-label', 'Compare this listing from ' + row.merchant);
   button.onclick = () => {
     const estimateOnly = mode === 'fixture' ? 'example listing' : row.relation === 'alternative'
-      ? 'alternative model' : row.stock === 'out_of_stock' ? 'listed out of stock' : '';
+      ? 'alternative model' : row.field === 'product_page' ? 'unverified product page'
+      : row.stock === 'out_of_stock' ? 'listed out of stock' : '';
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
@@ -391,7 +401,9 @@ function evidenceGroup(document, evidence, mode, pages = false) {
     const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
     if (anchor) {
       item.append(anchor);
-      if (pages) offerEstimate(item, { merchant: fact.merchant, url: fact.url, title: fact.text, currency: 'USD' }, { mode });
+      if (pages) offerEstimate(item, {
+        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt, currency: 'USD',
+      }, { mode });
     }
     list.append(item);
   }
@@ -505,10 +517,9 @@ export function renderRetailers(list, rows) {
   const doc = list.ownerDocument;
   const items = [];
   // Bring observations above manual links without ranking different currencies.
-  const observed = row => Boolean(row.priceCents || row.stock !== 'unknown');
   for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
-    if (!link || !['USD', 'GBP', 'EUR'].includes(row.currency)) continue;
+    if (!link || !supportedCurrency(row.currency)) continue;
     const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
@@ -544,7 +555,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch) 
       }
       if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
       renderRetailers(list, result.retailers);
-      status.textContent = result.retailers.some(row => row.priceCents || row.stock !== 'unknown')
+      status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
         : 'Live prices and stock are unavailable. Check the seller pages directly.';
     } catch {

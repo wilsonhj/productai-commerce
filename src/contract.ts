@@ -57,3 +57,11 @@ export class DealsError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+export type ComparisonEvidence = {
+  merchant: string;
+  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
+  status: 'published' | 'needs_confirmation';
+  text: string; url: string | null;
+  observedAt?: string; // Search time for an unpriced product page.
+};

@@ -100,6 +100,7 @@ test('direct product pages remain useful when no single USD price is supported',
     const result = await search([{ ...item, snippet, price: '$1', source: 'other', link: 'https://other.example' }]);
     assert.deepEqual(result.options, [], snippet);
     const pages = result.evidence.filter(row => row.status === 'published');
+    assert.equal(pages[0]?.observedAt, '2026-01-01T00:00:00.000Z');
     assert.deepEqual(pages.map(row => [row.field, row.url]), [['product_page', card.retailerUrl]], snippet);
     assert.doesNotMatch(JSON.stringify(result), /\$/);
   }
