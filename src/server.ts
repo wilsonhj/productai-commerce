@@ -2,6 +2,7 @@ import { createApp, type Hosted } from './app.ts';
 import { cachedDeals } from './deals/cache.ts';
 import { fixtureDeals } from './deals/fixture.ts';
 import { createLiveDeals } from './deals/live.ts';
+import { createLiveTruth } from './engine/truth.ts';
 import { pilotSettings } from './pilot.ts';
 import { Metrics } from './metrics.ts';
 import { comparisonSettings } from './comparison-settings.ts';
@@ -39,8 +40,11 @@ const deals = cachedDeals(adapter, { seconds: cacheSeconds, onReuse: cardId => m
 // A container preview publishes its port on the host's loopback interface.
 const containerFixture = mode === 'fixture' && process.env.FIXTURE_LISTEN_ALL === '1';
 const comparison = comparisonSettings(process.env, mode, !hosted && !containerFixture);
+const claims = mode === 'live' && !hosted && !pilot && process.env.AXIOMS_API_KEY?.trim()
+  ? createLiveTruth(process.env.AXIOMS_API_KEY) : undefined;
 const server = createApp({
   mode, deals, metrics,
+  claims,
   hosted, pilot,
   comparison,
   cases: caseSettings(process.env, !hosted && !pilot && !containerFixture),
@@ -50,7 +54,7 @@ server.listen(port, address, () => {
   console.log(`Listening on http://${address}:${port} (${mode}${hosted ? `, hosted as https://${hosted.host}` : ''})`);
 });
 function shutdown() {
-  server.close(async () => { await deals.close?.(); });
+  server.close(async () => { await Promise.all([deals.close?.(), claims?.close()]); });
 }
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);

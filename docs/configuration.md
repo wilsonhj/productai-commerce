@@ -11,7 +11,7 @@ For step-by-step instructions, see the [deployment guide](deployment.md). For wh
 
 ## Local credentials
 
-`npm start` and `npm run dev` load `.env` when present. To keep keys in a separate file, put `AXIOMS_API_KEY` and any optional `SERPER_API_KEY` in `.local.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`.
+`npm start` and `npm run dev` load `.env` when present. To keep keys in a separate file, put `AXIOMS_API_KEY` and the selected search key (`PERPLEXITY_API_KEY` or `SERPER_API_KEY`) in `.local.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`.
 
 Run `node --env-file=.local.env src/server.ts` to load that file explicitly. Adding keys alone leaves the server in fixture mode. See [provider access](provider-access.md) before enabling live calls.
 
@@ -38,8 +38,10 @@ The server speaks plain HTTP in every profile. Hosted and pilot profiles expect 
 | [`DEALS_MODE`](#deals_mode) | Example data or the live provider | `fixture` | no |
 | [`LOOKUP_CACHE_SECONDS`](#lookup_cache_seconds) | How long a store's answer is reused | `900` | no |
 | [`AXIOMS_API_KEY`](#axioms_api_key) | Provider credential for live mode | none | **yes** |
-| [`COMPARISON_MODE`](#comparison_mode) | Local automatic buying-options research | `fixture` on local fixture, `off` otherwise | no |
-| [`SERPER_API_KEY`](#comparison_mode) | Serper credential for live comparison | none | **yes** |
+| [`COMPARISON_MODE`](#comparison_mode) | Local buying-options research | `fixture` on local fixture, `off` otherwise | no |
+| [`COMPARISON_PROVIDER`](#comparison_mode) | Search provider for live research | `perplexity` | no |
+| [`PERPLEXITY_API_KEY`](#comparison_mode) | Required for live Perplexity Search | none | **yes** |
+| [`SERPER_API_KEY`](#comparison_mode) | Required for live Serper search | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
 | [`CASES_DIR`](#cases_dir) | Directory of purchase-case files for the local case pages and `case_save` | none (case pages off) | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
@@ -101,20 +103,22 @@ In fixture mode the page carries an **Example data** label and no provider reque
 | Invalid | `LOOKUP_CACHE_SECONDS must be a whole number of seconds, 0 or more` |
 | Needed by | Optional in every profile. It applies in fixture mode too. |
 
-A provider-stated lifetime can end an answer sooner. Errors are never stored. Answers are keyed by store, so two cards for the same store share one answer. Both shipped cards name `guitarcenter.com`.
+A provider-stated lifetime can end an answer sooner. Errors are never stored. Answers are keyed by store, so two cards for the same store share one answer. The two Scarlett cards and the Nord share `guitarcenter.com`. The three cameras share `bhphotovideo.com`.
 
 ### `AXIOMS_API_KEY`
 
 | | |
 |---|---|
-| Purpose | The provider credential. The server sends it as a bearer token to `https://mcp.axioms.ai/mcp/deals` and nowhere else. |
+| Purpose | Bearer token for store savings at `https://mcp.axioms.ai/mcp/deals` and local claim checks at `https://mcp.axioms.ai/mcp`. |
 | Allowed | Any non-blank string. Spaces around it are trimmed. |
 | Default | None. |
 | Empty, in fixture mode | Ignored. The variable is not read. |
-| Empty, in live mode without pilot | **No startup error.** The server starts, makes no provider request, and answers every store check with HTTP 403 and `"error":"access"`. |
+| Empty, in live mode without pilot | **No startup error.** Claim checks are disabled. The server starts and answers store checks locally with HTTP 403 and `"error":"access"`. |
 | Empty, in live pilot mode | `Live pilot requires a separate AXIOMS_API_KEY` |
 | Invalid | In live pilot mode, a key equal to `ACCESS_TOKEN` or `PILOT_OPERATOR_TOKEN` is refused with the same error. The server cannot tell whether the provider accepts a key until the first check. |
 | Needed by | Local live, hosted live and pilot live. |
+
+On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim or checks its pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
 
 See [provider access](provider-access.md) for how to get and protect a key.
 
@@ -122,11 +126,12 @@ See [provider access](provider-access.md) for how to get and protect a key.
 
 - `off` keeps the browser-only manual quote worksheet available.
 - `fixture` enables labelled examples on a loopback server using `DEALS_MODE=fixture`. No provider or model is contacted.
-- `live` requires a loopback server, `DEALS_MODE=live` and the operator's own `SERPER_API_KEY`. The server admits one live comparison at a time and 20 per process start.
+- `live` requires a loopback server, `DEALS_MODE=live` and the selected provider’s key. The server admits one live comparison at a time and 20 per process start.
+- `COMPARISON_PROVIDER=perplexity` uses `PERPLEXITY_API_KEY` by default. To use Serper, set `COMPARISON_PROVIDER=serper` and `SERPER_API_KEY`. Live research rejects unknown providers and missing or blank selected keys at startup. It never switches providers automatically.
 - `COMPARISON_AI=claude` optionally uses the operator's authenticated Claude CLI in live mode. The CLI receives the entered priorities and a shortlist. Keep personal details out of the prompt. `off` is the default.
   The step uses the Claude CLI's own login. No API key from the server's environment is passed to it, so an `ANTHROPIC_API_KEY` set for the server is not used or billed. The CLI receives only `HOME`, `PATH`, `USER` and `LANG`, and, when set, the proxy variables `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (in upper or lower case), the certificate variables `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, and the configuration variables `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `TMPDIR`.
 
-Hosted, pilot and container settings keep automatic research off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
+Hosted, pilot and container settings keep research and claim checks off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
 
 ### `CASES_DIR`
 
@@ -364,7 +369,7 @@ PORT=43173
 | `PILOT_MODE=1`, `DEALS_MODE=live`, and no `PILOT_REQUEST_LIMIT` | `PILOT_REQUEST_LIMIT must be a whole number of at least 0` |
 | `PILOT_FEEDBACK_LIMIT` greater than `PILOT_REQUEST_LIMIT` in live pilot mode | `PILOT_FEEDBACK_LIMIT must not exceed PILOT_REQUEST_LIMIT` |
 
-The checks run in this order: `VERCEL`, `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, the `PUBLIC_HOST` and `ACCESS_TOKEN` pair, the pilot settings in the order of the table, and last the shape of `PUBLIC_HOST` and `ACCESS_TOKEN`.
+The server checks `VERCEL`, `PORT`, `DEALS_MODE`, `LOOKUP_CACHE_SECONDS`, the `PUBLIC_HOST` and `ACCESS_TOKEN` pair, pilot settings, [comparison settings](#comparison_mode) and finally the shape of `PUBLIC_HOST` and `ACCESS_TOKEN`.
 
 ### Combinations the server accepts but that do not do what you want
 
@@ -372,7 +377,7 @@ These start without an error.
 
 | Combination | What happens |
 |---|---|
-| `DEALS_MODE=live` with no `AXIOMS_API_KEY`, outside pilot mode | Every store check answers 403 `access`. No provider request is made. |
+| `DEALS_MODE=live` with no `AXIOMS_API_KEY`, outside pilot mode | Every store check answers 403 `access`. Claim checks are hidden. Search has its own credentials. |
 | `FIXTURE_LISTEN_ALL=1` with `DEALS_MODE=live` and no hosted settings | The setting is ignored. The server listens on `127.0.0.1` only, so a container's published port reaches nothing. |
 | `PILOT_*` settings with `PILOT_MODE=0` | They are ignored and not validated. |
 | `PILOT_REQUEST_LIMIT` or `PILOT_FEEDBACK_LIMIT` in pilot fixture mode | They are ignored and not validated. |
@@ -381,15 +386,16 @@ These start without an error.
 
 ## Secrets
 
-Three variables are secrets:
+Keep these credentials private.
 
 | Variable | What it opens |
 |---|---|
+| `PERPLEXITY_API_KEY`, `SERPER_API_KEY` | Access to the selected search account. |
 | `AXIOMS_API_KEY` | The provider account and its daily allowance. |
 | `ACCESS_TOKEN` | The hosted card, and in pilot mode a guest admission. |
 | `PILOT_OPERATOR_TOKEN` | The pilot metrics. |
 
-In live pilot mode the server refuses to start unless all three differ.
+A live pilot requires distinct values for `AXIOMS_API_KEY`, `ACCESS_TOKEN` and `PILOT_OPERATOR_TOKEN`.
 
 A secret may live in three places:
 
@@ -430,11 +436,13 @@ To rotate a secret, change the value and restart. A restart also ends every admi
 | `POST` `initialize` | The first check or report after start opens a provider session | 1 | test |
 | `POST` `notifications/initialized` | Same | 1 | test |
 | `GET` standing stream | Same | 1 | test |
-| `POST` `tools/list` | Same. One per page of the provider's tool list | 1 or more | test, for one page. More pages: code reading only |
+| `POST` `tools/list` | One request per discovery page | 1–10 per session | `test/session.test.ts` |
 | `POST` `tools/call`, checkout | Each fresh lookup dispatches `axioms_resolve_checkout` first | 1 | test |
 | `POST` `tools/call`, store verification | Each fresh lookup when the session advertises `get_merchant_verification` and the allowance covers it | 1 | test |
 | `POST` `tools/call`, report | Each guest feedback report. It also counts against `PILOT_FEEDBACK_LIMIT` | 1 | test |
 | `DELETE` | At shutdown, to end the session. Also after a session open fails part-way | 1 | test, for shutdown. Local run against a stub, for a failed open |
+
+Discovery first finds checkout and reporting. After checkout starts, optional store verification can read additional pages within the same ten-page cap. Every extra page costs one request. If the optional search fails, a valid checkout still reaches the reader.
 
 With one page of discovery, setup costs four requests. The tests `a pilot counts the verification request, and a budget refusal for it becomes null` and `a pilot charges for setup, discovery, lookup, standing GET, and DELETE` in `test/deals.test.ts` cover the two tool lists.
 
@@ -451,11 +459,11 @@ With one page of discovery, setup costs four requests. The tests `a pilot counts
 
 A request is charged when it is sent, whatever comes back. A provider error, a rate-limit answer or a timeout still spends it.
 
-These cost more than one request:
+The following costs assume one discovery page per session.
 
 | Event | Cost | Confirmed by |
 |---|---|---|
-| The provider drops the session, then the next call | Four to reopen plus the tool requests for the next action (six total for a fresh lookup with store verification). The lost session gets no `DELETE` | test |
+| The provider drops the session, then the next call | Four to reopen plus the tool requests for the next action (six total for a fresh lookup with store verification). The adapter retires the session without replay or `DELETE` | test |
 | Discovery omits a required checkout or reporting tool | 5 on **every** check: four to open, one `DELETE`, and the guest sees an access error | local run against a stub |
 
 The last row matters. With a key that is not entitled to the deals tools, each guest click spends five requests and returns nothing. Make one check yourself before you admit guests.
@@ -476,7 +484,7 @@ Sending the first checkout requires at least five requests with one discovery pa
 
 Add up:
 
-1. **4** for opening the session.
+1. **4** to open the session with one discovery page, plus one for each additional page.
 2. **2 for each fresh lookup** when store verification is advertised, or **1** for checkout alone. With the default `LOOKUP_CACHE_SECONDS=900` and one store, that is at most one every 15 minutes. A shorter provider lifetime or a retry after an error can add another fresh lookup. Retries during a rate-limit hold cost zero.
 3. **1 for each feedback report** you allow, up to `PILOT_FEEDBACK_LIMIT`.
 4. **1** for the shutdown.

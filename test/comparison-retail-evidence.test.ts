@@ -16,6 +16,7 @@ function compare(
   now?: () => number,
 ) {
   return createLiveComparison('test-only', {
+    provider: 'serper',
     retailers: new Map([['example retailer', card.merchant]]), now,
     fetch: async url => Response.json(String(url).endsWith('/shopping') ? {
       shopping: shopping.map(row => ({ price: '$149.99', source: card.merchant, ...row })),

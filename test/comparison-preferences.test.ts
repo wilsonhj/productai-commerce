@@ -49,6 +49,7 @@ const shopping = [
   { title: 'Open-box Scarlett Solo audio interface', price: '$80', source: 'example.com', link: 'https://example.com/open-box' },
 ];
 const compare = createLiveComparison('test-only', {
+  provider: 'serper',
   fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
 });
 
@@ -77,6 +78,7 @@ function compareTitles(titles: string[], prompt: string) {
     title, source: card.merchant, link: `https://example.com/item-${index}`, price: '$90',
   }));
   const compare = createLiveComparison('fixture-key', {
+    provider: 'serper',
     fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
   });
   return compare(card, { prompt });

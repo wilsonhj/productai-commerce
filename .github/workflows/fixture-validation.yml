@@ -1,0 +1,37 @@
+name: Fixture validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check hosted and pilot access over loopback HTTPS
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test --test-name-pattern=HTTPS scripts/validation/fixture.mjs
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.56.1 axe-core@4.11.0
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test the Docker preview and browser journeys
+        run: |
+          docker build -t commerce-fixture .
+          docker run -d --name commerce-fixture -p 127.0.0.1:3000:3000 commerce-fixture
+          trap 'docker rm -f commerce-fixture' EXIT
+          curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/health
+          bash scripts/validate-fixture.sh
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node --test --test-name-pattern=Chromium scripts/validation/fixture.mjs

@@ -1,6 +1,6 @@
 # Provider access
 
-Live mode calls SimplyCodes through the Axioms.ai MCP service. This page covers the endpoint, keys, the daily allowance and how to count calls against it.
+Live store savings and product claim checks use separate Axioms.ai MCP sessions. Local buying research uses its own search credential.
 
 ## What the application calls
 
@@ -12,10 +12,19 @@ Live mode calls SimplyCodes through the Axioms.ai MCP service. This page covers 
 | Store check tool (optional) | `get_merchant_verification`, called with the card's store domain, after checkout starts when discovery finds it | `src/deals/live.ts` |
 | Feedback tool | `report_code_outcome`, called only for a shopper-stated outcome | `src/deals/live.ts` |
 | Credential | `Authorization: Bearer <key>` from `AXIOMS_API_KEY` | server environment only |
+| Local product claim | `axioms_check` at `https://mcp.axioms.ai/mcp` with the same server-side Axioms key | `src/engine/truth.ts`, `src/claims.ts` |
+| Local research, default | Perplexity Search at `https://api.perplexity.ai/search` with `PERPLEXITY_API_KEY` | `src/comparison.ts`, `src/perplexity.ts` |
+| Local research, optional | Set `COMPARISON_PROVIDER=serper` to use `https://google.serper.dev/shopping` and `https://google.serper.dev/search` with `SERPER_API_KEY` | `src/comparison-settings.ts` |
 
 Axioms uses the same server-side key for SimplyCodes and the Truth Graph at `https://mcp.axioms.ai/mcp`. Check the account’s access to each service separately.
 
-Three provider facts shape the card:
+**Check product claim** sends the public catalog statement to Axioms. A follow-up uses the server-held check ID. Each requires a click. Count the separate session setup, checks and shutdown against your ledger. The local limit of ten check attempts per server start is independent of the account allowance.
+
+**Find buying options** sends up to three requests to the selected search provider. Only the retailer policy query includes an optional ZIP. Search and the optional Claude advisor have separate usage terms. See [configuration](configuration.md#comparison_mode).
+
+**Check retailer pages** uses anonymous HTTPS GETs to fixed catalog URLs for all six cards. Each request has a six-second deadline and a 4 MiB response limit. The server sends no credentials, shopper fields or cookies and follows no redirects. A page can block access or omit usable structured data. Follow the seller link to verify a price or availability. See [supported cards and limits](api.md#post-apiretailerscheck).
+
+Three provider facts shape store savings.
 
 - **Deals are reveal-only.** The card never receives or shows a code. An offer links to SimplyCodes, where the shopper reveals it.
 - **Lookups take an exact store domain or a full brand name.** Each card names its store by exact domain, such as `guitarcenter.com`.
@@ -43,7 +52,7 @@ Keep it safe:
 
 ## Working without a key
 
-Everything except a real provider answer works in fixture mode with no credential:
+Fixture mode needs no credential. Claim checks are hidden. Offline tests exercise their states with stubs.
 
 1. `npm ci`, `npm run check` and `npm test` run offline against a transport stub.
 2. `npm start` serves labelled example data.
@@ -63,7 +72,7 @@ What is and is not known:
 
 ### What one check costs
 
-Counted as outbound HTTP requests, from `src/deals/live.ts` and observed runs:
+The table covers store savings with one discovery page. The deals session searches first for the required checkout and reporting tools. Checkout starts before any extra pages for optional verification. Count one more HTTP request per extra page, up to ten pages total per session. If the provider loses the session, the next action opens a new one. The failed call is never replayed.
 
 | Action | Requests |
 |---|---|
@@ -72,8 +81,8 @@ Counted as outbound HTTP requests, from `src/deals/live.ts` and observed runs:
 | A check that reuses a stored answer | 0 |
 | A check while the server holds lookups after a provider rate limit | 0 |
 | A check that times out | Only the requests already sent, with no cancellation request. If the session was still being opened and the provider had issued a session id, one more: the `DELETE` that ends that session. |
-| A feedback report | 1 |
-| Stopping the server (ends the session) | 1 |
+| A feedback report with an open session | 1 |
+| Stopping the server | 1 per open session with a session ID |
 
 So a rehearsal of one cold check, one warm check and a shutdown is about nine requests. The store check calls `get_merchant_verification`; the organizers say it does not count toward the promo cap, which has not been verified. If the provider does not list that tool, it is skipped and a check costs one request fewer.
 

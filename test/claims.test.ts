@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createApp } from '../src/app.ts';
+import { createClaimCheck } from '../src/claims.ts';
+import { createLiveTruth, mapCheck, TruthError, type ClaimAnswer } from '../src/engine/truth.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { readJson, secondCard as card, startApp } from './fixtures/http.ts';
+
+const checkId = 'chk_' + 'a'.repeat(32);
+const pending = { status: 'pending', checkId, retryAfterMs: 2300 } as const;
+const finding = {
+  text: 'Example statement.', state: 'checked_not_settled', condition: 'On AC power.', qualifier: 'Typical use.',
+  plainTruth: 'No conclusive result.', whatWouldChange: 'Independent measurements.', reuseUntil: '2030-01-01T00:00:00Z',
+} as const;
+const graded: ClaimAnswer = { status: 'graded', checkId, claims: [{ index: 0, reason: 'private', ...finding }] };
+const path = '/api/claims/check';
+const request = { cardId: card.id };
+
+test('claim checks require explicit, same-origin catalog requests and never disclose check IDs', async t => {
+  const calls: unknown[] = [];
+  const logs = t.mock.method(console, 'info', () => {});
+  let time = 0;
+  const app = await startApp(t, {
+    mode: 'live', cards: [card], deals: fixtureDeals, now: () => time,
+    claims: { check: async input => { calls.push(input); return calls.length === 1 ? pending : graded; } },
+  });
+  const page = await app.visit();
+  assert.match(page.html, /Check product claim/);
+  await readJson(await app.request(path), 405);
+  await readJson(await app.request(path, { method: 'POST', headers: { Origin: 'https://example.net' } }), 403);
+  await readJson(await app.post(path, { ...request, claim: 'arbitrary' }), 400);
+  await readJson(await app.post(path, { ...request, checkId }), 400);
+  await readJson(await app.post(path, { cardId: 'unknown' }), 404);
+  assert.deepEqual(calls, []);
+  const first = await app.post(path, request);
+  assert.equal(first.headers.get('retry-after'), '3');
+  assert.deepEqual(await readJson(first, 202), { mode: 'live', status: 'pending', retryAfterSeconds: 3 });
+  time = 2299;
+  assert.deepEqual(await readJson(await app.post(path, request), 202), { mode: 'live', status: 'pending', retryAfterSeconds: 1 });
+  assert.deepEqual(calls, [{ claim: card.claim }]);
+  time++;
+  assert.deepEqual(await readJson(await app.post(path, request), 200), { mode: 'live', status: 'graded', claims: [finding] });
+  assert.deepEqual(calls, [{ claim: card.claim }, { checkId }]);
+  const log = logs.mock.calls.flatMap(call => call.arguments).join('');
+  assert.match(log, /"operation":"claim"/);
+  assert.doesNotMatch(log, /chk_|illustrative|private|Example statement/);
+});
+
+test('claim checks are absent without a source and rejected on fixture or public profiles', async t => {
+  t.mock.method(console, 'info', () => {});
+  const options = { deals: fixtureDeals, claims: { check: async () => graded } };
+  const hosted = { host: 'app.example.com', token: 'a'.repeat(32) };
+  assert.throws(() => createApp({ ...options, mode: 'fixture' }), /local live/);
+  assert.throws(() => createApp({ ...options, mode: 'live', hosted }), /local live/);
+  assert.throws(() => createApp({ ...options, mode: 'live', hosted,
+    pilot: { operatorToken: 'b'.repeat(32), grantLimit: 1, feedbackEnabled: false } }), /local live/);
+  const app = await startApp(t, { mode: 'live', deals: fixtureDeals });
+  assert.doesNotMatch((await app.visit()).html, /Check product claim/);
+  await readJson(await app.post(path, request), 404);
+});
+
+test('claim allowance counts actual dispatches, including follow-ups, and prevents concurrent calls', async () => {
+  const first = Promise.withResolvers<ClaimAnswer>();
+  let calls = 0;
+  const check = createClaimCheck({ check: async () => ++calls === 1 ? first.promise : graded });
+  const active = check(card);
+  assert.deepEqual(await check(card), { error: 'busy' });
+  first.resolve(graded);
+  await active;
+  for (let n = 1; n < 10; n++) assert.equal((await check(card)).status, 'graded');
+  assert.deepEqual(await check(card), { error: 'allowance_used' });
+  assert.equal(calls, 10);
+});
+
+test('pending checks stay bound to a card and wait for an explicit follow-up', async () => {
+  let time = 0;
+  const inputs: unknown[] = [];
+  const check = createClaimCheck({ check: async input => {
+    inputs.push(input);
+    if (inputs.length === 1) return pending;
+    if (inputs.length === 2) return { status: 'refused', reason: 'private' };
+    return { ...graded, checkId: 'chk_' + 'b'.repeat(32) };
+  } }, () => time);
+  assert.deepEqual(await check(card), { status: 'pending', retryAfterSeconds: 3 });
+  assert.deepEqual(await check({ ...card, id: 'other', claim: 'Different.' }), { status: 'refused' });
+  time += 2299;
+  assert.deepEqual(await check(card), { status: 'pending', retryAfterSeconds: 1 });
+  time++;
+  assert.deepEqual(await check(card), { error: 'unavailable' });
+  assert.deepEqual(inputs, [{ claim: card.claim }, { claim: 'Different.' }, { checkId }]);
+});
+
+test('claim checks suppress provider diagnostics, block repeated capped calls and reject malformed grades', async () => {
+  let calls = 0;
+  let time = 0;
+  const check = createClaimCheck({ check: async () => {
+    calls++;
+    if (calls === 1) throw new TruthError('rate_limited', new Date(60_000).toISOString());
+    if (calls === 2) throw new TruthError('access');
+    if (calls === 3) throw new Error('private');
+    return mapCheck({ contract: 'axioms/1', status: 'graded', claims: [{ state: 'invented' }] }, false);
+  } }, () => time);
+  assert.deepEqual(await check(card), { error: 'rate_limited', retryAfterSeconds: 60 });
+  time = 59000;
+  assert.deepEqual(await check(card), { error: 'rate_limited', retryAfterSeconds: 1 });
+  assert.equal(calls, 1);
+  time += 1000;
+  assert.deepEqual(await check(card), { error: 'access' });
+  assert.deepEqual(await check(card), { error: 'unavailable' });
+  assert.deepEqual(await check(card), { error: 'unavailable' });
+  for (const status of ['not_covered', 'check_failed', 'budget_deferred', 'refused'] as const) {
+    const refused = createClaimCheck({ check: async () => ({ status, reason: 'private' }) });
+    assert.deepEqual(await refused(card), { status });
+  }
+});
+
+test('Axioms transport sends only the claim and later its ID to the fixed tool', async t => {
+  const calls: unknown[] = [];
+  const source = createLiveTruth('example-only', { fetch: async (url, init = {}) => {
+    assert.equal(String(url), 'https://mcp.axioms.ai/mcp');
+    assert.equal(init.redirect, 'error');
+    if (init.method === 'GET') return new Response(null, { status: 405 });
+    const { method, params, id } = JSON.parse(String(init.body));
+    const respond = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result });
+    if (method === 'initialize') return respond({
+      protocolVersion: '2025-06-18', serverInfo: { name: 'example', version: '1' }, capabilities: { tools: {} },
+    });
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    calls.push(params);
+    return respond({ content: [], structuredContent: {
+      contract: 'axioms/1', status: 'pending', check_id: checkId, claims: [], retry_after_ms: 2300,
+    } });
+  } });
+  t.after(() => source.close());
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await source.check({ claim: card.claim }), pending);
+  assert.deepEqual(await source.check({ checkId }), pending);
+  assert.deepEqual(calls, [
+    { name: 'axioms_check', arguments: { claim: card.claim } },
+    { name: 'axioms_check', arguments: { check_id: checkId } },
+  ]);
+});

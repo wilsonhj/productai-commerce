@@ -49,6 +49,7 @@ test('live adapter bounds requests, keeps valid listings, and narrows a label to
   ];
   const dispatches: Array<{ path: string; query: string; init: RequestInit }> = [];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     now: () => time,
     fetch: async (destination, init) => {
       const url = new URL(String(destination));
@@ -78,6 +79,7 @@ test('live adapter bounds requests, keeps valid listings, and narrows a label to
 test('provider refusals and malformed bodies fail soft while retaining validated options', async () => {
   let count = 0;
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     now: () => time,
     fetch: async () => {
       count++;
@@ -105,6 +107,7 @@ test('interface alternatives distinguish accessories for an interface from the i
     listing('USB audio interface for Mac', '$95', 'mac-interface'),
   ];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
   });
   const result = await compare(card, { prompt: 'Compare interfaces' });
@@ -114,6 +117,7 @@ test('interface alternatives distinguish accessories for an interface from the i
 test('one scoped policy request attributes each source to its own validated retailer', async () => {
   const dispatches: Array<{ path: string; query: string }> = [];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     now: () => time,
     retailers: new Map([['second seller', 'example.org'], ['third seller', 'example.net']]),
     fetch: async (destination, init) => {
@@ -162,6 +166,7 @@ test('a promo code mentioned in refund terms does not establish a retailer deal'
     { title: card.productName, link: card.retailerUrl, snippet: 'Refunds exclude the value of any promo code.' },
   ];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     fetch: async url => Response.json(String(url).endsWith('/search') ? { organic } : { shopping: [] }),
   });
   const policy = await compare(card, { prompt: 'Compare discounts and returns' });
@@ -179,10 +184,10 @@ test('missing credentials and oversized provider bodies are handled without retr
     count++;
     return new Response(`{"shopping":[],"filler":"${'a'.repeat(513 * 1024)}"}`);
   };
-  const missing = await createLiveComparison('', { fetch, now: () => time })(card, { prompt: '' });
+  const missing = await createLiveComparison('', { provider: 'serper', fetch, now: () => time })(card, { prompt: '' });
   assert.equal(count, 0);
   assert.equal(missing.options.length, 0);
-  await assert.rejects(createLiveComparison('test-only', { fetch, now: () => time })(card, { prompt: '' }),
+  await assert.rejects(createLiveComparison('test-only', { provider: 'serper', fetch, now: () => time })(card, { prompt: '' }),
     { message: 'Comparison provider unavailable' });
   assert.equal(count, 3);
 });
@@ -205,6 +210,7 @@ test('a budget beyond the 600 character prompt limit is not parsed', async () =>
 test('a condition preference after character 300 shapes the live searches', async () => {
   const queries: string[] = [];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     now: () => time,
     fetch: async (destination, init) => {
       queries.push(JSON.parse(String(init?.body)).q);
@@ -253,7 +259,7 @@ test('the Claude CLI environment keeps login, proxy and configuration variables 
     XDG_CONFIG_HOME: '/xdg', TMPDIR: '/tmp/op',
   };
   const env = advisorEnvironment({
-    ...forwarded, ANTHROPIC_API_KEY: 'provider', SERPER_API_KEY: 'serper', AXIOMS_API_KEY: 'axioms',
+    ...forwarded, ANTHROPIC_API_KEY: 'provider', PERPLEXITY_API_KEY: 'search', SERPER_API_KEY: 'serper', AXIOMS_API_KEY: 'axioms',
     ACCESS_TOKEN: 'access', SOMETHING_ELSE: 'other', TERM: '',
   });
   assert.deepEqual(env, forwarded);
@@ -262,6 +268,7 @@ test('the Claude CLI environment keeps login, proxy and configuration variables 
 
 function recordingCompare(queries: string[]) {
   return createLiveComparison('test-only', {
+    provider: 'serper',
     now: () => time,
     fetch: async (destination, init) => {
       queries.push(JSON.parse(String(init?.body)).q);
@@ -298,6 +305,7 @@ test('explicit condition restrictions filter returned listings before the per-se
   ];
   const queries: string[] = [];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     fetch: async (url, init) => {
       if (String(url).endsWith('/search')) return Response.json({ organic: [] });
       queries.push(JSON.parse(String(init?.body)).q);
@@ -327,6 +335,7 @@ test('a comma-separated list of excluded conditions ends at a separate positive 
   ];
   const queries: string[] = [];
   const compare = createLiveComparison('test-only', {
+    provider: 'serper',
     fetch: async (url, init) => {
       if (String(url).endsWith('/search')) return Response.json({ organic: [] });
       queries.push(JSON.parse(String(init?.body)).q);
