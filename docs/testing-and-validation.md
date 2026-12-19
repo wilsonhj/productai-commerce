@@ -91,7 +91,16 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 
 ## 2. Test suite map
 
-| File | Tests, with subtests | ID prefixes | Behavior it guards |
+The table records counts from earlier runs. To get the current count for a file, run it separately and read the `tests` line. These two suites check that search results withhold members-only prices and keep public prices when only free shipping requires membership.
+
+```sh
+node --test test/engine-offers.test.ts
+node --test test/search-boundaries.test.ts
+```
+
+The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these commands reported 47 and 9 tests respectively.
+
+| File | Recorded tests, including subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
@@ -104,10 +113,10 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/engine-server.test.ts` | 64 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
 | `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
-| `test/engine-offers.test.ts` | 47 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/engine-postal.test.ts` | 4 | none | Case pages and outbound calls with mixed scripts and nested encodings. |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
-| `test/search-boundaries.test.ts` | 9 | none | Rentals and imports, condition labels and unpriced product links. |
+| `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
 | `test/engine-macbook.test.ts` | 21 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
@@ -132,8 +141,6 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/fixtures/checkout.ts` | helper | | Synthetic provider answers and the results the application should map them to. See section 3. |
 | `test/fixtures/case-server.ts` | helper | | The purchase-case MCP server in memory with stand-in store, checkout and Truth Graph sources, shared by `test/engine-server.test.ts`, `test/engine-server-truth.test.ts`, `test/engine-server-offers.test.ts` and `test/case-save.test.ts`. |
 
-Counts come from running each file with `node --test` and reading its `tests` line.
-
 ### The ID prefixes
 
 Some top-level test names start with an ID such as `A3`, `B6` or `C1`. The [design record](design-record/README.md) maps A cases to the [milestone one acceptance cases](design-record/milestone-one/delivery.md), B cases to [milestone two](design-record/milestone-two/plan.md) and C cases to [milestone three](design-record/milestone-three/plan.md). The tests describe the current behavior.
@@ -155,7 +162,7 @@ Some top-level test names start with an ID such as `A3`, `B6` or `C1`. The [desi
 | C1 | Guest entry by passphrase and operator access | `hosted` |
 | C2 | Bounded live traffic in a pilot | `hosted` |
 
-A2, A9, A10, B1, C3 and C4 are defined in the design record but appear in no test name. The other 109 top-level tests have no prefix.
+A2, A9, A10, B1, C3 and C4 are defined in the design record but appear in no test name. Many top-level tests use descriptive names without an ID.
 
 ### Run one file or one test
 
