@@ -32,19 +32,24 @@ export function splitAmount(after: string, hasCents: boolean) {
 
 // An optional shipping perk can name members without qualifying the item price.
 const shipping = String.raw`free\s+(?:standard\s+)?(?:shipping|delivery)`;
-const memberShipping = new RegExp(String.raw`\b(?:(?:with\s+)?${shipping}\s+(?:for\s+members?|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
-  + String.raw`|members?\s+(?:get|receive)\s+${shipping}|membership\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'gi');
+const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shipping}\s+(?:for\s+(?:rewards\s+)?members?|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
+  + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'gi');
 
 export function withoutMemberShipping(text: string): string {
   return text.replace(memberShipping, ' ');
 }
 
-const membership = /\b(?:membership (?:is )?(?:required|mandatory|needed)|requires? (?:an? )?(?:(?:active|paid) )?membership|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?)|(?:for|only available to) members?)\b/i;
-const tradeIn = /\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in|trade ?in (?:credit|value|prices?|pricing|required|bonus|savings)(?!\b (?:(?:is )?available|(?:is )?optional)\b)|(?:requires?|includes?) (?:an? )?trade ?in)\b/i;
+const membership = new RegExp(String.raw`\b(?:(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
+  + String.raw`|(?:requires?|(?:only|exclusively) with) (?:an? )?(?:(?:active|paid) )?membership`
+  + String.raw`|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?|(?:get|receive) (?:this|the|a) (?:price|rate))`
+  + String.raw`|(?:for|exclusive(?:ly)? to|only available to) (?:rewards )?members?)\b`, 'i');
+const tradeIn = /\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in|trade ?in (?:credit|value|prices?|pricing|required|bonus|savings)(?!\b (?:(?:is )?available|(?:is )?optional)\b)|(?:requires?|includes?) (?:an? )?(?:(?:qualifying|eligible) )?trade ?in)\b/i;
 
-export function hasMemberOrTradeInTerms(...details: string[]): boolean {
+const financing = /\b(?:with (?:(?:approved|eligible|qualifying) )?financing|financing (?:is )?(?:required|mandatory)|pay (?:in|over) \d+ (?:months?|weeks?|installments?|payments?))\b/i;
+
+export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
-    const text = withoutMemberShipping(detail).replace(/[^\p{L}\d]+/gu, ' ');
-    return membership.test(text) || tradeIn.test(text);
+    const text = withoutMemberShipping(detail).replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
+    return membership.test(text) || tradeIn.test(text) || financing.test(text);
   });
 }
