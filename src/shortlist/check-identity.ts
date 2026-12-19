@@ -44,6 +44,8 @@ function matchesName(name: unknown, cardId: string, part: string) {
   if (typeof text !== 'string') return false;
   if (normalized(text) === part) return true;
   const words = text.replace(/[^a-z0-9]+/gi, ' ').trim();
+  // Salvage listings often reuse the original manufacturer's part number.
+  if (/\b(?:parts?|spares?|salvage|repairs?|broken|defective|damaged|faulty|as is|(?:non ?|not )(?:working|functional))\b/i.test(words)) return false;
   if (!standalone(text, '') || /\b(?:gr[ae]y market|imports?|imported|international (?:version|model)|rentals?|rent|lease|hire)\b/i.test(words)) return false;
   const tokens = new Set(words.toUpperCase().split(/[^A-Z0-9]+/));
   for (const [id, other] of products) {

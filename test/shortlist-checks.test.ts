@@ -382,6 +382,7 @@ test('a matching Sony SKU cannot rescue contradictory product, condition or sell
     offer({ url: 'https://example.org/product' }), offer({ priceCurrency: 'EUR' }),
     offer({ url: 'https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera' }),
     offer({ itemOffered: { sku: sony.sku, offers: { seller: 'Another shop' } } }),
+    { ...sony, name: 'Sony A7 V Spare Parts Only' }, { ...sony, name: 'Sony A7 V for repair' },
     { ...sony, name: 'Sony A7 V (Grey Market)' }, { ...sony, name: 'Sony A7 V rental' },
     { ...sony, name: 'Canon Sony a7 V' }, { ...sony, name: 'Sony a7 V 7084C002' },
     [sony, offer({ seller: { name: 'Another shop' } })],
@@ -485,6 +486,6 @@ test('a matching seller SKU cannot turn an older generation, accessory, rental o
     'Focusrite Scarlett Solo Gen3', 'Focusrite Scarlett Solo Third Generation', 'Focusrite Scarlett Solo Gen III',
     'Focusrite Scarlett Solo Gen. 3', 'Focusrite Scarlett Solo Second-Generation', 'Focusrite Scarlett Solo Gen4 / Gen3',
     'Replacement case for Focusrite Scarlett Solo', 'USB cable for Scarlett Solo', 'Scarlett Solo stand',
-    'Scarlett Solo rental', 'Scarlett Solo Gray Market', 'Scarlett Solo 4th Gen (Import)',
+    'Scarlett Solo Parts Only', 'Scarlett Solo (non-working)', 'Scarlett Solo rental', 'Scarlett Solo Gray Market', 'Scarlett Solo 4th Gen (Import)',
   ]) assert.equal(await stock(name), undefined, name);
 });
