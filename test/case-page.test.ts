@@ -453,16 +453,6 @@ test('a long postal code is withheld wherever letters touch it, but a part numbe
   assert.doesNotMatch(shown, /Store CA/);
 });
 
-test('a postal code stored in full-width characters is withheld in that spelling and in plain digits', async t => {
-  const macbook = fixture('macbook-2026-12-12.json');
-  macbook.context.destination = { country: 'JP', postalCode: '\uFF19\uFF12\uFF17\uFF18\uFF10' };
-  macbook.evidence['e-notes'].text = 'Store \uFF19\uFF12\uFF17\uFF18\uFF10 and 92780.';
-  const app = await casesApp(t, { 'macbook.json': macbook });
-  const { html } = await page(app, '/cases/macbook');
-  assert.doesNotMatch(html, /\uFF19\uFF12\uFF17\uFF18\uFF10|92780/);
-  assert.match(text(html), /Withheld: this may contain your postal code/);
-});
-
 test('model names and notes are free text even when a postal code touches letters', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'US', region: 'NY', postalCode: '10001' };
@@ -476,24 +466,23 @@ test('model names and notes are free text even when a postal code touches letter
   assert.doesNotMatch((await page(app, '/cases/macbook')).html, /stores\/NY10001/);
 });
 
-test('a match hides the complete note including any amounts quoted there', async t => {
-  const macbook = fixture('macbook-2026-12-12.json');
-  macbook.context.destination = { country: 'US', postalCode: '92780\u20131234' };
-  macbook.evidence['e-notes'].text = 'Delivery to 92780\u20131234, or 92780-1234, or 927801234. Paid $9.27, 80 items.';
-  const app = await casesApp(t, { 'macbook.json': macbook });
-  const shown = text((await page(app, '/cases/macbook')).html);
-  assert.doesNotMatch(shown, /Delivery to|92780|Paid \$9\.27/);
-});
-
-test('a postal code stored in Arabic-Indic digits is withheld in that spelling and in plain digits', async t => {
-  const macbook = fixture('macbook-2026-12-12.json');
-  macbook.context.destination = { country: 'EG', postalCode: '\u0661\u0662\u0663\u0664\u0665' };
-  macbook.evidence['e-notes'].text = 'Delivery to \u0661\u0662\u0663\u0664\u0665, also written 12345 or \u06f1\u06f2\u06f3\u06f4\u06f5.';
-  const app = await casesApp(t, { 'macbook.json': macbook });
-  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
-    assert.doesNotMatch((await page(app, path)).html, /\u0661\u0662\u0663\u0664\u0665|12345|\u06f1\u06f2\u06f3\u06f4\u06f5/, path);
+test('a complete matching note stays hidden across scripts and postal separators', async t => {
+  for (const [country, postalCode, note] of [
+    ['JP', '９２７８０', 'Store ９２７８０ and 92780.'],
+    ['EG', '١٢٣٤٥', 'Delivery to ١٢٣٤٥, also written 12345 or ۱۲۳۴۵.'],
+    ['US', '92780–1234', 'Delivery to 92780–1234, or 92780-1234, or 927801234. Paid $9.27, 80 items.'],
+  ]) {
+    const c = fixture('macbook-2026-12-12.json');
+    c.context.destination = { country, postalCode };
+    c.evidence['e-notes'].text = note;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      assert.doesNotMatch(html, /９２７８０|92780|١٢٣٤٥|12345|۱۲۳۴۵|Delivery to|Paid \$9\.27/);
+      if (path === '/cases/book') assert.match(text(html), /Withheld: this may contain your postal code/);
+    }
   }
-  assert.match(text((await page(app, '/cases/macbook')).html), /Withheld: this may contain your postal code/);
 });
 
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {

@@ -73,7 +73,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/cases.ts`](../src/cases.ts) | `caseStore`: lists, reads and writes purchase-case files in that directory, by plain file name only (`isCaseId`). A write publishes one whole file by renaming its own temporary file, and writes of one case run in order. `case_save` writes through it. | `node:fs`, `engine/load.ts` |
 | [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `engine/postal.ts`, `reader/client.js` (`escapeHtml`) |
 | [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
-| [`../src/engine/postal.ts`](../src/engine/postal.ts) | `hasPostalCode` checks normalized text through each decoding layer. Pages withhold a matching field. Only displayed part numbers and GTINs require a standalone match. | None |
+| [`../src/engine/postal.ts`](../src/engine/postal.ts) | How a postal code is found in text: its letters and digits, the three-character minimum, and which neighbouring characters make a match part of a longer token. The case server refuses text holding it; the case pages withhold it. | None |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -234,6 +234,8 @@ This route does not create a reader cookie. A request without the cookie that is
 The browser can report only the four click events. `check`, `cache_reuse` and `feedback` are counted by the server alone, and the events route refuses them.
 
 ## Purchase cases
+
+The case pages run the decision engine on the saved values. Before rendering, they check each display field with [the postal matcher](../src/engine/postal.ts) used by outbound tools. Matching fields and links become plain notices. Only displayed part numbers and GTINs require a standalone match.
 
 The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The browser worksheet does not call it; the local [case pages](api.md#get-cases) call it to show case files. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
 
