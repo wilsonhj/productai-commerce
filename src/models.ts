@@ -27,9 +27,8 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   // for contradiction checks, including a second model or an actual focal length.
   const text = words(name).replace(/α/gi, 'a')
     .replace(/\b(?:no (?:lens|stand)(?: included)?|(?:lens|stand) not included|sony e mount|no import fees?|(?:never|not) used)\b/gi, ' ');
-  // A supplied camera name needs positive evidence, even when the brand is
-  // correct. An absent name still allows a single exact seller SKU.
-  if (product.profile.kind === 'camera' && !product.aliases.test(text)) {
+  // Only an absent name lets the seller SKU stand on its own.
+  if (!product.aliases.test(text)) {
     return !product.mpn?.test(name.replace(/[-/ ]/g, ''));
   }
   const tokens = text.toLowerCase().split(' ');
@@ -67,6 +66,7 @@ const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|eu
 const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
+const explicitImport = new RegExp(String.raw`\b${region} imports?\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 // An edition sold at the requested destination is local. Explicit import and rental labels still apply.
@@ -94,7 +94,7 @@ export function saleIssue(country: string, ...details: string[]) {
     }
     if (local) {
       // Never mask the origin of an explicit import.
-      if (/\bimports?\b/i.test(text) && greyMarket.test(text)) return 'import';
+      if (explicitImport.test(text)) return 'import';
       text = text.replace(local, 'domestic');
       label = label.replace(local, 'domestic');
     }
@@ -108,7 +108,7 @@ export const greyMarketSnippet = (snippet: string) => saleIssue('US', snippet) =
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {
-  const text = words(detail);
+  const text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
   // Lens kits often name the focal length without saying "kit" or "lens".
