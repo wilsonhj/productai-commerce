@@ -74,32 +74,63 @@ function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/** A file may have been written outside the MCP server. Never print or link its private URL parts. */
-function sourceLink(c: PurchaseCase, url: string | null, label?: string): string {
-  // A source note may repeat the same address. Clean both copies.
-  const note = (replacement: string) => {
-    const text = url ? label?.replaceAll(url, () => replacement) : label;
-    return escapeHtml(text ?? '');
-  };
-  const fallback = note('[link withheld]');
-  const hiddenLink = url && label && label !== withheld && !label.includes(url)
-    ? escapeHtml(label) + ' · ' + withheld
-    : withheld;
-  if (url && hasPostalCode(url, c.context.destination.postalCode)) return hiddenLink;
-  if (!url || !/^https?:\/\//i.test(url)) return fallback;
-  try {
-    const parsed = new URL(url);
-    const address = parsed.origin + parsed.pathname;
-    const decoded = decodeURIComponent(address);
-    // URL parsing can normalize the host and path. Check the address we would actually show.
-    if (hasPostalCode(address, c.context.destination.postalCode)) return hiddenLink;
-    if (/%[0-9a-f]{2}/i.test(decoded)) return fallback;
-    const linkText = label && label !== withheld ? note(address) : escapeHtml(address);
-    const link = `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${linkText}</a>`;
-    return label === withheld ? withheld + ' · ' + link : link;
-  } catch {
-    return fallback;
+const publicAddress = (url: URL): string => url.origin + url.pathname;
+
+/** Compare browser-normalized addresses, including percent spellings of unreserved path characters. */
+function sourceAddressKey(parsed: URL | null): string | undefined {
+  return parsed ? publicAddress(parsed).replace(/%[0-9a-f]{2}/gi, escape => {
+    const character = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+    return /[a-z0-9._~-]/i.test(character) ? character : escape.toUpperCase();
+  }) : undefined;
+}
+
+function inspectSource(value: string, postalCode?: string): 'public' | 'private' | 'unsafe' {
+  if (hasPostalCode(value, postalCode)) return 'private';
+  let spelling = value;
+  for (let depth = 0; ; depth++) {
+    const parsed = URL.parse(spelling);
+    if (parsed && hasPostalCode(publicAddress(parsed), postalCode)) return 'private';
+    if (!parsed || /[\u0000-\u001f\u007f\\]/.test(spelling)) return 'unsafe';
+    // An escaped percent can stand alone after decoding. A malformed escape still fails closed.
+    const encoded = depth ? spelling.replace(/%(?![a-z0-9])/gi, '%25') : spelling;
+    if (!encoded.includes('%')) return 'public';
+    try {
+      const decoded = decodeURIComponent(encoded);
+      if (decoded === spelling) return 'public';
+      spelling = decoded;
+    } catch {
+      return 'unsafe';
+    }
   }
+}
+
+/** A file may have been written outside the MCP server. Never print or link its private URL parts. */
+function sourceLink(c: PurchaseCase, url: string | null, label = ''): string {
+  if (!url) return escapeHtml(label);
+  const { postalCode } = c.context.destination;
+  const parsed = URL.parse(url);
+  const key = sourceAddressKey(parsed);
+  const status = inspectSource(url, postalCode);
+  const address = status === 'public' && parsed && /^https?:\/\/[^/?#@]+(?:\/|$)/i.test(url)
+    && !parsed.username && !parsed.password && !/[?#]/.test(url) ? publicAddress(parsed) : null;
+
+  // A note may quote the source with a differently spelled host, path or trailing punctuation.
+  let hideNote = label === withheld;
+  const replacement = address ?? '[link withheld]';
+  const note = label.replace(/https?:[/\\][^\s<>"']*/gi, candidate => {
+    if (inspectSource(candidate, postalCode) === 'private') hideNote = true;
+    if (key && sourceAddressKey(URL.parse(candidate)) === key) return replacement;
+    const core = candidate.replace(/[.,;:!?)}\]]+$/, '');
+    return key && core !== candidate && sourceAddressKey(URL.parse(core)) === key
+      ? replacement + candidate.slice(core.length) : candidate;
+  }).replaceAll(url, () => replacement);
+
+  if (status === 'private') return !hideNote && label && note === label ? escapeHtml(label) + ' · ' + withheld : withheld;
+  const shown = hideNote ? withheld : note;
+  if (!address) return escapeHtml(shown);
+  const linkText = hideNote || !shown ? address : shown;
+  const link = `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${escapeHtml(linkText)}</a>`;
+  return hideNote ? withheld + ' · ' + link : link;
 }
 
 const sourceNames: Record<string, string> = {

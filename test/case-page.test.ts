@@ -510,16 +510,58 @@ test('a source link whose address holds the postal code is shown as text, not as
   assert.doesNotMatch(html, /href="[^"]*postal code/);
   assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes.*Withheld: this may contain your postal code/);
 
-  // Resolving dot segments exposes a match absent from the raw URL.
-  const url = 'https://shop.example/u/92/x/../780';
-  macbook.evidence['e-notes'].url = url;
-  macbook.evidence['e-notes'].text = 'Repeated address ' + url;
-  const other = await casesApp(t, { 'macbook.json': macbook });
-  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
-    const response = await page(other, path);
-    assert.equal(response.status, 200);
-    assert.doesNotMatch(response.html, /Repeated address|shop\.example\/u\//);
-    assert.match(text(response.html), /Withheld: this may contain your postal code/);
+  // Resolving dot segments exposes a match absent from the raw URL and note.
+  macbook.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
+  for (const [source, repeated] of [
+    ['https://shop.example/u/92/x/../780', 'https://shop.example/u/92/x/../780'],
+    ['https://shop.example/u/92/x/../780', 'HTTPS://SHOP.EXAMPLE:443/u/92/y/../780'],
+    ['https://shop.example/u/92/x/../780', 'https://shop.example/u/%39%32/y/%2e%2e/%37%38%30'],
+    ['https://shop.example/u/92/x/%252e%252e/780', 'https://SHOP.EXAMPLE/u/92/x/%252e%252e/780'],
+  ]) {
+    macbook.evidence['e-notes'].url = source;
+    macbook.evidence['e-notes'].text = 'Repeated address (' + repeated + ').';
+    const other = await casesApp(t, { 'macbook.json': macbook });
+    for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+      const response = await page(other, path);
+      assert.equal(response.status, 200);
+      assert.doesNotMatch(response.html, /Repeated address|shop\.example/i);
+      assert.match(text(response.html), /Withheld: this may contain your postal code/);
+    }
+  }
+});
+
+test('a matching note leaves well-formed encoded source addresses usable on the page and sheet', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination.postalCode = '92780';
+  c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
+  c.evidence['e-notes'].text = 'Quote for 92780.';
+  for (const slug of ['ABC%252F123', 'a%2520b', '100%25', 'caf%25C3%25A9']) {
+    const url = 'https://shop.example/' + slug;
+    c.evidence['e-notes'].url = url;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      assert.ok(html.includes('href="' + url + '"'), path);
+      assert.doesNotMatch(html, /Quote for|92780/);
+      if (path === '/cases/book') assert.match(text(html), /Withheld: this may contain your postal code/);
+    }
+  }
+});
+
+test('a malformed or unsafe source is withheld even when a note repeats an equivalent address', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
+  for (const slug of ['bad%2G', 'bad%252G', 'bad%25C3%2528', 'bad%250A', 'bad%255C']) {
+    c.evidence['e-notes'].url = 'https://shop.example/' + slug;
+    c.evidence['e-notes'].text = 'Listing (https://SHOP.EXAMPLE:443/' + slug + ').';
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      assert.doesNotMatch(html, /shop\.example|bad%/i);
+      if (path === '/cases/book') assert.match(text(html), /Listing \(\[link withheld\]\)\./);
+    }
   }
 });
 
