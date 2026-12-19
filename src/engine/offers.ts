@@ -1,3 +1,4 @@
+import { demoLabel } from '../condition-labels.ts';
 // Offer leads: one shopping search for the case item, with seller hints for supported markets.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
@@ -257,7 +258,7 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
   // A title can label the entire listing as used. A separate "Price: $…" field then
   // belongs to that listing, unless the snippet itself qualifies the amount.
   const listingPrice = /^price\s*:\s*(?:[A-Z]{2,3}\s*)?[$£€]/i.test(snippet) && !/\p{Sc}/u.test(title);
-  const statesOtherCondition = otherCondition.test(listingPrice ? snippet : text);
+  const statesOtherCondition = otherCondition.test(listingPrice ? snippet : text) || (!listingPrice && demoLabel(title));
   let labelledAsNew = false;
   for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.

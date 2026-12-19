@@ -1,4 +1,4 @@
-import { germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
+import { demoLabel, openBox, germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
 import { catalogSearch, conflictingDetails, conflictingSnippet, modelRelation, requestedKit, saleIssue } from './models.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -11,7 +11,6 @@ export function retailerPageTitle(value: string, domain: string): string {
 }
 
 // Use the same condition vocabulary for title labels and for amounts in free text.
-const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
@@ -32,7 +31,7 @@ export const conditionRightAfter = new RegExp(String.raw`^[\s(\[:,–—-]*used\
 
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {
-  if (germanOpenBox.test(value) || openBox.test(value) || (label && /^demo\b|(?<!video )\bdemo$/i.test(value.trim()))) return 'open_box';
+  if (germanOpenBox.test(value) || openBox.test(value) || (label && demoLabel(value))) return 'open_box';
   if (germanRefurbished.test(value) || refurbished.test(value)) return 'refurbished';
   if (germanUsed.test(value) || used.test(value)) return 'used';
   if (negatedNew.test(value)) return 'unspecified';

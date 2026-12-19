@@ -50,7 +50,7 @@ export function snippetPrice(title: string, path: string, snippet: string): stri
   if (!price) return undefined;
   // A field boundary may itself be a misplaced thousands separator.
   const after = snippet.slice(snippet.indexOf(price) + price.length);
-  if (splitAmount(after.replaceAll('\n', ' '), /\.\d{2}(?:\s*USD)?$/i.test(price))) return undefined;
+  if (splitAmount(after, /\.\d{2}(?:\s*USD)?$/i.test(price))) return undefined;
   // Allow USD attached to this price only. A second currency mark anywhere
   // in the listing can indicate another price or a different dollar market.
   const remaining = title + ' ' + snippet.replace(price, '');

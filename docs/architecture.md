@@ -61,11 +61,14 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
-| [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `models.ts`, types from `engine/case.ts` |
-| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `listing.ts`, types from `case.ts` |
+| [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes and numbers that could be part of a split price. | None |
+| [`../src/condition-labels.ts`](../src/condition-labels.ts) | Recognizes demo, open-box, negated and German condition labels. | None |
+| [`../src/engine/web-amounts.ts`](../src/engine/web-amounts.ts) | Reads complete price tokens in the requested currency. | `condition-labels.ts`, `price-context.ts` |
+| [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `condition-labels.ts`, `models.ts`, types from `engine/case.ts` |
+| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `cards.ts`, `listing.ts`, `models.ts`, `price-context.ts`, `engine/web-amounts.ts`, types from `case.ts` |
 | [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`saleIssue`) and grey-market notes in a snippet (`greyMarketSnippet`). | None |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
-| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
+| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | `cards.ts`, `price-context.ts` |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `listing.ts`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
