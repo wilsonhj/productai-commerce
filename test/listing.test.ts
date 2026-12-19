@@ -102,6 +102,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
       ['sony-a7-v', camera, 'sony-a7-v-with-24-70-f2-8'], ['sony-a7-v', camera, 'sony-a7-v-plus-28-70'],
       ['sony-a7-v', camera, 'sony-a7-v+24-70'], ['sony-a7-v', camera, 'sony_a7_v_plus_28-70'],
       ['sony-a7-v', 'Sony a7 V ILCE-7M4'], ['sony-a7-v', camera, 'sony-a7-v-fe-28-70'],
+      ['sony-a7-v', camera, 'sony-a7-v-scarlett-solo-4th-gen'], ['sony-a7-v', camera, 'sony-a7-v-a6700'],
       ['sony-a7-v', camera, 'sony-a7-v-ilce7m4'], ['sony-a7-v', 'Sony a7 V ILCE-7M5K'],
       ['nord-electro-7-hp', 'Nord Electro 7 HP 61'], ['nord-electro-7-hp', 'Nord Electro 7 HP (SW73)'],
       ['nord-electro-7-hp', 'Nord Electro 7 HP', 'nord-electro-7-hp-sw-73'],

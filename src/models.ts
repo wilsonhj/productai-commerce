@@ -51,6 +51,8 @@ const addedLens = /(?:\+|\b(?:with|plus|w\/))[\s-]*\d{1,3}\s*[-–—]\s*\d{1,3}
 // A bare zoom range can be the only kit label. Frame rates and dates are not lenses.
 const zoom = /\b(?:16[-–—]35|24[-–—](?:70|105)|28[-–—]70|70[-–—]200)\b(?![-\s]*fps\b)/i;
 const otherSonyCode = /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i;
+// An additional camera or audio interface in a catalog slug contradicts a single-item listing.
+const differentProduct = /\b(?:a6\d{3}|scarlett (?:solo|\d+i\d+))\b/i;
 const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
 
 // The catalog requests bodies. A case may instead name a lens kit by
@@ -93,7 +95,7 @@ export function conflictingDetails(title: string, detail: string, kit?: Kit): bo
   if (expected === 'nord-electro-7-hp') {
     if (otherKeyboard.test(text)) return true;
   } else if (lens.test(text) || addedLens.test(detail) || zoom.test(detail)) return true;
-  if (otherSonyCode.test(text)) return true;
+  if (otherSonyCode.test(text) || differentProduct.test(text)) return true;
   return accessories.test(text) || rental.test(text) || variants.test(text)
     || cameras.some(([id, pattern]) => id !== expected && pattern.test(text))
     || (expected !== 'nord-electro-7-hp' && hp.test(text));
