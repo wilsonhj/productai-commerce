@@ -70,6 +70,7 @@ test('matching notes are withheld as a unit while unrelated evidence keeps its o
     const html = renderCase('book', c);
     assert.doesNotMatch(html, /Private field/);
     assert.ok(html.includes('Withheld: this may contain your postal code'));
+    assert.ok(html.includes('href="https://shop.example/%F0%9F%9B%92"'));
     assert.equal(c.evidence['e-notes'].text, 'Private field ' + text);
   }
 });

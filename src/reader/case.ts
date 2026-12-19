@@ -76,25 +76,25 @@ function joined(items: string[]): string {
 
 /** A file may have been written outside the MCP server. Never print or link its private URL parts. */
 function sourceLink(c: PurchaseCase, url: string | null, label?: string): string {
-  if (label === withheld) return withheld;
   // A source note may repeat the same address. Clean both copies.
   const note = (replacement: string) => {
     const text = url ? label?.replaceAll(url, () => replacement) : label;
     return escapeHtml(text ?? '');
   };
   const fallback = note('[link withheld]');
-  if (url && hasPostalCode(url, c.context.destination.postalCode)) {
-    return label ? escapeHtml(label) + ' · ' + withheld : withheld;
-  }
+  const hiddenLink = label && label !== withheld ? escapeHtml(label) + ' · ' + withheld : withheld;
+  if (url && hasPostalCode(url, c.context.destination.postalCode)) return hiddenLink;
   if (!url || !/^https?:\/\//i.test(url)) return fallback;
   try {
     const parsed = new URL(url);
     const address = parsed.origin + parsed.pathname;
     const decoded = decodeURIComponent(address);
     // URL parsing can normalize the host and path. Check the address we would actually show.
-    if (hasPostalCode(address, c.context.destination.postalCode)) return withheld;
+    if (hasPostalCode(address, c.context.destination.postalCode)) return hiddenLink;
     if (/%[0-9a-f]{2}/i.test(decoded)) return fallback;
-    return `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${label ? note(address) : escapeHtml(address)}</a>`;
+    const linkText = label && label !== withheld ? note(address) : escapeHtml(address);
+    const link = `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${linkText}</a>`;
+    return label === withheld ? withheld + ' · ' + link : link;
   } catch {
     return fallback;
   }

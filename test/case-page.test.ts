@@ -303,6 +303,46 @@ test('the price-match sheet marks the competitor price as an estimate until it i
   assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
 });
 
+test('postal matches withhold the field on every case page without rewriting the decision or other fields', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination.postalCode = '92780';
+  c.item.name = 'Private name X92780Y';
+  c.evidence['e-notes'].text = 'Private note. Paid $9.27, 80 items.';
+  c.evidence['e-notes'].url = 'https://shop.example/private/zip-92%25252525780';
+  c.paths.find((p: { id: string }) => p.id === 'mc-tustin').fulfilment.place = 'Private pickup ٩٢_٧٨٠';
+  c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.rule = 'Private rule 92, 780';
+  const app = await casesApp(t, { 'book.json': c });
+  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
+    const { html, status } = await page(app, path);
+    assert.equal(status, 200);
+    assert.doesNotMatch(html, /Private (name|note|pickup|rule)|shop\.example\/private|92780|٩٢_٧٨٠|9\.27, 80/);
+    assert.match(text(html), /Withheld: this may contain your postal code/);
+    if (path !== '/cases') assert.match(text(html), /MJ2W4LL\/A/);
+    if (path.includes('counter')) assert.match(text(html), /Match Micro Center at \$3,049\.99/);
+  }
+});
+
+test('identifiers keep embedded digits but withhold standalone postal tokens on the case and sheet', async t => {
+  for (const [mpn, gtin, hide] of [
+    ['MX2026LL/A', '1202601', false], ['Ω2026', '20260', false],
+    ['MX-20_26/A', '2026', true], ['MX-%32%30%32%36/A', '２０２６', true],
+  ] as const) {
+    const c = fixture('macbook-2026-12-12.json');
+    c.context.destination = { country: 'AU', postalCode: '2026' };
+    for (const path of c.paths) if (path.offered.mpn === c.item.mpn) path.offered.mpn = mpn;
+    c.item.mpn = mpn;
+    c.item.gtin = gtin;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      const expected = 'Withheld: this may contain your postal code';
+      assert.ok(text(html).includes('Part number ' + (hide ? expected : mpn)), mpn);
+      if (path === '/cases/book') assert.ok(text(html).includes('GTIN ' + (hide ? expected : gtin)), gtin);
+    }
+  }
+});
+
 test('the postal code never appears on a page', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination.postalCode = '92780';
@@ -633,23 +673,4 @@ test('case pages run only on a local server with an existing directory', t => {
 test('case pages refuse to start in the hosted or pilot profile', t => {
   const dir = caseDir(t, {});
   assert.throws(() => createApp({ mode: 'fixture', deals: noProvider, cases: { dir }, hosted: { host: 'cards.example', token: 'x'.repeat(32) } }), /local server only/);
-});
-
-test('postal matches withhold the field on every case page without rewriting the decision or other fields', async t => {
-  const c = fixture('macbook-2026-12-12.json');
-  c.context.destination.postalCode = '92780';
-  c.item.name = 'Private name X92780Y';
-  c.evidence['e-notes'].text = 'Private note. Paid $9.27, 80 items.';
-  c.evidence['e-notes'].url = 'https://shop.example/private/zip-92%25252525780';
-  c.paths.find((p: { id: string }) => p.id === 'mc-tustin').fulfilment.place = 'Private pickup ٩٢_٧٨٠';
-  c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.rule = 'Private rule 92, 780';
-  const app = await casesApp(t, { 'book.json': c });
-  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
-    const { html, status } = await page(app, path);
-    assert.equal(status, 200);
-    assert.doesNotMatch(html, /Private (name|note|pickup|rule)|shop\.example\/private|92780|٩٢_٧٨٠|9\.27, 80/);
-    assert.match(text(html), /Withheld: this may contain your postal code/);
-    if (path !== '/cases') assert.match(text(html), /MJ2W4LL\/A/);
-    if (path.includes('counter')) assert.match(text(html), /Match Micro Center at \$3,049\.99/);
-  }
 });
