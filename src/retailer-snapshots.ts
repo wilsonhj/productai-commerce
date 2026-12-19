@@ -91,13 +91,24 @@ function* pageTags(html: string) {
   }
 }
 
-function conflictingGtin(expected: string, fields: Fields): boolean {
-  return Object.entries(gtinLengths).some(([key, lengths]) => {
-    if (!Object.hasOwn(fields, key)) return false;
-    const value = fields[key];
-    return typeof value !== 'string' || !lengths.includes(value.length)
-      || value.padStart(14, '0') !== expected.padStart(14, '0');
-  });
+// Normalize padding before comparing identifiers. An absent GTIN is fine;
+// a supplied field must have a valid width and check digit.
+function gtinIdentity(expected: string | undefined, rows: readonly (Fields | undefined)[]): string | undefined | null {
+  let identity = expected?.padStart(14, '0');
+  for (const fields of rows) {
+    if (!fields) continue;
+    for (const [key, lengths] of Object.entries(gtinLengths)) {
+      if (!Object.hasOwn(fields, key)) continue;
+      const value = fields[key];
+      if (typeof value !== 'string' || !lengths.includes(value.length) || /[^0-9]/.test(value) || !/[1-9]/.test(value)) return null;
+      const gtin = value.padStart(14, '0');
+      let weighted = 0;
+      for (let i = 0; i < gtin.length; i++) weighted += Number(gtin[i]) * (i % 2 === 0 ? 3 : 1);
+      if (weighted % 10 !== 0 || (identity !== undefined && gtin !== identity)) return null;
+      identity = gtin;
+    }
+  }
+  return identity;
 }
 
 function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {
@@ -118,7 +129,6 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
     // Without a catalog part number only the seller's exact SKU can corroborate it.
     if (product.mpn ? !product.mpn.test(String(mpn).replace(/[-/ ]/g, '')) : !matchesSku(mpn, source.sku)) return true;
   }
-  if (product.gtin12 && conflictingGtin(product.gtin12, fields)) return true;
   if (itemCondition !== undefined) {
     const value = record(itemCondition) ? itemCondition['@id'] : itemCondition;
     if (typeof value !== 'string' || !/^(?:https?:\/\/schema\.org\/)?NewCondition$/.test(value)) return true;
@@ -133,7 +143,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
   const identities: Fields[] = [];
-  const flatConditions: Fields[] = [];
+  const flatIdentities: Fields[] = [];
   const identityKeys = ['name', 'model', 'mpn', 'brand', 'itemCondition', ...Object.keys(gtinLengths)];
   const tracked = new Set([...identityKeys, 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let brand: 'flat' | 'pending' | 'named' | undefined;
@@ -200,10 +210,10 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
         title = text?.[2].toLowerCase() === tag ? text[1] : undefined;
       }
       const literal = title?.trim() && !title.includes('&');
-      // Flat metadata can describe its sole offer. For scoped offers, ignore
-      // page-level condition fields regardless of their position or value.
-      if (key === 'itemCondition' && owner === 'page') {
-        flatConditions.push({ itemCondition: literal ? title : null });
+      // Flat metadata can describe its sole offer. For scoped offers, use the
+      // Product and Offer scopes for condition and GTINs.
+      if (owner === 'page' && (key === 'itemCondition' || Object.hasOwn(gtinLengths, key))) {
+        flatIdentities.push({ [key]: literal ? title : null });
         continue;
       }
       if (!literal) return;
@@ -223,11 +233,12 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     meta.set(key, value);
   }
   const stock = stockStatus(meta.get('availability'));
-  const identityFields = product ? identities : identities.concat(flatConditions);
-  if (brand === 'pending' || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
+  const identityFields = product ? identities : identities.concat(flatIdentities);
+  if (brand === 'pending' || gtinIdentity(expectedProduct.gtin12, identityFields) === null
+    || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
     return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
-      isNew: isNew || (!product && flatConditions.length > 0) };
+      isNew: isNew || (!product && flatIdentities.some(fields => Object.hasOwn(fields, 'itemCondition'))) };
   }
 }
 
@@ -249,7 +260,7 @@ function mentionsSku(value: unknown, sku: string): boolean {
 
 // Only a Product in a page or graph relationship may supply an offer. Nested
 // identities under another seller's offer can disqualify it but cannot supply it.
-function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>) {
+function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>, identityKey: (id: string) => string) {
   const pending = [{ node: root, identityOnly: false }];
   function related(fields: unknown, identityOnly: boolean) {
     if (!record(fields)) return;
@@ -279,7 +290,7 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
     }
     // A bare reference to the product is harmless. A second definition is ambiguous.
     if (typeof node['@id'] === 'string' && (identityOnly || Object.keys(node).length > 1)) {
-      conflictingIds.add(node['@id']);
+      conflictingIds.add(identityKey(node['@id']));
     }
     for (const key of ['offers', 'itemOffered']) {
       if (node[key]) pending.push({ node: node[key], identityOnly: true });
@@ -297,7 +308,7 @@ function readJsonLd(body: string, storefront: URL, identities: LinkedIdentities)
       if (record(value)) {
         const size = Object.keys(value).length;
         properties += size;
-        const id = size > 1 ? sellerIdentifier(value['@id'], storefront) : null;
+        const id = size > 1 ? localIdentifier(value['@id'], storefront) : null;
         if (id) {
           const definitions = identities.get(id);
           if (definitions) definitions.push(value);
@@ -333,7 +344,7 @@ function storefrontLink(value: unknown, storefront: URL): URL | null {
   return parsed;
 }
 
-function sellerIdentifier(value: unknown, storefront: URL): string | null {
+function localIdentifier(value: unknown, storefront: URL): string | null {
   if (typeof value !== 'string') return null;
   const id = value.trim();
   if (/^_:[\w.-]+$/.test(id)) return id; // A JSON-LD blank-node identifier is local.
@@ -360,7 +371,7 @@ function conflictingSellerLinks(seller: unknown, storefront: URL, identities: Li
       if (sellerLinkPrefix.test(label) || bareSellerHost.test(label)) reference = label;
     }
     if (reference === undefined) continue;
-    const id = sellerIdentifier(reference, storefront);
+    const id = localIdentifier(reference, storefront);
     if (!id) return true;
     if (resolved.has(id)) continue;
     resolved.add(id);
@@ -387,9 +398,11 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   const matches: Fields[] = [];
   const identities: LinkedIdentities = new Map();
   const conflictingIds = new Set<string>();
+  // Resolve local references against the page. Opaque IDs can still conflict by exact spelling.
+  const identityKey = (id: string) => localIdentifier(id, storefront) ?? id;
   for (const { body, raw } of pageTags(html)) {
     if (body && attributes(raw).get('type')?.toLowerCase() === 'application/ld+json') {
-      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds)) {
+      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds, identityKey)) {
         matches.push(product);
         if (matches.length > (repeated ? 2 : 1)) return;
       }
@@ -398,6 +411,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   // PROCAM emits two representations of the same offer. A different field
   // in either copy or an array of variants makes the observation ambiguous.
   let result: Fields | undefined;
+  let observedGtin = gtin;
   let isNew = false;
   for (const product of matches) {
     const offers = product.offers;
@@ -410,7 +424,10 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
       || item.offers !== undefined || item.itemOffered !== undefined
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
-    if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(id))) return;
+    if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(identityKey(id)))) return;
+    const identity = gtinIdentity(observedGtin, [product, offer, item]);
+    if (identity === null) return;
+    observedGtin = identity;
     const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
