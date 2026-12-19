@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderCase, renderCaseIndex, renderCounter } from '../src/reader/case.ts';
-import { redactPostal } from '../src/engine/postal.ts';
 import { connect, context, item, truthStub, withTruth } from './fixtures/case-server.ts';
 
 const spellings = [
   ['٩٢٧٨٠', '٩٢٧٨٠'], ['۹۲۷۸۰', '۹۲۷۸۰'], ['٩٢٧٨٠', '92780'], ['92780', '۹۲۷۸۰'],
-  ['92780', '92%780'], ['92780', '92%25780'], ['92780', '92%2525780'],
+  ['92780', '92%25252525780'], ['92780', '92%25252520780'], ['92780', '92%780'], ['92780', '92%25780'], ['92780', '92%2525780'],
   ['92780', '9२7𝟠0'], ['92780', '⁹²⁷⁸⁰'], ['92780-1234', '92780%251234'],
 ];
 
@@ -19,7 +18,8 @@ test('all case pages withhold postal digits and source links at each encoding de
     const path = encodeURIComponent(shown);
     c.evidence['e-notes'].url = 'https://shop.example/' + path;
     for (const html of [renderCaseIndex([{ id: 'book', case: c }]), renderCase('book', c), renderCounter('book', c, 'bb-match')]) {
-      assert.ok(html.includes('Laptop near [postal code]'));
+      assert.ok(html.includes('Withheld: this may contain your postal code'));
+      assert.ok(!html.includes('Laptop near'));
       assert.ok(!html.includes(shown) && !html.includes(path) && !html.includes('href="https://shop.example/'));
     }
   }
@@ -57,11 +57,19 @@ test('a claim link cannot disclose a postal spelling consumed by a later decodin
   }
 });
 
-test('redaction preserves unrelated dates, amounts, model names and encoded characters', () => {
+test('matching notes are withheld as a unit while unrelated evidence keeps its original spelling', () => {
   for (const [postalCode, text] of [
-    ['92780', 'Paid $9.27, 80 items. Model é92780 and Ω92780.'],
-    ['92780–1234', 'Paid $927.80 (1,234 units).'],
-    ['2026', 'Paid $20.26 on 2026-12-12 and Dec 20, 26.'],
-    ['92780', '%F0%9F%9B%92'],
-  ]) assert.equal(redactPostal(text + ' near ' + postalCode, postalCode), text + ' near [postal code]');
+    ['92780', 'Paid $9.27, 80 items.'], ['92780–1234', 'Paid $927.80 (1,234 units).'],
+    ['2026', 'Paid $20.26 today.'], ['2026', 'Date 2026-12-12 and Dec 20, 26'], ['2026', 'Note 12/20/26'],
+    ['92780', 'Deliver to 92, 780'], ['92780', 'Model é92780 and Ω92780'],
+  ]) {
+    const c = JSON.parse(readFileSync(new URL('./fixtures/cases/macbook-2026-12-12.json', import.meta.url), 'utf8'));
+    c.context.destination.postalCode = postalCode;
+    c.evidence['e-notes'].text = 'Private field ' + text;
+    c.evidence['e-notes'].url = 'https://shop.example/%F0%9F%9B%92';
+    const html = renderCase('book', c);
+    assert.doesNotMatch(html, /Private field/);
+    assert.ok(html.includes('Withheld: this may contain your postal code'));
+    assert.equal(c.evidence['e-notes'].text, 'Private field ' + text);
+  }
 });

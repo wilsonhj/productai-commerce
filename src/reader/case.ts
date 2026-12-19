@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { redactPostal as redact } from '../engine/postal.ts';
+import { hasPostalCode } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -13,14 +13,20 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
 // Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
 const identifiers = new Set(['mpn', 'gtin']);
+const withheld = 'Withheld: this may contain your postal code';
+
+function displayField(value: string, postalCode?: string, key = ''): string {
+  return hasPostalCode(value, postalCode, identifiers.has(key) ? 'identifier' : 'text') ? withheld : value;
+}
+
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode, identifiers.has(key)) : withheldFrom(entry, postalCode)]));
+    [key, typeof entry === 'string' && freeText.has(key) ? displayField(entry, postalCode, key) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
 function withheldCase(c: PurchaseCase): PurchaseCase {
@@ -70,19 +76,24 @@ function joined(items: string[]): string {
 
 /** A file may have been written outside the MCP server. Never print or link its private URL parts. */
 function sourceLink(c: PurchaseCase, url: string | null, label?: string): string {
+  if (label === withheld) return withheld;
   // A source note may repeat the same address. Clean both copies.
   const note = (replacement: string) => {
     const text = url ? label?.replaceAll(url, () => replacement) : label;
     return escapeHtml(text ?? '');
   };
   const fallback = note('[link withheld]');
-  if (!url || url.includes('[postal code]') || !/^https?:\/\//i.test(url)) return fallback;
+  if (url && hasPostalCode(url, c.context.destination.postalCode)) {
+    return label ? escapeHtml(label) + ' · ' + withheld : withheld;
+  }
+  if (!url || !/^https?:\/\//i.test(url)) return fallback;
   try {
     const parsed = new URL(url);
     const address = parsed.origin + parsed.pathname;
     const decoded = decodeURIComponent(address);
-    // A replacement inside a path could point to a different destination. Omit that link instead.
-    if (/%[0-9a-f]{2}/i.test(decoded) || redact(decoded, c.context.destination.postalCode) !== decoded) return fallback;
+    // URL parsing can normalize the host and path. Check the address we would actually show.
+    if (hasPostalCode(address, c.context.destination.postalCode)) return withheld;
+    if (/%[0-9a-f]{2}/i.test(decoded)) return fallback;
     return `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${label ? note(address) : escapeHtml(address)}</a>`;
   } catch {
     return fallback;
@@ -219,7 +230,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
-    ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(redact(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
+    ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(displayField(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
     : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
@@ -326,7 +337,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
       </section>
       <section aria-labelledby="competitor-heading">
         <h2 id="competitor-heading">The competitor</h2>
-        <p>${escapeHtml(facts.competitor)} (${escapeHtml(redact(facts.competitorDomain, c.context.destination.postalCode))})</p>
+        <p>${escapeHtml(facts.competitor)} (${escapeHtml(displayField(facts.competitorDomain, c.context.destination.postalCode))})</p>
         ${priced}
         <p>${escapeHtml(stockText(c, competitorPath))}</p>
         <ul class="case-sources">${listing(facts.sources)}</ul>
