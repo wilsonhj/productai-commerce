@@ -186,9 +186,11 @@ type ListingRow = {
   country: Country; title: string; source: string; link: string; listing: ReturnType<typeof interpretListing>;
 };
 
-function shoppingResults(rows: unknown[], card: Card, retailers: ReadonlyMap<string, string>,
-  country: Country, targetId?: string): ListingRow[] {
-  const observations: (ListingRow & { page: URL; eligible: boolean })[] = [];
+type ListingObservation = ListingRow & { page: URL; eligible: boolean; snippet?: string; unconfirmed?: boolean };
+
+function shoppingObservations(rows: unknown[], card: Card, retailers: ReadonlyMap<string, string>,
+  country: Country, targetId?: string): ListingObservation[] {
+  const observations: ListingObservation[] = [];
   for (const row of rows) {
     if (!object(row) || typeof row.title !== 'string' || row.title.length > listingTextLimit
       || (typeof row.snippet === 'string' && row.snippet.length > listingTextLimit)) continue;
@@ -205,10 +207,7 @@ function shoppingResults(rows: unknown[], card: Card, retailers: ReadonlyMap<str
       && (country === 'US' || standalone(title, url.pathname));
     observations.push({ country, title, source, link, listing, page: url, eligible });
   }
-  return groupListingsByPage(observations).flatMap(({ rows, conflict }) => {
-    const item = rows.find(row => row.eligible);
-    return item && !conflict ? [item] : [];
-  });
+  return observations;
 }
 
 function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): ComparisonOption[] {
@@ -431,11 +430,9 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
 
 // Keep search results separate from structured Shopping rows. In particular,
 // never consume provider-supplied merchant, price or link fields here.
-function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
-  retailers: ReadonlyMap<string, string>, { country, card: target }: Target, focused: boolean) {
-  const pages = new Map<string, ComparisonEvidence>();
-  type Observation = ListingRow & { page: URL; snippet: string; eligible: boolean; unconfirmed: boolean };
-  const observations: Observation[] = [];
+function productObservations(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
+  retailers: ReadonlyMap<string, string>, { country, card: target }: Target, focused: boolean): ListingObservation[] {
+  const observations: ListingObservation[] = [];
   const domains = new Set([card.merchant, ...retailers.values()]);
   for (const row of rows) {
     if (!object(row) || typeof row.url !== 'string' || typeof row.title !== 'string' || row.title.length > 180
@@ -459,13 +456,20 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
       && (snippetCondition === 'unspecified' || intent.accepts(null, snippetCondition));
     observations.push({ country, title, source: domain, link: row.url, page: url, listing, snippet: row.snippet, eligible, unconfirmed });
   }
+  return observations;
+}
+
+function productResults(observations: ListingObservation[], conflicting: ReadonlySet<ListingObservation>,
+  card: Card, { country, card: target }: Target) {
+  const pages = new Map<string, ComparisonEvidence>();
   const scarlett = normalized(card.productName).match(/\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/)?.[0];
   // Only an explicitly requested alternative can contribute its own unpriced page.
   const alternative = target.id !== card.id;
-  const listings: Observation[] = [];
-  for (const { rows: group, conflict } of groupListingsByPage(observations)) {
+  const listings: ListingObservation[] = [];
+  for (const { rows: group } of groupListingsByPage(observations)) {
     const item = group.find(row => row.eligible);
     if (!item) continue;
+    const conflict = conflicting.has(item);
     if (!conflict && !item.unconfirmed && item.listing.priceCents) {
       listings.push(item);
       continue;
@@ -540,11 +544,23 @@ export function createLiveComparison(
       return terms.map(q => query(q + suffix, 'shopping', shoppingSignal, country));
     });
     const shopping = await Promise.allSettled(searches);
-    const groups = targets.map((target, index) => {
+    const observationsByTarget = targets.map((target, index) => {
       const responses = focused ? [shopping[index]] : shopping;
       const rows = responses.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-      if (perplexity) return productResults(rows, card, intent, retailers, target, focused);
-      const listings = shoppingResults(rows, card, retailers, target.country, focused ? target.card.id : undefined);
+      return perplexity ? productObservations(rows, card, intent, retailers, target, focused)
+        : shoppingObservations(rows, card, retailers, target.country, focused ? target.card.id : undefined);
+    });
+    // Search slots stay tied to their own responses, but a URL can conflict across slots in the same market.
+    const byMarket = Map.groupBy(observationsByTarget.flat(), row => row.country);
+    const conflicting = new Set([...byMarket.values()].flatMap(observations =>
+      groupListingsByPage(observations).flatMap(({ rows, conflict }) => conflict ? rows : [])));
+    const groups = targets.map((target, index) => {
+      const observations = observationsByTarget[index];
+      if (perplexity) return productResults(observations, conflicting, card, target);
+      const listings = groupListingsByPage(observations).flatMap(({ rows }) => {
+        const item = rows.find(row => row.eligible && !conflicting.has(row));
+        return item ? [item] : [];
+      });
       return { listings, pages: new Map<string, ComparisonEvidence>() };
     });
     // Give each named model/market a turn before one seller or model exhausts a display limit.
