@@ -139,7 +139,9 @@ function related(title: string, productName: string): boolean {
 // A related title can still name another model, such as a Nikon body on a Sony card or a Scarlett Solo on a 2i2 card.
 function sameModel(title: string, productName: string): boolean {
   const search = catalogSearch(productName);
-  return search ? modelRelation(title, search.model) === 'matching_title' : !mixedModels(`${productName} ${title}`);
+  if (search) return modelRelation(title, search.model) === 'matching_title';
+  if (!/\bscarlett\b/i.test(productName)) return titleKey(title) === titleKey(productName);
+  return !mixedModels(`${productName} ${title}`);
 }
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
@@ -471,7 +473,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const title = retailerPageTitle(text(row.title, 180), domain);
     if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
-    const pathCondition = productCondition(url.pathname);
+    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(url.pathname) ? 'open_box' : productCondition(url.pathname);
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);
     if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;

@@ -490,3 +490,13 @@ test('both web sources keep field boundaries for new labels but detect split pri
     assert.deepEqual((await source.find(query)).map(lead => lead.priceCents), [null, null, null, 9900, 9900, null, null, null]);
   }
 });
+
+test('member benefits away from an amount leave public prices intact, while possessive rates are restricted', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00. Free shipping for members.', 'Price: $1,499.00. Earn 2% rewards with membership.',
+    'Price: $1,499.00. Join our member club for support.', 'Nord Stage 4 88 (loved by band members) - $5,699.00',
+    'Nord Stage 4 88. Team members: Alex, Sam. $5,699.00', "Member's price: $899.00", "Members' price: $899.00",
+    'Price: $899.00 (members)',
+  ], [149900, 149900, 149900, 569900, 569900, null, null, null]);
+  await assertWebPrices(['Members’ price: $899.00'], [null]);
+});
