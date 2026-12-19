@@ -6,15 +6,16 @@ import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferS
 
 // Feed a single listing through the public browser and case search interfaces.
 // Both contacts are local doubles, including the browser's follow-up policy query.
-async function search(cardId: string, title: string, provider: 'perplexity' | 'serper', path = 'item', snippet = 'Price: $2,499.00') {
+async function search(cardId: string, title: string, provider: 'perplexity' | 'serper', path = 'item', snippet = 'Price: $2,499.00',
+  { prompt = '', text, partNumber }: { prompt?: string; text?: string; partNumber?: string } = {}) {
   const card = cards.find(c => c.id === cardId)!;
   const link = 'https://shop.example/products/' + path;
   const fetch = async () => Response.json({
     results: [{ title, url: link, snippet, content: snippet }],
     shopping: [{ title, source: 'Shop', link, price: '$2,499.00' }], organic: [],
   });
-  const browser = await createLiveComparison('example-only', { fetch, provider, retailers: new Map([['shop', 'shop.example']]) })(card, { prompt: '' });
-  const query = { text: card.productName, country: 'US', currency: 'USD' };
+  const browser = await createLiveComparison('example-only', { fetch, provider, retailers: new Map([['shop', 'shop.example']]) })(card, { prompt });
+  const query = { text: text ?? card.productName, partNumber, country: 'US', currency: 'USD' };
   const lookup = provider === 'perplexity' ? createPerplexityOfferSource : createShoppingOfferSource;
   const leads = await lookup('example-only', { fetch }).find(query);
   const project = (rows: { condition: string; priceCents: number | null }[]) => rows.map(row => [row.condition, row.priceCents]);
@@ -124,6 +125,7 @@ test('a conflicting URL label is recognized even when the separator is encoded o
 test('a new price for another unit cannot price a used listing, or the reverse', async () => {
   for (const [label, price, condition] of [
     ['(New)', 'Price: $899.00 · Used by the previous owner', 'new'],
+    ['(New)', 'New $899.00. Used for seven months', 'new'],
     ['(New)', 'Price: $899.00 · Used on two shoots', 'new'],
     ['(New)', 'Price: $899.00 · Refurb', 'new'], ['(New)', 'Price: $899.00. Excellent condition', 'new'],
     ['(New)', 'Price: $899.00 · Grade B', 'new'], ['(New)', 'New $1499.00 (floor model)', 'new'],
@@ -134,4 +136,63 @@ test('a new price for another unit cannot price a used listing, or the reverse',
     const result = await search('sony-a7-v', camera + ' ' + label, 'perplexity', 'item', price);
     assert.deepEqual(result, { browser: [], leads: [[condition, null]] }, label + ' ' + price);
   }
+});
+
+test('new-only research and case prices reject explicit prior use across field separators', async () => {
+  for (const note of ['Used for seven months', 'Used for 10 minutes', 'Used for less than a year',
+    'Used by one owner', 'Used by two previous owners', 'One owner', 'Used on seven shoots']) {
+    for (const separator of ['. ', ' · ']) {
+      const snippet = 'Price: $899.00' + separator + note;
+      const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', snippet, { prompt: 'New only' });
+      assert.deepEqual(result, { browser: [], leads: [['new', null]] }, snippet);
+    }
+  }
+});
+
+test('negated use and compatibility do not qualify a new price or hide a separate used label', async () => {
+  for (const note of ['Never used', 'Not used', 'Can be used with Mac', 'Used for 4K video',
+    'Used by professionals', 'Can be used for seven hours', 'When used on stage']) {
+    for (const separator of ['. ', ' · ']) {
+      const snippet = 'Price: $2,499.00' + separator + note;
+      const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', snippet, { prompt: 'New only' });
+      const expected = [['new', 249900]];
+      assert.deepEqual(result, { browser: expected, leads: expected }, snippet);
+    }
+  }
+  const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', 'Price: $899.00. Never used outdoors. Used for seven months.');
+  assert.deepEqual(result, { browser: [], leads: [['new', null]] });
+});
+
+test('only an explicit matching camera kit request can receive the kit price', async () => {
+  const kit = 'Sony a7 V ILCE-7M5K 28-70mm Lens Kit';
+  const request = { text: kit, partNumber: 'ILCE-7M5K' };
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const partOnly = await search('sony-a7-v', kit, provider, 'item', undefined, { text: 'Sony a7 V', partNumber: 'ILCE-7M5K' });
+    assert.deepEqual(partOnly, { browser: [], leads: [['unspecified', 249900]] }, provider);
+    const byRange = 'Sony a7 V 28–70 mm Lens Kit';
+    assert.deepEqual(await search('sony-a7-v', byRange, provider, 'item', undefined, { text: byRange }),
+      { browser: [], leads: [['unspecified', 249900]] }, provider);
+    for (const path of ['item', 'sony-a7-v-ilce7m5k-28-70mm-lens-kit']) {
+      const result = await search('sony-a7-v', kit, provider, path, undefined, request);
+      assert.deepEqual(result, { browser: [], leads: [['unspecified', 249900]] }, provider);
+    }
+    for (const [title, path] of [
+      [kit.replace('28-70', '24-105')], [kit.replace('7M5K', '7M5K2')], [kit + ' battery'],
+      [kit, 'sony-a7-v-body-only'], [kit, 'sony-ilce7m4'], [kit, 'sony-a7-v-24-105mm-kit'],
+      [kit, 'sony-a7-v-plus-24-70'], [kit + ' + 24-70'],
+    ]) {
+      assert.deepEqual(await search('sony-a7-v', title, provider, path, undefined, request),
+        { browser: [], leads: [] }, title + ' ' + path);
+    }
+  }
+});
+
+test('browser product prices exclude plan tables while retaining standalone fields', async () => {
+  for (const snippet of ['| Single-device plan | Price: $10.00 |',
+    'Plan | Cost\n--- | ---\nSingle device | Price: $10.00']) {
+    const result = await search('sony-a7-v', camera, 'perplexity', 'item', snippet);
+    assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] }, snippet);
+  }
+  const result = await search('sony-a7-v', camera, 'perplexity', 'item', 'Price: $2,499.00 | Free shipping');
+  assert.deepEqual(result.browser, [['unspecified', 249900]]);
 });

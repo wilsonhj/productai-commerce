@@ -1,7 +1,7 @@
 // A model name is stronger evidence than word overlap for short names such as a7 V.
 // Keep incompatible variants out, even if they share the same brand and family.
 const cameras = [
-  ['sony-a7-v', /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5)\b/i],
+  ['sony-a7-v', /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5k?)\b/i],
   ['canon-r6-iii', /\b(?:canon )?(?:eos )?r6 ?(?:mark |mk ?)?(?:iii|3)\b/i],
   ['nikon-z6-iii', /\b(?:nikon )?z ?6 ?(?:iii|3)\b/i],
 ] as const;
@@ -48,16 +48,42 @@ const addedLens = /(?:\+|\b(?:with|plus|w\/))[\s-]*\d{1,3}\s*[-–—]\s*\d{1,3}
 const otherSonyCode = /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i;
 const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
 
+// The catalog requests bodies. A case may instead name a lens kit by
+// its focal range or by the kit's part number.
+const sonyKit = /\bilce ?7m5k\b/i;
+export function requestedKit(product: string, partNumber?: string) {
+  const text = words(product);
+  if (/\bbody only\b/i.test(text)) return;
+  const sony = sonyKit.test(text) || sonyKit.test(words(partNumber ?? ''));
+  if (!sony && !/\bkit\b/i.test(text)) return;
+  const range = /\b(\d{1,3})\s*[-–—]\s*(\d{1,3})\s*mm\b/i.exec(product);
+  if (!range && !sony) return;
+  const [, short, long] = range ?? ['', '28', '70'];
+  return { sony, lens: new RegExp(String.raw`\b${short}\s*[-–—]\s*${long}[-\s]*mm\b`, 'i') };
+}
+type Kit = ReturnType<typeof requestedKit>;
+
 // A search snippet is prose about the page, so only a statement about the unit counts:
 // "International model; no US warranty" does, "No import fees" does not.
 const greyMarketNote = /\b(?:(?:international|intl|non u ?s) (?:models?|versions?|editions?|units?)|(?:grey|gray) market|(?:no|without) u ?s warranty|u ?s warranty not included)\b/i;
 export const greyMarketSnippet = (snippet: string) => greyMarketNote.test(words(snippet));
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
-export function conflictingDetails(title: string, detail: string): boolean {
-  const text = words(detail);
+export function conflictingDetails(title: string, detail: string, kit?: Kit): boolean {
+  if (kit) detail = detail.replace(kit.lens, ' ');
+  let text = words(detail);
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
+  if (kit) {
+    if (/\bbody only\b/i.test(text)) return true;
+    // Remove only the requested kit details. Extra lenses, accessories and
+    // conflicting camera codes still have to pass the usual checks.
+    if (kit.sony) {
+      if (/\bilce ?7m5\b/i.test(text)) return true;
+      text = text.replace(sonyKit, '');
+    }
+    text = text.replace(/\b(?:lens )?kit\b/i, '');
+  }
   if (expected === 'nord-electro-7-hp') {
     if (otherKeyboard.test(text)) return true;
   } else if (lens.test(text) || addedLens.test(detail)) return true;
@@ -67,9 +93,10 @@ export function conflictingDetails(title: string, detail: string): boolean {
     || (expected !== 'nord-electro-7-hp' && hp.test(text));
 }
 
-export function modelRelation(title: string, model: string) {
+export function modelRelation(title: string, model: string, kit?: Kit) {
   const item = words(title);
-  if (/\b(?:kits?|bundles?|for|vs|reviews?|comparison)\b/i.test(item) || conflictingDetails(title, title)) return null;
+  if (kit && (kit.sony ? !sonyKit.test(item) : !kit.lens.test(title) || !/\bkit\b/i.test(item))) return null;
+  if (/\b(?:for|vs|reviews?|comparison)\b/i.test(item) || conflictingDetails(title, title, kit)) return null;
   if (model === 'nord-electro-7-hp') return hp.test(item) ? 'matching_title' : null;
   const actual = cameraModel(item);
   return actual ? (model === actual ? 'matching_title' : 'alternative') : null;

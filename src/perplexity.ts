@@ -1,3 +1,5 @@
+import { isTablePrice } from './price-context.ts';
+
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
 export const perplexitySearch = 'https://api.perplexity.ai/search';
@@ -33,7 +35,7 @@ export function standalone(title: string, path: string): boolean {
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
-  if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
+  if (isTablePrice(snippet) || snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)
     || /\b(?:shipping (?:fee|cost)|delivery (?:fee|cost)|deposit|protection plan|rental|minimum order|surcharge|taxes?)\b/i.test(snippet)
     || /[€£¥%]|\b(?:monthly|per month|financing|installments?|payments?|members?|trade[- ]?in|options?|expired|previously)\b/i.test(snippet)

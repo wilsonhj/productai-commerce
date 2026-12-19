@@ -154,7 +154,7 @@ export function createShoppingOfferSource(
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
         const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
-        const listing = interpretListing({ product: text, title, url, currency, priceCents: priceIn(price, expectedSymbol(country, currency)) });
+        const listing = interpretListing({ product: text, partNumber, title, url, currency, priceCents: priceIn(price, expectedSymbol(country, currency)) });
         if (listing.excluded || listing.relation === 'alternative') continue;
         const key = seller.toLowerCase();
         const kept = perSeller.get(key) ?? 0;
@@ -329,7 +329,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (seen.has(domain)) continue;
         const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
         const price = singlePrice(title, snippet, symbol, currency);
-        const listing = interpretListing({ product: text, title, url, snippet, currency,
+        const listing = interpretListing({ product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
         if (listing.excluded || listing.relation === 'alternative') continue;
         seen.add(domain);

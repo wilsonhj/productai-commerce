@@ -1,4 +1,4 @@
-import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, saleIssue } from './models.ts';
+import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, requestedKit, saleIssue } from './models.ts';
 import type { Condition } from './engine/case.ts';
 
 // Only remove a trailing merchant name that the destination itself corroborates.
@@ -13,27 +13,34 @@ export function retailerPageTitle(value: string, domain: string): string {
 const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
-const count = /(?:\d+|an?|one|two|three|four|five|six|several|a few|only)/;
-const priorUse = String.raw`used (?:by (?:the |a |its |one )?(?:previous|prior|former|original|first|last) owners?|on ${count.source} \w+|for ${count.source} (?:hours?|days?|weeks?|months?|years?))`;
-const usedLabel = /used(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on|for)\b)|pre[- ]?owned|second[- ]?hand|like[- ]new/;
-const used = new RegExp(String.raw`\b(?:${priorUse}|${usedLabel.source})\b`, 'i');
+const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
+const tens = /(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/;
+const count = String.raw`(?:\d+(?:\.\d+)?|${units.source}|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${tens.source}(?:[- ]${units.source})?|an?|several|a few|a couple of|only)`;
+const byOwner = String.raw`by (?:me|(?:the |its |${count} )?(?:(?:previous|prior|former|original|first|last) )?owners?)`;
+const duration = String.raw`for (?:(?:less than|more than|about|over|only|just|nearly) )?${count} (?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)`;
+// Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
+const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
+const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${duration})|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
+const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
+const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b`, 'i');
 const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 export const otherCondition = new RegExp(nonNew, 'i');
 // Directly after an amount, even “used with care” qualifies the price.
-export const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|${nonNew})`, 'i');
+export const conditionRightAfter = new RegExp(String.raw`^[\s(\[:,–—-]*used\b|^[\s(\[·:,–—-]*(?:${nonNew})`, 'i');
 
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {
   if (openBox.test(value) || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
   if (refurbished.test(value)) return 'refurbished';
-  if (used.test(value.replace(/\b(?:be|when|never)\s+used\b/gi, ' '))) return 'used';
+  if (used.test(value)) return 'used';
   if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
   return 'unspecified';
 }
 
 type ListingInput = {
   product: string;
+  partNumber?: string;
   title: string;
   url: URL;
   snippet?: string;
@@ -56,10 +63,11 @@ function pathLabels(url: URL): string | null {
 
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
-export function interpretListing({ product, title: raw, url, snippet = '', currency, priceCents, priceIsNew }: ListingInput) {
+export function interpretListing({ product, partNumber, title: raw, url, snippet = '', currency, priceCents, priceIsNew }: ListingInput) {
   const title = retailerPageTitle(raw, url.hostname);
-  const model = catalogSearch(product)?.model;
-  const relation = model ? modelRelation(title, model) : 'unresolved';
+  const catalog = catalogSearch(product);
+  const kit = catalog?.kind === 'camera' ? requestedKit(product, partNumber) : undefined;
+  const relation = catalog ? modelRelation(title, catalog.model, kit) : 'unresolved';
   const condition = productCondition(title);
   const path = pathLabels(url);
   const slug = path?.replace(/\.html?$/i, '').replace(/[+−–—-]+/g, ' ') ?? '';
@@ -67,14 +75,14 @@ export function interpretListing({ product, title: raw, url, snippet = '', curre
     ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
   const excluded = saleIssue(title, path ?? '')
-    ?? (!relation || !path || conflictingDetails(title, path) ? 'variant'
+    ?? (!relation || !path || conflictingDetails(title, path, kit) ? 'variant'
       : grade.test(slug) || (pathCondition !== 'unspecified' && pathCondition !== condition) ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
-    ? condition !== 'unspecified' && condition !== 'new'
+    ? priorUse.test(snippet) || (condition !== 'unspecified' && condition !== 'new')
     : snippetCondition !== 'unspecified' && snippetCondition !== condition;
   const saleWarning = saleIssue(snippet) ?? (greyMarketSnippet(snippet) ? 'import' : null);
-  const conflict = conditionConflict || conflictingDetails(title, snippet) || saleWarning
+  const conflict = conditionConflict || conflictingDetails(title, snippet, kit) || saleWarning
     || grade.test(title) || (!priceIsNew && grade.test(snippet));
   return {
     title, condition, relation, excluded, snippetCondition, saleWarning, currency,
