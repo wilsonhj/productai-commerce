@@ -225,6 +225,34 @@ test('conflicting SKUs for one JSON-LD identity or two unreadable prices cannot 
   }
 });
 
+test('equivalent JSON-LD IDs cannot define conflicting products, offers or items', async () => {
+  const target = { url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const;
+  const catalog: Product[] = [{ ...products.find(row => row.id === 'nikon-z6-iii')!, targets: [target] }];
+  const read = async (data: unknown) => (await retailerSnapshots('nikon-z6-iii', async url => {
+    assert.equal(url, target.url);
+    return html(ld(data));
+  }, catalog))[0];
+  const conflict = { '@type': 'Product', sku: 'kit', name: 'Nikon Z6 III Lens Kit' };
+  const badOffer = { '@type': 'Offer', sku: 'kit', price: '1.00', availability: 'https://schema.org/OutOfStock' };
+  const definitions = [
+    [{ ...product('1890'), '@id': '#identity' }, conflict],
+    [product('1890', { '@id': '#identity' }), badOffer],
+    [product('1890', { itemOffered: { '@id': '#identity', '@type': 'Product', sku: '1890' } }), conflict],
+  ];
+  for (const [valid, contradictory] of definitions) {
+    for (const id of ['#identity', target.url + '#identity', '/products/z6iii#identity',
+      'https://PHOTO.EXAMPLE/products/a/../z6iii#identity']) {
+      for (const graph of [[valid, { ...contradictory, '@id': id }], [{ ...contradictory, '@id': id }, valid]]) {
+        const row = await read({ '@graph': graph });
+        assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], id);
+      }
+    }
+    const graph = [valid, { '@id': target.url + '#identity' }, { ...contradictory, '@id': '/other#identity' }];
+    const row = await read({ '@graph': graph });
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [17995, 'in_stock', undefined]);
+  }
+});
+
 test('microdata names cannot contradict the Nord HP SKU in flat, product or offer fields', async () => {
   const sku = '<meta itemprop="sku" content="634971">';
   const name = '<meta itemprop="name" content="Nord Electro 7 SW 73">';

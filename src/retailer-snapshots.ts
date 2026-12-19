@@ -249,7 +249,7 @@ function mentionsSku(value: unknown, sku: string): boolean {
 
 // Only a Product in a page or graph relationship may supply an offer. Nested
 // identities under another seller's offer can disqualify it but cannot supply it.
-function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>) {
+function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>, identityKey: (id: string) => string) {
   const pending = [{ node: root, identityOnly: false }];
   function related(fields: unknown, identityOnly: boolean) {
     if (!record(fields)) return;
@@ -279,7 +279,7 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
     }
     // A bare reference to the product is harmless. A second definition is ambiguous.
     if (typeof node['@id'] === 'string' && (identityOnly || Object.keys(node).length > 1)) {
-      conflictingIds.add(node['@id']);
+      conflictingIds.add(identityKey(node['@id']));
     }
     for (const key of ['offers', 'itemOffered']) {
       if (node[key]) pending.push({ node: node[key], identityOnly: true });
@@ -297,7 +297,7 @@ function readJsonLd(body: string, storefront: URL, identities: LinkedIdentities)
       if (record(value)) {
         const size = Object.keys(value).length;
         properties += size;
-        const id = size > 1 ? sellerIdentifier(value['@id'], storefront) : null;
+        const id = size > 1 ? localIdentifier(value['@id'], storefront) : null;
         if (id) {
           const definitions = identities.get(id);
           if (definitions) definitions.push(value);
@@ -333,7 +333,7 @@ function storefrontLink(value: unknown, storefront: URL): URL | null {
   return parsed;
 }
 
-function sellerIdentifier(value: unknown, storefront: URL): string | null {
+function localIdentifier(value: unknown, storefront: URL): string | null {
   if (typeof value !== 'string') return null;
   const id = value.trim();
   if (/^_:[\w.-]+$/.test(id)) return id; // A JSON-LD blank-node identifier is local.
@@ -360,7 +360,7 @@ function conflictingSellerLinks(seller: unknown, storefront: URL, identities: Li
       if (sellerLinkPrefix.test(label) || bareSellerHost.test(label)) reference = label;
     }
     if (reference === undefined) continue;
-    const id = sellerIdentifier(reference, storefront);
+    const id = localIdentifier(reference, storefront);
     if (!id) return true;
     if (resolved.has(id)) continue;
     resolved.add(id);
@@ -387,9 +387,11 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   const matches: Fields[] = [];
   const identities: LinkedIdentities = new Map();
   const conflictingIds = new Set<string>();
+  // Resolve local references against the page. Opaque IDs can still conflict by exact spelling.
+  const identityKey = (id: string) => localIdentifier(id, storefront) ?? id;
   for (const { body, raw } of pageTags(html)) {
     if (body && attributes(raw).get('type')?.toLowerCase() === 'application/ld+json') {
-      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds)) {
+      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds, identityKey)) {
         matches.push(product);
         if (matches.length > (repeated ? 2 : 1)) return;
       }
@@ -410,7 +412,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
       || item.offers !== undefined || item.itemOffered !== undefined
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
-    if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(id))) return;
+    if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(identityKey(id)))) return;
     const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
