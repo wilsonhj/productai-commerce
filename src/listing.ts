@@ -13,7 +13,7 @@ export function retailerPageTitle(value: string, domain: string): string {
 const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // “Used for recording” describes a purpose. “Used for six months” states prior use.
-const used = /\b(?:used(?! (?:by|to|with|as|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i;
+const used = /\b(?:used(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i;
 const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 export const otherCondition = new RegExp(nonNew, 'i');
