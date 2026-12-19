@@ -188,6 +188,35 @@ function showListing(row, listing) {
   item.focus();
 }
 
+// Compare catalog product paths without changing the original outbound links.
+function stockKey(value) {
+  if (!URL.canParse(value)) return;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return;
+  return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/$/, '');
+}
+
+// Direct checks and research can finish in either order. Unknown stock never
+// reverses a known observation. A tie requires a later check to lift a hold.
+export function createStockTracker() {
+  const latest = new Map();
+  return {
+    update(observations) {
+      for (const { url, stock, checkedAt } of observations) {
+        if (stock !== 'in_stock' && stock !== 'out_of_stock') continue;
+        const key = stockKey(url);
+        const time = Date.parse(checkedAt);
+        if (!key || !Number.isFinite(time)) continue;
+        const previous = latest.get(key);
+        if (!previous || time > previous.time || (time === previous.time && stock === 'out_of_stock')) {
+          latest.set(key, { time, stock });
+        }
+      }
+    },
+    soldOut: url => latest.get(stockKey(url))?.stock === 'out_of_stock',
+  };
+}
+
 function initComparison(form) {
   bindRetailerClicks(form.closest('main') ?? document, form.dataset.cardId);
   const grid = form.querySelector('.quote-grid');
@@ -276,10 +305,10 @@ function initComparison(form) {
 
   // A shopper can still copy an earlier search result after a retailer recheck.
   // Keep the latest known stock for this page, including URLs with no quote yet.
-  const soldOut = new Set();
+  const stock = createStockTracker();
   function applyStock(row) {
     if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
-    const hold = soldOut.has(row.dataset.listingUrl);
+    const hold = stock.soldOut(row.dataset.listingUrl);
     if (hold === Boolean(row.dataset.stockHold)) return;
     row.dataset.stockHold = hold ? 'last known status is out of stock' : '';
     const fields = row.elements;
@@ -292,12 +321,7 @@ function initComparison(form) {
       : 'Stock is available again. Confirm the quote again before comparing.';
   }
   return function refreshStock(observations) {
-    for (const { url, stock } of observations) {
-      if (!URL.canParse(url)) continue;
-      const href = new URL(url).href;
-      if (stock === 'out_of_stock') soldOut.add(href);
-      if (stock === 'in_stock') soldOut.delete(href);
-    }
+    stock.update(observations);
     for (const row of grid.children) applyStock(row);
     if (result.textContent) updateResult({ stockRefresh: true });
   };
@@ -536,7 +560,8 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       }
       const nextResults = results.ownerDocument.createElement('div');
       renderResearch(nextResults, answer);
-      if (answer.retailerObservations?.length) refreshStock(answer.retailerObservations);
+      const updates = answer.stockUpdates ?? answer.retailerObservations;
+      if (answer.mode === 'live' && rows(updates) && updates.length) refreshStock(updates);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
