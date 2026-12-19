@@ -7,14 +7,14 @@ export const minPostalCharacters = 3;
 const joinedPostalCharacters = 5;
 
 /** The code's letters and digits, without spaces or punctuation, or an empty list for a code too short to find. */
-export function postalCharacters(postalCode: string | undefined): string[] {
+function postalCharacters(postalCode: string | undefined): string[] {
   const characters = [...(postalCode ?? '').normalize('NFKC').replace(/[^A-Za-z0-9]/g, '')];
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
 // Decode only for comparison. Record the original offsets so replacing a postal code
 // leaves everything else, including the spelling of legitimate links, byte-for-byte intact.
-function decodedText(value: string) {
+function decodeLayer(value: string) {
   const offsets: number[] = [];
   let text = '';
   for (const token of value.matchAll(/%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}|%[0-9a-f]{2}|./gisu)) {
@@ -29,13 +29,33 @@ function decodedText(value: string) {
   return { text, offsets };
 }
 
+// Follow the same three-layer limit as the server's product-link check.
+// Carry original offsets through every decode to preserve unrelated text.
+function decodedText(value: string) {
+  let result = decodeLayer(value);
+  for (let depth = 1; depth < 3 && result.text.includes('%'); depth++) {
+    const next = decodeLayer(result.text);
+    if (next.text === result.text) break;
+    result = { text: next.text, offsets: next.offsets.map(i => result.offsets[i]!) };
+  }
+  return result;
+}
+
+// Outbound checks must also catch a postcode joined to an item name or identifier.
+export function hasPostalCode(value: string, postalCode?: string): boolean {
+  const code = postalCharacters(postalCode).join('').toLowerCase();
+  if (!code) return false;
+  const contains = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '').includes(code);
+  return contains(value) || (value.includes('%') && contains(decodedText(value).text));
+}
+
 export function redactPostal(value: string, postalCode: string | undefined, identifier = false): string {
   const characters = postalCharacters(postalCode);
   if (!characters.length) return value;
   const { before, after } = postalBoundaries(characters, identifier);
   // Decode before classifying separators. Full-width digits in a longer identifier
   // stay digits, whereas copied spaces and punctuation can occur in any quantity.
-  const body = characters.map(postalCharacterPattern).join(String.raw`[\s\p{P}\p{Cf}+＋]*`);
+  const body = characters.map(postalCharacterPattern).join(String.raw`[^\p{L}\p{N}]*`);
   const pattern = new RegExp(before + body + after, 'giu');
   if (!value.includes('%')) return value.replace(pattern, '[postal code]');
   const { text, offsets } = decodedText(value);

@@ -60,7 +60,7 @@ test('a consult term with a link glued to a word, or written with one or a backw
 test('a consult term or item name with personal details is refused without repeating it', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });
-  for (const term of ['for Jane Doe, 12 Main Street', 'mail jane@example.com', 'call 714 555 0100', 'order 4471002233', 'see https://example.com/x', 'ship to sw1a1aa', 'ship to SW1A_1AA', 'my name is Jane']) {
+  for (const term of ['for Jane Doe, 12 Main Street', 'mail jane@example.com', 'call 714 555 0100', 'order 4471002233', 'see https://example.com/x', 'ship to sw1a1aa', 'ship to SW1A_1AA', 'ship to SW1A%201AA', 'ship to SW1A%252D1AA', 'my name is Jane']) {
     const { data } = await call('case_consult', { caseId, terms: [term] });
     assert.equal(data.error, 'invalid_input', term);
     assert.ok(!data.message.includes(term), term);
