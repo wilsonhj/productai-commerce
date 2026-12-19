@@ -436,6 +436,15 @@ test('a five-digit postal code joined to letters is withheld only after ZIP or a
   assert.doesNotMatch((await page(app, '/cases/macbook')).html, /stores\/NY10001/);
 });
 
+test('a postal code stored with any separator is withheld in that spelling, and amounts that share its digits are not', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'US', postalCode: '92780\u20131234' };
+  macbook.evidence['e-notes'].text = 'Delivery to 92780\u20131234, or 92780-1234, or 927801234. Paid $9.27, 80 items.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /Delivery to \[postal code\], or \[postal code\], or \[postal code\]\. Paid \$9\.27, 80 items\./);
+});
+
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'AU', postalCode: '2026' };

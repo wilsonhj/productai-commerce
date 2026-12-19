@@ -12,6 +12,27 @@ export function postalCharacters(postalCode: string | undefined): string[] {
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
+/**
+ * The pattern between two of the code's characters. Where the stored code has a separator there, any short run
+ * of other characters may stand for it (92780–1234 with an en dash, SW1A·1AA); elsewhere only a space, dot, plus
+ * or hyphen may, so other text that happens to hold the code's digits ($9.27, 80) is not taken for it.
+ */
+export function postalSeparators(postalCode: string | undefined): string[] {
+  const code = (postalCode ?? '').normalize('NFKC');
+  const gaps: boolean[] = [];
+  let seen = false, separated = false;
+  for (const character of code) {
+    if (/[A-Za-z0-9]/.test(character)) {
+      if (seen) gaps.push(separated);
+      seen = true;
+      separated = false;
+    } else if (seen) separated = true;
+  }
+  const narrow = '(?:[\\s.+\\-\\uFF0B\\uFF0D\\uFF0E]|%2[0bde])*';
+  const wide = `(?:[^${letterClass}${digitClass}%]|%[0-9a-f]{2}){0,3}`;
+  return gaps.map(gap => gap ? wide : narrow);
+}
+
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
 const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
