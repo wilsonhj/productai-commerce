@@ -508,7 +508,7 @@ export function createLiveComparison(
     const intent = preferences(input);
     const targets = comparisonTargets(card, input.prompt);
     if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
-    const focused = targets.length > 1 || targets[0].country !== 'US' || targets[0].exactModelOnly;
+    const focused = targets.length > 1 || targets[0].country !== 'US' || targets[0].exactModelOnly === true;
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const profile = catalogSearch(card.productName);
     const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;
