@@ -2,9 +2,9 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { redactPostal as redact } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
+import { redactPostal as redact } from '../engine/postal.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
