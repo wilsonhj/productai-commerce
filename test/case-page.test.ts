@@ -474,6 +474,12 @@ test('a source link whose address holds the postal code is shown as text, not as
 test('compact postal input hides spaced or punctuated text and encoded store links on all case pages', async t => {
   const c = fixture('macbook-2026-12-12.json');
   for (const [country, postalCode, shown, link] of [
+    ['GB', 'SW1A 1AA', 'SW1A    1AA', 'SW1A%20%20%20%201AA'],
+    ['GB', 'SW1A 1AA', 'SW1A   –  1AA', 'SW1A%20%20%20%E2%80%93%20%201AA'],
+    ['US', '92780', '92:780', '92%3A780'],
+    ['US', '92780', '92/780', '92%2F780'],
+    ['US', '92780', '92%09780', '92%09780'],
+    ['US', '92780', '９２７８０', encodeURIComponent('９２７８０')],
     ['GB', 'SW1A1AA', 'SW1A 1AA', '%53W1A%201AA'],
     ['GB', 'SW1A1AA', 'SW1A_1AA', 'SW1A_1AA'],
     ['US', '92780', 'CA92_780', '92_780'],
@@ -496,7 +502,7 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
     for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
       const { html, status } = await page(app, path);
       assert.equal(status, 200, path);
-      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780|92%E2|12345%E2/i, path);
+      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780|92%|92[:/]780|%EF%BC%99|92%E2|12345%E2/i, path);
       assert.match(text(html), /near (?:CA)?\[postal code\]/, path);
     }
   }
@@ -505,7 +511,7 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
 test('a spaced postal code with an encoded space-dash-space separator is withheld while encoded ASCII letters and digits stay', async t => {
   for (const [country, postalCode, hidden, kept] of [
     ['GB', 'SW1A 1AA', 'SW1A%20%E2%80%93%201AA', 'SW1A%20%41%201AA and SW1A%20%61%201AA'],
-    ['US', '92780-1234', '92780%20%E2%80%93%201234', '92780%20%31%201234'],
+    ['US', '92780-1234', '92780%20%E2%80%93%201234', '92780%20%31%201234 and 92780%EF%BC%91%EF%BC%921234'],
   ]) {
     const c = fixture('macbook-2026-12-12.json');
     c.context.destination = { country, postalCode };

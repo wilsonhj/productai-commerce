@@ -334,6 +334,10 @@ test('both web sources keep no price from a member rate however the member is na
       'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
     [null, null, null, null, null, null, 149900, 149900]);
   await assertWebPrices(
+    ['Members‑only price: $899.00', 'Members only sale price: $899.00', 'Price: $899.00 (members only)',
+      'Members pay just $899.00', 'Only $899.00 for members', 'Member exclusive: $899.00', 'Price: $899.00. Free shipping.'],
+    [null, null, null, null, null, null, 89900]);
+  await assertWebPrices(
     ['Members-only: $899.00', 'Members-only price: $899.00', 'Members only price: $899.00', 'Member-only pricing: $899.00',
       'Member-only rate: $899.00', 'Member only: $899.00', 'Only $1,499.00', 'Remember only $1,499.00'],
     [null, null, null, null, null, null, 149900, 149900]);
@@ -467,4 +471,16 @@ test('both web sources search the destination country, and send no country they 
   }
   assert.deepEqual(perplexity.sent.map(s => s.body.country), ['CA', 'GB', 'BR', undefined]);
   assert.deepEqual(tavily.sent.map(s => s.body.country), ['canada', 'united kingdom', undefined, undefined]);
+});
+
+test('both web sources keep field boundaries for new labels but detect split price qualifiers', async () => {
+  const rows = [
+    ['Member', 'price $99.00'], ['Student', 'pricing $99.00'], ['Shipping', 'costs $99.00'],
+    ['(New)', 'Price: $99.00. Never used.'], ['Body only', 'Price: $99.00'],
+    ['Body only', '| Payment with free trial in the first two weeks $10.00 |'],
+    ['Body only', 'Starting price of $99.00'], ['Body only', 'Price: $99.00 · Used for seven months'],
+  ].map(([label, snippet], i) => result({ title: 'Machine ESP-900XL ' + label, url: 'https://item' + i + '.example/p', snippet, content: snippet }));
+  for (const source of [createWebOfferSource('example-only', webStub(rows)), createPerplexityOfferSource('example-only', perplexityStub(rows))]) {
+    assert.deepEqual((await source.find(query)).map(lead => lead.priceCents), [null, null, null, 9900, 9900, null, null, null]);
+  }
 });

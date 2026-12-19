@@ -104,7 +104,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/engine-server.test.ts` | 64 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
 | `test/engine-server-truth.test.ts` | 20 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
-| `test/engine-offers.test.ts` | 43 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
 | `test/engine-macbook.test.ts` | 21 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |

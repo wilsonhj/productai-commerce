@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { postalBoundaries, postalCharacterPattern, postalCharacters, postalSeparators } from '../engine/postal.ts';
+import { redactPostal as redact } from '../engine/postal.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
@@ -10,27 +10,6 @@ import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
-
-/**
- * A text with every standalone occurrence of the postal code replaced. The code may be written with or
- * without spaces, dashes, underscores, invisible characters or their URL encodings between its characters, any
- * other punctuation where the stored code has a separator (see `postalSeparators`), and may
- * follow a URL escape such as "%20", so a link address hides it too; case does not matter.
- */
-function redact(value: string, postalCode: string | undefined, identifier = false): string {
-  const characters = postalCharacters(postalCode);
-  if (!characters.length) return value;
-  const separators = postalSeparators(postalCode);
-  const pattern = characters.map(character => {
-    const plain = postalCharacterPattern(character);
-    if (!value.includes('%')) return plain;
-    // A case-insensitive match on the hexadecimal text cannot equate %41 (A) with %61 (a).
-    const escapes = [character.toLowerCase(), character.toUpperCase()].map(c => '%' + c.charCodeAt(0).toString(16));
-    return '(?:' + [plain, ...new Set(escapes)].join('|') + ')';
-  }).reduce((joined, part, index) => index ? joined + separators[index - 1] + part : part, '');
-  const { before, after } = postalBoundaries(characters, identifier);
-  return value.replace(new RegExp(`${before}${pattern}${after}`, 'giu'), '[postal code]');
-}
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
