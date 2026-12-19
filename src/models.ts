@@ -185,15 +185,3 @@ export function modelRelation(title: string, model: string, kit?: Kit) {
   const actual = cameraModel(item);
   return actual ? (model === actual ? 'matching_title' : 'alternative') : null;
 }
-
-// A comparison can mention several models even though a listing must identify just one.
-export function cameraMentions(prompt: string) {
-  const text = words(prompt);
-  return cameras.flatMap(([id, pattern]) => {
-    const match = pattern.exec(text);
-    if (!match) return [];
-    const prefix = text.slice(0, match.index).trim();
-    if (/\b(?:exclude|except|avoid|without|not|no|skip)(?: the)?$/i.test(prefix)) return [];
-    return [{ id, newRequired: /(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(prefix) }];
-  });
-}

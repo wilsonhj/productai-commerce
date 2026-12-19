@@ -2,21 +2,23 @@ import type { ComparisonAdapter } from './comparison.ts';
 import { preferences } from './comparison.ts';
 import { comparisonTargets, markets } from './comparison-search.ts';
 import { catalogSearch } from './models.ts';
-import type { ResearchObservation, RetailerSnapshot, StockUpdate } from './contract.ts';
+import type { ReadCatalog } from './retailer-snapshots.ts';
+import type { ResearchObservation, StockUpdate } from './contract.ts';
 export type { ResearchObservation, StockUpdate } from './contract.ts';
 
 // Keep seller observations separate from provider results. A search snippet and a seller
 // page can disagree about price, stock or condition. Neither is a checkout quote.
-export function withRetailerObservations(search: ComparisonAdapter,
-  read: (id: string, currencies: readonly string[]) => Promise<RetailerSnapshot[]>): ComparisonAdapter {
+export function withRetailerObservations(search: ComparisonAdapter, read: ReadCatalog): ComparisonAdapter {
   return async (card, input) => {
     if (!catalogSearch(card.productName)) return search(card, input);
     const intent = preferences(input);
     const targets = comparisonTargets(card, input.prompt);
     const unique = new Map(targets.map(target => [target.card.id, target.card]));
     const [result, ...pages] = await Promise.allSettled([search(card, input), ...Array.from(unique.values(), async product => {
-      const currencies = targets.filter(target => target.card.id === product.id).map(target => markets[target.country].currency);
-      const rows = await read(product.id, currencies);
+      const storefronts = targets.filter(target => target.card.id === product.id);
+      const countries = storefronts.map(target => target.country);
+      const currencies = countries.map(country => markets[country].currency);
+      const rows = await read(product.id, { countries, includeExports: storefronts.some(t => t.includeExports) });
       const stockUpdates: StockUpdate[] = [];
       const offers = rows.flatMap((row): ResearchObservation[] => {
         if (!currencies.includes(row.currency)) return [];

@@ -84,8 +84,8 @@ test('an unavailable German storefront stays a manual link without creating an e
 
 test('selected markets refresh stock independently of missing, over-budget and wrong-condition prices', async () => {
   const sold = { ...row, stock: 'out_of_stock' as const };
-  const lookup = withRetailerObservations(search, async (_id, currencies) => {
-    assert.deepEqual(currencies, ['USD', 'EUR']);
+  const lookup = withRetailerObservations(search, async (_id, scope) => {
+    assert.deepEqual(scope, { countries: ['US', 'DE'], includeExports: true });
     return [
       { ...sold, priceCents: null },
       { ...sold, url: row.url + '-expensive', condition: 'new' },

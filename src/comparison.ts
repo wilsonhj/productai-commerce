@@ -1,6 +1,6 @@
 import { interpretListing, productCondition, retailerPageTitle } from './listing.ts';
-import { comparisonTargets, markets, regionalPrice, regionalProduct, type Country, type Target } from './comparison-search.ts';
-import { cameraMentions, catalogSearch } from './models.ts';
+import { cameraMentions, comparisonTargets, markets, regionalPrice, regionalProduct, type Country, type Target } from './comparison-search.ts';
+import { catalogSearch } from './models.ts';
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card, ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
@@ -142,7 +142,7 @@ export function preferences(input: ComparisonRequest) {
   const required = new Set<ComparisonOption['condition']>(
     [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
   );
-  if (!required.size && cameraMentions(prompt).some(model => model.newRequired)) required.add('new');
+  if (!required.size && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
   let excludedEnd = -1;
@@ -493,8 +493,8 @@ export function createLiveComparison(
     }
     const intent = preferences(input);
     const targets = comparisonTargets(card, input.prompt);
-    if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported market matches these preferences.' };
-    const focused = targets.length > 1 || targets[0].country !== 'US';
+    if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
+    const focused = targets.length > 1 || targets[0].country !== 'US' || targets[0].exactModelOnly;
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const profile = catalogSearch(card.productName);
     const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;

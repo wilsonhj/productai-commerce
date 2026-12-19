@@ -1,15 +1,47 @@
-import { cards } from './cards.ts';
+import { cards, products } from './cards.ts';
 import type { Card } from './contract.ts';
-import { cameraMentions, catalogSearch } from './models.ts';
+import { catalogSearch } from './models.ts';
+
+function nordStore(country: 'DE' | 'GB') {
+  const target = products.find(p => p.id === 'nord-electro-7-hp')!.targets.find(t => t.country === country)!;
+  const url = new URL(target.url);
+  return { domain: url.hostname.replace(/^www\./, ''), path: url.pathname };
+}
 
 export const markets = {
   US: { currency: 'USD' },
-  DE: { currency: 'EUR', domain: 'thomann.de', path: '/de/clavia_nord_electro_7_hp.htm', seller: /^(?:musikhaus )?thomann(?:\.de)?$/i },
-  GB: { currency: 'GBP', domain: 'andertons.co.uk', path: '/nord-electro-7-hp-stage-piano/', seller: /^andertons(?: music co\.?|\.co\.uk)?$/i },
+  DE: { currency: 'EUR', ...nordStore('DE'), seller: /^(?:musikhaus )?thomann(?:\.de)?$/i },
+  GB: { currency: 'GBP', ...nordStore('GB'), seller: /^andertons(?: music co\.?|\.co\.uk)?$/i },
 } as const;
 
 export type Country = keyof typeof markets;
-export type Target = { card: Card; country: Country };
+export type Target = { card: Card; country: Country; includeExports?: boolean; exactModelOnly?: boolean };
+
+// Apply exclusions to the entire list, ending at a new clause or explicit request.
+function excludedMention(between: string, continuing: boolean, only = false) {
+  const list = /^(?:(?:sellers?|stores?|retailers?|offers?|bodies|cameras?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between);
+  return /\b(?:excl(?:\.?|ud(?:e|ing))|avoid(?:ing)?|without|no|not|never|except|skip(?:ping)?|don['’]t)(?:\s+(?:check|show|include|search|query|contact|compare|use|consider|list|any|the|in|from|for|me|sellers?|stores?|retailers?|offers?|prices?|cameras?))*$/i.test(between)
+    || (continuing && list && !(between.includes(',') && only));
+}
+
+export function cameraMentions(prompt: string) {
+  const text = prompt.replace(/[^a-z0-9α,;.!?&/'’]+/gi, ' ');
+  const mentions = products.filter(p => p.profile.kind === 'camera').flatMap(({ id, aliases }) =>
+    Array.from(text.matchAll(new RegExp(aliases, 'gi')), match => ({ id, match })))
+    .sort((a, b) => a.match.index - b.match.index);
+  let previousEnd = 0;
+  let excluding = false;
+  const requested = new Map<string, boolean>();
+  const excluded = new Set<string>();
+  for (const { id, match } of mentions) {
+    const between = text.slice(previousEnd, match.index).trim();
+    previousEnd = match.index + match[0].length;
+    excluding = excludedMention(between, excluding, /^\s+only\b/i.test(text.slice(previousEnd)));
+    if (excluding) excluded.add(id);
+    else if (!requested.has(id)) requested.set(id, /(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(between));
+  }
+  return { requested: [...requested].filter(([id]) => !excluded.has(id)).map(([id, newRequired]) => ({ id, newRequired })), excluded };
+}
 
 // Never splice free text into the query. Only the selected card, its catalog
 // peers and reviewed Nord storefronts can become product searches.
@@ -17,11 +49,14 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
   const profile = catalogSearch(card.productName);
   const home: Target = { card, country: 'US' };
   if (profile?.kind === 'camera') {
-    const others = cameraMentions(prompt).filter(({ id }) => id !== profile.model);
+    const { requested, excluded } = cameraMentions(prompt);
+    if (excluded.has(profile.model)) return [];
+    if (excluded.size) home.exactModelOnly = true;
+    const others = requested.filter(({ id }) => id !== profile.model);
     return [home, ...others.map(({ id }) => ({ card: cards.find(item => item.id === id)!, country: 'US' as const }))];
   }
   if (profile?.kind !== 'keyboard') return [home];
-  prompt = prompt.replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
+  prompt = prompt.replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
   const requested = new Set<Country>();
   const excluded = new Set<Country>();
   const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
@@ -34,12 +69,10 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(between)) continue;
     // A delivery destination does not specify a storefront.
     if (/\b(?:ship(?:ped|ping|s)?|deliver(?:y|ed|ing|s|ies)?)\s+to(?:\s+the)?$/i.test(between)) continue;
-    // "No US sellers or UK sellers" continues the exclusion. "UK, US only"
-    // starts a new market request after the comma.
-    const list = /^(?:(?:sellers?|stores?|retailers?|offers?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between);
+    const after = prompt.slice(previousEnd);
+    if (/^\s+(?:shipping|delivery|pickup)\b/i.test(after) && /\b(?:only|with|requires?|need|including)\W*$/i.test(between)) continue;
     const only = /^\s+(?:(?:sellers?|stores?|retailers?)\s+)?only\b/i.test(prompt.slice(previousEnd));
-    excluding = /\b(?:excl(?:\.?|ud(?:e|ing))|avoid(?:ing)?|without|no|not|except|skip(?:ping)?)(?:\s+the)?$/i.test(between)
-      || (excluding && list && !(between.includes(',') && only));
+    excluding = excludedMention(between, excluding, only);
     const set = excluding ? excluded : requested;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
     else if (/^(?:eu|german|de|thomann)/i.test(match[0])) set.add('DE');
@@ -49,7 +82,12 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
   if (!requested.size) requested.add('US');
   const targets: Target[] = [];
   for (const country of ['US', 'DE', 'GB'] as const) {
-    if (requested.has(country) && !excluded.has(country)) targets.push({ card, country });
+    if (!requested.has(country) || excluded.has(country)) continue;
+    // The Nord USD export page ships from Germany. An explicit US-only
+    // request or exclusion of its origin also rules out that storefront.
+    const includeExports = country === 'US' && !excluded.has('DE')
+      && !/\b(?:only (?:the )?(?:us|usa|united states|american)|(?:us|usa|united states|american)(?: (?:sellers?|retailers?|stores?|offers?))? only|domestic only|no imports?)\b/i.test(prompt);
+    targets.push({ card, country, includeExports });
   }
   return targets;
 }

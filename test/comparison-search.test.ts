@@ -139,3 +139,65 @@ test('Nord market requests accept dotted abbreviations and coordinated exclusion
     assert.deepEqual(comparisonTargets(nord, prompt).map(target => target.country), expected, prompt);
   }
 });
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' respects shopping exclusions before sending product, policy and seller requests', async () => {
+    const { withRetailerObservations } = await import('../src/research-retailers.ts');
+    for (const [prompt, wanted] of [
+      ['US stores only. No sellers from Europe', ['US']],
+      ['Do not check Germany or the UK', ['US']],
+      ['US-only storefronts', ['US']],
+      ['Germany only. US shipping required', ['DE']],
+      ['US only. Do not show Germany or UK', ['US']],
+      ['Germany only (US shipping required)', ['DE']],
+      ['Germany only, US delivery', ['DE']],
+      ['No US or EU or UK stores', []],
+    ] as const) {
+      const { compare, calls } = search(provider, () => []);
+      const read: string[] = [];
+      const exports: boolean[] = [];
+      const lookup = withRetailerObservations(compare, async (_id, scope) => {
+        exports.push(scope.includeExports);
+        read.push(...scope.countries);
+        return [];
+      });
+      await lookup(nord, { prompt, zip: '01234' });
+      assert.deepEqual(read, wanted, prompt);
+      assert.ok(!exports.includes(true), prompt);
+      assert.deepEqual([...new Set(calls.map(q => q.country))], wanted, prompt);
+      if (!wanted.some(m => m === 'US')) assert.ok(calls.every(q => !q.terms.includes('01234')), prompt);
+    }
+    const { compare, calls } = search(provider, () => [body(0, 'New'), body(1, 'New'), body(2, 'New')]);
+    const ids: string[] = [];
+    const lookup = withRetailerObservations(compare, async id => { ids.push(id); return []; });
+    for (const prompt of ['Sony a7 V only, exclude Canon R6 Mark III and Nikon Z6 III',
+      "Sony a7 V, don't include Canon R6 Mark III or Nikon Z6 III"]) {
+      const result = await lookup(sony, { prompt });
+      assert.deepEqual(result.options.map(o => o.title), [body(0, 'New').title], prompt);
+    }
+    assert.deepEqual(ids, [sony.id, sony.id]);
+    assert.ok(calls.every(q => !/nikon|canon/i.test(q.terms)));
+  });
+}
+
+test('a requested market limits actual outbound seller hosts and keeps postal data out of foreign requests', async () => {
+  const { withRetailerObservations } = await import('../src/research-retailers.ts');
+  const { retailerSnapshots } = await import('../src/retailer-snapshots.ts');
+  for (const [prompt, wanted] of [
+    ['Germany only (US shipping required)', ['www.thomann.de']],
+    ['US only, no imports', ['www.guitarcenter.com']],
+    ['Do not check Germany or the UK', ['www.guitarcenter.com']],
+    ['US and Germany, excluding UK', ['www.guitarcenter.com', 'www.thomann.de', 'www.thomannmusic.com']],
+    ['No US or EU or UK stores', []],
+  ] as const) {
+    const { compare, calls } = search('perplexity', () => []);
+    const hosts: string[] = [];
+    const lookup = withRetailerObservations(compare, (id, scope) => retailerSnapshots(id, async url => {
+      hosts.push(new URL(String(url)).hostname);
+      return new Response(null, { status: 503 });
+    }, undefined, scope));
+    await lookup(nord, { prompt, zip: '01234' });
+    assert.deepEqual(hosts.sort(), [...wanted].sort(), prompt);
+    assert.ok(calls.every(q => q.country === 'US' || !q.terms.includes('01234')), prompt);
+  }
+});
