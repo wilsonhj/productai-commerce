@@ -1,3 +1,4 @@
+import { germanCondition } from '../src/condition-labels.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { products, type Product } from '../src/cards.ts';
@@ -415,4 +416,10 @@ test('an exact SKU cannot price an unrelated instrument or interface', async () 
     }
   }
   assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony ILCE7M5B Interchangeable Lens Camera' })), [17995, 'in_stock', undefined]);
+});
+
+test('free returns describe a policy while returned stock describes the product', () => {
+  assert.equal(germanCondition.test('30 Tage kostenlose Retoure'), false);
+  assert.equal(germanCondition.test('Retourenware'), true);
+  assert.equal(germanCondition.test('Retoure'), true);
 });
