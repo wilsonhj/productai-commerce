@@ -389,16 +389,19 @@ function observation(html: string, product: Product, source: Source)
 
 // The standalone check covers the full card. Research and case searches request
 // only the storefronts for the selected markets, before opening any connection.
-export function retailerSnapshotsForMarkets(cardId: string, currencies: readonly string[], domesticOnly = false) {
-  return retailerSnapshots(cardId, globalThis.fetch, products, currencies, domesticOnly);
+export type StorefrontScope = { countries: readonly string[]; includeExports: boolean };
+export type ReadCatalog = (id: string, scope: StorefrontScope) => Promise<RetailerSnapshot[]>;
+
+export function retailerSnapshotsForMarkets(cardId: string, scope: StorefrontScope) {
+  return retailerSnapshots(cardId, globalThis.fetch, products, scope);
 }
 
 export async function retailerSnapshots(cardId: string, fetchProvider = globalThis.fetch,
-  catalog: readonly Product[] = products, currencies?: readonly string[], domesticOnly = false): Promise<RetailerSnapshot[]> {
+  catalog: readonly Product[] = products, scope?: StorefrontScope): Promise<RetailerSnapshot[]> {
   const product = catalog.find(row => row.id === cardId);
   if (!product) return [];
   const targets = product.targets.filter(validTarget).filter(row =>
-    (!currencies || currencies.includes(row.currency)) && (!domesticOnly || !row.exportFrom));
+    (!scope || (scope.countries.includes(row.country ?? 'US') && (!row.exportFrom || scope.includeExports))));
   return Promise.all(targets.map(async (source): Promise<RetailerSnapshot> => {
     const url = new URL(source.url);
     const row = {
