@@ -22,8 +22,8 @@ function redact(value: string, postalCode: string | undefined, identifier = fals
   // Allow punctuation (including Unicode dashes), spaces and symbols. In escaped text allow
   // the same separators as bytes, keeping encoded ASCII letters and digits for the code itself.
   const separator = value.includes('%')
-    ? String.raw`(?:[\s\p{P}\p{S}]|%(?:[01289a-f][\da-f]|3[a-f]|[46]0|[57][b-f]))*`
-    : String.raw`[\s\p{P}\p{S}]*`;
+    ? String.raw`(?:[\s\p{P}\p{S}\p{Cf}]|%(?:[01289a-f][\da-f]|3[a-f]|[46]0|[57][b-f]))*`
+    : String.raw`[\s\p{P}\p{S}\p{Cf}]*`;
   const pattern = characters.map(character => {
     const plain = postalCharacterPattern(character);
     if (!value.includes('%')) return plain;
@@ -32,9 +32,7 @@ function redact(value: string, postalCode: string | undefined, identifier = fals
     return '(?:' + [plain, ...new Set(escapes)].join('|') + ')';
   }).join(separator);
   const { before, after } = postalBoundaries(characters, identifier);
-  // A URL escape such as %20 ends in a letter or digit but never joins the code into a longer token.
-  const start = before ? `(?:${before}|(?<=%[0-9a-f]{2}))` : '';
-  return value.replace(new RegExp(`${start}${pattern}${after}`, 'giu'), '[postal code]');
+  return value.replace(new RegExp(`${before}${pattern}${after}`, 'giu'), '[postal code]');
 }
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
