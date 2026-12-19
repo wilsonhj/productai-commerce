@@ -30,10 +30,10 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
-const region = '(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
 const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
-  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
+  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 export const rentalOrGreyMarket = (...details: string[]) => details.some(detail =>

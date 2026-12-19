@@ -137,6 +137,9 @@ test('an international, import or grey-market listing is never presented as the 
   const canon = cards.find(row => row.id === 'canon-r6-iii')!;
   const scarlett = cards.find(row => row.id === 'scarlett-2i2')!;
   for (const [card, title, path] of [
+    [canon, 'Canon EOS R6 Mark III Body (Canada Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Korea Import)', 'item'],
+    [canon, 'Canon EOS R6 Mark III Body (Australian Import)', 'item'],
     [canon, 'Canon EOS R6 Mark III Body - Japan Import', 'item'],
     [canon, 'Canon EOS R6 Mark III Body - Import (No US Warranty)', 'item'],
     [canon, 'Canon EOS R6 Mark III Body - Imported from Japan', 'item'],
