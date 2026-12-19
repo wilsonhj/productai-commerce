@@ -57,6 +57,16 @@ test('a consult term with a link glued to a word, or written with one or a backw
   assert.deepEqual(stub.sent, []);
 });
 
+test('a postal code stored in Arabic-Indic digits is refused in that spelling and in plain digits before any call', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'EG', postalCode: '\u0661\u0662\u0663\u0664\u0665' } } });
+  for (const term of ['ship to \u0661\u0662\u0663\u0664\u0665', 'ship to 12345', 'ship to \u06f1\u06f2\u06f3\u06f4\u06f5']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
 test('a consult term or item name with personal details is refused without repeating it', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });

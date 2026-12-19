@@ -314,6 +314,8 @@ test('the price-match sheet marks the competitor price as an estimate until it i
   const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
   line.status = 'estimated';
   const app = await casesApp(t, { 'macbook.json': macbook });
+  const decision = text((await page(app, '/cases/macbook')).html);
+  assert.match(decision, /Confirm the competitor’s item price and discounts/);
   const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
   assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
   assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
@@ -459,6 +461,17 @@ test('a postal code stored with any separator is withheld in that spelling, and 
   const app = await casesApp(t, { 'macbook.json': macbook });
   const shown = text((await page(app, '/cases/macbook')).html);
   assert.match(shown, /Delivery to \[postal code\], or \[postal code\], or \[postal code\]\. Paid \$9\.27, 80 items\./);
+});
+
+test('a postal code stored in Arabic-Indic digits is withheld in that spelling and in plain digits', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.context.destination = { country: 'EG', postalCode: '\u0661\u0662\u0663\u0664\u0665' };
+  macbook.evidence['e-notes'].text = 'Delivery to \u0661\u0662\u0663\u0664\u0665, also written 12345 or \u06f1\u06f2\u06f3\u06f4\u06f5.';
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  for (const path of ['/cases/macbook', '/cases/macbook/counter/bb-match']) {
+    assert.doesNotMatch((await page(app, path)).html, /\u0661\u0662\u0663\u0664\u0665|12345|\u06f1\u06f2\u06f3\u06f4\u06f5/, path);
+  }
+  assert.match(text((await page(app, '/cases/macbook')).html), /Delivery to \[postal code\], also written \[postal code\] or \[postal code\]\./);
 });
 
 test('withholding a postal code leaves page links, dates and amounts alone', async t => {

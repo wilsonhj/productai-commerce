@@ -8,11 +8,11 @@ const seller = { merchant: 'Demo', url: 'https://seller.example/model', stock: '
   checkedAt: '2026-12-01T18:20:00Z', priceCents: 12345 };
 
 test('seller checks require opt-in, stay separate from search and create no ranked path', async t => {
-  const reads: string[] = [];
+  const reads: [string, readonly string[]][] = [];
   const { client, call } = await connect(undefined, undefined, undefined, {
     offers: { find: async () => [] },
-    snapshots: async id => {
-      reads.push(id);
+    snapshots: async (id, markets) => {
+      reads.push([id, markets]);
       return [{ ...seller, currency: 'USD' }, { ...seller, currency: 'EUR' }, { ...seller, currency: 'USD', priceCents: null }];
     },
   });
@@ -27,7 +27,7 @@ test('seller checks require opt-in, stay separate from search and create no rank
     assert.deepEqual(data.retailerObservations, [{ ...seller, currency }]);
     assert.deepEqual((await call('case_compare', { caseId })).data.ranked, []);
   }
-  assert.deepEqual(reads, ['sony-a7-v', 'nord-electro-7-hp']);
+  assert.deepEqual(reads, [['sony-a7-v', ['USD']], ['nord-electro-7-hp', ['EUR']]]);
 });
 
 test('unrelated models, conflicting parts, variants and private queries cannot initiate seller checks', async t => {

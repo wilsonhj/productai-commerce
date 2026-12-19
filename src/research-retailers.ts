@@ -4,14 +4,9 @@ import { comparisonTargets, markets } from './comparison-search.ts';
 import { catalogSearch } from './models.ts';
 import type { RetailerSnapshot } from './retailer-snapshots.ts';
 
-type SellerPage = RetailerSnapshot & {
-  condition?: 'new';
-  reason?: 'unavailable' | 'ambiguous' | 'manual';
-};
-
 export type StockUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt'> & { stock: 'in_stock' | 'out_of_stock' };
 
-export type ResearchObservation = SellerPage & {
+export type ResearchObservation = RetailerSnapshot & {
   title: string;
   relation: ComparisonOption['relation'];
 };
@@ -19,7 +14,7 @@ export type ResearchObservation = SellerPage & {
 // Keep seller observations separate from provider results. A search snippet and a seller
 // page can disagree about price, stock or condition. Neither is a checkout quote.
 export function withRetailerObservations(search: ComparisonAdapter,
-  read: (id: string, currencies: readonly string[]) => Promise<SellerPage[]>): ComparisonAdapter {
+  read: (id: string, currencies: readonly string[]) => Promise<RetailerSnapshot[]>): ComparisonAdapter {
   return async (card, input) => {
     if (!catalogSearch(card.productName)) return search(card, input);
     const intent = preferences(input);

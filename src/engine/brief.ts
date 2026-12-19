@@ -1,5 +1,5 @@
 // Facts about a purchase path that more than one surface shows: the checkout brief and the case page.
-import { compareCase, eligibleForMatch, pricedLines } from './case.ts';
+import { compareCase, eligibleForMatch, matchPrice } from './case.ts';
 import { sellerHost } from './policy.ts';
 import type { CodeCheckRecord, Path, PurchaseCase } from './case.ts';
 
@@ -27,17 +27,9 @@ export function sourcesFor(c: PurchaseCase, ids: (string | undefined)[]): Source
 export function priceMatchFacts(c: PurchaseCase, p: Path): PriceMatchFacts | null {
   const matched = p.channel === 'price_match' && p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
   if (!matched) return null;
-  // The competitor's price is unknown unless every item line is known and there is at least one.
-  const items = pricedLines(matched, 'item');
-  const itemCents = items.lines.length ? items.cents : null;
-  // Discounts on the competitor's offer: zero when there are none, unknown when any amount is.
-  const discountCents = pricedLines(matched, 'discount').cents;
-  const netItemCents = itemCents == null || discountCents == null ? null : itemCents - discountCents;
-  const priced = matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount');
   return {
     competitor: matched.seller, competitorDomain: matched.domain, mpn: matched.offered.mpn ?? null,
-    itemCents, discountCents, netItemCents,
-    priceStatus: netItemCents == null ? 'unknown' : priced.some(l => l.status !== 'confirmed') ? 'estimated' : 'confirmed',
+    ...matchPrice(matched),
     stock: matched.fulfilment.stock, method: matched.fulfilment.method, place: matched.fulfilment.place ?? null,
     observedAt: matched.fulfilment.evidence ? c.evidence[matched.fulfilment.evidence]?.observedAt ?? null : null,
     sources: sourcesFor(c, [matched.offered.evidence, matched.fulfilment.evidence, ...matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount').map(l => l.evidence)]),

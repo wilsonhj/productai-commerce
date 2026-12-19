@@ -97,6 +97,8 @@ test('direct product pages remain useful when no single USD price is supported',
     'Scarlett Solo. Price $149.', 'Gen 3. Price $149.', '4 payments of $99', 'US $399.00 or £388.00', 'CAD $450',
     'Shipping · $10.00', 'Extended warranty | $25.00', 'Free delivery over · $35', 'USB cable · $9.99',
     'Shipping fee · $10', 'Price: $99. Sold out.', 'Scarlett 2i2 Studio. Price: $199', 'Price: $99. Backordered.', 'Deposit · $40', 'Protection plan. Price: $20.',
+    '$2,000 · USD 2,499', '$2,000 · 2,499 USD', '$2,000 · HKD', '$2,000 · SGD', '$2,000 · CHF',
+    '$2,000 · SEK', '$2,000 · ZAR 35,000', '$2·899.00', '$2,000 · ₹100', '$2,000 · USD2499', '$2, 899.00', '$2. 899.00',
     'Price: $129. ' + 'x'.repeat(800) + ' $149.']) {
     const result = await search([{ ...item, snippet, price: '$1', source: 'other', link: 'https://other.example' }]);
     assert.deepEqual(result.options, [], snippet);

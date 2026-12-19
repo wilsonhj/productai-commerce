@@ -219,9 +219,19 @@ The [usual request checks](#post-requests) apply. Unknown cards and disabled che
 
 ### `POST /api/retailers/check`
 
-Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s source list](../src/retailer-snapshots.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
+Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s product catalog](../src/cards.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
 
 A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+
+A row with observed price or stock may include `condition: "new"` when the matching product or offer explicitly declares schema.org `NewCondition`. A missing condition leaves the item’s condition unverified. The SKU alone cannot establish it.
+
+When both facts are unknown, the row keeps its seller link and supplies a fixed `reason`. A row with a price or stock omits this field.
+
+| `reason` | What happened |
+|---|---|
+| `manual` | This target is a link only. No request was sent. |
+| `unavailable` | The server could not read the page within the request and response limits. |
+| `ambiguous` | Missing or conflicting product data prevented the server from verifying a single offer. |
 
 Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 

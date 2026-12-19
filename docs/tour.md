@@ -55,10 +55,11 @@ Expect `fixture`, an offer count of `2`, a timestamp and a reuse flag. Run it ag
 
 ## Add a recommendation
 
-1. In [src/cards.ts](../src/cards.ts), copy a card and give it a unique, URL-friendly `id`. Write the product name and a claim readers can check against `sourceUrl`.
-2. Set `retailerUrl` to the product page and `merchant` to the exact store domain. The server looks up that domain from the card ID. The browser cannot override the merchant.
-3. Use `npm run dev` and open `/cards/your-id`. Check the specs link, retailer link and comparison page. The current category and illustration assume recording gear. For another category, review [the templates](../src/reader/page.ts) and [search matching](../src/comparison.ts).
-4. Add coverage for the card and check assertions that depend on the catalog size. Run [the offline checks](../README.md#verify-a-change). Keep sample offers labeled and use reserved example domains in tests.
+1. In [src/cards.ts](../src/cards.ts), copy an entry in `products` and choose a unique, URL-friendly `id`. Set `productName`, write a claim readers can check against `sourceUrl`, and choose model `aliases` and a `profile` for the intended variant.
+2. Put the ordinary retailer link first in `targets`. The server derives the card’s `retailerUrl` and `merchant` from this URL, dropping a leading `www.` from the domain. The browser sends only the card ID for a retailer check.
+3. For each [seller target](architecture.md#retailer-prices-and-stock), choose the original currency and supply the seller’s SKU for `json-ld` or `microdata`. Use `manual` for a link that shoppers check themselves.
+4. Use `npm run dev` and open `/cards/your-id`. Check the source, retailer link and comparison page. For a new category, review [the templates](../src/reader/page.ts) and [model matching](../src/models.ts).
+5. Add [catalog coverage](../test/catalog.test.ts) and [offline seller fixtures](../test/retailer-snapshots.test.ts), then run [the offline checks](../README.md#verify-a-change). Keep sample offers labeled and use reserved example domains in tests.
 
 ## If something looks wrong
 
