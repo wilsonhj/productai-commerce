@@ -300,6 +300,7 @@ test('both web sources keep the link but omit mixed currencies and instalment am
 });
 
 test('both web sources distinguish shipping and other fees from an item with free shipping', async () => {
+  await assertWebPrices(['Shipping costs of $9', 'Shipping cost is $9', 'Delivery costs: $9', 'Shipping and handling: $9'], [null, null, null, null]);
   await assertWebPrices(
     ['Shipping: $9.99', '$9.99 USD shipping', 'Delivery fee of US$15', '$7.50 handling fee', '$12 for delivery',
       'Free shipping $1,499', '$1,499 free shipping', 'Free delivery US$1,499'],
@@ -321,6 +322,7 @@ test('both web sources omit recurring payments even when a currency code precede
 });
 
 test('both web sources keep no price from an amount in a table, whose row and column labels it cannot see', async () => {
+  await assertWebPrices(['<table><tr><td>Price: $10</td></tr></table>', '<TD class="amount">$10</TD>'], [null, null]);
   await assertWebPrices(
     ['### ESP-900XL plans\n|Seller|Plans|Priced From|\n|--|--|--|\n|Example Wireless|8|$10|\n|**View All Plans**|||',
       '|Condition|Price|\n|Used - Good|$219.00|', '|Store|Price|\n|Kitchen A|$1,499.00|', '| Kitchen A | **$1,499.00** |',
@@ -336,6 +338,7 @@ test('both web sources keep no price from a member rate however the member is na
 });
 
 test('a stated period of use is a used condition, but "used for" a purpose is not', async () => {
+  await assertWebPrices(['Price: $899.00. Used for the past 2 years', 'Price: $899.00 · Used for 6 mos'], [null, null]);
   await assertWebPrices(
     ['$899.00 used for 6 months.', 'Used for a few weeks. $899.00', 'Only used for two years, $899.00', '$899.00, used for 3 days',
       'Used for recording and mixing. Price $1,499.00', 'Can be used for live sound. $1,499.00', 'Used for 4K video. $1,499.00'],
