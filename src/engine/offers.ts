@@ -1,6 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
+import { isTablePrice } from '../price-context.ts';
 import { conditionRightAfter, interpretListing, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
@@ -187,12 +188,11 @@ function pageCountry(domain: string): string {
   return code in markets ? code : 'US';
 }
 
-// Words that make an amount something other than the price to pay for a new item: a starting, old or reference
-// price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
-// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
-// member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
-// from the whole text instead, by `otherCondition`.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+// Member pricing can qualify a whole field or follow the price in parentheses.
+// Match whole words and keep ordinary descriptions such as “remember” intact.
+const membershipRate = /\b(?:members?(?:hip)? (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?)|(?:for|with|only) members?(?:hip)?)\b|\bmembers?\s*[:$£€)]/i;
+// Other qualifiers describe the amount immediately following them.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
@@ -236,11 +236,11 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
-  // Markdown tables can omit both outer pipes. The delimiter row survives whitespace cleanup.
-  if (!symbol || /:?-{3,}:?\s*\|\s*:?-{3,}:?/.test(snippet)) return null;
+  if (!symbol || isTablePrice(title) || isTablePrice(snippet)) return null;
   const text = title + '\n' + snippet;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
+  if (membershipRate.test(text.replace(/[\s\p{Pd}]+/gu, ' '))) return null;
   const found = new Set<number>();
   // A title can label the entire listing as used. A separate "Price: $…" field then
   // belongs to that listing, unless the snippet itself qualifies the amount.
@@ -252,14 +252,14 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
     const before = text.slice(Math.max(0, match.index - 32), match.index);
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 32);
-    // A column separator on each side puts the amount in a table cell. Its row and column labels (a carrier
-    // and "Priced From", a condition and "Price") lie outside this window, so it cannot be read as the item's price.
-    if (before.includes('|') && after.includes('|')) return null;
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
-    if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    // A fee or discount label can span title and snippet. Only a new-condition
+    // label must stay on the same line as its amount.
+    const left = unmarked.replaceAll('\n', ' ');
+    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
     if (conditionRightAfter.test(unmarkedAfter)) return null;
     // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
@@ -268,7 +268,7 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
     const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
     if (statesOtherCondition && !isNew) return null;
     labelledAsNew ||= isNew;
-    if (serviceCharge(unmarked, unmarkedAfter)) return null;
+    if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     const cents = plainCents(match[2], match[3]);

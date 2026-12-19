@@ -1,7 +1,7 @@
 // A model name is stronger evidence than word overlap for short names such as a7 V.
 // Keep incompatible variants out, even if they share the same brand and family.
 const cameras = [
-  ['sony-a7-v', /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5k?)\b/i],
+  ['sony-a7-v', /\b(?:sony )?(?:(?:alpha |a ?|α ?)7 ?(?:v|5)|ilce ?7m5)\b/i],
   ['canon-r6-iii', /\b(?:canon )?(?:eos )?r6 ?(?:mark |mk ?)?(?:iii|3)\b/i],
   ['nikon-z6-iii', /\b(?:nikon )?z ?6 ?(?:iii|3)\b/i],
 ] as const;
@@ -11,7 +11,9 @@ const pianoSites = '(site:guitarcenter.com OR site:sweetwater.com OR site:bhphot
 const words = (s: string) => s.replace(/[^a-z0-9α]+/gi, ' ').trim();
 
 function cameraModel(title: string) {
-  const matches = cameras.filter(([, pattern]) => pattern.test(words(title)));
+  // The kit SKU identifies the same camera family. Check the lens separately.
+  const model = words(title).replace(sonyKit, 'ILCE7M5');
+  const matches = cameras.filter(([, pattern]) => pattern.test(model));
   return matches.length === 1 ? matches[0]![0] : undefined;
 }
 
@@ -31,8 +33,9 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
 const region = '(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
+const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?)`
-  + String.raw`|(?:grey|gray) (?:markets?|imports?)|parallel imports?|parallel imported)\b`, 'i');
+  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|${region}) imports?|parallel imported|imported from ${region}|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 export function saleIssue(...details: string[]) {
@@ -65,8 +68,8 @@ type Kit = ReturnType<typeof requestedKit>;
 
 // A search snippet is prose about the page, so only a statement about the unit counts:
 // "International model; no US warranty" does, "No import fees" does not.
-const greyMarketNote = /\b(?:(?:international|intl|non u ?s) (?:models?|versions?|editions?|units?)|(?:grey|gray) market|(?:no|without) u ?s warranty|u ?s warranty not included)\b/i;
-export const greyMarketSnippet = (snippet: string) => greyMarketNote.test(words(snippet));
+export const greyMarketSnippet = (snippet: string) =>
+  greyMarket.test(words(snippet)) || regionLabel.test(snippet) || /\b(?:international|intl|non u ?s) units?\b/i.test(words(snippet));
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string, kit?: Kit): boolean {
