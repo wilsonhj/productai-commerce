@@ -94,14 +94,15 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
-| `test/listing.test.ts` | 14 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
+| `test/listing.test.ts` | 17 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
 | `test/retailer-catalog.test.ts` | 21 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
-| `test/comparison-search.test.ts` | 8 | none | Named models, markets, filters and local pricing. |
-| `test/research-retailers.test.ts` | 5 | none | Direct prices, stock, budgets, advisor scope and source failures. |
+| `test/comparison-search.test.ts` | 9 | none | Named models, markets, filters and local pricing. |
+| `test/research-stock.test.ts` | 3 | none | Stock-only updates, out-of-order observations and timestamp ties. |
+| `test/research-retailers.test.ts` | 9 | none | Direct prices, stock, budgets, advisor scope and source failures. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
 | `test/engine-postal.test.ts` | 2 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
@@ -1235,6 +1236,7 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 |---|---|---|---|
 | Load a live research page | Page load. | None. | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
 | Loading | After **Check retailer pages**, before the response. | "Checking retailer pages…" | Clear the old results and disable the button while the server checks. |
+| Newer sold-out observation | Research and a direct check finish in reverse order. | Keep confirmation disabled and exclude the listing from both rankings until a later in-stock observation. | Also test a missing or over-budget price. |
 | One or more observations | Status 200 with `mode: "live"` and a retailer row with a price or stock. | "Store listings can change. Verify the final price and delivery with each retailer." | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
 | Unconfirmed seller | A row with neither a price nor stock. | The overall status depends on the other sellers. | Keep the seller link. Show “Check this listing manually” for `manual`, “Could not reach the listing” for `unavailable` and “Could not verify a single offer for this model” for `ambiguous`. Never display unknown reason text. |
 | No usable metadata | Status 200 with `mode: "live"` and no row with a price or stock, including an empty list. | "Live prices and stock are unavailable. Check the seller pages directly." | Keep the links. |
