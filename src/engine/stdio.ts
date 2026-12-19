@@ -4,7 +4,7 @@ import { createLiveDeals } from '../deals/live.ts';
 import { caseSettings } from '../case-settings.ts';
 import { offerSourceFor } from './offers.ts';
 import { createTavilyPolicySource } from './policy.ts';
-import { retailerSnapshots } from '../retailer-snapshots.ts';
+import { retailerSnapshotsForMarkets } from '../retailer-snapshots.ts';
 import { createCaseServer } from './server.ts';
 import { createLiveTruth } from './truth.ts';
 
@@ -27,4 +27,4 @@ const offers = offerSourceFor(process.env)?.source;
 // The capped code check and outcome reports go through the same SimplyCodes connection as store checks.
 // case_save writes to the same directory the local case page reads.
 const casesDir = caseSettings(process.env, true)?.dir;
-await createCaseServer({ stores, checkout: stores, policy, truth, offers, snapshots: retailerSnapshots, casesDir }).connect(new StdioServerTransport());
+await createCaseServer({ stores, checkout: stores, policy, truth, offers, snapshots: retailerSnapshotsForMarkets, casesDir }).connect(new StdioServerTransport());

@@ -1,7 +1,7 @@
 import type { PurchaseCase } from './case.ts';
 import type { RetailerSnapshot } from '../retailer-snapshots.ts';
 
-export type ReadCatalog = (id: string) => Promise<RetailerSnapshot[]>;
+export type ReadCatalog = (id: string, currencies: readonly string[]) => Promise<RetailerSnapshot[]>;
 
 // A case can specify any product or configuration. Only inspect our fixed seller
 // pages for unambiguous catalog requests, never a URL supplied in a case.
@@ -21,7 +21,7 @@ export async function catalogObservations(c: PurchaseCase, read?: ReadCatalog) {
   const market = { US: 'USD', GB: 'GBP', DE: 'EUR' }[destination.country];
   if (!id || !read || market !== currency || (id === 'sony-a7-v' && market !== 'USD')) return [];
   try {
-    const rows = await read(id);
+    const rows = await read(id, [market]);
     return rows.filter(row => row.currency === currency && Number.isSafeInteger(row.priceCents)
       && row.priceCents !== null && row.priceCents > 0);
   } catch {

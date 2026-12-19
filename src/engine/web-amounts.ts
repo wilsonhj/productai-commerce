@@ -1,9 +1,10 @@
+import { germanCondition } from '../condition-labels.ts';
+
 // Match whole number tokens first. Validate grouping separately so a bad
 // separator can never turn a large amount into its first or last few digits.
 const international = /^(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{2}))?$/;
 const european = /^(\d{1,7}|\d{1,3}(?:\.\d{3}){1,2}|\d{1,3}(?: \d{3}){1,2})(?:,(\d{2}))?$/;
 const currencyCode = /\b(?:USD|CAD|AUD|NZD|SGD|HKD|MXN|EUR|GBP|CHF|JPY|CNY|KRW)\b/gi;
-const germanCondition = /\b(?:gebraucht\w*|wie neu|b[- ]?ware|retoure\w*|generalüberholt\w*|ausstellungsstück\w*|vorführ\w*|miet\w*)\b/i;
 const germanQualifier = /\b(?:ab|statt|ehemals|vorher|uvp|bis zu|sparen|ersparnis|rabatt|gutschein|anzahlung|mitglied\w*|finanzierung|raten?\w*|monatlich|mtl|(?:pro |im |je )(?:monat|woche|tag|jahr)|versand(?:kosten)?|lieferkosten|porto|gebühr\w*)\b/i;
 const amount = /([$£€]) ?(\d+(?:[.,]+\d+| \d{3}\b)*)|(?<![\d.,])(\d+(?:[.,]+\d+| \d{3}\b)*) ?€(?! ?\d)/g;
 
