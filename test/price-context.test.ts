@@ -32,7 +32,7 @@ test('a return or warranty period in the next field cannot extend the price', ()
 });
 
 test('warranty and return periods can also start on a new line', () => {
-  for (const policy of ['30-day returns', '12 months limited warranty', '2-year manufacturer warranty']) {
+  for (const policy of ['30-day returns', '12 months limited warranty', '30 days free returns', '30-day money-back guarantee', '2-year manufacturer warranty']) {
     for (const boundary of ['. ', '\n']) {
       assert.equal(snippetPrice('Example', '/item', 'Price: $149.99' + boundary + policy), '$149.99', policy);
     }
