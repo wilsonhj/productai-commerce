@@ -333,6 +333,10 @@ test('both web sources keep no price from a member rate however the member is na
     ['Member pays $949.00', 'Members pay $949.00', 'Member price $949.00', 'Price for members $949.00', 'Members only: $949.00',
       'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
     [null, null, null, null, null, null, 149900, 149900]);
+  await assertWebPrices(
+    ['Members-only: $899.00', 'Members-only price: $899.00', 'Members only price: $899.00', 'Member-only pricing: $899.00',
+      'Member-only rate: $899.00', 'Member only: $899.00', 'Only $1,499.00', 'Remember only $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
 });
 
 test('a stated period of use is a used condition, but "used for" a purpose is not', async () => {
