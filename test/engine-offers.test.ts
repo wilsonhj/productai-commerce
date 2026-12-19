@@ -300,6 +300,7 @@ test('both web sources keep the link but omit mixed currencies and instalment am
 });
 
 test('both web sources distinguish shipping and other fees from an item with free shipping', async () => {
+  await assertWebPrices(['Shipping fees are $12.00', 'Delivery charges are only $9.99', 'Shipping costs are $8.00'], [null, null, null]);
   await assertWebPrices(['Shipping: only $12.00', 'Price: $12.00 (per month)'], [null, null]);
   await assertWebPrices(['Shipping costs of $9', 'Shipping cost is $9', 'Delivery costs: $9', 'Shipping and handling: $9'], [null, null, null, null]);
   await assertWebPrices(
