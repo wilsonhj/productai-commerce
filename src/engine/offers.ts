@@ -6,7 +6,7 @@ import { products } from '../cards.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
 import { isTablePrice, withoutMemberShipping } from '../price-context.ts';
-import { conditionRightAfter, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
+import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -133,6 +133,34 @@ function priceIn(value: unknown, symbol: string | null): number | null {
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
+type LeadObservation = Omit<OfferLead, 'priceCents' | 'condition'> & {
+  page: URL;
+  listing: ReturnType<typeof interpretListing>;
+  eligible: boolean;
+};
+
+function offerLeads(observations: LeadObservation[], perSellerLimit: number): OfferLead[] {
+  const leads: OfferLead[] = [];
+  const perSeller = new Map<string, number>();
+  for (const { rows, conflict } of groupListingsByPage(observations)) {
+    const candidate = rows.find(row => row.eligible);
+    if (!candidate) continue;
+    const { listing, seller, domain, title, url, namesPartNumber } = candidate;
+    const key = seller.toLowerCase();
+    const kept = perSeller.get(key) ?? 0;
+    if (kept >= perSellerLimit) continue;
+    perSeller.set(key, kept + 1);
+    const saleWarning = rows.find(row => row.listing.saleWarning)?.listing.saleWarning;
+    leads.push({ seller, domain, title: title.slice(0, 180), url, namesPartNumber,
+      ...(saleWarning && { saleWarning }),
+      priceCents: conflict ? null : listing.priceCents,
+      condition: conflict ? 'unspecified' : listing.condition,
+    });
+    if (leads.length === 8) break;
+  }
+  return leads;
+}
+
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -149,8 +177,7 @@ export function createShoppingOfferSource(
       if (!Array.isArray(rows)) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
-      const perSeller = new Map<string, number>();
-      const leads: OfferLead[] = [];
+      const observations: LeadObservation[] = [];
       for (const row of rows.slice(0, 40)) {
         if (typeof row !== 'object' || row === null) continue;
         const { title: rawTitle, source, price, link, snippet: rawSnippet } = row as Record<string, unknown>;
@@ -160,27 +187,18 @@ export function createShoppingOfferSource(
         const oversized = typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit;
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
-        // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
+        // A part number must be in the title before a shopping result can supply a lead.
         const names = namesPart(title, partNumber);
-        if (wanted && !names) continue;
         const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
           priceCents: oversized ? null : priceIn(price, expectedSymbol(country, currency)) });
-        if (listing.excluded || listing.relation === 'alternative') continue;
-        const key = seller.toLowerCase();
-        const kept = perSeller.get(key) ?? 0;
-        if (kept >= 2) continue;
-        perSeller.set(key, kept + 1);
         const host = url.hostname.toLowerCase();
-        leads.push({
-          seller, title: title.slice(0, 180), url: link as string,
+        observations.push({
+          seller, title, url: link as string, page: url, listing, namesPartNumber: names,
+          eligible: (!wanted || names) && !listing.excluded && listing.relation !== 'alternative',
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          ...(listing.saleWarning && { saleWarning: listing.saleWarning }),
-          priceCents: listing.priceCents, condition: listing.condition,
-          namesPartNumber: names,
         });
-        if (leads.length === 8) break;
       }
-      return leads;
+      return offerLeads(observations, 2);
     },
   };
 }
@@ -359,8 +377,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
       if (!Array.isArray(rows)) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
-      const seen = new Set<string>();
-      const leads: OfferLead[] = [];
+      const observations: LeadObservation[] = [];
       for (const row of rows.slice(0, 20)) {
         if (typeof row !== 'object' || row === null) continue;
         const fields = row as Record<string, unknown>;
@@ -368,10 +385,8 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const title = clean(fields.title, 181), snippet = clean(fields[provider.snippetField], 8193);
         if (!url || !title || title.length > 180 || articlePath.test(url.pathname)) continue;
         const names = namesPart(title, partNumber);
-        // A snippet mention keeps the page as a lead. Only the title can identify the listing.
-        if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
-        if (seen.has(domain) || (domains && pageCountry(domain) !== destination)) continue;
+        if (domains && pageCountry(domain) !== destination) continue;
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
         const ambiguous = table || snippet.length > 8192;
@@ -379,14 +394,12 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const price = singlePrice(title, snippet, symbol, currency);
         const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
-        if (listing.excluded || listing.relation === 'alternative') continue;
-        seen.add(domain);
-        leads.push({ seller: domain, domain, title, url: fields.url as string,
-          ...(listing.saleWarning && { saleWarning: listing.saleWarning }),
-          priceCents: listing.priceCents, condition: listing.condition, namesPartNumber: names });
-        if (leads.length === 8) break;
+        // A snippet mention keeps the page as a lead. Only the title can identify the listing.
+        const namesItem = !wanted || names || namesPart(snippet, partNumber);
+        observations.push({ seller: domain, domain, title, url: fields.url as string, page: url, listing,
+          eligible: namesItem && !listing.excluded && listing.relation !== 'alternative', namesPartNumber: names });
       }
-      return leads;
+      return offerLeads(observations, 1);
     },
   };
 }
