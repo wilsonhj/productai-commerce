@@ -102,7 +102,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
 | `test/engine-case.test.ts` | 29 | none | Offline case comparisons. |
 | `test/engine-server.test.ts` | 91 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: tools, validation, refusals before any outside call, store and code checks, previews and approvals, offer search and saving. |
-| `test/engine-offers.test.ts` | 41 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/engine-offers.test.ts` | 42 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
 | `test/engine-macbook.test.ts` | 21 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
