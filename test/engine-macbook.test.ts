@@ -413,3 +413,29 @@ test('estimated later credits are labelled without holding back confirmed cash',
     assert.equal(row.outOfPocketCents, row.totalCents);
   }
 });
+
+test('a pending match still reports the competitor stock hold and the checks for both sellers', () => {
+  const c = macbook();
+  const [competitor, match] = c.paths;
+  confirmFee(c, match.id);
+  match.eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  competitor.fulfilment.evidence = 'old';
+  const result = compareCase(c);
+  const row = result.unranked.find(a => a.path === match.id)!;
+  assert.equal(row.reason, 'pending');
+  assert.deepEqual(row.reasons, ['pending', 'match_unavailable']);
+  assert.ok(!result.provisional.includes(row));
+  assert.match(row.nextCheck!, /approval/i);
+  assert.match(row.nextCheck!, /competitor.*recheck stock.*24 hours/i);
+  assert.throws(() => checkoutBrief(c, match.id), {
+    code: 'not_available', message: /approval.*competitor.*recheck stock.*24 hours/i,
+  });
+
+  // Once stock and approval are confirmed, an estimated competitor price is discussable.
+  competitor.fulfilment.evidence = 'e-notes';
+  competitor.lines.find(l => l.kind === 'item')!.status = 'estimated';
+  assert.deepEqual(compareCase(c).unranked.find(a => a.path === match.id)!.reasons, ['pending']);
+  match.eligibility.state = 'eligible';
+  assert.equal(checkoutBrief(c, match.id).priceMatch?.priceStatus, 'estimated');
+});

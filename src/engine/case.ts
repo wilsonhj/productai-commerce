@@ -373,20 +373,26 @@ export function compareCase(c: PurchaseCase): Comparison {
   const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p, asOf) }]));
   // Assess each listing first. A price match needs an independent offer, never another proposed match.
   for (const { path, assessment } of byId.values()) {
-    if (path.channel !== 'price_match' || !eligibleForMatch(assessment)) continue;
+    if (path.channel !== 'price_match') continue;
     const other = path.matches && byId.get(path.matches);
     if (other && other.path.channel !== 'price_match' && independentOffers(c, path, other.path)
       && eligibleForMatch(other.assessment) && path.fulfilment.stock === 'ready' && other.path.fulfilment.stock === 'ready'
       // The seller may specify a configuration or identifier the shopper left open.
       && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match'
       && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match') continue;
-    assessment.ranked = false;
-    assessment.reason = 'match_unavailable';
-    assessment.reasons.unshift('match_unavailable');
+    // Keep an existing seller hold first. A failed match takes priority over
+    // cost-only holds so the path cannot appear in the provisional ranking.
+    if (eligibleForMatch(assessment)) {
+      assessment.ranked = false;
+      assessment.reason = 'match_unavailable';
+      assessment.reasons.unshift('match_unavailable');
+    } else {
+      assessment.reasons.push('match_unavailable');
+    }
     const matchCheck = other && other.path.channel !== 'price_match' && !eligibleForMatch(other.assessment) && other.assessment.nextCheck
       ? 'Check the competitor offer. ' + other.assessment.nextCheck
       : 'Check both sellers, product details, eligibility and ready stock.';
-    assessment.nextCheck = [matchCheck, assessment.nextCheck].filter(Boolean).join(' ');
+    assessment.nextCheck = [assessment.nextCheck, matchCheck].filter(Boolean).join(' ');
   }
   const all = Array.from(byId.values(), entry => entry.assessment);
   // Cash decides the order. What is left to pay after same-transaction credits only breaks a tie on cash.

@@ -129,22 +129,23 @@ function checkoutEstimates(a: Assessment, p: Path): string {
 
 function statusText(c: PurchaseCase, p: Path, a: Assessment, rank: number): string {
   if (a.ranked) return rank === 0 ? 'First choice' : rank === 1 ? 'Fallback' : `Ranked ${rank + 1}`;
+  const withChecks = (label: string) => a.reasons.length > 1 && a.nextCheck ? label + '. ' + a.nextCheck : label;
   // One case per reason the engine gives, so a new reason fails to compile until it has wording.
   switch (a.reason) {
     case 'estimated': return `Until checkout confirms the ${checkoutEstimates(a, p)}`;
-    case 'excluded': return `Excluded on ${day(c.context.purchaseOn)} by its rule`;
-    case 'sold_out': return 'Sold out';
+    case 'excluded': return withChecks(`Excluded on ${day(c.context.purchaseOn)} by its rule`);
+    case 'sold_out': return withChecks('Sold out');
     case 'unconfirmed_amount':
     case 'stale_stock':
     case 'future_stock':
     case 'unknown_stock': return a.nextCheck ?? 'Needs confirmation';
     case 'match_unavailable': return 'Price match unavailable. ' + a.nextCheck;
-    case 'alternative': return 'A different item or condition';
-    case 'unresolved': return 'Not yet shown to be the same item';
-    case 'pending': return 'Waiting for the seller to approve it';
-    case 'unknown_eligibility': return 'Eligibility not confirmed';
-    case 'missing_line': return `Missing: ${a.missing.join(', ')}`;
-    case 'unsupported': return 'Imports and other currencies are not compared yet';
+    case 'alternative': return withChecks('A different item or condition');
+    case 'unresolved': return withChecks('Not yet shown to be the same item');
+    case 'pending': return withChecks('Waiting for the seller to approve it');
+    case 'unknown_eligibility': return withChecks('Eligibility not confirmed');
+    case 'missing_line': return withChecks(`Missing: ${a.missing.join(', ')}`);
+    case 'unsupported': return withChecks('Imports and other currencies are not compared yet');
     case null: return 'Not ranked';
     default: {
       const unreachable: never = a.reason;
@@ -269,14 +270,12 @@ export function renderCase(id: string, original: PurchaseCase): string {
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
     const amount = a.totalCents == null ? '—' : money(a.totalCents, currency);
     const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
-    const primary = statusText(c, p, a, rank);
-    const status = a.stockIssue && a.reason !== a.stockIssue ? primary + '. ' + a.nextCheck : primary;
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
-          <td data-label="Status">${escapeHtml(status)}${counter}</td>
+          <td data-label="Status">${escapeHtml(statusText(c, p, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;

@@ -721,3 +721,29 @@ test('a later credit estimate stays separate from the amounts to confirm at chec
   assert.match(shown, /paid later, an estimate/);
   assert.doesNotMatch(shown, /checkout confirms the credit/);
 });
+
+test('a pending offer shows both missing charges and estimates in its status', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.paths[0].lines = c.paths[0].lines.filter((line: { kind: string }) => line.kind !== 'fee');
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">.*?<\/td>/)![0]);
+  assert.match(status, /Waiting for the seller to approve it/);
+  assert.match(status, /missing amounts for fee/);
+  assert.match(status, /estimates for tax/);
+});
+
+test('the pending match row explains why the competitor needs a stock recheck', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths[1].eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  c.paths[0].fulfilment.evidence = 'old';
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">Waiting.*?<\/td>/)![0]);
+  assert.match(status, /competitor.*recheck stock.*24 hours/i);
+  assert.doesNotMatch(html, /\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/pending/counter/bb-match')).status, 404);
+});
