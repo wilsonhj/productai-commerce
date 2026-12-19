@@ -66,3 +66,18 @@ test('evidence presents the source date and a concrete follow-up for an unresolv
   assert.match(missing, /No source on record/);
   assert.match(missing, /Can this handle connect to the FX5 body\?/);
 });
+
+test('evidence treats source text, questions and addresses as inert text', async () => {
+  const { renderEvidence } = await import('../src/reader/shortlist.js');
+  const label = '<b>Example & text</b>';
+  const page = renderEvidence({
+    requirement: { label }, name: label,
+    cell: {
+      status: 'unverified', value: label, reason: label, question: label,
+      evidence: { label, note: label, observedAt: '2026-12-11T23:30:00Z', url: 'https://example.org/kit' },
+    },
+  });
+  assert.doesNotMatch(page, /<b>|<a\b/);
+  assert.match(page, /&lt;b&gt;Example &amp; text&lt;\/b&gt;/);
+  assert.match(page, /https:\/\/example\.org\/kit/);
+});

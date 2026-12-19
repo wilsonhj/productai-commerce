@@ -381,6 +381,8 @@ function initShortlist(root) {
   });
 
   dialog.addEventListener('close', () => {
+    // A queued close can arrive after the shopper has reopened the dialog.
+    if (dialog.open) return;
     if (dialogTrigger === add && add.disabled) {
       focusCandidate(comparison.candidates[0]?.candidate.id, '[data-candidate-label]', clear);
     } else {
@@ -392,12 +394,23 @@ function initShortlist(root) {
 
   compact.addEventListener('change', () => {
     const active = root.ownerDocument.activeElement;
-    const activeId = active.dataset.id ?? active.dataset.candidateLabel ?? inlineTrigger?.dataset.id;
-    if (active.dataset.action === 'evidence' || (dialog.open && dialogTrigger?.dataset.action === 'evidence')) {
-      dialogTrigger = undefined;
-      if (dialog.open) dialog.close();
+    let trigger = active;
+    if (dialog.open) trigger = dialogTrigger;
+    else if (active.dataset.action === 'close-inline') trigger = inlineTrigger;
+    const { id, candidateLabel, requirement } = trigger.dataset;
+    const activeId = id ?? candidateLabel;
+    if (dialog.open && requirement) {
+      dialogTrigger = null;
+      dialog.close();
     }
+    // Keep the focused configuration visible when only one peer fits.
+    if (compact.matches && activeId && activeId !== view.decision.baselineCandidateId) view.peerId = activeId;
     render();
+    if (requirement) {
+      const fact = [...content.querySelectorAll('[data-requirement]')].find(button =>
+        button.dataset.id === activeId && button.dataset.requirement === requirement);
+      if (fact) return fact.focus();
+    }
     if (activeId) focusCandidate(activeId, '[data-candidate-label]', add);
   });
 

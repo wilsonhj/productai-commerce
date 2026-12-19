@@ -142,6 +142,51 @@ async function audit(page, fixture = true) {
   assert.deepEqual(failures, []);
 }
 
+async function checkEvidenceResize(page) {
+  const desktop = page.viewportSize();
+  const audio = page.locator('[data-id="nikon-zr"][data-requirement="audio"]');
+  for (const size of [{ width: 390, height: 844 }, desktop]) {
+    await audio.focus();
+    await page.keyboard.press('Enter');
+    const close = page.getByRole('button', { name: 'Close evidence' });
+    await close.waitFor();
+    await page.setViewportSize(size);
+    await close.waitFor({ state: 'hidden' });
+    assert.ok(await audio.evaluate(node => document.activeElement === node), 'keep focus on the same fact after resize');
+  }
+}
+
+async function checkWideComparison(page) {
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: 800 });
+  // Reopen before the previous close event is delivered.
+  await page.evaluate(async () => {
+    const dialog = document.querySelector('#shortlist-dialog');
+    const add = document.querySelector('[data-action="open-add"]');
+    add.click();
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.close();
+    add.click();
+    await closed;
+  });
+  const options = page.getByRole('dialog').getByRole('checkbox');
+  assert.equal(await options.count(), 4, 'a previous close must not erase the new choices');
+  for (const option of await options.all()) await option.check();
+  await page.getByRole('button', { name: 'Add selected' }).click();
+  const scroller = page.getByRole('region', { name: 'Scrollable comparison' });
+  const baseline = scroller.locator('.shortlist-baseline, tbody:first-of-type td:first-of-type');
+  const positions = () => baseline.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
+  const before = await positions();
+  assert.equal(before.length, 2);
+  assert.ok(await scroller.evaluate(node => {
+    node.scrollLeft = node.scrollWidth;
+    return node.scrollLeft > 0;
+  }));
+  assert.deepEqual(await positions(), before, 'the baseline heading and its facts stay pinned together');
+  await audit(page);
+  await page.setViewportSize(desktop);
+}
+
 async function compareConfigurations(page, mobile) {
   await tabTo(page, 'a[href="/shortlist"]');
   await page.keyboard.press('Enter');
@@ -155,6 +200,7 @@ async function compareConfigurations(page, mobile) {
   const requests = [];
   const track = request => requests.push(request.method() + ' ' + request.resourceType());
   page.on('request', track);
+  if (!mobile) await checkEvidenceResize(page);
   for (const [example, extra] of [['Cinema camera rig', /PYXIS 12K/i], ['MacBook for AI', /A42/]]) {
     await button(example).click();
     assert.equal(await peer.isVisible(), mobile);
@@ -197,6 +243,7 @@ async function compareConfigurations(page, mobile) {
     assert.equal(await peer.isVisible(), false);
     await audit(page);
   }
+  if (!mobile) await checkWideComparison(page);
   page.off('request', track);
   assert.deepEqual(requests, [], 'shortlist actions stay in the tab');
 }

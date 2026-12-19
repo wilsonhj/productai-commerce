@@ -226,6 +226,19 @@
 
 .shortlist-table-wide { min-inline-size: 68rem; }
 
+@media screen {
+  /* Reserve the feature label and the widest baseline when tabbing across the table. */
+  .shortlist-scroll:has(.shortlist-table-wide) { scroll-padding-inline-start: 25rem; }
+
+  .shortlist-table-wide :is(.shortlist-baseline, td:first-of-type) {
+    position: sticky;
+    inset-inline-start: 10rem;
+    z-index: 1;
+  }
+
+  .shortlist-table-wide td:first-of-type { background: var(--paper); }
+}
+
 .shortlist-table :is(td, th) {
   padding: .7rem .75rem;
   vertical-align: top;

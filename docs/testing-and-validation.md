@@ -645,6 +645,8 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 |---|---|
 | Choose **Add configurations** and select an extra option | A body and a kit stay distinct. Two open-box computers of the same configuration can be identified by unit. |
 | Pin an option and change the comparison on a narrow screen | The baseline stays visible beside the selected alternative. |
+| Add every option and scroll the table sideways at 900 pixels | The feature label and baseline stay visible as other candidates move. |
+| Open Nikon ZR audio evidence and switch between desktop and phone widths | The evidence closes. Focus returns to the same fact, with the ZR visible on the phone. |
 | Select **Only differences** and adjust requirements | Shared facts disappear. An unknown fact never becomes a verified match. |
 | Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
