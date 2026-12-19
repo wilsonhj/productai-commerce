@@ -5,8 +5,8 @@ import { demoLabel } from '../condition-labels.ts';
 import { products } from '../cards.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
-import { isTablePrice } from '../price-context.ts';
-import { conditionRightAfter, interpretListing, otherCondition } from '../listing.ts';
+import { isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { conditionRightAfter, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -153,14 +153,18 @@ export function createShoppingOfferSource(
       const leads: OfferLead[] = [];
       for (const row of rows.slice(0, 40)) {
         if (typeof row !== 'object' || row === null) continue;
-        const { title: rawTitle, source, price, link } = row as Record<string, unknown>;
-        const title = clean(rawTitle, 180), seller = clean(source, 85);
+        const { title: rawTitle, source, price, link, snippet: rawSnippet } = row as Record<string, unknown>;
+        if (typeof rawTitle !== 'string' || rawTitle.length > listingTextLimit) continue;
+        const title = clean(rawTitle, listingTextLimit), seller = clean(source, 85);
+        const snippet = clean(rawSnippet, listingTextLimit);
+        const oversized = typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit;
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
         const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
-        const listing = interpretListing({ country, product: text, partNumber, title, url, currency, priceCents: priceIn(price, expectedSymbol(country, currency)) });
+        const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
+          priceCents: oversized ? null : priceIn(price, expectedSymbol(country, currency)) });
         if (listing.excluded || listing.relation === 'alternative') continue;
         const key = seller.toLowerCase();
         const kept = perSeller.get(key) ?? 0;
@@ -168,8 +172,9 @@ export function createShoppingOfferSource(
         perSeller.set(key, kept + 1);
         const host = url.hostname.toLowerCase();
         leads.push({
-          seller, title, url: link as string,
+          seller, title: title.slice(0, 180), url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
+          ...(listing.saleWarning && { saleWarning: listing.saleWarning }),
           priceCents: listing.priceCents, condition: listing.condition,
           namesPartNumber: names,
         });
@@ -253,6 +258,8 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
   if (!symbol) return null;
+  title = withoutMemberShipping(title);
+  snippet = withoutMemberShipping(snippet);
   const text = title + '\n' + snippet;
   const found = new Set<number>();
   // A title can label the entire listing as used. A separate "Price: $…" field then

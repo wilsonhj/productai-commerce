@@ -57,11 +57,7 @@ for (const provider of ['serper', 'perplexity'] as const) {
   });
 
   test(provider + ' scopes Nord comparisons to reviewed regional pages and native currencies', async () => {
-    const { compare, calls } = search(provider, country => {
-      const item = keyboard(country);
-      return [item, { ...item, title: 'Nord Electro 7 73 Waterfall' },
-        { ...item, title: 'Nord Electro 7 HP 61' }, { ...item, link: 'https://untrusted.example/products/hp' }];
-    });
+    const { compare, calls } = search(provider, country => [keyboard(country)]);
     const result = await compare(nord, { prompt: piano, zip: '01234' });
     assert.deepEqual(calls.map(c => c.country), ['US', 'DE', 'GB']);
     for (const { terms } of calls) {
@@ -73,6 +69,13 @@ for (const provider of ['serper', 'perplexity'] as const) {
     assert.deepEqual(result.options.map(row => [row.country, row.currency, row.priceCents]),
       [['US', 'USD', 399900], ['DE', 'EUR', 297950], ['GB', 'GBP', 251800]]);
     assert.match(result.notice, /price-match eligibility/);
+
+    const wrongVariants = search(provider, country => {
+      const item = keyboard(country);
+      return [{ ...item, title: 'Nord Electro 7 73 Waterfall' }, { ...item, title: 'Nord Electro 7 HP 61' },
+        { ...item, link: 'https://untrusted.example/products/hp' }];
+    });
+    assert.deepEqual((await wrongVariants.compare(nord, { prompt: piano })).options, []);
   });
 
   test(provider + ' excludes cross-market amounts, wrong storefronts and foreign prices under USD budgets', async () => {
@@ -90,6 +93,20 @@ for (const provider of ['serper', 'perplexity'] as const) {
     }
   });
 }
+
+test('a conflicting model title with the same regional URL withholds price and leaves the official link', async () => {
+  for (const reverse of [false, true]) {
+    const { compare } = search('perplexity', country => {
+      const item = keyboard(country);
+      const rows = [item, { ...item, title: 'Nord Electro 7 HP 61' }];
+      return reverse ? rows.toReversed() : rows;
+    });
+    const result = await compare(nord, { prompt: 'German sellers only' });
+    assert.deepEqual(result.options, []);
+    assert.deepEqual(result.evidence.map(row => row.url), [keyboard('DE').link]);
+    assert.match(result.evidence[0].text, /conflict/i);
+  }
+});
 
 test('a failed search preserves other requested pages as clearly marked, unpriced leads', async () => {
   const { compare } = search('perplexity', (_, i) => {
