@@ -584,10 +584,20 @@ test('a consult term with a link glued to a word, or written with one or a backw
   assert.deepEqual(stub.sent, []);
 });
 
+test('a postal code stored in Arabic-Indic digits is refused in that spelling and in plain digits before any call', async () => {
+  const stub = truthStub();
+  const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'EG', postalCode: '\u0661\u0662\u0663\u0664\u0665' } } });
+  for (const term of ['ship to \u0661\u0662\u0663\u0664\u0665', 'ship to 12345', 'ship to \u06f1\u06f2\u06f3\u06f4\u06f5']) {
+    const { data } = await call('case_consult', { caseId, terms: [term] });
+    assert.equal(data.error, 'invalid_input', term);
+  }
+  assert.deepEqual(stub.sent, []);
+});
+
 test('a consult term or item name with personal details is refused without repeating it', async () => {
   const stub = truthStub();
   const { call, caseId } = await withTruth(stub, { context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } } });
-  for (const term of ['for Jane Doe, 12 Main Street', 'mail jane@example.com', 'call 714 555 0100', 'order 4471002233', 'see https://example.com/x', 'ship to sw1a1aa', 'my name is Jane']) {
+  for (const term of ['for Jane Doe, 12 Main Street', 'mail jane@example.com', 'call 714 555 0100', 'order 4471002233', 'see https://example.com/x', 'ship to sw1a1aa', 'ship to SW1A_1AA', 'ship to SW1A%201AA', 'ship to SW1A%252D1AA', 'my name is Jane']) {
     const { data } = await call('case_consult', { caseId, terms: [term] });
     assert.equal(data.error, 'invalid_input', term);
     assert.ok(!data.message.includes(term), term);
@@ -975,6 +985,14 @@ async function withOffers(stub: { offers: OfferSource }, opened: { item?: Record
   return { ...session, caseId: data.caseId as string };
 }
 
+test('a postal code shorter than three characters does not stop an offer search for an item that shares its characters', async () => {
+  const stub = offerStub(() => [lead()]);
+  const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', postalCode: '1' } } });
+  const { isError, data } = await call('case_find_offers', { caseId });
+  assert.equal(isError, false, JSON.stringify(data));
+  assert.equal(stub.asked.length, 1);
+});
+
 test('an offer search sends the item name, part number, country and currency once, and returns leads without recording any path', async () => {
   const stub = offerStub(() => [lead(), lead({ seller: 'Shop B', domain: null, url: 'https://www.google.com/shopping/product/9', priceCents: null, namesPartNumber: false })]);
   const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', region: 'CA', postalCode: '92780' } } });
@@ -1032,11 +1050,20 @@ test('offer searches reject postal codes in the final query before calling the p
   for (const product of [
     { ...item, mpn: '00000' },
     { ...item, mpn: 'MODEL-00-000' },
+    { ...item, name: 'Laptop CA00_000' },
+    { ...item, name: 'Laptop 00‑000' },
     { ...withoutMpn, gtin: '00195949000000' },
     { ...item, name: 'Laptop 00', mpn: '000' },
   ]) {
     const { call, caseId } = await withOffers(stub, { item: product, context: { ...context, destination: { country: 'US', postalCode: '00000' } } });
     assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input');
+  }
+  for (const location of ['SW1A%201AA', 'SW1A%2D1AA', 'SW1A%25201AA', 'SW1A%E2%80%931AA', '%53W1A%201AA']) {
+    const { call, caseId } = await withOffers(stub, {
+      item: { ...item, name: 'Laptop near ' + location },
+      context: { ...context, destination: { country: 'GB', postalCode: 'SW1A 1AA' } },
+    });
+    assert.equal((await call('case_find_offers', { caseId })).data.error, 'invalid_input', location);
   }
   assert.deepEqual(stub.asked, []);
 });
