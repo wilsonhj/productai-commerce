@@ -432,12 +432,12 @@ test('a five-digit postal code joined to letters is withheld only after ZIP or a
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.context.destination = { country: 'US', region: 'NY', postalCode: '10001' };
   macbook.item.name = 'Model A10001 speaker, also sold as XB10001';
-  macbook.evidence['e-notes'].text = 'Store NY10001, ZIP10001 and zip 10001; model 10001A.';
+  macbook.evidence['e-notes'].text = 'Store NY10001, ZIP10001 and zip 10001; model 10001A. Store ＮＹ１０００１.';
   macbook.evidence['e-notes'].url = 'https://shop.example/stores/NY10001';
   const app = await casesApp(t, { 'macbook.json': macbook });
   const shown = text((await page(app, '/cases/macbook')).html);
   assert.match(shown, /Model A10001 speaker, also sold as XB10001/);
-  assert.match(shown, /Store NY\[postal code\], ZIP\[postal code\] and zip \[postal code\]; model 10001A\./);
+  assert.match(shown, /Store NY\[postal code\], ZIP\[postal code\] and zip \[postal code\]; model 10001A\. Store ＮＹ\[postal code\]\./);
   assert.doesNotMatch((await page(app, '/cases/macbook')).html, /stores\/NY10001/);
 });
 
@@ -467,19 +467,26 @@ test('a source link whose address holds the postal code is shown as text, not as
   assert.match(text(html), /Shopper , Dec 12, 2026: Shopper notes/);
 });
 
-test('compact postal input hides spaced text and encoded store links on all case pages', async t => {
+test('compact postal input hides spaced or punctuated text and encoded store links on all case pages', async t => {
   const c = fixture('macbook-2026-12-12.json');
-  c.context.destination = { country: 'GB', postalCode: 'SW1A1AA' };
-  c.item.name += ' near SW1A 1AA';
-  c.paths[1].eligibility.rule = 'Only in SW1A-1AA.';
-  c.evidence['e-notes'].text = 'Quote for SW1A 1AA.';
-  c.evidence['e-notes'].url = 'https://shop.example/collect/%53W1A%201AA';
-  const app = await casesApp(t, { 'book.json': c });
-  for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
-    const { html, status } = await page(app, path);
-    assert.equal(status, 200, path);
-    assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A/i, path);
-    assert.match(text(html), /near \[postal code\]/, path);
+  for (const [country, postalCode, shown, link] of [
+    ['GB', 'SW1A1AA', 'SW1A 1AA', '%53W1A%201AA'],
+    ['GB', 'SW1A1AA', 'SW1A_1AA', 'SW1A_1AA'],
+    ['US', '92780', 'CA92_780', '92_780'],
+    ['US', '92780-1234', '92780‑1234', '92780%E2%80%911234'],
+  ]) {
+    c.context.destination = { country, postalCode };
+    c.item.name = `Laptop near ${shown}`;
+    c.paths[1].eligibility.rule = `Only in ${shown}.`;
+    c.evidence['e-notes'].text = `Quote for ${shown} and ${link}.`;
+    c.evidence['e-notes'].url = `https://shop.example/collect/${link}`;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases', '/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200, path);
+      assert.doesNotMatch(html, /sw1a|shop\.example|%53W1A|92_780|92780/i, path);
+      assert.match(text(html), /near (?:CA)?\[postal code\]/, path);
+    }
   }
 });
 

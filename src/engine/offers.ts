@@ -200,8 +200,8 @@ function pageCountry(domain: string): string {
 const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 // A condition other than new, stated anywhere in a text as a label: used, refurbished, open-box, a grade, or a demo,
 // display or seconds unit. A snippet that states one can be listing that unit, wherever its words sit from the amount
-// ("Condition: Used - Very Good. Price $225.95"). "Used" before by, to, for, with, as or on is the verb, not a condition.
-const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|for|with|as|on)\b)|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
+// ("Condition: Used - Very Good. Price $225.95"). "Used" before by, to, with, as or on, or "used for" a purpose, is the verb; "used for 6 months" states prior use.
+const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|with|as|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
 // The same conditions attached right after an amount ("$899.00 used", "$899.00 (refurbished)"), which no new label outweighs.

@@ -17,7 +17,8 @@ const fullWidth = (character: string) => String.fromCharCode(character.charCodeA
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
 const digitClass = '0-9\\uFF10-\\uFF19';
 // Letters that mark a postal code joined to them as a place: the US state and territory codes.
-const placePrefixes = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR';
+const placePrefixes = 'ZIP|AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR'
+  .replace(/[A-Z]/g, c => `[${c}${fullWidth(c)}]`);
 
 /** A pattern for one of the code's characters, in either case and in plain or full-width form. */
 export function postalCharacterPattern(character: string): string {
@@ -39,5 +40,5 @@ export function postalBoundaries(characters: string[], identifier = false): { be
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };
   if (kinds.has('letter')) return { before: `(?<![${letterClass}])`, after: `(?![${letterClass}])` };
-  return { before: `(?:${strict.before}|(?<=${strict.before}(?:zip|${placePrefixes})))`, after: strict.after };
+  return { before: `(?:${strict.before}|(?<=${strict.before}(?:${placePrefixes})))`, after: strict.after };
 }

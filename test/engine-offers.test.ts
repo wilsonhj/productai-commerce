@@ -335,6 +335,13 @@ test('both web sources keep no price from a member rate however the member is na
     [null, null, null, null, null, null, 149900, 149900]);
 });
 
+test('a stated period of use is a used condition, but "used for" a purpose is not', async () => {
+  await assertWebPrices(
+    ['$899.00 used for 6 months.', 'Used for a few weeks. $899.00', 'Only used for two years, $899.00', '$899.00, used for 3 days',
+      'Used for recording and mixing. Price $1,499.00', 'Can be used for live sound. $1,499.00', 'Used for 4K video. $1,499.00'],
+    [null, null, null, null, 149900, 149900, 149900]);
+});
+
 test('a new label in the title or before the amount never outweighs a condition stated right after the amount', async () => {
   const cases = [
     { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00 used, ships today.' },
