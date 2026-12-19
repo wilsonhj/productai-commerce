@@ -48,20 +48,20 @@ export function cameraMentions(prompt: string) {
 }
 
 function marketSelection(prompt: string) {
-  prompt = prompt.replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
+  prompt = prompt.replace(/\bexclusively\b/gi, 'only').replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
   const requested = new Set<Country>();
   // An explicit “only” applies to its coordinated list. Intersect separate
   // restrictions instead of treating later mentions as additional consent.
   let allowed: Set<Country> | undefined;
   let group = new Set<Country>();
-  let prefixOnly = false;
+  let exclusiveGroup = false;
   function finishGroup() {
-    if (prefixOnly && group.size) {
+    if (exclusiveGroup && group.size) {
       if (!allowed) allowed = group;
       else for (const name of allowed) if (!group.has(name)) allowed.delete(name);
     }
     group = new Set<Country>();
-    prefixOnly = false;
+    exclusiveGroup = false;
   }
   const excluded = new Set<Country>();
   const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
@@ -79,7 +79,7 @@ function marketSelection(prompt: string) {
     const only = /^\s+(?:(?:sellers?|stores?|retailers?)\s+)?only\b/i.test(prompt.slice(previousEnd));
     excluding = excludedMention(between, excluding, only);
     if (excluding || !/^(?:(?:sellers?|stores?|retailers?|offers?)\s*)?(?:,|\/|&|,?\s*(?:and|or|vs\.?))(?:\s+the)?$/i.test(between)) finishGroup();
-    if (!excluding && (only || /\bonly(?:\s+(?:use|include|search|check|consider|show|from|in|the|sellers?|stores?|retailers?))*$/i.test(between))) prefixOnly = true;
+    if (!excluding && (only || /\bonly(?:\s+(?:use|buy|order|shop|include|search|check|consider|show|from|in|the|sellers?|stores?|retailers?))*$/i.test(between))) exclusiveGroup = true;
     const set = excluding ? excluded : group;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
     else if (/^(?:eu|german|de|thomann)/i.test(match[0])) set.add('DE');
@@ -91,7 +91,6 @@ function marketSelection(prompt: string) {
   if (!requested.size) requested.add('US');
   return { requested: allowed ?? requested, excluded, exclusive: Boolean(allowed) };
 }
-
 
 // Never splice free text into the query. Only the selected card, its catalog
 // peers and reviewed Nord storefronts can become product searches.
@@ -116,7 +115,7 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
     // The Nord USD export page ships from Germany. An explicit US-only
     // request or exclusion of its origin also rules out that storefront.
     const includeExports = country === 'US' && !excluded.has('DE')
-      && (!exclusive || requested.has('DE')) && !/\b(?:domestic only|no imports?)\b/i.test(prompt);
+      && (!exclusive || requested.has('DE')) && !/\b(?:domestic(?: sellers?| stores?| retailers?)? only|only domestic|no imports?)\b/i.test(prompt);
     targets.push({ card, country, includeExports });
   }
   return targets;
