@@ -78,7 +78,7 @@ export type PurchaseCase = {
 export type Relation = 'match' | 'alternative' | 'unresolved';
 type StockIssue = 'unknown_stock' | 'stale_stock' | 'future_stock';
 export type Reason = StockIssue | 'unconfirmed_amount' | 'unsupported' | 'excluded' | 'sold_out' | 'unresolved' | 'alternative'
-  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'missing_line' | 'estimated';
+  | 'pending' | 'unknown_eligibility' | 'match_unavailable' | 'competitor_price' | 'missing_line' | 'estimated';
 export type Assessment = {
   path: PathId;
   relation: Relation;
@@ -147,6 +147,20 @@ function sum(values: number[]): number {
 export function pricedLines(p: Path, kind: LineKind): { lines: CostLine[]; cents: number | null } {
   const lines = p.lines.filter(l => l.kind === kind);
   return { lines, cents: lines.some(l => l.cents == null) ? null : sum(lines.map(l => l.cents as number)) };
+}
+
+export function matchPrice(matched: Path) {
+  // The competitor's price is unknown unless every item line is known and there is at least one.
+  const items = pricedLines(matched, 'item');
+  const itemCents = items.lines.length ? items.cents : null;
+  // Discounts on the competitor's offer: zero when there are none, unknown when any amount is.
+  const discountCents = pricedLines(matched, 'discount').cents;
+  const netItemCents = itemCents == null || discountCents == null ? null : itemCents - discountCents;
+  const priced = matched.lines.filter(l => l.kind === 'item' || l.kind === 'discount');
+  return {
+    itemCents, discountCents, netItemCents,
+    priceStatus: netItemCents == null ? 'unknown' : priced.some(l => l.status !== 'confirmed') ? 'estimated' : 'confirmed',
+  } as const;
 }
 
 /** The path's cash total in the case currency, or null with the lines that are unknown. */
@@ -348,7 +362,7 @@ export function checkCase(c: PurchaseCase): string[] {
 
 /** A match can be discussed with costs still to confirm, but no other obstacle. */
 export function eligibleForMatch(a: Assessment): boolean {
-  return a.ranked || a.reason === 'estimated' || a.reason === 'missing_line';
+  return a.ranked || a.reason === 'competitor_price' || a.reason === 'estimated' || a.reason === 'missing_line';
 }
 
 // Shopper notes can document multiple offers. One seller page, even when
@@ -379,7 +393,17 @@ export function compareCase(c: PurchaseCase): Comparison {
       && eligibleForMatch(other.assessment) && path.fulfilment.stock === 'ready' && other.path.fulfilment.stock === 'ready'
       // The seller may specify a configuration or identifier the shopper left open.
       && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match'
-      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match') continue;
+      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match') {
+      // The seller's own quote can be complete while the competitor price it depends on is missing.
+      // Keep the sheet available for discussion, without declaring a winner or a provisional saving.
+      if (eligibleForMatch(assessment) && matchPrice(other.path).priceStatus !== 'confirmed') {
+        assessment.ranked = false;
+        assessment.reason = 'competitor_price';
+        assessment.reasons.unshift('competitor_price');
+        assessment.nextCheck = ['Confirm the competitor’s item price and discounts.', assessment.nextCheck].filter(Boolean).join(' ');
+      }
+      continue;
+    }
     // Keep an existing seller hold first. A failed match takes priority over
     // cost-only holds so the path cannot appear in the provisional ranking.
     if (eligibleForMatch(assessment)) {

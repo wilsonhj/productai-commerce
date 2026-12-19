@@ -672,6 +672,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 |---|---|
 | `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
+| Competitor item or discount unconfirmed | The case and brief report `competitor_price` and ask for the competitor price. The sheet stays available, and the match stays out of both rankings. |
 | Case with several holds | The status shows the first hold and all checks. A pending offer still lists missing fees and estimated tax. A pending match also calls out stale competitor stock and withholds the price-match sheet. |
 | Case with unknown, stale or future stock | “Stock unconfirmed” with a prompt to confirm or recheck availability. The quote stays off both rankings. The prompt remains visible even when seller approval is pending. |
 | Case without evidence of eligibility | “Eligibility not confirmed” with no recommendation or price-match sheet for that offer. |

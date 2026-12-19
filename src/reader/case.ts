@@ -135,6 +135,7 @@ function statusText(c: PurchaseCase, p: Path, a: Assessment, rank: number): stri
     case 'estimated': return `Until checkout confirms the ${checkoutEstimates(a, p)}`;
     case 'excluded': return withChecks(`Excluded on ${day(c.context.purchaseOn)} by its rule`);
     case 'sold_out': return withChecks('Sold out');
+    case 'competitor_price':
     case 'unconfirmed_amount':
     case 'stale_stock':
     case 'future_stock':

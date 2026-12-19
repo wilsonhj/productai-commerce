@@ -314,6 +314,8 @@ test('the price-match sheet marks the competitor price as an estimate until it i
   const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
   line.status = 'estimated';
   const app = await casesApp(t, { 'macbook.json': macbook });
+  const decision = text((await page(app, '/cases/macbook')).html);
+  assert.match(decision, /Confirm the competitor’s item price and discounts/);
   const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
   assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
   assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);

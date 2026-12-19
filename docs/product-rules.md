@@ -40,7 +40,7 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - Only a shopper observation or a seller page can confirm identity, stock or costs, including discounts and credits. A seller policy may also establish eligibility. If a page or policy cites a URL, its host must belong to that seller. SimplyCodes can describe store offers only.
 - Stock must be ready or orderable and observed during the 24 hours through the [decision time](purchase-decisions.md#when-to-refresh-stock). Keep quotes with unknown, old or later stock visible for review. They cannot set a winner, provisional leader or saving.
-- A price match needs a separate offer from another seller for the same item. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings, checkout briefs and printable sheets.
+- A price match needs a separate offer from another seller for the same item. Confirm the competitor’s item price and discounts before either ranking. An unconfirmed competitor price may still be discussed on the sheet. Both offers need dated ready stock and eligibility on the purchase date. This applies to confirmed and provisional rankings, checkout briefs and printable sheets.
 - A first choice, a fallback and a saving come only from confirmed totals. Paths whose totals still include estimated lines get a provisional order that names those lines, and no saving is stated from it. `compareCase` in `src/engine/case.ts`; `test/engine-macbook.test.ts`.
 - Paths are ordered by cash total. A credit taken in the same transaction only breaks a tie on cash and is shown as the out-of-pocket amount; it never changes the cash total. Same files.
 
