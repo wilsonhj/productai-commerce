@@ -68,7 +68,7 @@ for (const provider of ['perplexity', 'serper'] as const) {
 
 test('contradictory or missing snippet evidence leaves a link without a price on both surfaces', async () => {
   const ordinary = [['unspecified', 249900]];
-  for (const snippet of ['Price: $2,499.00. No import fees.', 'Price: $2,499.00. Demo video available.']) {
+  for (const snippet of ['Price: $2,499.00. No import fees.', 'Price: $2,499.00. Demo video available.', 'Price: $2,499.00. Watch a video demo']) {
     assert.deepEqual(await search('sony-a7-v', camera, 'perplexity', 'item', snippet),
       { browser: ordinary, leads: ordinary }, snippet);
   }
@@ -143,7 +143,7 @@ test('a new price for another unit cannot price a used listing, or the reverse',
 });
 
 test('new-only research and case prices reject explicit prior use across field separators', async () => {
-  for (const note of ['Used for the past 2 years', 'Used for 6 mos', 'Used for seven months', 'Used for 10 minutes', 'Used for less than a year',
+  for (const note of ['Used for approximately 3 months', 'Used for the past 2 years', 'Used for 6 mos', 'Used for seven months', 'Used for 10 minutes', 'Used for less than a year',
     'Used by one owner', 'Used by two previous owners', 'One owner', 'Used on seven shoots']) {
     for (const separator of ['. ', ' · ']) {
       const snippet = 'Price: $899.00' + separator + note;
@@ -181,7 +181,7 @@ test('only an explicit matching camera kit request can receive the kit price', a
       assert.deepEqual(result, { browser: [], leads: [['unspecified', 249900]] }, provider);
     }
     for (const [title, path] of [
-      [kit.replace('28-70mm', '24-105')], [kit.replace('28-70', '24-105')], [kit.replace('7M5K', '7M5K2')], [kit + ' battery'],
+      [kit.replace('28-70mm', '24-50')], [kit.replace('28-70mm', '24-105')], [kit.replace('28-70', '24-105')], [kit.replace('7M5K', '7M5K2')], [kit + ' battery'],
       [kit, 'sony-a7-v-body-only'], [kit, 'sony-ilce7m4'], [kit, 'sony-a7-v-24-105mm-kit'],
       [kit, 'sony-a7-v-plus-24-70'], [kit + ' + 24-70'],
     ]) {
@@ -199,4 +199,35 @@ test('browser product prices exclude plan tables while retaining standalone fiel
   }
   const result = await search('sony-a7-v', camera, 'perplexity', 'item', 'Price: $2,499.00 | Free shipping');
   assert.deepEqual(result.browser, [['unspecified', 249900]]);
+});
+
+test('case searches judge regional versions against the destination, independently of currency', async () => {
+  for (const [country, currency, host, amount, domestic, foreign] of [
+    ['GB', 'GBP', 'shop.co.uk', '£899', 'UK', 'US'],
+    ['CA', 'CAD', 'shop.ca', '$899', 'Canadian', 'UK'],
+    ['DE', 'EUR', 'shop.de', '€899', 'EU', 'UK'],
+    ['US', 'USD', 'shop.example', '$899', 'US', 'UK'],
+  ]) {
+    const query = { text: camera, partNumber: 'ILCE-7M5', country, currency };
+    for (const [label, slug, note, expected] of [
+      [domestic + ' Version', 'item', '', [89900]],
+      [domestic, domestic + '-model', domestic + ' version', [89900]],
+      [foreign + ' Version', 'item', '', []],
+      [domestic + ' Version', foreign + '-model', '', []],
+      [domestic + ' Import', 'item', '', []],
+      ['Rental', 'item', '', []],
+    ] as const) {
+      const title = camera + ' Body Only (' + label + ')';
+      const url = 'https://' + host + '/products/' + slug;
+      const snippet = 'Price: ' + amount + '. ' + note;
+      const fetch = async () => Response.json({
+        results: [{ title, url, snippet, content: snippet }],
+        shopping: [{ title, link: url, source: 'Shop', price: amount }],
+      });
+      for (const make of [createShoppingOfferSource, createPerplexityOfferSource, createWebOfferSource]) {
+        const leads = await make('example-only', { fetch }).find(query);
+        assert.deepEqual(leads.map(row => row.priceCents), expected, [country, label, slug, make.name].join(' '));
+      }
+    }
+  }
 });

@@ -215,7 +215,7 @@ function shoppingResults(rows: unknown[], card: Card, retailers: ReadonlyMap<str
     const source = text(row.source, 85);
     const link = shoppingLink(row.link, source, card.merchant, retailers);
     if (!title || !source || !link) continue;
-    const listing = interpretListing({ product: card.productName, title, url: new URL(link),
+    const listing = interpretListing({ country: 'US', product: card.productName, title, url: new URL(link),
       currency: 'USD', priceCents: dollars(row.price) });
     if (!listing.excluded) listings.push({ title, source, link, listing });
   }
@@ -455,7 +455,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
     if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
     const raw = text(row.title, 180);
-    const listing = interpretListing({ product: card.productName, title: raw, url, snippet: row.snippet,
+    const listing = interpretListing({ country: 'US', product: card.productName, title: raw, url, snippet: row.snippet,
       currency: 'USD', priceCents: dollars(snippetPrice(raw, url.pathname, row.snippet)) });
     const { title } = listing;
     if (!standalone(title, url.pathname)) continue;

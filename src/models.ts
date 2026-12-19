@@ -32,15 +32,44 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 // and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
-const region = '(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese|intl|international)';
 const warrantyGap = '(?:(?:no|without) u ?s(?: ?a)? warranty|u ?s(?: ?a)? warranty not included)';
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
-  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
+  + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
-export function saleIssue(...details: string[]) {
+// Retailer checks and browser cards are US-based. A case can instead ask for
+// the edition sold at its destination. Explicit import and rental labels still apply.
+const domesticRegions = new Map<string, RegExp>([
+  ['GB', /\buk\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
+  ['CA', /\bcanad(?:a|ian)\b/gi], ['KR', /\bkorean?\b/gi],
+  ['JP', /\bjapan(?:ese)?\b/gi], ['CN', /\b(?:china|chinese)\b/gi],
+]);
+for (const country of ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
+  domesticRegions.set(country, /\b(?:eu|europe(?:an)?)\b/gi);
+}
+const usEdition = /\bu ?s(?: ?a)? (?:models?|versions?|editions?|units?|imports?)\b/i;
+const usDisclaimer = new RegExp(String.raw`\b(?:${warrantyGap}|non u ?s)\b`, 'gi');
+
+export function saleIssue(country: string, ...details: string[]) {
   if (details.some(detail => rental.test(words(detail)))) return 'rental';
-  if (details.some(detail => greyMarket.test(words(detail)) || regionLabel.test(detail))) return 'import';
+  const destination = country.toUpperCase();
+  const local = domesticRegions.get(destination);
+  for (const detail of details) {
+    let text = words(detail);
+    let label = detail;
+    if (destination !== 'US') {
+      text = text.replace(usDisclaimer, ' ');
+      if (usEdition.test(text) || /[([]\s*usa?\s*[)\]]/i.test(detail)) return 'import';
+    }
+    if (local) {
+      // Never mask the origin of an explicit import.
+      if (/\bimports?\b/i.test(text) && greyMarket.test(text)) return 'import';
+      text = text.replace(local, 'domestic');
+      label = label.replace(local, 'domestic');
+    }
+    if (greyMarket.test(text) || regionLabel.test(label)) return 'import';
+  }
   return null;
 }
 
@@ -70,14 +99,13 @@ export function requestedKit(product: string, partNumber?: string) {
 }
 type Kit = ReturnType<typeof requestedKit>;
 
-// A search snippet is prose about the page, so only a statement about the unit counts:
-// "International model; no US warranty" does, "No import fees" does not.
-export const greyMarketSnippet = (snippet: string) =>
-  greyMarket.test(words(snippet)) || regionLabel.test(snippet);
-
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string, kit?: Kit): boolean {
-  if (kit) detail = detail.replace(kit.lens, ' ');
+  if (kit) {
+    detail = detail.replace(kit.lens, ' ');
+    // Another focal range before a kit or lens label contradicts the request, even without "mm".
+    if (/\b\d{1,3}\s*[-–—]\s*\d{1,3}[-\s]+(?:lens|kit)\b/i.test(detail)) return true;
+  }
   let text = words(detail);
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
