@@ -41,6 +41,15 @@ test('offer and seller links must agree with the reviewed storefront', async () 
     { url: target.url, seller: { url: 'https://photo.example/' } },
     { url: '/products/1890?utm_source=example', seller: { url: { '@id': '/about' } } },
     { url: { '@id': '//PHOTO.EXAMPLE/products/z6iii' } },
+    { seller: 'Photo Store' },
+    { seller: { name: 'Photo Store' } },
+    { seller: { '@type': 'Organization', '@id': '#org' } },
+    { seller: { '@type': 'Organization', '@id': 'https://photo.example/#org' } },
+    { seller: { '@id': '_:localSeller' } },
+    { seller: 'https://photo.example/#org' },
+    { seller: '//www.photo.example/#org' },
+    { seller: '#org' },
+    { seller: 'photo.example/#org' },
   ];
   for (const offer of accepted) {
     const row = await read(offer);
@@ -54,6 +63,14 @@ test('offer and seller links must agree with the reviewed storefront', async () 
     { url: 'https://other.example@photo.example/products/z6iii' },
     { url: 'https://photo.example:8443/products/z6iii' },
     { seller: { url: 'https://another-seller.example/' } },
+    { seller: { '@type': 'Organization', '@id': 'https://another-seller.example/#org' } },
+    { seller: { '@id': '//another-seller.example/#org', url: 'https://photo.example/' } },
+    { seller: { '@set': [{ '@id': 'https://another-seller.example/#org' }] } },
+    { seller: 'https://another-seller.example/#org' },
+    { seller: '//another-seller.example/#org' },
+    { seller: 'another-seller.example/#org' },
+    { seller: 'another-seller.example./#org' },
+    { seller: { url: { '@id': 'another-seller.example/#org' } } },
     { seller: [{ name: 'Photo' }, { url: { '@id': '//another-seller.example' } }] },
   ];
   for (const offer of rejected) {
