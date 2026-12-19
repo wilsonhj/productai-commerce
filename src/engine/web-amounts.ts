@@ -10,6 +10,8 @@ const amount = /([$£€]) ?(\d+(?:[.,]+\d+| \d{3}\b)*)|(?<![\d.,])(\d+(?:[.,]+\
 // Keep all surrounding context including the title/snippet boundary. A
 // malformed or unpaired currency mark invalidates the whole observation.
 export function webAmounts(text: string, symbol: string, currency: string) {
+  // The modifier-letter apostrophe is used as a thousands separator too.
+  text = text.replaceAll('ʼ', '’');
   const euro = currency === 'EUR';
   if (euro) {
     const labels = text.replace(/\b(?:inkl\.?|zzgl\.?|kostenloser|kostenfreier) Versand(?:kosten)?\b(?![: ]*\d)/gi, '');
@@ -36,11 +38,16 @@ export function webAmounts(text: string, symbol: string, currency: string) {
     const number = match[2] ?? match[3];
     const parsed = international.exec(number) ?? (euro ? european.exec(number) : null);
     if (!parsed) return [];
-    const before = text.slice(Math.max(0, match.index - 64), match.index);
+    const before = text.slice(0, match.index);
     const end = match.index + match[0].length;
-    const after = text.slice(end, end + 64);
-    if (euro && (match[3] ? /\d $/.test(before) : /^ \d+(?:[,.]\d|$)/.test(after))) return [];
-    results.push({ before, after, whole: parsed[1].replace(/[., ]/g, ''), fraction: parsed[2] });
+    const after = text.slice(end);
+    // Reject another digit across any unsupported separator, on the number
+    // side of the mark. A newline separates the title from the snippet.
+    const fragment = match[3]
+      ? /\p{Nd}[^\p{L}\p{N}\n]*$/u.test(before)
+      : /^[^\p{L}\p{N}\n]*\p{Nd}/u.test(after) && !/^ \d{1,2}[ -]days?\b/i.test(after);
+    if (fragment) return [];
+    results.push({ before: before.slice(-64), after: after.slice(0, 64), whole: parsed[1].replace(/[., ]/g, ''), fraction: parsed[2] });
   }
   return results.length === text.split(symbol).length - 1 ? results : [];
 }

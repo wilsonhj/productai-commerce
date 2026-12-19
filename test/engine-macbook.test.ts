@@ -88,6 +88,7 @@ test('a price match requires two identifiable, independent sellers', () => {
     assert.equal(compareCase(c).unranked.find(a => a.path === match.id)?.reason, 'match_unavailable', domain);
     assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
   }
+  // Real public and private suffixes exercise the offline suffix list. No hosts are contacted.
   for (const suffix of ['example', 'co.uk', 'myshopify.com']) {
     match.domain = 'pickup.seller.' + suffix;
     competitor.domain = 'shop.seller.' + suffix;
@@ -315,6 +316,7 @@ test('a policy or store verdict cannot confirm a listing, stock, price, fee or d
   }
 });
 
+// Both delegation tests below require real private suffixes for the offline registrable-domain check.
 test('a single seller page cannot establish both offers, even across a delegated domain', () => {
   for (const url of [null, 'https://spec-example.s3.amazonaws.com/offer']) {
     const c = macbook();

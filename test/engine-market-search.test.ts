@@ -9,8 +9,10 @@ const germany = { ...nord, country: 'DE', currency: 'EUR' };
 for (const provider of ['perplexity', 'tavily']) {
   const search = provider === 'perplexity' ? createPerplexityOfferSource : createWebOfferSource;
   async function find(query: OfferQuery, snippets: string[], titles?: string[]) {
+    // The offline country classifier needs the actual destination suffix outside the US.
+    const suffix = query.country === 'US' ? '.example' : '.example.' + query.country.toLowerCase();
     const results = snippets.map((snippet, i) => ({
-      title: titles?.[i] ?? query.text, url: 'https://shop' + i + '.example.' + query.country.toLowerCase() + '/product',
+      title: titles?.[i] ?? query.text, url: 'https://shop' + i + suffix + '/product',
       snippet, content: snippet,
     }));
     return search('example-only', { fetch: async () => Response.json({ results }) }).find(query);
@@ -35,6 +37,7 @@ for (const provider of ['perplexity', 'tavily']) {
   });
 
   test(provider + ' drops a wrong variant, unrelated item and wrong market before limiting results', async () => {
+    // The .uk suffix deliberately exercises the country check. No host is contacted.
     const results = [
       ['Nord Electro 7 HP 73', 'foreign.example.co.uk'], ['Nord Electro 7 73 Waterfall', 'shop.example'],
       ['Nord Electro 7 HP 73 Stand', 'shop.example'], ['Nord Electro 7HP 73-Key', 'shop.example'],
@@ -44,6 +47,25 @@ for (const provider of ['perplexity', 'tavily']) {
     const camera = await find(sony, ['ILCE-7M5 $99', 'ILCE-7M5 $99', 'ILCE-7M5 $2,550.00', 'ILCE-7M5K $2,900'],
       ['Sony a7 IV', 'Sony a7 V Lens Kit', 'Sony a7 V Mirrorless Camera', 'Sony a7 V']);
     assert.deepEqual(camera.map(lead => [lead.priceCents, lead.namesPartNumber]), [[255000, false]]);
+  });
+
+  test(provider + ' never prices a fragment beside a malformed separator', async () => {
+    for (const query of [sony, germany, { text: 'Example camera', country: 'GB', currency: 'GBP' }]) {
+      const symbol = query === sony ? '$' : query === germany ? '€' : '£';
+      for (const mark of [symbol, query.currency + ' ']) {
+        for (const forms of [
+          ['2, 899.00', '2 ,899.00', '2. 899,00', '2’899,99', "2'899.99", '2_899.00', '2ʼ899.00'],
+          ['2 89', '2 899 99', '2٬899', '2·899', '2‧899', '2，899', '2\u200b899'],
+        ]) {
+          const prefixes = forms.map(number => mark + number);
+          assert.deepEqual((await find(query, prefixes)).map(l => l.priceCents), forms.map(() => null));
+          if (query === germany) {
+            const suffixes = forms.map(number => number + ' ' + mark.trim());
+            assert.deepEqual((await find(query, suffixes)).map(l => l.priceCents), forms.map(() => null));
+          }
+        }
+      }
+    }
   });
 
   test(provider + ' reads complete euro amounts and leaves ambiguous or qualified amounts out', async () => {
