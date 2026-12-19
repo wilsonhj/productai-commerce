@@ -96,11 +96,16 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
-| `test/retailer-catalog.test.ts` | 19 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
+| `test/retailer-catalog.test.ts` | 21 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
+| `test/engine-postal.test.ts` | 2 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
+| `test/engine-market-search.test.ts` | 8 | none | Seller markets, complete price tokens and ambiguous amounts. |
+| `test/catalog-observations.test.ts` | 2 | none | Opt-in catalog checks scoped to the purchase case. |
+| `test/retailer-markets.test.ts` | 1 | none | Only requested seller markets receive requests. |
+| `test/competitor-price.test.ts` | 2 | none | Competitor prices must be confirmed before either ranking. |
 | `test/engine-case.test.ts` | 30 | none | Offline comparisons, eligibility and the decision time. |
 | `test/engine-server.test.ts` | 67 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
 | `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
@@ -266,7 +271,7 @@ The browser script is tested without a browser. `src/reader/client.js` exports i
 1. **Stay offline.** Pass a `deals` object to `createApp`, or pass `fetch` to `createLiveDeals`. Never construct the live client without an injected `fetch`.
 2. **Never use a real provider answer or key.** Build on `test/fixtures/checkout.ts`. The transport stub expects the placeholder key `example-only`.
 3. **Keep secrets out of fixtures.** No real key, passphrase, coupon code, code reference or attributed link. Use values that are plainly synthetic, such as `synthetic-offer-a`.
-4. **Use reserved example domains.** `example.com`, `example.net`, `example.org` (all reserved by RFC 2606) and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them.
+4. **Use reserved example domains.** `example.com`, `example.net`, `example.org` (all reserved by RFC 2606) and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them. Only when a test exercises a country or private suffix rule, use an invented host under the required suffix with a local stub. Document the need inline and never resolve or fetch that host.
 5. **Guard one behavior that can regress.** Name the test after the behavior. Where the behavior is "no call was made", assert the recorded calls.
 6. **Start servers with `startApp`.** It picks a free loopback port and closes the server for you. Never listen on a fixed port.
 7. **Move the clock, do not wait.** Inject `now` and step it across the boundary.
