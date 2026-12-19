@@ -1,6 +1,18 @@
-# Shortlist model
+# Product shortlist
 
 The shortlist compares exact configurations for one buying decision. The comparison model and its two **Example data** scenarios run locally in memory. The camera example compares camera rigs for interviews and documentary work. The MacBook Pro example compares memory, storage and exact builds for local inference and parallel builds. Example specs, part numbers, store-unit records and observation dates describe illustrative data.
+
+## Try the two examples
+
+Start the local fixture server with `npm ci` and `npm start`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
+
+1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
+2. Choose **MacBook for AI**. Compare the two memory capacities, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile example](media/shortlist-macbooks.png).
+3. Change the requirements to match the decision. Removing the baseline selects the first remaining configuration. **Clear shortlist** empties just the current example. Choose **Add configurations** to rebuild the list.
+
+![Example shortlist showing the Sony FX5 kit, FX5 body and Nikon ZR, with evidence for audio inputs and lens compatibility.](media/shortlist-cameras.png)
+
+These examples do not look up sellers, save a case or place an order. See the [validation checklist](testing-and-validation.md#compare-configurations) and [page access rules](api.md#get-shortlist).
 
 ## Identity and evidence
 
