@@ -21,6 +21,7 @@ export type ComparisonEvidence = {
 };
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
+  retailerObservations?: import('./research-retailers.ts').ResearchObservation[];
 };
 export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promise<ComparisonResult>;
 

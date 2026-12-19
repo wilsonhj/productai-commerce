@@ -165,9 +165,12 @@ function researchDateText(date, mode) {
 }
 
 function listedPrice(row) {
-  return row.currency === 'USD' && Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-    ? money(row.priceCents) + ' listed'
-    : 'Listed price unavailable';
+  if (!['USD', 'GBP', 'EUR'].includes(row.currency) || !Number.isSafeInteger(row.priceCents) || row.priceCents <= 0) {
+    return 'Listed price unavailable';
+  }
+  const price = row.currency === 'USD' ? money(row.priceCents)
+    : new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100);
+  return price + ' listed';
 }
 
 function listingGroup(document, title, rows, mode) {
@@ -222,6 +225,17 @@ function renderResearch(results, answer) {
   const document = results.ownerDocument;
   const rows = answer.options;
   if (answer.notice) results.append(researchElement(document, 'p', 'research-notice muted', answer.notice));
+  const byModel = new Map();
+  for (const row of answer.retailerObservations ?? []) {
+    if (!byModel.has(row.title)) byModel.set(row.title, []);
+    byModel.get(row.title).push(row);
+  }
+  for (const [title, observations] of byModel) {
+    const list = researchElement(document, 'ul', 'research-list');
+    renderRetailers(list, observations);
+    const label = observations[0].relation === 'alternative' ? 'Alternative' : 'Retailer pages';
+    results.append(researchElement(document, 'h3', '', label + ' · ' + title), list);
+  }
   if (answer.decision?.summary) {
     const decision = researchElement(document, 'section', 'research-decision');
     decision.append(researchElement(document, 'h3', '', 'AI recommendation'),
@@ -334,6 +348,8 @@ export function renderRetailers(list, rows) {
       : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
+    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
     }

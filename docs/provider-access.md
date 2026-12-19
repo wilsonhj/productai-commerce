@@ -20,7 +20,7 @@ Axioms uses the same server-side key for SimplyCodes and the Truth Graph at `htt
 
 **Check product claim** sends the public catalog statement to Axioms. A follow-up uses the server-held check ID. Each requires a click. Count the separate session setup, checks and shutdown against your ledger. The local limit of ten check attempts per server start is independent of the account allowance.
 
-**Find buying options** sends up to three requests to the selected search provider. Only the retailer policy query includes an optional ZIP. Search and the optional Claude advisor have separate usage terms. See [configuration](configuration.md#comparison_mode).
+**Find buying options** sends up to three requests to the selected search provider. Camera and keyboard comparisons can also read up to six fixed retailer pages. Only the retailer policy query includes an optional ZIP. Search and the optional Claude advisor have separate usage terms. See [configuration](configuration.md#comparison_mode).
 
 **Check retailer pages** uses anonymous HTTPS GETs to fixed catalog URLs for all six cards. Each request has a six-second deadline and a 4 MiB response limit. The server sends no credentials, shopper fields or cookies and follows no redirects. A page can block access or omit usable structured data. Follow the seller link to verify a price or availability. See [supported cards and limits](api.md#post-apiretailerscheck).
 

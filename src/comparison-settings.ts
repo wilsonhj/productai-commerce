@@ -1,3 +1,4 @@
+import { withRetailerObservations } from './research-retailers.ts';
 import { retailerSnapshots } from './retailer-snapshots.ts';
 import type { LocalComparison } from './app.ts';
 import type { SourceMode } from './contract.ts';
@@ -24,7 +25,7 @@ export function comparisonSettings(env: NodeJS.ProcessEnv, mode: SourceMode, loc
     mode: research,
     provider,
     snapshots: retailerSnapshots,
-    lookup: createLiveComparison(key, { provider }),
+    lookup: withRetailerObservations(createLiveComparison(key, { provider }), retailerSnapshots),
     ...(ai === 'claude' ? { recommend: createComparisonAdvisor() } : {}),
   };
 }

@@ -86,11 +86,11 @@ Only one claim call runs at once. The ten attempts per start include follow-ups.
 
 ### Local buying-options research
 
-The [comparison route](api.md#post-apicomparison) resolves the product from the server catalog. Fixture mode stays offline. Live research uses Perplexity Search by default or Serper when selected. One action makes up to two product and category searches and one policy query scoped to at most three retailers. Only the policy query includes the optional ZIP.
+The [comparison route](api.md#post-apicomparison) resolves the product from the server catalog. Fixture mode stays offline. Live research uses Perplexity Search by default or Serper when selected. One action makes up to three search requests. [Search targets](../src/comparison-search.ts) prioritize named cameras or requested Nord markets. The policy query runs only if a request remains. [Direct checks](../src/research-retailers.ts) can also read up to six fixed retailer pages, once per catalog URL, separately from search. Only the policy query includes the optional ZIP.
 
 The browser and purchase-case adapters validate the links and parse the prices allowed for their market. Both then call [`interpretListing`](../src/listing.ts) before counting sellers. A title supplies the condition. A conflicting snippet can withhold a price but cannot establish condition or identity. The browser can compare alternative camera bodies. A case search follows one item, so it omits those alternatives. For products without catalog model rules, case search retains its part-number checks and the browser uses its category filter.
 
-A relevant Perplexity product page can supply a link without a price. Priced listings need one clear USD amount. The advisor runs only when enabled and listings exist. It receives the prompt, a shortlist and at most 27 evidence statuses. Invalid advisor output leaves the research intact.
+A relevant Perplexity product page can supply a link without a price. Priced listings need one clear amount in the expected currency. The optional advisor considers only USD search listings. It receives the prompt, a shortlist and at most 27 evidence statuses. Invalid advisor output leaves the research intact.
 
 Research is local only, with one live action at a time and 20 per start. The server logs neither inputs nor provider payloads. The worksheet computes shopper-entered totals in the browser. [Comparison validation guide](comparison-validation.md)
 
