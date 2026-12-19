@@ -352,7 +352,7 @@ test('a page must be under the seller host and share its registrable domain', ()
     assert.equal(result.provisional.length, usable ? 1 : 0, host);
     if (!usable) {
       assert.equal(result.unranked[0].stockIssue, 'unknown_stock');
-      assert.deepEqual(result.unranked[0].unconfirmed, ['item', 'shipping']);
+      assert.deepEqual(result.unranked[0].unconfirmed, ['item', 'tax', 'shipping', 'fee']);
       assert.ok(result.unranked[0].reasons.includes('unknown_eligibility'));
     }
   }

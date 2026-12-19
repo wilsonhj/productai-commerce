@@ -1,4 +1,4 @@
-import { hasMemberOrTradeInTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutMemberShipping } from './price-context.ts';
+import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutMemberShipping } from './price-context.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -35,7 +35,7 @@ export function standalone(title: string, path: string): boolean {
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
-  if (isTablePrice(snippet) || hasMemberOrTradeInTerms(title, snippet)) return undefined;
+  if (isTablePrice(snippet) || hasQualifiedPurchaseTerms(title, snippet)) return undefined;
   snippet = withoutMemberShipping(snippet);
   if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)
