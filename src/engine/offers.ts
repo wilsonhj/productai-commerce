@@ -2,7 +2,7 @@
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
 import { isTablePrice } from '../price-context.ts';
-import { rentalOrGreyMarket, greyMarketSnippet } from '../models.ts';
+import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -129,7 +129,7 @@ function priceIn(value: unknown, symbol: string | null): number | null {
 
 // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
 function conditionIn(title: string): Condition {
-  if (/\bopen[- ]box\b/i.test(title)) return 'open_box';
+  if (openBox.test(title) || /\b(?:open[- ]?box|demo)\b/i.test(title)) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
   if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
   if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
@@ -160,7 +160,7 @@ export function createShoppingOfferSource(
         const title = clean(rawTitle, 180), seller = clean(source, 85);
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
-        if (country.toUpperCase() === 'US' && rentalOrGreyMarket(title, url.pathname)) continue;
+        if (saleIssue(country, title, url.pathname)) continue;
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
         const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
@@ -200,7 +200,7 @@ function pageCountry(domain: string): string {
 // "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
 // member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
 // from the whole text instead, by `otherCondition`.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
@@ -339,7 +339,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const url = publicLink(fields.url);
         const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
         if (!url || !title || articlePath.test(url.pathname)) continue;
-        if (country.toUpperCase() === 'US' && rentalOrGreyMarket(title, url.pathname)) continue;
+        if (saleIssue(country, title, url.pathname)) continue;
         const names = namesPart(title, partNumber);
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
@@ -349,7 +349,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
         const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        const priceCents = country.toUpperCase() === 'US' && greyMarketSnippet(snippet)
+        const priceCents = saleIssue(country, snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
         leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });
         if (leads.length === 8) break;
