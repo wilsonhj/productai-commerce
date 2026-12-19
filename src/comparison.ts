@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
+import type { ComparisonEvidence } from './contract.ts';
+
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
   id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: Country; url: string;
@@ -12,13 +14,7 @@ export type ComparisonOption = {
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
   observedAt: string;
 };
-export type ComparisonEvidence = {
-  merchant: string;
-  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
-  status: 'published' | 'needs_confirmation';
-  text: string; url: string | null;
-  relation?: ComparisonOption['relation']; currency?: ComparisonOption['currency']; country?: Country;
-};
+export type { ComparisonEvidence } from './contract.ts';
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
   retailerObservations?: import('./research-retailers.ts').ResearchObservation[];
@@ -572,6 +568,8 @@ export function createLiveComparison(
     const pages = groups[0].pages;
     const scopes = targets.some(target => target.country === 'US')
       ? merchantScopes(card, options, retailers, pages) : [];
+    // Pages and prices came from the same search, before the separate policy lookup.
+    const observedAt = options[0]?.observedAt ?? new Date(now()).toISOString();
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
     const [research] = scopes.length && shopping.length < 3
@@ -584,12 +582,12 @@ export function createLiveComparison(
     const evidence = scopes.flatMap(scope => {
       const page = focused ? undefined : pages.get(scope.domain);
       const facts = evidenceFor(scope, evidenceRows, now());
-      return page ? [page, ...facts] : facts;
+      return page ? [{ ...page, observedAt }, ...facts] : facts;
     });
     if (focused) {
       for (const group of groups) {
         const page = group.pages.values().next().value;
-        if (page) evidence.push(page);
+        if (page) evidence.push({ ...page, observedAt });
       }
     }
     let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')

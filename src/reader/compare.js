@@ -14,6 +14,44 @@ function cents(input) {
 
 const blank = value => !String(value ?? '').trim();
 
+const costs = { item: 'item price', shipping: 'shipping', tax: 'destination tax', fees: 'fees', duty: 'duty' };
+
+function isImport(estimate) {
+  return estimate.currency !== 'USD' || estimate.origin === 'import';
+}
+
+// A seller-currency subtotal is for planning only. Never convert it or copy it into the USD quote.
+export function summarizeEstimate(estimate) {
+  const missing = [];
+  let sum = 0;
+  let known = false;
+  for (const [field, label] of Object.entries(costs)) {
+    if (field === 'duty' && !isImport(estimate)) continue;
+    const raw = estimate[field];
+    const amount = estimate.currency !== 'USD' && String(raw).includes('$') ? null : cents(raw);
+    if (amount === null || (field === 'item' && !amount)) missing.push(label);
+    else {
+      sum += amount;
+      known = true;
+    }
+  }
+  const subtotal = known ? new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: estimate.currency, currencyDisplay: 'code',
+  }).format(sum / 100) : 'unknown';
+  return { subtotal, missing };
+}
+
+function holdReason(quote) {
+  const estimate = quote.estimate;
+  if (estimate && isImport(estimate)) {
+    if (quote.match) return 'enter a US price match as a separate offer';
+    const { missing } = summarizeEstimate(estimate);
+    if (missing.length) return 'check import costs including ' + missing.join(', ');
+    if (!estimate.importConfirmed) return 'confirm import terms and the final USD charge';
+  } else if (estimate && estimate.origin !== 'us') return 'check where the seller ships from';
+  if (quote.match && !quote.approved) return 'confirm the US seller approved this price match';
+}
+
 // Only shopper-confirmed quotes with all amounts for the selected coverage enter the ranking.
 export function compareQuotes(quotes, withProtection) {
   const sellerCounts = new Map();
@@ -34,10 +72,17 @@ export function compareQuotes(quotes, withProtection) {
     // A zero checkout total is a slip, not a quote, and may not win. A zero plan is a real answer.
     const base = cents(quote.base) || null;
     const plan = withProtection ? cents(quote.plan) : 0;
+    if (quote.estimate?.estimateOnly) {
+      notes.push(`${name}: ${quote.estimate.estimateOnly} · estimate only.`);
+      continue;
+    }
+    const hold = holdReason(quote);
     if (quote.eligibility !== 'confirmed') {
       const reasons = { pending: 'confirm the item, availability and price', unavailable: 'unavailable by your deadline',
         different: 'different configuration or condition', excluded: 'ineligible price or match' };
       notes.push(`${name}: ${reasons[quote.eligibility] || reasons.pending}.`);
+    } else if (hold) {
+      notes.push(`${name}: ${hold}.`);
     } else if (!quote.seller || base === null || plan === null) {
       const missing = !quote.seller ? 'seller name' : base === null ? 'checkout total' : 'protection quote';
       notes.push(`${name}: enter the ${missing}.`);
@@ -83,6 +128,66 @@ export function bindResultUpdates(form, result, update) {
   });
 }
 
+function readEstimate(row) {
+  if (!row.dataset.currency) return;
+  const fields = row.elements;
+  const amounts = Object.fromEntries(Object.keys(costs).map(name => [name, fields.namedItem(name).value]));
+  return {
+    ...amounts, currency: row.dataset.currency, estimateOnly: row.dataset.stockHold || row.dataset.estimateOnly,
+    origin: fields.origin.value, importConfirmed: fields.importConfirmed.checked,
+  };
+}
+
+function updateEstimate(row) {
+  const estimate = readEstimate(row);
+  const imported = isImport(estimate);
+  const { subtotal, missing } = summarizeEstimate(estimate);
+  row.querySelector('.subtotal').textContent = 'Known subtotal · ' + subtotal;
+  row.querySelector('.missing').textContent = missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.';
+  row.querySelector('.duty').hidden = !imported;
+  row.querySelector('.import-checks').hidden = !imported;
+  if (row.elements.match) {
+    row.querySelector('.match-fields').hidden = imported;
+    if (imported) row.elements.match.checked = false;
+  }
+}
+
+function showListing(row, listing) {
+  const doc = row.ownerDocument;
+  const estimate = doc.querySelector('#listing-estimate').content.firstElementChild.cloneNode(true);
+  const { seller, url, title, evidence, currency, price, estimateOnly } = listing;
+  const source = researchLink(doc, url, 'View listing at ' + seller);
+  if (!source) return;
+  row.dataset.listingUrl = source.href;
+  row.dataset.currency = currency;
+  row.dataset.estimateOnly = estimateOnly;
+  row.querySelector('legend').after(estimate);
+  if (title && title !== estimate.querySelector('.model').textContent) {
+    estimate.querySelector('.listing-title').textContent = title;
+  }
+  estimate.querySelector('.evidence').textContent = evidence;
+  estimate.querySelector('.original').textContent = price ? 'Listed at ' + currency + ' ' + price : 'Price unconfirmed';
+  estimate.querySelector('.original').append(' · ', source);
+  estimate.querySelector('.currency').textContent = currency;
+  estimate.querySelector('.fx').hidden = currency === 'USD';
+  const fields = row.elements;
+  fields.seller.value = seller;
+  fields.seller.readOnly = true;
+  if (currency !== 'USD') {
+    fields.origin.value = 'import';
+    fields.origin.disabled = true;
+  }
+  if (estimateOnly) {
+    row.querySelector('.checkout').hidden = true;
+    estimate.querySelector('.estimate-only').textContent = 'Estimate only · ' + estimateOnly;
+    fields.importConfirmed.parentElement.hidden = true;
+  }
+  const item = fields.namedItem('item');
+  item.value = price;
+  updateEstimate(row);
+  item.focus();
+}
+
 function initComparison(form) {
   bindRetailerClicks(form.closest('main') ?? document, form.dataset.cardId);
   const grid = form.querySelector('.quote-grid');
@@ -93,11 +198,13 @@ function initComparison(form) {
     row.querySelector('.plan-field').hidden = !coverage.checked;
     row.elements.plan.disabled = !coverage.checked;
   }
-  function addRow() {
+  function addRow(replace) {
     const row = template.content.firstElementChild.cloneNode(true);
-    row.querySelector('legend').textContent = `Option ${grid.children.length + 1}`;
+    const index = replace ? Array.from(grid.children).indexOf(replace) : grid.children.length;
+    row.querySelector('legend').textContent = `Option ${index + 1}`;
     setProtectionField(row);
-    grid.append(row);
+    if (replace) replace.replaceWith(row);
+    else grid.append(row);
     return row;
   }
   addRow();
@@ -106,19 +213,100 @@ function initComparison(form) {
   coverage.addEventListener('change', () => {
     for (const row of grid.children) setProtectionField(row);
   });
-  function updateResult() {
+  // A stock reply may arrive between keystrokes. Reuse the last committed text
+  // while applying the new availability and confirmation state immediately.
+  const committed = new WeakMap();
+  function updateResult({ stockRefresh = false } = {}) {
     const quotes = Array.from(grid.children, row => {
       const fields = row.elements;
-      return { seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value, eligibility: fields.eligibility.value };
+      if (!stockRefresh) committed.set(row, {
+        seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value,
+      });
+      return {
+        ...committed.get(row), eligibility: fields.eligibility.value,
+        estimate: readEstimate(row), match: fields.match?.checked, approved: fields.approved?.checked,
+      };
     });
     const decision = compareQuotes(quotes, coverage.checked);
     if (result.textContent !== decision) result.textContent = decision;
   }
+  form.closest('main').addEventListener('compare-listing', event => {
+    const empty = Array.from(grid.children).find(row => {
+      const fields = row.elements;
+      return !row.dataset.currency && !fields.seller.value && !fields.base.value && !fields.plan.value
+        && fields.eligibility.value === 'pending' && !fields.match?.checked;
+    });
+    const row = empty || addRow();
+    showListing(row, event.detail);
+    applyStock(row);
+    if (result.textContent) updateResult();
+  });
+  grid.addEventListener('click', event => {
+    if (!event.target.matches('.clear-estimate')) return;
+    addRow(event.target.closest('.quote')).elements.seller.focus();
+    if (result.textContent) updateResult();
+  });
+  grid.addEventListener('input', event => {
+    const row = event.target.closest('.quote');
+    const fields = row.elements;
+    const name = event.target.name;
+    if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
+      if (fields.approved) fields.approved.checked = false;
+      if (fields.importConfirmed) fields.importConfirmed.checked = false;
+      if (row.dataset.currency || fields.match?.checked || name === 'match') {
+        const wasConfirmed = fields.eligibility.value === 'confirmed';
+        fields.eligibility.value = 'pending';
+        // An edit followed by undo may never fire change. Withdraw the prior quote immediately.
+        if (wasConfirmed && result.textContent) updateResult();
+      }
+    }
+  });
+  grid.addEventListener('change', event => {
+    const row = event.target.closest('.quote');
+    if (row.dataset.currency) updateEstimate(row);
+    const fields = row.elements;
+    if (fields.approved) fields.approved.parentElement.hidden = !fields.match.checked;
+  });
+  // Enter can submit a text input before the browser emits its change event.
+  form.addEventListener('submit', () => {
+    for (const row of grid.children) if (row.dataset.currency) updateEstimate(row);
+  });
   bindResultUpdates(form, result, updateResult);
   form.hidden = false;
+
+  // A shopper can still copy an earlier search result after a retailer recheck.
+  // Keep the latest known stock for this page, including URLs with no quote yet.
+  const soldOut = new Set();
+  function applyStock(row) {
+    if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
+    const hold = soldOut.has(row.dataset.listingUrl);
+    if (hold === Boolean(row.dataset.stockHold)) return;
+    row.dataset.stockHold = hold ? 'last known status is out of stock' : '';
+    const fields = row.elements;
+    fields.eligibility.value = 'pending';
+    fields.eligibility.disabled = hold;
+    fields.importConfirmed.checked = false;
+    if (fields.approved) fields.approved.checked = false;
+    row.querySelector('.estimate-only').textContent = hold
+      ? 'Last known status is out of stock. This quote is on hold.'
+      : 'Stock is available again. Confirm the quote again before comparing.';
+  }
+  return function refreshStock(observations) {
+    for (const { url, stock } of observations) {
+      if (!URL.canParse(url)) continue;
+      const href = new URL(url).href;
+      if (stock === 'out_of_stock') soldOut.add(href);
+      if (stock === 'in_stock') soldOut.delete(href);
+    }
+    for (const row of grid.children) applyStock(row);
+    if (result.textContent) updateResult({ stockRefresh: true });
+  };
 }
 
 const researchDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const observationTime = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+});
 const researchFields = {
   availability: 'Availability',
   online_availability: 'Online availability',
@@ -173,6 +361,39 @@ function listedPrice(row) {
   return price + ' listed';
 }
 
+const supportedCurrency = currency => ['USD', 'GBP', 'EUR'].includes(currency);
+const observed = row => (Number.isSafeInteger(row.priceCents) && row.priceCents > 0)
+  || row.stock === 'in_stock' || row.stock === 'out_of_stock';
+
+function listingSource(row, mode, retailer) {
+  if (mode === 'fixture') return 'Example data';
+  if (retailer && !observed(row)) return 'Seller link';
+  const date = retailer ? row.checkedAt : row.observedAt;
+  if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) return retailer ? 'Seller link' : 'Search result';
+  if (!retailer && !date.includes('T')) return researchDateText(date, mode);
+  return (retailer ? 'Checked ' : 'Searched ') + observationTime.format(new Date(date));
+}
+
+// Keep the listing in this tab. Only a link that passed researchLink gets this action.
+function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition, retailer = false }) {
+  if (!row.merchant || !supportedCurrency(row.currency)) return;
+  const button = researchElement(item.ownerDocument, 'button', 'action action-retailer compare-listing', 'Compare this listing');
+  button.setAttribute('type', 'button');
+  button.setAttribute('aria-label', 'Compare this listing from ' + row.merchant);
+  button.onclick = () => {
+    const estimateOnly = mode === 'fixture' ? 'example listing' : row.relation === 'alternative'
+      ? 'alternative model' : row.field === 'product_page' ? 'unverified product page'
+      : row.stock === 'out_of_stock' ? 'listed out of stock' : '';
+    const detail = {
+      seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly,
+      price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
+      evidence: [listingSource(row, mode, retailer), stock, condition].filter(Boolean).join(' · '),
+    };
+    button.dispatchEvent(new CustomEvent('compare-listing', { bubbles: true, detail }));
+  };
+  item.append(button);
+}
+
 function listingGroup(document, title, rows, mode) {
   const section = researchElement(document, 'section', 'research-group');
   section.append(researchElement(document, 'h3', '', title));
@@ -190,7 +411,10 @@ function listingGroup(document, title, rows, mode) {
     const dated = researchDateText(row.observedAt, mode);
     if (dated) item.append(researchElement(document, 'p', 'muted', dated));
     const anchor = researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
-    if (anchor) item.append(anchor);
+    if (anchor) {
+      item.append(anchor);
+      offerEstimate(item, row, { mode, condition });
+    }
     list.append(item);
   }
   section.append(list);
@@ -214,7 +438,13 @@ function evidenceGroup(document, evidence, mode, pages = false) {
         : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
       researchElement(document, 'p', '', fact.text));
     const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
-    if (anchor) item.append(anchor);
+    if (anchor) {
+      item.append(anchor);
+      if (pages) offerEstimate(item, {
+        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
+        currency: fact.currency ?? 'USD', relation: fact.relation,
+      }, { mode });
+    }
     list.append(item);
   }
   section.append(list);
@@ -265,7 +495,7 @@ function renderResearch(results, answer) {
   results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));
 }
 
-export function initAutomaticComparison(form, request = globalThis.fetch) {
+export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}) {
   const status = form.querySelector('.research-status');
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
@@ -320,6 +550,7 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
       }
       const nextResults = results.ownerDocument.createElement('div');
       renderResearch(nextResults, answer);
+      if (answer.retailerObservations?.length) refreshStock(answer.retailerObservations);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
@@ -338,10 +569,9 @@ export function renderRetailers(list, rows) {
   const doc = list.ownerDocument;
   const items = [];
   // Bring observations above manual links without ranking different currencies.
-  const observed = row => Boolean(row.priceCents || row.stock !== 'unknown');
   for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
-    if (!link || !['USD', 'GBP', 'EUR'].includes(row.currency)) continue;
+    if (!link || !supportedCurrency(row.currency)) continue;
     const stock = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
@@ -353,12 +583,13 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
     }
+    offerEstimate(item, row, { retailer: true, stock });
     items.push(item);
   }
   list.replaceChildren(...items);
 }
 
-export function bindRetailers(button, status, list, request = globalThis.fetch) {
+export function bindRetailers(button, status, list, request = globalThis.fetch, refreshStock = () => {}) {
   button.disabled = false;
   button.addEventListener('click', async () => {
     if (button.disabled) return;
@@ -378,7 +609,8 @@ export function bindRetailers(button, status, list, request = globalThis.fetch) 
       }
       if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
       renderRetailers(list, result.retailers);
-      status.textContent = result.retailers.some(row => row.priceCents || row.stock !== 'unknown')
+      refreshStock(result.retailers);
+      status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
         : 'Live prices and stock are unavailable. Check the seller pages directly.';
     } catch {
@@ -390,12 +622,12 @@ export function bindRetailers(button, status, list, request = globalThis.fetch) 
 }
 
 if (typeof document !== 'undefined') {
+  const worksheet = document.querySelector('#quote-comparison');
+  const refreshStock = worksheet ? initComparison(worksheet) : undefined;
   const retailerButton = document.querySelector('#check-retailers');
   if (retailerButton) {
-    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'));
+    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'), globalThis.fetch, refreshStock);
   }
-  const worksheet = document.querySelector('#quote-comparison');
   const research = document.querySelector('#automatic-comparison');
-  if (worksheet) initComparison(worksheet);
-  if (research) initAutomaticComparison(research);
+  if (research) initAutomaticComparison(research, globalThis.fetch, refreshStock);
 }

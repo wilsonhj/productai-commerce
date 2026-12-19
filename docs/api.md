@@ -247,6 +247,8 @@ Live search uses Perplexity Search by default or Serper when selected. Perplexit
 
 Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one unpriced `product_page` row per retailer for the selected model. When comparing specific camera bodies or searching European markets, it can instead add one page per requested model or market. Each page identifies the `country`, `currency` and `relation`. A named rival appears as an alternative. Unrequested rivals never supply a product page. The response includes at most 27 evidence rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
+A published `product_page` includes `observedAt`, the UTC time of the search. Check the exact model and configuration on the linked page. The worksheet keeps these links as estimates only.
+
 | Status | Meaning |
 |---|---|
 | `400` | Invalid JSON object or fields |

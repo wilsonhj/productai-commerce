@@ -39,7 +39,7 @@ test('live research requires the selected key and never switches providers or en
 
 test('Perplexity sends only catalog queries, filters and a scoped policy query and projects bounded evidence', async () => {
   const calls: Request[] = [];
-  const compare = createLiveComparison('test-only', { now, retailers, fetch: async (url, init) => {
+  const compare = createLiveComparison('test-only', { now: () => now() + (calls.length === 3 ? 5000 : 0), retailers, fetch: async (url, init) => {
     calls.push(new Request(url, init));
     return Response.json({ results: calls.length === 3 ? [
       { title: 'Returns', url: 'https://example.net/returns', snippet: 'Returns accepted within 14 days.' },
@@ -74,6 +74,7 @@ test('Perplexity sends only catalog queries, filters and a scoped policy query a
   assert.deepEqual(result.options.map(row => [row.merchant, row.relation, row.priceCents, row.url]), [
     ['example.com', 'matching_title', 14999, card.retailerUrl], ['example.net', 'alternative', 9950, alternative],
   ]);
+  assert.equal(result.evidence.find(row => row.field === 'product_page')?.observedAt, result.options[0]?.observedAt);
   assert.ok(result.options.every(row => row.observedAt === '2026-01-01T00:00:00.000Z'));
   assert.deepEqual(result.evidence.filter(row => row.status === 'published').map(row => [row.field, row.url]), [
     ['online_availability', card.retailerUrl], ['returns', 'https://example.net/returns'], ['product_page', card.sourceUrl],
@@ -100,6 +101,7 @@ test('direct product pages remain useful when no single USD price is supported',
     const result = await search([{ ...item, snippet, price: '$1', source: 'other', link: 'https://other.example' }]);
     assert.deepEqual(result.options, [], snippet);
     const pages = result.evidence.filter(row => row.status === 'published');
+    assert.equal(pages[0]?.observedAt, '2026-01-01T00:00:00.000Z');
     assert.deepEqual(pages.map(row => [row.field, row.url]), [['product_page', card.retailerUrl]], snippet);
     assert.doesNotMatch(JSON.stringify(result), /\$/);
   }
