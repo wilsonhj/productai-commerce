@@ -434,10 +434,11 @@ test('a pending match still reports the competitor stock hold and the checks for
     code: 'not_available', message: /approval.*competitor.*recheck stock.*24 hours/i,
   });
 
-  // Once stock and approval are confirmed, an estimated competitor price is discussable.
+  // A fresh stock check leaves the seller approval and competitor price as separate holds.
+  // Once the seller approves, the estimated competitor price is discussable.
   competitor.fulfilment.evidence = 'e-notes';
   competitor.lines.find(l => l.kind === 'item')!.status = 'estimated';
-  assert.deepEqual(compareCase(c).unranked.find(a => a.path === match.id)!.reasons, ['pending']);
+  assert.deepEqual(compareCase(c).unranked.find(a => a.path === match.id)!.reasons, ['pending', 'competitor_price']);
   match.eligibility.state = 'eligible';
   assert.equal(checkoutBrief(c, match.id).priceMatch?.priceStatus, 'estimated');
 });

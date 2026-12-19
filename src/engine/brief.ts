@@ -1,5 +1,5 @@
 // Facts about a purchase path that more than one surface shows: the checkout brief and the case page.
-import { compareCase, eligibleForMatch, matchPrice } from './case.ts';
+import { compareCase, canDiscussPriceMatch, matchPrice } from './case.ts';
 import { sellerHost } from './policy.ts';
 import type { CodeCheckRecord, Path, PurchaseCase } from './case.ts';
 
@@ -78,7 +78,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string) {
   const result = compareCase(c);
   const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
   if (assessed.reason === 'sold_out' || assessed.reason === 'excluded' || assessed.reason === 'unsupported'
-    || (p.channel === 'price_match' && !eligibleForMatch(assessed))) {
+    || (p.channel === 'price_match' && !canDiscussPriceMatch(assessed))) {
     throw new BriefError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}${assessed.nextCheck ? '. ' + assessed.nextCheck : ''}`);
   }
   const { path, ...details } = assessed;

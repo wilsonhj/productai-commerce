@@ -1,8 +1,8 @@
 import { products } from '../cards.ts';
-import type { RetailerSnapshot } from '../contract.ts';
+import type { ReadCatalog } from '../retailer-snapshots.ts';
 import type { PurchaseCase } from './case.ts';
 
-export type ReadCatalog = (id: string, currencies: readonly string[]) => Promise<RetailerSnapshot[]>;
+export type { ReadCatalog };
 
 const normalize = (name: string) => name.replace(/[^a-z0-9α]+/gi, ' ').trim().toLowerCase();
 
@@ -32,10 +32,11 @@ export async function catalogObservations(c: PurchaseCase, read?: ReadCatalog) {
   if (!product || !supported) return { retailerStatus: 'unsupported', retailerObservations: [] };
   if (!read) return { retailerStatus: 'not_configured', retailerObservations: [] };
   try {
-    const rows = await read(product.id, [currency]);
+    const rows = await read(product.id, { countries: [destination.country], includeExports: false });
     const retailerObservations = rows.filter(row => row.currency === currency && Number.isSafeInteger(row.priceCents)
       && row.priceCents !== null && row.priceCents > 0);
-    const unavailable = rows.length > 0 && rows.every(row => row.reason === 'unavailable');
+    const reads = rows.filter(row => row.reason !== 'manual');
+    const unavailable = reads.length > 0 && reads.every(row => row.reason === 'unavailable');
     return { retailerStatus: unavailable ? 'unavailable' : 'checked', retailerObservations,
       ...(retailerObservations.length && {
         retailerNote: 'Separate catalog page observations. Verify condition, stock, destination and checkout total with the seller. No purchase path was recorded.',

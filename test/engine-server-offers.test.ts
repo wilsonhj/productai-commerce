@@ -30,7 +30,7 @@ test('a postal code shorter than three characters does not stop an offer search 
 });
 
 test('an offer search sends the item name, part number, country and currency once, and returns leads without recording any path', async () => {
-  const stub = offerStub(() => [lead(), lead({ seller: 'Shop B', domain: null, url: 'https://www.google.com/shopping/product/9', priceCents: null, namesPartNumber: false })]);
+  const stub = offerStub(() => [lead(), lead({ seller: 'Shop B', domain: null, url: 'https://search.example/shopping/product/9', priceCents: null, namesPartNumber: false })]);
   const { call, caseId } = await withOffers(stub, { context: { ...context, destination: { country: 'US', region: 'CA', postalCode: '92780' } } });
   const { data, isError } = await call('case_find_offers', { caseId });
   assert.equal(isError, false);
@@ -39,7 +39,7 @@ test('an offer search sends the item name, part number, country and currency onc
     caseId, status: 'found', source: 'web search', observedAt: '2026-12-14T02:00:00.000Z', query: 'MacBook Pro 16-inch MX4Q3LL/A', currency: 'USD',
     leads: [
       { evidence: 'lead:1.1', seller: 'Kitchen A', domain: 'kitchen-a.example', title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.kitchen-a.example/p/1?utm=1&session=abc', priceCents: 299900, condition: 'unspecified', namesPartNumber: true },
-      { evidence: 'lead:1.2', seller: 'Shop B', domain: null, title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://www.google.com/shopping/product/9', priceCents: null, condition: 'unspecified', namesPartNumber: false },
+      { evidence: 'lead:1.2', seller: 'Shop B', domain: null, title: 'MacBook Pro 16-inch MX4Q3LL/A', url: 'https://search.example/shopping/product/9', priceCents: null, condition: 'unspecified', namesPartNumber: false },
     ],
     note: 'These are leads from one web search, not confirmed offers. A listed price can be out of date and leaves out tax, shipping and fees, and a listing says nothing about stock. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price. If you record one before that, record its price as estimated and everything it does not show as unknown. A lead without a seller domain needs the seller\'s own site found first.',
   });

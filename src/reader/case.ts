@@ -2,9 +2,9 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts } from '../engine/brief.ts';
-import { redactPostal as redact } from '../engine/postal.ts';
-import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
+import { compareCase, canDiscussPriceMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
+import { redactPostal as redact } from '../engine/postal.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
@@ -271,7 +271,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
     const rank = result.ranked.findIndex(entry => entry.path === p.id);
     const amount = a.totalCents == null ? '—' : money(a.totalCents, currency);
     const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
-    const counter = p.channel === 'price_match' && eligibleForMatch(a)
+    const counter = p.channel === 'price_match' && canDiscussPriceMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
@@ -321,7 +321,7 @@ ${sources}
 export function renderCounter(id: string, original: PurchaseCase, pathId: string): string | undefined {
   const { asOf, ranked, unranked } = compareCase(original);
   const assessment = [...ranked, ...unranked].find(a => a.path === pathId);
-  if (!assessment || !eligibleForMatch(assessment)) return;
+  if (!assessment || !canDiscussPriceMatch(assessment)) return;
   const c = withheldCase(original);
   const p = c.paths.find(path => path.id === pathId);
   const facts = p && priceMatchFacts(c, p);

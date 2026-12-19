@@ -127,6 +127,7 @@ test('rows that are all malformed are a provider failure, and a retry delay is b
 });
 
 test('a tenant policy page belongs to the tenant and cannot stand in for its platform', async () => {
+  // The private suffix makes each S3 tenant its own registrable domain.
   const delegated = stub(() => json({ results: [page('https://spec-example.s3.amazonaws.com/returns')] }));
   const source = createTavilyPolicySource('example-only', { fetch: delegated.fetch });
   assert.deepEqual(await source.find('amazonaws.com', 'returns'), []);

@@ -263,6 +263,7 @@ test('price-match links and direct visits require matching items, dated stock an
     'spaced-name': c => { c.paths[1].seller = 'Micro  Center'; },
     'one-region': c => { c.paths[0].offered.variant.region = 'Japan'; },
     'one-page': c => {
+      // The private suffix makes each S3 tenant its own registrable domain.
       c.paths[0].domain = 'spec-example.s3.amazonaws.com';
       c.paths[1].domain = 'amazonaws.com';
       Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://spec-example.s3.amazonaws.com/offer' });
