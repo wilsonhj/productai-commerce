@@ -7,6 +7,7 @@ export type { RetailerSnapshot } from './contract.ts';
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
 type ParsedOffer = { price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
+const gtinLengths = { gtin: [8, 12, 13, 14], gtin8: [8], gtin12: [12], gtin13: [13], gtin14: [14] };
 const byteLimit = 4 * 1024 * 1024;
 
 function validTarget({ url }: SellerTarget): boolean {
@@ -89,6 +90,15 @@ function* pageTags(html: string) {
   }
 }
 
+function conflictingGtin(expected: string, fields: Fields): boolean {
+  return Object.entries(gtinLengths).some(([key, lengths]) => {
+    if (!Object.hasOwn(fields, key)) return false;
+    const value = fields[key];
+    return typeof value !== 'string' || !lengths.includes(value.length)
+      || value.padStart(14, '0') !== expected.padStart(14, '0');
+  });
+}
+
 function contradicts(product: Product, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {
   const { name, brand, model, mpn, itemCondition } = fields;
   if (exception !== 'name' && conflictingVariant(product, name, stock, source.country)) return true;
@@ -107,6 +117,7 @@ function contradicts(product: Product, source: Source, fields: Fields, stock: Re
     // Without a catalog part number only the seller's exact SKU can corroborate it.
     if (product.mpn ? !product.mpn.test(String(mpn).replace(/[-/ ]/g, '')) : !matchesSku(mpn, source.sku)) return true;
   }
+  if (product.gtin12 && conflictingGtin(product.gtin12, fields)) return true;
   if (itemCondition !== undefined) {
     const value = record(itemCondition) ? itemCondition['@id'] : itemCondition;
     if (typeof value !== 'string' || !/^(?:https?:\/\/schema\.org\/)?NewCondition$/.test(value)) return true;
@@ -121,7 +132,9 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
   const identities: Fields[] = [];
-  const tracked = new Set(['name', 'model', 'mpn', 'brand', 'itemCondition', 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
+  const flatConditions: Fields[] = [];
+  const identityKeys = ['name', 'model', 'mpn', 'brand', 'itemCondition', ...Object.keys(gtinLengths)];
+  const tracked = new Set([...identityKeys, 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let brand: 'flat' | 'pending' | 'named' | undefined;
   let isNew = false;
   let product = false;
@@ -175,7 +188,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     // Same-name wrappers must close before the enclosing scope closes.
     if (scoped || parent?.tag === tag) scopes.push({ tag, owner });
     if (!attrs || !key || key === 'offers' || (scoped && key === 'brand')) continue;
-    if (['name', 'model', 'mpn', 'brand', 'itemCondition'].includes(key)) {
+    if (identityKeys.includes(key)) {
       if (scoped) return;
       if (owner === 'other') continue;
       // Accept a literal meta value or plain text. Nested markup and entities need a manual check.
@@ -183,11 +196,17 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
       if (tag === 'link' && key === 'itemCondition') title = attrs.get('href');
       else if (tag !== 'meta') {
         const text = /^([^<]+)<\/([a-z0-9:-]+)\s*>/i.exec(html.slice(start, start + 512));
-        if (!text || text[2].toLowerCase() !== tag) return;
-        title = text[1];
+        title = text?.[2].toLowerCase() === tag ? text[1] : undefined;
       }
-      if (!title?.trim() || title.includes('&')) return;
-      if (key === 'itemCondition' && owner !== 'brand') isNew = true;
+      const literal = title?.trim() && !title.includes('&');
+      // Flat metadata can describe its sole offer. For scoped offers, ignore
+      // page-level condition fields regardless of their position or value.
+      if (key === 'itemCondition' && owner === 'page') {
+        flatConditions.push({ itemCondition: literal ? title : null });
+        continue;
+      }
+      if (!literal) return;
+      if (key === 'itemCondition') isNew = true;
       if (owner === 'brand') {
         if (brand !== 'pending') return;
         brand = 'named';
@@ -203,9 +222,11 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source):
     meta.set(key, value);
   }
   const stock = stockStatus(meta.get('availability'));
-  if (brand === 'pending' || identities.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
+  const identityFields = product ? identities : identities.concat(flatConditions);
+  if (brand === 'pending' || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
-    return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'), isNew };
+    return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
+      isNew: isNew || (!product && flatConditions.length > 0) };
   }
 }
 
@@ -321,7 +342,6 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
-    if (gtin && [product, offer, item].some(row => row?.gtin12 !== undefined && row.gtin12 !== gtin)) return;
     const alias = mpnAlias && product.mpn === mpnAlias && typeof product.name === 'string';
     // Pictureline's placeholder requires both identifiers and a named product.
     const placeholder = placeholderOfferName && offer.name === placeholderOfferName && gtin && offer.gtin12 === gtin

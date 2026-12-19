@@ -399,13 +399,66 @@ test('isolated microdata scopes cannot supply or contradict seller metadata', as
   assert.equal((await read(nested + thomann('EUR'))).condition, undefined);
 });
 
-test('a camera UPC must agree even at sellers that do not publish UPC as MPN', async () => {
-  const read = async (item: unknown) => (await retailerSnapshots('nikon-z6-iii', async () => html(ld(item))))[2];
-  const gtin12 = '027242934061';
-  for (const item of [{ ...product('1890'), gtin12 }, product('1890', { gtin12 }), product('1890', { itemOffered: { sku: '1890', gtin12 } })]) {
-    assert.equal((await read(item)).reason, 'ambiguous');
+test('page-level condition cannot establish or contradict the condition of a scoped offer', async () => {
+  const piano = scopedPiano('EUR');
+  const read = async (text: string) => (await retailerSnapshots(nord, async () => html(text)))[2];
+  for (const condition of ['NewCondition', 'UsedCondition', 'New&#67;ondition']) {
+    const metadata = '<link itemprop="itemCondition" href="https://schema.org/' + condition + '">';
+    for (const page of [metadata + piano, piano + metadata,
+      piano.replace('<body itemscope itemtype="https://schema.org/WebPage">',
+        '<body itemscope itemtype="https://schema.org/WebPage">' + metadata)]) {
+      const row = await read(page);
+      assert.deepEqual([row.priceCents, row.stock, row.condition], [224900, 'out_of_stock', undefined]);
+    }
   }
-  assert.equal((await read({ ...product('1890'), gtin12: '018208018901' })).priceCents, 17995);
+  const offer = piano.replace('<meta itemprop="priceCurrency"',
+    '<link itemprop="itemCondition" href="https://schema.org/NewCondition"><meta itemprop="priceCurrency"');
+  assert.equal((await read(offer)).condition, 'new');
+});
+
+test('every supplied camera GTIN must agree at the product, offer or item-offered level', async () => {
+  const read = async (data: unknown) => (await retailerSnapshots('nikon-z6-iii', async () => html(ld(data))))[2];
+  for (const [key, expected, conflicting] of [
+    ['gtin', '018208018901', '027242934061'],
+    ['gtin', '00018208018901', '00027242934061'],
+    ['gtin8', null, '18208019'],
+    ['gtin12', '018208018901', '027242934061'],
+    ['gtin13', '0018208018901', '0027242934061'],
+    ['gtin14', '00018208018901', '00027242934061'],
+  ]) {
+    const placements = [
+      (fields: object) => ({ ...product('1890'), ...fields }),
+      (fields: object) => product('1890', fields),
+      (fields: object) => product('1890', { itemOffered: { sku: '1890', ...fields } }),
+    ];
+    for (const place of placements) {
+      if (expected) {
+        const row = await read(place({ [key]: expected }));
+        assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock'], key);
+      }
+      for (const value of [conflicting, ['018208018901'], '0182080189010']) {
+        const row = await read(place({ gtin12: '018208018901', [key]: value }));
+        assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], key);
+      }
+    }
+  }
+});
+
+test('the Nikon Z6 III SKU cannot confirm stock or price for a mixed ZR listing', async () => {
+  for (const name of ['Nikon Z6 III body plus Nikon ZR', 'Nikon Z6 III body and Z R']) {
+    for (const data of [
+      { ...product('1890', { availability: 'https://schema.org/OutOfStock' }), name },
+      product('1890', { name }),
+      product('1890', { itemOffered: { sku: '1890', name } }),
+    ]) {
+      const row = (await retailerSnapshots('nikon-z6-iii', async () => html(ld(data))))[2];
+      assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], name);
+    }
+  }
+  const control = (await retailerSnapshots('nikon-z6-iii', async () => html(ld({
+    ...product('1890'), name: 'Nikon Z6 III body',
+  }))))[2];
+  assert.deepEqual([control.priceCents, control.stock], [17995, 'in_stock']);
 });
 
 test('an exact SKU cannot price an unrelated instrument or interface', async () => {
