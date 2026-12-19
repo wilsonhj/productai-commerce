@@ -47,12 +47,14 @@ const membership = new RegExp(String.raw`\b(?:(?<!\bno )(?:membership|members? a
   + String.raw`|(?:for|exclusive(?:ly)? to|only available to) ${memberGroup})\b`, 'iu');
 
 const tradeIn = new RegExp(String.raw`\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in`
+  + String.raw`|(?:with|after) (?:an? |your )?(?:eligible|qualifying) trade`
   + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`
   + String.raw`|(?<!\bno )trade ?ins? (?:is |are )?(?:required|mandatory|needed)`
   + String.raw`|(?:requires?|includes?) (?:an? )?(?:(?:qualifying|eligible) )?trade ?in)\b`, 'i');
 
 const paymentPeriod = String.raw`(?:days?|weeks?|months?|years?)`;
 const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|eligible|qualifying) )?financing|financing (?:is )?(?:required|mandatory)`
+  + String.raw`|down ?payments?|deposits?`
   + String.raw`|(?:pay|payments?|charg(?:e|ed|es)) (?:every|each|per) (?:\d+ )?${paymentPeriod}`
   + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
