@@ -382,6 +382,7 @@ test('a matching Sony SKU cannot rescue contradictory product, condition or sell
     offer({ url: 'https://example.org/product' }), offer({ priceCurrency: 'EUR' }),
     offer({ url: 'https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera' }),
     offer({ itemOffered: { sku: sony.sku, offers: { seller: 'Another shop' } } }),
+    { ...sony, name: 'Sony A7 V (Grey Market)' }, { ...sony, name: 'Sony A7 V rental' },
     { ...sony, name: 'Canon Sony a7 V' }, { ...sony, name: 'Sony a7 V 7084C002' },
     [sony, offer({ seller: { name: 'Another shop' } })],
     [sony, offer({ availability: 'https://schema.org/InStock' })],
@@ -420,4 +421,70 @@ test('contradictory identity also rules out a microdata stock change', async () 
     assert.ok(!('error' in answer));
     assert.equal(answer.results[0].status, qualifiers ? 'unavailable' : 'ok');
   }
+});
+
+test('a delivery sellout must cover this channel and the whole interval from observation to retrieval', async () => {
+  const now = Date.parse('2026-12-19T18:00:00Z');
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  async function read(fields: object, age = 0) {
+    const checks = createShortlistChecks({ now: () => now, fetch: async url =>
+      new URL(String(url)).hostname === 'procam.com'
+        ? htmlPage({ ...sony, offers: { ...sony.offers, ...fields } }, { age: String(age) })
+        : new Response('', { status: 503 }) });
+    const answer = await checks.execute('reader', approve(checks, cameraInput));
+    assert.ok(!('error' in answer));
+    return answer.results[0];
+  }
+  const delivery = { availableDeliveryMethod: 'https://schema.org/ParcelService',
+    validFrom: at(-400), availabilityStarts: at(-30), availabilityEnds: at(30), validThrough: at(400) };
+  assert.equal((await read(delivery, 60)).listing?.stock, 'out_of_stock');
+  for (const change of [
+    { availableDeliveryMethod: 'https://schema.org/OnSitePickup' },
+    { availableDeliveryMethod: [{ '@id': 'https://schema.org/OnSitePickup' }] },
+    { availableAtOrFrom: { name: 'Another location' } }, { eligibleRegion: 'CA' },
+    { shippingDetails: { doesNotShip: true } }, { validForMemberTier: 'Partner' },
+    { availabilityEnds: at(-400) }, { validThrough: at(-400) }, { availabilityStarts: at(1) },
+    { validFrom: at(1) }, { validThrough: at(0) }, { availabilityEnds: 'unknown' },
+    { availabilityStarts: '2026-12-19T10:00:00' },
+  ]) {
+    const sale = await read({ ...delivery, ...change });
+    assert.equal(sale.status, 'unavailable', JSON.stringify(change));
+    assert.equal(sale.listing, undefined);
+  }
+  assert.equal((await read(delivery, 3600)).status, 'unavailable');
+});
+
+test('a pickup-only or expired microdata offer cannot suspend delivery', async () => {
+  const now = Date.parse('2026-12-19T18:00:00Z');
+  const base = '<meta itemprop="sku" content="634971"><meta itemprop="price" content="100">' +
+    '<meta itemprop="priceCurrency" content="EUR"><link itemprop="availability" href="https://schema.org/OutOfStock">';
+  for (const qualifier of ['<link itemprop="availableDeliveryMethod" href="https://schema.org/OnSitePickup">',
+    '<time itemprop="validThrough" datetime="2026-12-19T17:00:00Z"></time>']) {
+    const checks = createShortlistChecks({ now: () => now, fetch: async () =>
+      new Response(base + qualifier, { headers: { 'Content-Type': 'text/html' } }) });
+    const answer = await checks.execute('reader', approve(checks, { ...nord, market: 'DE', providers: ['retailers'] }));
+    assert.ok(!('error' in answer));
+    assert.equal(answer.results[0].status, 'unavailable');
+  }
+});
+
+test('a matching seller SKU cannot turn an older generation, accessory, rental or grey-market unit into a sellout', async () => {
+  const input = { ...cameraInput, cardId: 'scarlett-solo' };
+  async function stock(name: string) {
+    const product = { '@type': 'Product', sku: 'MOSC0032', name,
+      offers: { '@type': 'Offer', priceCurrency: 'USD', availability: 'https://schema.org/OutOfStock', price: 120 } };
+    const checks = createShortlistChecks({ fetch: async () => htmlPage(product) });
+    const answer = await checks.execute('reader', approve(checks, input));
+    assert.ok(!('error' in answer));
+    return answer.results[1].listing?.stock;
+  }
+  for (const generation of ['Gen4', '4th Gen', 'Fourth Generation', '(4th Generation)']) {
+    assert.equal(await stock('Focusrite Scarlett Solo ' + generation), 'out_of_stock');
+  }
+  for (const name of [
+    'Focusrite Scarlett Solo Gen3', 'Focusrite Scarlett Solo Third Generation', 'Focusrite Scarlett Solo Gen III',
+    'Focusrite Scarlett Solo Gen. 3', 'Focusrite Scarlett Solo Second-Generation', 'Focusrite Scarlett Solo Gen4 / Gen3',
+    'Replacement case for Focusrite Scarlett Solo', 'USB cable for Scarlett Solo', 'Scarlett Solo stand',
+    'Scarlett Solo rental', 'Scarlett Solo Gray Market', 'Scarlett Solo 4th Gen (Import)',
+  ]) assert.equal(await stock(name), undefined, name);
 });

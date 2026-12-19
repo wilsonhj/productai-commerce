@@ -1,4 +1,6 @@
+import { mismatch } from '../engine/schema.ts';
 import { modelRelation } from '../models.ts';
+import { standalone } from '../perplexity.ts';
 
 type Fields = Record<string, unknown>;
 function record(value: unknown): value is Fields {
@@ -41,7 +43,8 @@ function matchesName(name: unknown, cardId: string, part: string) {
   const text = record(name) ? name.name : name;
   if (typeof text !== 'string') return false;
   if (normalized(text) === part) return true;
-  const words = text.replace(/[-_]/g, ' ');
+  const words = text.replace(/[^a-z0-9]+/gi, ' ').trim();
+  if (!standalone(text, '') || /\b(?:gr[ae]y market|imports?|imported|international (?:version|model)|rentals?|rent|lease|hire)\b/i.test(words)) return false;
   const tokens = new Set(words.toUpperCase().split(/[^A-Z0-9]+/));
   for (const [id, other] of products) {
     if (id === cardId) continue;
@@ -51,8 +54,12 @@ function matchesName(name: unknown, cardId: string, part: string) {
   if (cardId.startsWith('scarlett-')) {
     const model = cardId === 'scarlett-2i2' ? '2i2' : 'solo';
     const models = words.toLowerCase().match(/\b(?:solo|\d+i\d+)\b/g);
+    // Remove only recognized fourth-generation labels. A second or unknown
+    // generation on the same page must not inherit the current model's SKU.
+    const remainder = words.replace(/\b(?:(?:4(?:th)?|fourth) ?gen(?:eration)?|gen(?:eration)? ?(?:4|iv|four))\b/gi, ' ');
+    if (/gen(?:eration)?(?:\d+|[ivx]+)?\b/i.test(remainder)) return false;
     return /\bscarlett\b/i.test(words) && !!models?.every(value => value === model)
-      && !/\b(?:[1235-9](?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? [1235-9]|studio)\b/i.test(words);
+      && !/\b(?:studio|for|replacement|repair|adapters?|bags?|brackets?|cables?|cases?|covers?|mounts?|skins?|stands?|stickers?|power suppl(?:y|ies))\b/i.test(words);
   }
   return modelRelation(text, cardId) === 'matching_title';
 }
@@ -108,10 +115,42 @@ function unambiguousJson(body: string): unknown {
   return data;
 }
 
+// A shortlist check has no unit, store location, destination or membership
+// with which to qualify a restricted offer. Leave those to the shopper.
+const restrictions = new Set([
+  'availableAtOrFrom', 'eligibleRegion', 'ineligibleRegion', 'areaServed', 'eligibleCustomerType',
+  'eligibleQuantity', 'eligibleTransactionVolume', 'validForMemberTier', 'shippingDestination',
+]);
+const starts = ['availabilityStarts', 'validFrom'];
+const ends = ['availabilityEnds', 'validThrough'];
+const stockTerms = new Set([...restrictions, ...starts, ...ends, 'availableDeliveryMethod', 'shippingDetails']);
+
+function coversDelivery(fields: Fields, observed: number, retrieved: number) {
+  if (Object.keys(fields).some(key => restrictions.has(key))) return false;
+  const shipping = fields.shippingDetails;
+  if (shipping !== undefined && (!record(shipping) || shipping.shippingDestination !== undefined
+    || (shipping.doesNotShip !== undefined && shipping.doesNotShip !== false))) return false;
+  const method = fields.availableDeliveryMethod;
+  if (method !== undefined) {
+    const value = record(method) ? method['@id'] : method;
+    if (typeof value !== 'string' || !/^(?:https?:\/\/schema\.org\/)?(?:ParcelService|DeliveryModeMail|DeliveryModeOwnFleet)$/.test(value)) return false;
+  }
+  // A cached observation may predate a newly active offer. Conversely an
+  // offer that was valid in the cache may have ended before retrieval.
+  for (const key of [...starts, ...ends]) {
+    const value = fields[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || mismatch(value, { type: 'string', format: 'date-time' }, key)) return false;
+    if (starts.includes(key) ? Date.parse(value) > observed : Date.parse(value) <= retrieved) return false;
+  }
+  return true;
+}
+
 // This is a veto on a page already accepted by the worksheet reader. It
 // never supplies its own stock, infers a price, or fetches a seller link.
-export function matchesListing(html: string, cardId: string, sku: string, url: string) {
+export function matchesListing(html: string, cardId: string, sku: string, url: string, observed: number, retrieved: number) {
   const page = new URL(url);
+  const matches = (fields: Fields) => agrees(fields, cardId, sku, page) && coversDelivery(fields, observed, retrieved);
   if (host(page) === 'thomann.de') {
     // Keep microdata with ambiguous nested sellers or identities manual.
     for (const [, attrs] of html.matchAll(/<[a-z][\w:-]*\b([^<>]*\sitemprop\s*=[^<>]*)>/gi)) {
@@ -120,9 +159,9 @@ export function matchesListing(html: string, cardId: string, sku: string, url: s
         fields.set(key.toLowerCase(), quoted ?? single ?? bare);
       }
       for (const key of fields.get('itemprop')?.split(/\s+/) ?? []) {
-        if (!/^(?:name|model|mpn|brand|seller|itemCondition|gtin\d*)$/.test(key)) continue;
-        const value = fields.get('content') ?? fields.get('href');
-        if (!value || !agrees({ [key]: value }, cardId, sku, page)) return false;
+        if (!stockTerms.has(key) && !/^(?:name|model|mpn|brand|seller|itemCondition|gtin\d*)$/.test(key)) continue;
+        const value = fields.get('content') ?? fields.get('href') ?? fields.get('datetime');
+        if (!value || !matches({ [key]: value })) return false;
       }
     }
     return true;
@@ -136,10 +175,10 @@ export function matchesListing(html: string, cardId: string, sku: string, url: s
     for (const node of nodes) {
       if (!record(node) || node['@type'] !== 'Product' || String(node.sku) !== sku) continue;
       const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-      if (!record(offer) || !agrees(node, cardId, sku, page) || !agrees(offer, cardId, sku, page)) return false;
+      if (!record(offer) || !matches(node) || !matches(offer)) return false;
       if (offer.offers !== undefined || node.itemOffered !== undefined) return false;
       const item = offer.itemOffered;
-      if (record(item) && (item.offers !== undefined || item.itemOffered !== undefined || !agrees(item, cardId, sku, page))) return false;
+      if (record(item) && (item.offers !== undefined || item.itemOffered !== undefined || !matches(item))) return false;
       found = true;
     }
   }

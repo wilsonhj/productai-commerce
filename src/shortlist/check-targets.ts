@@ -77,8 +77,9 @@ export async function onlineStock(
     return new Response(stream, { headers: response.headers });
   });
   const row = rows.find(entry => entry.url === url);
-  if (!row || row.stock === 'unknown' || observed === undefined || now() - observed >= 86_400_000) return;
-  if (!matchesListing(html, cardId, sku, url)) return;
+  const retrieved = now();
+  if (!row || row.stock === 'unknown' || observed === undefined || retrieved - observed >= 86_400_000) return;
+  if (!matchesListing(html, cardId, sku, url, observed, retrieved)) return;
   const observedAt = new Date(observed).toISOString();
   // A page's SKU availability cannot establish a unit, condition, local
   // pickup, price qualification or the time the seller last updated stock.
