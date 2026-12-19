@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { createClaimCheck } from '../src/claims.ts';
+import { createLiveTruth, type ClaimAnswer } from '../src/engine/truth.ts';
+import { createShortlistChecks } from '../src/shortlist/checks.ts';
+
+const scope = {
+  cardId: 'scarlett-2i2', version: 1, market: 'US', condition: 'new',
+  intent: 'shipping', providers: ['search', 'retailers', 'claim'],
+};
+const card = cards.find(c => c.id === scope.cardId)!;
+const nord = { ...scope, cardId: 'nord-electro-7-hp' };
+const checkId = 'chk_' + 'a'.repeat(32);
+const pending: ClaimAnswer = { status: 'pending', checkId, retryAfterMs: 2000 };
+const offline = { apiKey: 'example-only', fetch: async () => Response.json({ results: [] }) };
+
+function approve(checks: ReturnType<typeof createShortlistChecks>, input = scope) {
+  const preview = checks.preview('reader', input);
+  assert.ok(!('error' in preview) && preview.approval);
+  assert.match(preview.approval, /^[a-f0-9]{64}$/);
+  return { ...input, approval: preview.approval };
+}
+
+test('preview rejects fictional cards, extra fields, provider duplicates and misplaced ZIPs before dispatch', () => {
+  const checks = createShortlistChecks(offline);
+  for (const change of [
+    { cardId: 'fx5' }, { cardId: 'm5-24' }, { cardId: '__proto__' }, { version: 0 }, { version: 1.5 },
+    { market: 'Europe' }, { market: ['US'] }, { condition: 'all' }, { intent: 'buy' },
+    { zip: '01234' }, { zip: '01234', intent: 'pickup', market: 'CA' }, { zip: 12345, intent: 'pickup' },
+    { zip: '01234', intent: 'pickup', providers: ['claim'] }, { zip: '12345-1234', intent: 'pickup' },
+    { providers: ['search', 'search'] }, { providers: ['other'] }, { providers: [] }, { providers: [['claim']] },
+    { url: 'https://example.com/' }, { merchant: 'example.com' }, { approval: 'old' }, { notes: 'private' },
+    { claim: 'arbitrary' }, { prompt: 'private' }, { unitId: 'private' },
+  ]) assert.deepEqual(checks.preview('reader', { ...scope, ...change }), { error: 'invalid' });
+  for (const body of [null, [], 1, {}]) assert.deepEqual(checks.preview('reader', body), { error: 'invalid' });
+});
+
+test('approval is single use, session-bound, expiring and invalidated on scope changes, removal or re-preview', async () => {
+  let time = 1;
+  let calls = 0;
+  const checks = createShortlistChecks({ ...offline, now: () => time, fetch: async () => { calls++; return offline.fetch(); } });
+  const original = approve(checks);
+  assert.deepEqual(await checks.execute('other', original), { error: 'expired' });
+  approve(checks);
+  assert.deepEqual(await checks.execute('reader', original), { error: 'expired' });
+  const removed = approve(checks);
+  checks.invalidate('reader');
+  assert.deepEqual(await checks.execute('reader', removed), { error: 'expired' });
+  const expired = approve(checks);
+  time += 120_000;
+  assert.deepEqual(await checks.execute('reader', expired), { error: 'expired' });
+  for (const change of [
+    { cardId: 'scarlett-solo' }, { version: 2 }, { condition: 'open-box' }, { market: 'GB' },
+    { providers: ['search'] }, { intent: 'pickup' }, { approval: '0'.repeat(64) },
+  ]) {
+    const approved = approve(checks);
+    assert.deepEqual(await checks.execute('reader', { ...approved, ...change }), { error: 'expired' });
+  }
+  const pickup = approve(checks, { ...scope, intent: 'pickup', zip: '01234' });
+  assert.deepEqual(await checks.execute('reader', { ...pickup, zip: '01235' }), { error: 'expired' });
+  assert.deepEqual(await checks.execute('reader', pickup), { error: 'expired' });
+  const approved = approve(checks, { ...scope, providers: ['search'] });
+  assert.deepEqual(await checks.execute('reader', { ...approved, session: 'other' }), { error: 'invalid' });
+  assert.equal(calls, 0);
+  const fresh = approve(checks, { ...scope, providers: ['search'] });
+  const running = checks.execute('reader', fresh);
+  assert.deepEqual(await checks.execute('reader', fresh), { error: 'expired' });
+  await running;
+  assert.equal(calls, 1);
+});
+
+test('unsupported markets stay manual, no substitutes for missing credentials, manual units or location stock', () => {
+  const checks = createShortlistChecks({ fetch: offline.fetch });
+  for (const input of [
+    { ...scope, market: 'DE' }, { ...nord, market: 'CA' }, { ...scope, providers: ['search', 'claim'] },
+    { ...scope, condition: 'open-box', providers: ['retailers'] }, { ...scope, intent: 'pickup', providers: ['retailers'] },
+  ]) {
+    const answer = checks.preview('reader', input);
+    assert.ok(!('error' in answer));
+    assert.equal(answer.approval, null);
+    assert.deepEqual(answer.requests, []);
+    assert.ok(answer.manual.length);
+  }
+});
+
+test('all reviewed product markets dispatch only the previewed SKU requests, excluding exports', async () => {
+  const visited: object[] = [];
+  const checks = createShortlistChecks({ fetch: async (url, init) => {
+    visited.push({ url, method: init?.method, redirect: init?.redirect, credentials: init?.credentials,
+      body: init?.body, headers: init?.headers });
+    return new Response('', { status: 503 });
+  } });
+  const hosts = {
+    'sony-a7-v': ['procam.com', 'www.glazerscamera.com'],
+    'canon-r6-iii': ['procam.com', 'www.pictureline.com'],
+    'nikon-z6-iii': ['www.nikonusa.com', 'procam.com'],
+    'scarlett-2i2': ['www.guitarcenter.com', 'us.focusrite.com'],
+    'scarlett-solo': ['www.guitarcenter.com', 'us.focusrite.com'],
+    'nord-electro-7-hp': ['www.guitarcenter.com'],
+  };
+  const targets = Object.entries(hosts).map(([cardId, expected]) => ({ cardId, market: 'US', expected }));
+  targets.push({ cardId: nord.cardId, market: 'GB', expected: ['www.andertons.co.uk'] },
+    { cardId: nord.cardId, market: 'DE', expected: ['www.thomann.de'] });
+  for (const { cardId, market, expected } of targets) {
+    const input = { ...scope, cardId, market, providers: ['retailers'] };
+    const preview = checks.preview('reader', input);
+    assert.ok(!('error' in preview) && preview.approval);
+    assert.deepEqual(visited, []);
+    assert.deepEqual(preview.requests.map(req => new URL(req.url).hostname), expected);
+    assert.ok(preview.requests.every(req => req.scope === 'online' && req.sku && req.method === 'GET'));
+    const answer = await checks.execute('reader', { ...input, approval: preview.approval });
+    assert.ok(!('error' in answer));
+    assert.deepEqual(visited.splice(0), preview.requests.map(({ url }) => ({
+      url, method: 'GET', redirect: 'error', credentials: 'omit', body: undefined, headers: { Accept: 'text/html' },
+    })));
+    assert.ok(answer.results.every(res => res.status === 'unavailable' && !res.listing));
+  }
+});
+
+test('US pickup shares ZIP only with an approved policy search and never echoes it in results', async () => {
+  const sent: object[] = [];
+  const checks = createShortlistChecks({ ...offline, fetch: async (url, init) => {
+    sent.push({ url, fields: JSON.parse(String(init?.body)), redirect: init?.redirect });
+    return Response.json({ results: [
+      { url: card.retailerUrl }, { url: card.retailerUrl + '?private' }, { url: 'https://example.com/' },
+      { url: 'https://www.guitarcenter.com/pickup/01234' }, { url: 'https://www.guitarcenter.com/pickup' },
+      { url: 'https://www.guitarcenter.com.example.org/pickup' }, { url: 'https://www.guitarcenter.com/redirect/pickup' },
+    ] });
+  } });
+  const input = { ...scope, intent: 'pickup', zip: '01234' };
+  const preview = checks.preview('reader', input);
+  assert.ok(!('error' in preview));
+  assert.deepEqual(preview.requests.map(r => r.scope), ['product', 'policy']);
+  assert.doesNotMatch(JSON.stringify(preview.requests[0]), /01234/);
+  assert.match(JSON.stringify(preview.requests[1]), /01234/);
+  assert.doesNotMatch(JSON.stringify(preview.requests[1]), /Scarlett/);
+  const answer = await checks.execute('reader', { ...input, approval: preview.approval });
+  assert.ok(!('error' in answer));
+  assert.deepEqual(sent, preview.requests.map(({ url, fields }) => ({ url, fields, redirect: 'error' })));
+  assert.deepEqual(answer.results.map(r => r.leads), [[card.retailerUrl], ['https://www.guitarcenter.com/pickup']]);
+  assert.doesNotMatch(JSON.stringify(answer), /01234|example-only|private/);
+});
+
+test('a failed read cannot invent stock, price or dates and leaves independent evidence intact', async () => {
+  let time = 1000;
+  const checks = createShortlistChecks({ ...offline, now: () => time, fetch: async url => {
+    if (String(url) === card.retailerUrl) throw new Error('private');
+    if (String(url) !== card.sourceUrl) return Response.json({ results: [{ url: card.retailerUrl, snippet: 'From $5' }] });
+    time += 200;
+    const product = { '@type': 'Product', sku: 'MOSC0033', name: card.productName, offers: {
+      '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/InStock',
+    } };
+    return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
+      { headers: { 'Content-Type': 'text/html' } });
+  } });
+  const answer = await checks.execute('reader', approve(checks));
+  assert.ok(!('error' in answer));
+  assert.deepEqual(answer.results.map(r => r.status), ['ok', 'unavailable', 'ok']);
+  assert.deepEqual(answer.results[0].leads, [card.retailerUrl]);
+  const observation = answer.results[2];
+  assert.equal(observation.scope, 'online');
+  assert.equal(observation.sku, 'MOSC0033');
+  assert.equal(observation.listing?.stock, 'in_stock');
+  assert.equal(observation.listing?.priceCents, null);
+  assert.equal(observation.retrievedAt, new Date(time).toISOString());
+  assert.doesNotMatch(JSON.stringify(answer), /private|From|confirmed|observedAt/);
+});
+
+test('a pending claim previews one exact Axioms tool call at a time and binds the server-held follow-up', async t => {
+  const calls: unknown[] = [];
+  let time = 0;
+  const source = createLiveTruth('example-only', { fetch: async (url, init = {}) => {
+    assert.equal(String(url), 'https://mcp.axioms.ai/mcp');
+    assert.equal(init.redirect, 'error');
+    if (init.method === 'GET') return new Response(null, { status: 405 });
+    const { method, params, id } = JSON.parse(String(init.body));
+    const respond = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result });
+    if (method === 'initialize') return respond({
+      protocolVersion: '2025-06-18', serverInfo: { name: 'example', version: '1' }, capabilities: { tools: {} },
+    });
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    calls.push(params);
+    const claims = [{ index: 0, text: 'Statement', state: 'checked_not_settled', qualifier: 'Test only',
+      condition: 'When connected', reuse_until: '2031-01-01T00:00:00Z', reason: 'private' }];
+    return respond({ content: [], structuredContent: {
+      contract: 'axioms/1', check_id: checkId, ...(calls.length === 1
+        ? { status: 'pending', claims: [], retry_after_ms: 2000 } : { status: 'graded', claims }),
+    } });
+  } });
+  t.after(() => source.close());
+  const checks = createShortlistChecks({ checkClaim: createClaimCheck(source, () => time), now: () => time });
+  const input = { ...scope, providers: ['claim'] };
+  const preview = checks.preview('reader', input);
+  const stale = checks.preview('other', input);
+  assert.ok(!('error' in preview) && !('error' in stale));
+  assert.deepEqual(calls, []);
+  const first = await checks.execute('reader', { ...input, approval: preview.approval });
+  assert.deepEqual(calls, [{ name: 'axioms_check', arguments: preview.requests[0].fields }]);
+  assert.ok(JSON.stringify(calls).includes(card.claim) && JSON.stringify(calls).includes(card.sourceUrl));
+  assert.ok(!('error' in first));
+  assert.equal(first.results[0].status, 'pending');
+  const again = await checks.execute('reader', approve(checks, input));
+  assert.ok(!('error' in again));
+  assert.equal(again.results[0].claim?.retryAfterSeconds, 2);
+  assert.equal(calls.length, 1);
+  time += 2000;
+  assert.deepEqual(await checks.execute('other', { ...input, approval: stale.approval }), { error: 'expired' });
+  const followUp = checks.preview('reader', input);
+  assert.ok(!('error' in followUp));
+  assert.deepEqual(Object.keys(followUp.requests[0].fields), ['check_id']);
+  const result = await checks.execute('reader', { ...input, approval: followUp.approval });
+  assert.deepEqual(calls[1], { name: 'axioms_check', arguments: { check_id: checkId } });
+  assert.equal(calls.length, 2);
+  assert.match(JSON.stringify(result), /checked_not_settled/);
+  assert.match(JSON.stringify(result), /Test only/);
+  assert.match(JSON.stringify(result), /When connected/);
+  assert.match(JSON.stringify(result), /2031-01-01/);
+  assert.doesNotMatch(JSON.stringify([first, again, followUp, result]), /chk_|private|example-only/);
+});
+
+test('deadline returns partial results and a late claim cannot authorize a retry', async () => {
+  const delayed = Promise.withResolvers<ClaimAnswer>();
+  const checks = createShortlistChecks({ ...offline, timeoutMs: 30, checkClaim: createClaimCheck({ check: () => delayed.promise }) });
+  const approved = approve(checks, { ...scope, providers: ['search', 'claim'] });
+  const result = await checks.execute('reader', approved);
+  assert.ok(!('error' in result));
+  assert.deepEqual(result.results.map(r => r.status), ['ok', 'timeout']);
+  delayed.resolve(pending);
+  assert.deepEqual(await checks.execute('reader', approved), { error: 'expired' });
+});
+
+test('failed runs count toward the allowance and never retry or switch providers', async () => {
+  let attempts = 0;
+  const checks = createShortlistChecks({ ...offline, fetch: async () => {
+    attempts++;
+    return Response.json({ error: 'private', results: [{ url: card.retailerUrl }] });
+  } });
+  const input = { ...scope, providers: ['search'] };
+  for (let n = 0; n < 20; n++) {
+    const result = await checks.execute('reader', approve(checks, input));
+    assert.ok(!('error' in result));
+    assert.equal(result.results[0].status, 'unavailable');
+    assert.equal(result.results[0].leads, undefined);
+  }
+  assert.deepEqual(checks.preview('reader', input), { error: 'allowance_used' });
+  assert.equal(attempts, 20);
+});
+
+test('a matching token is spent even for a malformed approval, while a delayed token cannot cancel its successor', async () => {
+  const checks = createShortlistChecks(offline);
+  const input = { ...scope, providers: ['search'] };
+  const previous = approve(checks, input);
+  const next = approve(checks, input);
+  assert.deepEqual(await checks.execute('reader', previous), { error: 'expired' });
+  assert.deepEqual(await checks.execute('reader', { ...next, privateField: 'reject' }), { error: 'invalid' });
+  assert.deepEqual(await checks.execute('reader', next), { error: 'expired' });
+});
+
+test('seller failures do not refresh or confirm stock from redirects, stale pages, ambiguous offers or wrong SKUs', async () => {
+  const input = { ...scope, providers: ['retailers'] };
+  const product = { '@type': 'Product', sku: 'MOSC0033', offers: {
+    '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/InStock',
+  } };
+  const out = { ...product, offers: { ...product.offers, availability: 'https://schema.org/OutOfStock' } };
+  const page = (data: unknown, age = '0') => new Response('<script type="application/ld+json">' + JSON.stringify(data) + '</script>',
+    { headers: { 'Content-Type': 'text/html', Age: age } });
+  let reply = page(product);
+  let time = 1000;
+  const checks = createShortlistChecks({ now: () => time, fetch: async url => {
+    if (url !== card.sourceUrl) throw new Error('private');
+    time += 100;
+    return reply;
+  } });
+  const read = async () => {
+    const answer = await checks.execute('reader', approve(checks, input));
+    assert.ok(!('error' in answer));
+    return answer.results[1];
+  };
+  const first = await read();
+  assert.equal(first.listing?.checkedAt, new Date(1000).toISOString());
+  assert.equal(first.retrievedAt, new Date(1100).toISOString());
+  const redirected = page(product);
+  Object.defineProperty(redirected, 'redirected', { value: true });
+  for (const response of [redirected, page([product, out]), page({ ...product, sku: 'MOSC0032' }),
+    page(product, '86400'), page({ ...product, offers: { ...product.offers, priceCurrency: 'GBP' } })]) {
+    reply = response;
+    const result = await read();
+    assert.equal(result.status, 'unavailable');
+    assert.equal(result.listing, undefined);
+  }
+  reply = page(out);
+  assert.equal((await read()).listing?.stock, 'out_of_stock');
+});
+
+test('search refuses replies with redirects, provider failures, invalid envelopes or a different storefront', async () => {
+  const input = { ...nord, market: 'GB', providers: ['search'] };
+  let reply = Response.json({});
+  const requests: string[] = [];
+  const checks = createShortlistChecks({ ...offline, fetch: async (url, init) => {
+    requests.push(String(url));
+    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.credentials, 'omit');
+    return reply;
+  } });
+  const preview = checks.preview('reader', input);
+  assert.ok(!('error' in preview));
+  assert.match(JSON.stringify(preview.requests), /site:www.andertons.co.uk/);
+  assert.doesNotMatch(JSON.stringify(preview.requests), /guitarcenter|thomann|US/);
+  const run = async (value: Response) => {
+    reply = value;
+    const answer = await checks.execute('reader', approve(checks, input));
+    assert.ok(!('error' in answer));
+    return answer.results[0];
+  };
+  const redirected = Response.json({ results: [] });
+  Object.defineProperty(redirected, 'redirected', { value: true });
+  for (const response of [redirected, Response.json({ error: true, results: [] }), Response.json({ results: {} }),
+    new Response('malformed')]) assert.equal((await run(response)).status, 'unavailable');
+  assert.equal((await run(new Response('', { status: 429 }))).status, 'rate_limited');
+  const us = cards.find(c => c.id === nord.cardId)!;
+  assert.deepEqual((await run(Response.json({ results: [{ url: us.retailerUrl }] }))).leads, []);
+  assert.deepEqual(requests, Array(6).fill('https://api.perplexity.ai/search'));
+});
