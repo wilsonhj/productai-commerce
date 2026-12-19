@@ -169,6 +169,22 @@ test('new only keeps a product page with no stated condition as unconfirmed and 
   }
 });
 
+test('demo, B-stock, scratch-and-dent, ex-display and second-hand units are not new', async () => {
+  const titles = [`${card.productName} - Demo`, `B-Stock ${card.productName}`, `${card.productName} Scratch and Dent`,
+    `Ex-Display ${card.productName}`, `Second-hand ${card.productName}`, `${card.productName} (Demo Unit)`];
+  for (const [index, title] of titles.entries()) {
+    const url = `https://example.org/products/unit-${index}`;
+    const newOnly = await search([{ title, url, snippet: 'See retailer for price.' }], 'New only');
+    assert.ok(!newOnly.evidence.some(row => row.url), title);
+    const listed = await search([{ title, url, snippet: 'Price: $129.99.' }]);
+    assert.deepEqual(listed.options.map(row => row.title), [title], title);
+    assert.ok(!['new', 'unspecified'].includes(listed.options[0].condition), title);
+  }
+  // A demo mentioned in passing describes the page, not the unit.
+  const video = await search([{ ...item, snippet: 'See retailer for price. Watch the product demo video.' }], 'New only');
+  assert.deepEqual(video.evidence.filter(row => row.field === 'product_page').map(row => row.url), [card.retailerUrl]);
+});
+
 test('a rental, lease or hire named in the title or path is never a buying option or product page', async () => {
   for (const [title, path] of [
     ['Focusrite Scarlett 2i2 Rental', 'scarlett-2i2-rental'], [card.productName, 'scarlett-2i2-rental'],

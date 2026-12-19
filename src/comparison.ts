@@ -101,6 +101,10 @@ function dollars(value: unknown): number | null {
 
 function productCondition(value: string): ComparisonOption['condition'] {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
+  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end,
+  // so a snippet that mentions a demo video still says nothing about the unit.
+  if (/\b(?:b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i.test(value)
+    || /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim())) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
   // Ignore the verb in "can be used with" without losing a separate "Used" label.
   const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
