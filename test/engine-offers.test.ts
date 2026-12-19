@@ -335,6 +335,19 @@ test('both web sources keep no price from a member rate however the member is na
     [null, null, null, null, null, null, 149900, 149900]);
 });
 
+test('both web sources keep a price beside a stated used, refurbished or other non-new condition only when the amount is labelled new', async () => {
+  const qualified = ['Used ESP-900XL Good condition $899.00', '$899.00 - Used', '$899.00 · Pre-owned', 'Refurbished Excellent condition. $899.00',
+    'Condition: Used - Very Good. Price $225.95', 'Used - Like New $899.00', 'Demo unit $899.00', '$899.00 demo unit', 'Scratch and dent $899.00',
+    '$899.00 scratch & dent', 'Second-hand $899.00', '$899.00 second hand', 'Ex-display $899.00', '$899.00 ex-display', 'B-Stock $899.00', '$899.00 B-stock'];
+  const plain = ['Used by professionals. Price $1,499.00', 'Refurbished models also available. New $1,499.00', 'Refurbished units sold out, new $1,499.00',
+    'Not used, brand new $1,499.00', '$1,499.00 each', 'Good price $1,499.00', 'Price: $1,499.00'];
+  const texts = [...qualified, ...plain];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    await assertWebPrices(batch, batch.map(text => qualified.includes(text) ? null : 149900));
+  }
+});
+
 test('a comparison in a snippet cannot identify a different product in the title', async () => {
   const { fetch } = perplexityStub([result({ title: 'Other model', snippet: 'Compare with ESP-900XL.' })]);
   const [lead] = await createPerplexityOfferSource('example-only', { fetch }).find(query);

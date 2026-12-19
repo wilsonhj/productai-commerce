@@ -195,14 +195,16 @@ function pageCountry(domain: string): string {
 // Words that make an amount something other than the price to pay for a new item: a starting, old or reference
 // price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
 // "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
-// member rate however the member is named ("Member pays", "Price for members", "Members only"), or a used,
-// refurbished, open-box or graded-condition price.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-// A used, refurbished or open-box amount, even with a grade between the condition and the amount
-// ("Used - Good", "Refurbished (Excellent)", "Pre-Owned Very Good", "Like New").
-const conditionBefore = /\b(?:pre[- ]?owned|used|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new)\b[^$£€\d.;|!]{0,24}\s*:?\s*$/i;
-const conditionAfter = /^\s*\(?(?:refurb(?:ished)?|like[- ]new)\b/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|(?:excellent|very good|good|fair|acceptable)\s+condition|\(?(?:refurbished|renewed|reconditioned|used|pre[- ]?owned|open[- ]box)\b|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
+// from the whole text instead, by `otherCondition`.
+const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|starting price|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+// A condition other than new, stated anywhere in a text as a label: used, refurbished, open-box, a grade, or a demo,
+// display or seconds unit. A snippet that states one can be listing that unit, wherever its words sit from the amount
+// ("Condition: Used - Very Good. Price $225.95"). "Used" before by, to, for, with, as or on is the verb, not a condition.
+const otherCondition = /\b(?:pre[- ]?owned|second[- ]?hand|used(?! (?:by|to|for|with|as|on)\b)|refurb(?:ished)?|renewed|reconditioned|open[- ]box|like[- ]new|ex[- ]display|demo (?:unit|model)|scratch[- ](?:and|&|n)[- ]dent|b[- ]stock|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
+// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
+const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -237,14 +239,17 @@ function serviceCharge(before: string, after: string): boolean {
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
  * or when any amount in the text is qualified or sits in a table, since a snippet with a saving, an
- * instalment or a table of plans in it cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
- * or "USD") also leaves the text with no price, since the symbol alone would relabel it.
+ * instalment or a table of plans in it cannot be read for the price to pay. A text that states a used,
+ * refurbished or other non-new condition keeps a price only for an amount labelled new. An amount marked
+ * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
+ * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol) return null;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
+  const statesOtherCondition = otherCondition.test(text);
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
@@ -258,7 +263,8 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
-    if (conditionBefore.test(unmarked) || conditionAfter.test(unmarkedAfter)) return null;
+    // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
+    if (statesOtherCondition && !labelledNew.test(before) && !labelledNew.test(unmarked)) return null;
     if (serviceCharge(unmarked, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
