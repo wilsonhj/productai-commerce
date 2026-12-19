@@ -61,9 +61,12 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
 | [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`rentalOrGreyMarket`) and grey-market notes in a snippet (`greyMarketSnippet`). | None |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
-| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | `models.ts` |
+| [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes and numbers that could be part of a split price. | None |
+| [`../src/condition-labels.ts`](../src/condition-labels.ts) | Distinguishes demo and open-box stock from a video demonstration. | None |
+| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Reads structured shopping leads and prices from search snippets for purchase cases. | `condition-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
+| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | `models.ts`, `price-context.ts` |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
-| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
+| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `condition-labels.ts`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases; the local case pages use it, the browser worksheet does not. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
 | [`../src/case-settings.ts`](../src/case-settings.ts) | `caseSettings`: reads `CASES_DIR` and refuses it outside the local profile. | `node:fs`, `node:path` |
