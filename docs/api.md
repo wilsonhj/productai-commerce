@@ -237,7 +237,7 @@ Item-level availability and condition evidence must match a displayed listing. R
 
 Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price. Prices, stock and checkout terms still require retailer confirmation.
 
-Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
+Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. That row is always the card's own model: a page for another model, such as a Nikon body on the Sony card or a Scarlett Solo on the 2i2 card, can only appear as a priced `alternative` listing, never as the retailer's product page. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
 | Status | Meaning |
 |---|---|

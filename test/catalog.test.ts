@@ -109,6 +109,24 @@ test('camera cages, mismatched URLs and accessory or conflicting model snippets 
   assert.ok(result.evidence.every(row => !row.url?.includes('canon-eos') && !row.url?.includes('cage')));
 });
 
+test('another camera model is never shown as the retailer product page, even when it is found first', async () => {
+  const card = cards.find(row => row.id === 'sony-a7-v')!;
+  const nikon = { title: 'Nikon Z6III Mirrorless Camera', url: 'https://example.org/nikon-z6iii-mirrorless-camera/p/nkz6m3',
+    snippet: 'Nikon Z6III Full-Frame Mirrorless Camera Body. In Stock.' };
+  const sony = { title: 'Sony Alpha a7 V Mirrorless Camera', url: 'https://example.org/sony-alpha-a7-v-mirrorless-camera/p/isoa7m5',
+    snippet: 'Sony Alpha a7 V Full-Frame Mirrorless Camera Body. In Stock.' };
+  for (const [rows, expected] of [[[nikon, sony], sony.url], [[nikon], undefined]] as const) {
+    for (const prompt of ['Sony a7 V body only, new only.', 'Sony a7 V body only.']) {
+      const adapter = createLiveComparison('stub', { retailers: new Map([['example', 'example.org']]),
+        fetch: async () => Response.json({ results: rows }) });
+      const result = await adapter(card, { prompt });
+      const pages = result.evidence.filter(row => row.field === 'product_page');
+      assert.deepEqual(pages.map(row => row.url), expected ? [expected] : [], `${rows.length} ${prompt}`);
+      assert.doesNotMatch(JSON.stringify(result), /Nikon/, `${rows.length} ${prompt}`);
+    }
+  }
+});
+
 test('a partial catalog never sends shoppers to missing cameras', () => {
   const sony = cards.find(card => card.id === 'sony-a7-v')!;
   const page = renderReader(sony, 'live', { catalog: [sony] });

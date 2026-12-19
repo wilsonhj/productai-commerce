@@ -132,6 +132,20 @@ test('only relevant standalone items at direct retailer destinations qualify as 
   assert.ok(!malformed.evidence.some(row => row.url));
 });
 
+test('an unpriced page for another model never takes the retailer product page from the card item', async () => {
+  const solo = { title: 'Focusrite Scarlett Solo (4th Generation)', url: 'https://example.net/products/scarlett-solo',
+    snippet: 'See retailer for price.' };
+  const third = { title: 'Focusrite Scarlett 2i2 (3rd Generation)', url: 'https://example.net/products/scarlett-2i2-gen-3',
+    snippet: 'See retailer for price.' };
+  const own = { title: card.productName, url: 'https://example.net/products/scarlett-2i2', snippet: 'See retailer for price.' };
+  const result = await search([solo, third, own]);
+  assert.deepEqual(result.evidence.filter(row => row.field === 'product_page').map(row => row.url), [own.url]);
+  const alone = await search([solo, third]);
+  assert.ok(!alone.evidence.some(row => row.field === 'product_page'));
+  const priced = await search([{ ...solo, snippet: 'Price: $129.99.' }]);
+  assert.deepEqual(priced.options.map(row => [row.relation, row.url]), [['alternative', solo.url]]);
+});
+
 test('new only keeps a product page with no stated condition as unconfirmed and drops stated used, refurbished or open-box pages', async () => {
   for (const snippet of ['Price: $149.99. In stock.', 'See retailer for price.']) {
     const result = await search([

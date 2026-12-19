@@ -1,7 +1,7 @@
 import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -133,6 +133,12 @@ function related(title: string, productName: string): boolean {
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
   const overlap = new Set(words.split(' ').filter(word => anchor.has(word)));
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
+}
+
+// A related title can still name another model, such as a Nikon body on a Sony card or a Scarlett Solo on a 2i2 card.
+function sameModel(title: string, productName: string): boolean {
+  const search = catalogSearch(productName);
+  return search ? modelRelation(title, search.model) === 'matching_title' : !mixedModels(`${productName} ${title}`);
 }
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
@@ -480,8 +486,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     }
     items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet, unconfirmed });
   }
+  // The product page stands for the card's own item, so another model never fills it, whatever the result order.
   for (const item of items.values()) {
-    if (dollars(item.price) || pages.has(item.source)) continue;
+    if (dollars(item.price) || pages.has(item.source) || !sameModel(item.title, card.productName)) continue;
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
       text: item.unconfirmed
