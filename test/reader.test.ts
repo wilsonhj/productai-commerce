@@ -1239,7 +1239,7 @@ const retailerStatus = {
 const retailerRow = { url: 'https://example.org/p', merchant: 'example.org', priceCents: 249900, currency: 'USD',
   stock: 'in_stock', checkedAt: '2026-12-15T12:00:00Z' };
 
-function retailerCheck(request: typeof fetch) {
+function retailerCheck(request: typeof fetch, refreshStock = (_rows: unknown[]) => {}) {
   let listener!: () => Promise<void>;
   const button = {
     disabled: true, dataset: { cardId: 'sony-a7-v' },
@@ -1248,17 +1248,18 @@ function retailerCheck(request: typeof fetch) {
   const status = { textContent: '' };
   const list = new ResearchNode('ul');
   list.append(new ResearchNode('li'));
-  bindRetailers(button, status, list, request);
+  bindRetailers(button, status, list, request, refreshStock);
   return { button, status, list, click: () => listener() };
 }
 
 test('a retailer check shows a loading state, ignores a second click and restores the button with the results', async () => {
   const sent: Array<[string, RequestInit]> = [];
   let finish!: (response: Response) => void;
+  const refreshed: unknown[][] = [];
   const harness = retailerCheck((url, init) => {
     sent.push([String(url), init!]);
     return new Promise<Response>(resolve => { finish = resolve; });
-  });
+  }, rows => { refreshed.push(rows); });
   assert.equal(harness.button.disabled, false, 'the script enables the button');
   const first = harness.click();
   assert.equal(harness.status.textContent, retailerStatus.loading);
@@ -1268,6 +1269,7 @@ test('a retailer check shows a loading state, ignores a second click and restore
   assert.equal(sent.length, 1);
   finish(Response.json({ mode: 'live', retailers: [retailerRow] }));
   await first;
+  assert.deepEqual(refreshed, [[retailerRow]]);
   assert.equal(harness.status.textContent, retailerStatus.observed);
   assert.equal(harness.list.childElementCount, 1);
   assert.equal(harness.button.disabled, false);

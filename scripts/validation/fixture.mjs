@@ -195,6 +195,31 @@ async function compareNordListings(page, rows, decision) {
   await add.last().click();
   assert.equal(await rows.nth(2).getByLabel('Checkout total').isVisible(), false);
   assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
+
+  // A second check contradicts only the US listing. Preserve the quote, withdraw
+  // its approval and keep it out of the ranking even when stock later recovers.
+  await us.locator('[name="approved"]').check();
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  const refresh = async () => {
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/retailers/check')),
+      page.locator('#check-retailers').click(),
+    ]);
+    await page.locator('#check-retailers:enabled').waitFor();
+  };
+  await refresh();
+  assert.match(await decision.innerText(), /example\.com: .*out of stock/i);
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+  assert.equal(await us.locator('[name="approved"]').isChecked(), false);
+  assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
+  assert.equal(await eu.getByLabel('Checkout total').inputValue(), '2450');
+  await refresh();
+  assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+  await us.locator('[name="approved"]').check();
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -216,12 +241,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         }),
         snapshots: async () => {
           reads++;
-          const checkedAt = '2026-01-01T01:00:00Z';
+          const checkedAt = new Date(Date.UTC(2026, 0, 1, reads)).toISOString();
           return [
             { merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
               priceCents: 240000, stock: 'in_stock', checkedAt },
             { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
-              priceCents: 280000, stock: 'in_stock', checkedAt },
+              priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : 'in_stock', checkedAt },
             { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD',
               priceCents: 210000, stock: 'out_of_stock', checkedAt },
           ];
@@ -291,7 +316,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         assert.match(await rows.first().innerText(), /Estimate only/);
         assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
       }
-      assert.equal(reads, previous + 1);
+      assert.equal(reads, id === 'nord-electro-7-hp' ? 4 : 1);
       await audit(page, false);
     }
     assert.deepEqual(errors, []);

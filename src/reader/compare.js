@@ -133,7 +133,7 @@ function readEstimate(row) {
   const fields = row.elements;
   const amounts = Object.fromEntries(Object.keys(costs).map(name => [name, fields.namedItem(name).value]));
   return {
-    ...amounts, currency: row.dataset.currency, estimateOnly: row.dataset.estimateOnly,
+    ...amounts, currency: row.dataset.currency, estimateOnly: row.dataset.stockHold || row.dataset.estimateOnly,
     origin: fields.origin.value, importConfirmed: fields.importConfirmed.checked,
   };
 }
@@ -158,6 +158,7 @@ function showListing(row, listing) {
   const { seller, url, title, evidence, currency, price, estimateOnly } = listing;
   const source = researchLink(doc, url, 'View listing at ' + seller);
   if (!source) return;
+  row.dataset.listingUrl = source.href;
   row.dataset.currency = currency;
   row.dataset.estimateOnly = estimateOnly;
   row.querySelector('legend').after(estimate);
@@ -265,6 +266,28 @@ function initComparison(form) {
   });
   bindResultUpdates(form, result, updateResult);
   form.hidden = false;
+
+  // Keep the original observation and the shopper's amounts. A fresh stock conflict
+  // invalidates every linked confirmation for that URL, never a manual quote.
+  return function refreshStock(observations) {
+    for (const row of grid.children) {
+      if (!row.dataset.listingUrl || row.dataset.estimateOnly) continue;
+      const latest = observations.find(entry => entry.url === row.dataset.listingUrl);
+      if (!latest || !['in_stock', 'out_of_stock'].includes(latest.stock)) continue;
+      const soldOut = latest.stock === 'out_of_stock';
+      if (soldOut === Boolean(row.dataset.stockHold)) continue;
+      row.dataset.stockHold = soldOut ? 'latest check lists this item out of stock' : '';
+      const fields = row.elements;
+      fields.eligibility.value = 'pending';
+      fields.eligibility.disabled = soldOut;
+      fields.importConfirmed.checked = false;
+      if (fields.approved) fields.approved.checked = false;
+      row.querySelector('.estimate-only').textContent = soldOut
+        ? 'Latest check lists this item out of stock. This quote is on hold.'
+        : 'Stock is available again. Confirm the quote again before comparing.';
+    }
+    if (result.textContent) updateResult();
+  };
 }
 
 const researchDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -535,7 +558,7 @@ export function renderRetailers(list, rows) {
   list.replaceChildren(...items);
 }
 
-export function bindRetailers(button, status, list, request = globalThis.fetch) {
+export function bindRetailers(button, status, list, request = globalThis.fetch, refreshStock = () => {}) {
   button.disabled = false;
   button.addEventListener('click', async () => {
     if (button.disabled) return;
@@ -555,6 +578,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch) 
       }
       if (!response.ok || result?.mode !== 'live' || !Array.isArray(result.retailers)) throw new Error('Retailer check failed');
       renderRetailers(list, result.retailers);
+      refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
         : 'Live prices and stock are unavailable. Check the seller pages directly.';
@@ -567,12 +591,12 @@ export function bindRetailers(button, status, list, request = globalThis.fetch) 
 }
 
 if (typeof document !== 'undefined') {
+  const worksheet = document.querySelector('#quote-comparison');
+  const refreshStock = worksheet ? initComparison(worksheet) : undefined;
   const retailerButton = document.querySelector('#check-retailers');
   if (retailerButton) {
-    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'));
+    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'), globalThis.fetch, refreshStock);
   }
-  const worksheet = document.querySelector('#quote-comparison');
   const research = document.querySelector('#automatic-comparison');
-  if (worksheet) initComparison(worksheet);
   if (research) initAutomaticComparison(research);
 }
