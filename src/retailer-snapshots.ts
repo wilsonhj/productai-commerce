@@ -183,13 +183,29 @@ function microdataOffer(html: string, expectedProduct: Product, sku: string): Fi
   if (!scopes.length && meta.size === 4 && meta.get('sku') === sku) return Object.fromEntries(meta);
 }
 
+// Lists and JSON-LD value objects cannot establish a single exact SKU, but
+// a mention of the requested SKU in one can still contradict another offer.
+function mentionsSku(value: unknown, sku: string): boolean {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (matchesSku(entry, sku)) return true;
+    if (Array.isArray(entry)) {
+      for (const item of entry) pending.push(item);
+    } else if (record(entry)) {
+      pending.push(entry['@value'], entry['@set'], entry['@list']);
+    }
+  }
+  return false;
+}
+
 // Only a Product in a page or graph relationship may supply an offer. Nested
 // identities under another seller's offer can disqualify it but cannot supply it.
 function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<string>) {
   const pending = [{ node: root, identityOnly: false }];
   function related(fields: unknown) {
     if (!record(fields)) return;
-    for (const key of ['@graph', '@included', 'mainEntity', 'hasVariant']) {
+    for (const key of ['@graph', '@included', 'mainEntity', 'hasVariant', 'isVariantOf']) {
       if (fields[key]) pending.push({ node: fields[key], identityOnly: false });
     }
   }
@@ -201,8 +217,8 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
     }
     if (!record(node)) continue;
     related(node);
-    if (matchesSku(node.sku, sku)) {
-      if (identityOnly || node['@type'] !== 'Product') throw new Error('Conflicting SKU');
+    if (node.sku !== undefined && mentionsSku(node.sku, sku)) {
+      if (identityOnly || node['@type'] !== 'Product' || !matchesSku(node.sku, sku)) throw new Error('Conflicting SKU');
       const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
       related(offer);
       if (record(offer)) related(offer.itemOffered);

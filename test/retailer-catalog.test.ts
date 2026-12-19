@@ -221,3 +221,29 @@ test('flat microdata identity and condition can contradict a matching SKU', asyn
     assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous']);
   }
 });
+
+test('a supplied camera name must identify the requested model in new condition', async () => {
+  const body = product(sonySku, { price: 899 });
+  for (const name of ['Fujifilm X-T5', 'Panasonic Lumix S5 II', 'Sony ZV-E10 II',
+    'Sony a7 V (B-Stock)', 'Sony a7 V (Ex-Display)', 'Sony a7 V factory reconditioned', 'Sony a7 V Like New']) {
+    for (const data of [{ ...body, name }, { ...body, offers: { ...body.offers, name } },
+      { ...body, offers: { ...body.offers, itemOffered: { sku: sonySku, name } } }]) {
+      assert.deepEqual(await procam(ld(data)), [null, 'unknown', 'ambiguous'], name);
+    }
+  }
+  for (const name of [undefined, 'ILCE-7M5/B', 'Sony α7 V Body Only (New)', 'Sony a7 V, never used']) {
+    assert.deepEqual(await procam(ld({ ...body, name })), [89900, 'in_stock', undefined]);
+  }
+});
+
+test('a non-scalar SKU or a variant group can contradict a matching camera offer', async () => {
+  const body = product(sonySku, { price: 899 });
+  const sold = product(sonySku, { price: 3599, availability: 'https://schema.org/OutOfStock' });
+  for (const sku of [[sonySku], ['other', sonySku], [{ '@value': sonySku }], { '@set': [sonySku] }]) {
+    assert.deepEqual(await procam(ld({ '@graph': [body, { ...sold, sku }] })), [null, 'unknown', 'ambiguous']);
+  }
+  const variant = (sku: string) => ({ ...body, isVariantOf: { '@type': 'ProductGroup', hasVariant: [{ ...sold, sku }] } });
+  assert.deepEqual(await procam(ld(variant(sonySku))), [null, 'unknown', 'ambiguous']);
+  assert.deepEqual(await procam(ld(variant('other'))), [89900, 'in_stock', undefined]);
+  assert.deepEqual(await procam(ld([body, { ...sold, sku: ['other'] }])), [89900, 'in_stock', undefined]);
+});

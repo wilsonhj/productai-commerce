@@ -26,9 +26,15 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
   // for contradiction checks, including a second model or an actual focal length.
   const text = words(name).replace(/α/gi, 'a')
     .replace(/\b(?:no (?:lens|stand)(?: included)?|(?:lens|stand) not included|sony e mount|no import fees?|(?:never|not) used)\b/gi, ' ');
+  // A supplied camera name needs positive evidence, even when the brand is
+  // correct. An absent name still allows a single exact seller SKU.
+  if (product.profile.kind === 'camera' && !product.aliases.test(text)) {
+    return !product.mpn?.test(name.replace(/[-/ ]/g, ''));
+  }
   const tokens = text.toLowerCase().split(' ');
   if (products.some(other => other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))) return true;
-  if (/\b(?:used|pre ?owned|second ?hand|open box|refurb(?:ished)?|renewed|demo|display model|no u ?s warranty)\b/i.test(text)) return true;
+  if (/\b(?:used|pre ?owned|second ?hand|open box|refurb(?:ished)?|renewed|reconditioned|like new|as new)\b/i.test(text)
+    || /\b(?:demo|display model|ex ?display|b ?stock|no u ?s warranty)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
   if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b(?!\s*fps\b)/i.test(name)) return true;
   const regionTag = /[([]\s*(?:import(?:ed)?|intl|international|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese)(?:\s+(?:version|model|edition|import))?\s*[)\]]/i;
