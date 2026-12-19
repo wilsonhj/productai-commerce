@@ -164,7 +164,8 @@ test('a failed read cannot invent stock, price or dates and leaves independent e
   assert.equal(observation.listing?.stock, 'in_stock');
   assert.equal(observation.listing?.priceCents, null);
   assert.equal(observation.retrievedAt, new Date(time).toISOString());
-  assert.doesNotMatch(JSON.stringify(answer), /private|From|confirmed|observedAt/);
+  assert.equal(observation.listing?.observedAt, observation.listing?.checkedAt);
+  assert.doesNotMatch(JSON.stringify(answer), /private|From|confirmed/);
 });
 
 test('a pending claim previews one exact Axioms tool call at a time and binds the server-held follow-up', async t => {
@@ -321,4 +322,102 @@ test('search refuses replies with redirects, provider failures, invalid envelope
   const us = cards.find(c => c.id === nord.cardId)!;
   assert.deepEqual((await run(Response.json({ results: [{ url: us.retailerUrl }] }))).leads, []);
   assert.deepEqual(requests, Array(6).fill('https://api.perplexity.ai/search'));
+});
+
+const cameraInput = { ...scope, cardId: 'sony-a7-v', providers: ['retailers'] };
+const sony = {
+  '@type': 'Product', sku: 'ILCE7M5/B', name: 'Sony a7 V', mpn: 'ILCE7M5/B', brand: 'Sony',
+  offers: {
+    '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/OutOfStock',
+    itemCondition: 'https://schema.org/NewCondition', seller: { name: 'PROCAM', url: 'https://procam.com/' },
+  },
+};
+const htmlPage = (data: unknown, headers = {}) =>
+  new Response('<script type="application/ld+json">' + JSON.stringify(data) + '</script>',
+    { headers: { 'Content-Type': 'text/html', ...headers } });
+
+test('the oldest of HTTP Date, Age and the check bounds a sellout independently of retrieval time', async () => {
+  const checked = '2026-12-19T18:00:00.000Z';
+  const cached = '2026-12-19T15:00:00.000Z';
+  const date = new Date(cached).toUTCString();
+  const age = '10800';
+  for (const [headers, observation] of [
+    [{ date, age }, cached], [{ date }, cached], [{ age }, cached],
+    [{ date, age: '14400' }, '2026-12-19T14:00:00.000Z'], [{ date, age: '60' }, cached],
+    [{ date: 'invalid' }, null], [{ age: '1.5' }, null], [{ age: '86400' }, null],
+    [{ date: 'Fri, 18 Dec 2026 18:00:00 GMT' }, null], [{}, checked],
+  ] as const) {
+    let time = Date.parse(checked);
+    const checks = createShortlistChecks({ now: () => time, fetch: async url => {
+      if (new URL(String(url)).hostname !== 'procam.com') return new Response('', { status: 503 });
+      time += 500;
+      return htmlPage(sony, headers);
+    } });
+    const result = await checks.execute('reader', approve(checks, cameraInput));
+    assert.ok(!('error' in result));
+    const sale = result.results[0];
+    if (observation) {
+      assert.equal(sale.listing?.stock, 'out_of_stock');
+      assert.equal(sale.listing?.observedAt, observation, JSON.stringify(headers));
+      assert.equal(sale.listing?.checkedAt, checked);
+      assert.equal(sale.retrievedAt, new Date(time).toISOString());
+    } else {
+      assert.equal(sale.status, 'unavailable');
+      assert.equal(sale.listing, undefined);
+    }
+  }
+});
+
+test('a matching Sony SKU cannot rescue contradictory product, condition or seller evidence', async () => {
+  const offer = (fields: object) => ({ ...sony, offers: { ...sony.offers, ...fields } });
+  const responses = [
+    { ...sony, sku: '7084C002' }, { ...sony, mpn: '7084C002' }, { ...sony, brand: { name: 'Canon' } },
+    { ...sony, name: 'Canon EOS R6 Mark III' }, { ...sony, model: 'a7 IV' }, { ...sony, name: 'Used Sony a7 V' },
+    { ...sony, gtin12: '013803385540' }, { ...sony, itemCondition: 'UsedCondition' },
+    offer({ itemCondition: 'https://schema.org/UsedCondition' }), offer({ itemCondition: { '@id': 'RefurbishedCondition' } }),
+    offer({ itemOffered: { sku: sony.sku, mpn: '7084C002' } }), offer({ mpn: '7084C002' }),
+    offer({ seller: 'Another shop' }), offer({ seller: { name: 'Another shop', url: 'https://procam.com/' } }),
+    offer({ seller: { name: 'PROCAM', '@id': 'https://example.org/shop' } }),
+    offer({ seller: { name: 'PROCAM', url: 'https://procam.com.example.org/' } }),
+    offer({ url: 'https://example.org/product' }), offer({ priceCurrency: 'EUR' }),
+    offer({ url: 'https://procam.com/products/canon-eos-r6-mark-iii-mirrorless-camera' }),
+    offer({ itemOffered: { sku: sony.sku, offers: { seller: 'Another shop' } } }),
+    { ...sony, name: 'Canon Sony a7 V' }, { ...sony, name: 'Sony a7 V 7084C002' },
+    [sony, offer({ seller: { name: 'Another shop' } })],
+    [sony, offer({ availability: 'https://schema.org/InStock' })],
+    { ...sony, offers: [sony.offers, sony.offers] },
+  ];
+  for (const data of responses) {
+    const checks = createShortlistChecks({ fetch: async url => new URL(String(url)).hostname === 'procam.com'
+      ? htmlPage(data) : htmlPage({ '@type': 'Product', sku: '32317', offers: {
+        '@type': 'Offer', priceCurrency: 'USD', availability: 'https://schema.org/InStock', price: 123,
+      } }) });
+    const answer = await checks.execute('reader', approve(checks, cameraInput));
+    assert.ok(!('error' in answer));
+    assert.equal(answer.results[0].status, 'unavailable', JSON.stringify(data));
+    assert.equal(answer.results[0].listing, undefined);
+    assert.equal(answer.results[1].listing?.stock, 'in_stock');
+  }
+});
+
+test('a duplicate condition key must not silently erase the original condition', async () => {
+  const encoded = JSON.stringify(sony).replace('"itemCondition":', '"itemCondition":"UsedCondition","itemCondition":');
+  const checks = createShortlistChecks({ fetch: async () => new Response(
+    '<script type="application/ld+json">' + encoded + '</script>', { headers: { 'Content-Type': 'text/html' } },
+  ) });
+  const answer = await checks.execute('reader', approve(checks, cameraInput));
+  assert.ok(!('error' in answer));
+  assert.ok(answer.results.every(result => result.status === 'unavailable'));
+});
+
+test('contradictory identity also rules out a microdata stock change', async () => {
+  const base = '<meta itemprop="sku" content="634971"><meta itemprop="price" content="100">' +
+    '<meta itemprop="priceCurrency" content="EUR"><link itemprop="availability" href="https://schema.org/OutOfStock">';
+  for (const qualifiers of ['', '<meta itemprop="mpn" content="7084C002">',
+    '<link itemprop="itemCondition" href="https://schema.org/UsedCondition">', '<meta itemprop="seller" content="Other">']) {
+    const checks = createShortlistChecks({ fetch: async () => new Response(base + qualifiers, { headers: { 'Content-Type': 'text/html' } }) });
+    const answer = await checks.execute('reader', approve(checks, { ...nord, market: 'DE', providers: ['retailers'] }));
+    assert.ok(!('error' in answer));
+    assert.equal(answer.results[0].status, qualifiers ? 'unavailable' : 'ok');
+  }
 });

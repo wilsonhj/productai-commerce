@@ -1,5 +1,6 @@
 import type { Card } from '../contract.ts';
 import { retailerSnapshots } from '../retailer-snapshots.ts';
+import { matchesListing } from './check-identity.ts';
 
 // A change to a worksheet's seller list must not expand an approved shortlist
 // check. Pin exact pages and markets here. Exports and manual links stay out.
@@ -30,10 +31,25 @@ export function targets(card: Card, market: string) {
   }
 }
 
+// Age and Date describe the same cached page. Use the older bound, without
+// double-counting Age or claiming to know when the seller updated inventory.
+function pageTime(headers: Headers, started: number) {
+  const age = headers.get('age') ?? '0';
+  const date = headers.get('date');
+  if (!/^\d+$/.test(age)) return;
+  const observed = Math.min(started - Number(age) * 1000, date === null ? started : Date.parse(date));
+  return Number.isFinite(observed) ? observed : undefined;
+}
+
 // The worksheet adapter normally reads every storefront. Restrict its transport
 // before it opens a connection, even if new sellers are added to the catalog.
-export async function onlineStock(cardId: string, url: string, send: typeof fetch, signal: AbortSignal, now: () => number) {
-  const checkedAt = new Date(now()).toISOString();
+export async function onlineStock(
+  cardId: string, url: string, send: typeof fetch, signal: AbortSignal, now: () => number, sku: string,
+) {
+  const started = now();
+  const checkedAt = new Date(started).toISOString();
+  let observed: number | undefined;
+  let html = '';
   let dispatched = false;
   const rows = await retailerSnapshots(cardId, async (target, init) => {
     if (dispatched || target !== url || init?.method !== 'GET' || signal.aborted) throw new Error('Out of scope');
@@ -42,19 +58,30 @@ export async function onlineStock(cardId: string, url: string, send: typeof fetc
       method: 'GET', redirect: 'error', credentials: 'omit', headers: { Accept: 'text/html' },
       signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
     });
-    // A newly retrieved, already stale page is not a new stock signal.
-    const age = response.headers.get('age');
-    const date = Date.parse(response.headers.get('date') ?? '');
-    if ((age !== null && (!/^\d+$/.test(age) || Number(age) >= 86_400)) || now() - date >= 86_400_000) {
+    observed = pageTime(response.headers, started);
+    if (observed === undefined || started - observed >= 86_400_000) {
       void response.body?.cancel().catch(() => {});
       throw new Error('Stale page');
     }
-    return response;
+    if (!response.body || response.status !== 200 || response.redirected) return response;
+    // Inspect the same bounded stream as the worksheet reader. A second
+    // connection or an independently buffered clone would evade its limit.
+    const decoder = new TextDecoder();
+    const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, output) {
+        html += decoder.decode(chunk, { stream: true });
+        output.enqueue(chunk);
+      },
+      flush() { html += decoder.decode(); },
+    }));
+    return new Response(stream, { headers: response.headers });
   });
   const row = rows.find(entry => entry.url === url);
-  if (!dispatched || !row || row.stock === 'unknown') return;
+  if (!row || row.stock === 'unknown' || observed === undefined || now() - observed >= 86_400_000) return;
+  if (!matchesListing(html, cardId, sku, url)) return;
+  const observedAt = new Date(observed).toISOString();
   // A page's SKU availability cannot establish a unit, condition, local
   // pickup, price qualification or the time the seller last updated stock.
   const { merchant, currency, stock } = row;
-  return { merchant, url, currency, stock, checkedAt, priceCents: null };
+  return { merchant, url, currency, stock, checkedAt, observedAt, priceCents: null };
 }
