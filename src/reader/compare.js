@@ -438,7 +438,8 @@ function evidenceGroup(document, evidence, mode, pages = false) {
     if (anchor) {
       item.append(anchor);
       if (pages) offerEstimate(item, {
-        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt, currency: 'USD',
+        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
+        currency: fact.currency ?? 'USD', relation: fact.relation,
       }, { mode });
     }
     list.append(item);
@@ -480,7 +481,7 @@ function renderResearch(results, answer) {
   results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));
 }
 
-export function initAutomaticComparison(form, request = globalThis.fetch) {
+export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}) {
   const status = form.querySelector('.research-status');
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
@@ -535,6 +536,7 @@ export function initAutomaticComparison(form, request = globalThis.fetch) {
       }
       const nextResults = results.ownerDocument.createElement('div');
       renderResearch(nextResults, answer);
+      if (answer.retailerObservations?.length) refreshStock(answer.retailerObservations);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
@@ -611,5 +613,5 @@ if (typeof document !== 'undefined') {
     bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'), globalThis.fetch, refreshStock);
   }
   const research = document.querySelector('#automatic-comparison');
-  if (research) initAutomaticComparison(research);
+  if (research) initAutomaticComparison(research, globalThis.fetch, refreshStock);
 }
