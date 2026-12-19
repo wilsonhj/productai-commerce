@@ -58,13 +58,13 @@ export function interpretListing({ product, title: raw, url, snippet = '', curre
   const relation = model ? modelRelation(title, model) : 'unresolved';
   const condition = productCondition(title);
   const path = pathLabels(url);
-  const slug = path?.replace(/[+−–—-]+/g, ' ') ?? '';
+  const slug = path?.replace(/\.html?$/i, '').replace(/[+−–—-]+/g, ' ') ?? '';
   const pathCondition = slug.split('/').some(part => /^demo\b|\bdemo$/i.test(part.trim()))
     ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
   const excluded = saleIssue(title, path ?? '')
     ?? (!relation || !path || conflictingDetails(title, path) ? 'variant'
-      : pathCondition !== 'unspecified' && pathCondition !== condition ? 'condition' : null);
+      : grade.test(slug) || (pathCondition !== 'unspecified' && pathCondition !== condition) ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
     ? condition !== 'unspecified' && condition !== 'new'

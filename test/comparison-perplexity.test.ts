@@ -107,6 +107,12 @@ test('direct product pages remain useful when no single USD price is supported',
   assert.deepEqual(wrongGeneration.options, []);
   const disallowed = await search([{ ...item, snippet: 'Used. Price: $100.' }], 'Avoid used.');
   assert.ok(!disallowed.evidence.some(row => row.url));
+  const rental = { ...item, snippet: 'Price: $149.99 · Rental' };
+  for (const rows of [[item, rental], [rental, item]]) {
+    const conflict = await search(rows);
+    assert.deepEqual(conflict.options, []);
+    assert.match(conflict.evidence.find(row => row.field === 'product_page')?.text ?? '', /rental/i);
+  }
   const conflicting = await search([item, { ...item, snippet: '$150.00' }]);
   assert.deepEqual(conflicting.options, []);
   assert.equal(conflicting.evidence.find(row => row.field === 'product_page')?.url, item.url);

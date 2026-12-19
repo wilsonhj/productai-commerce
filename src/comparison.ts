@@ -467,7 +467,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
     const previous = items.get(url.href);
     if (previous) {
-      if (previous.title !== title || previous.listing.priceCents !== listing.priceCents) previous.listing = { ...previous.listing, priceCents: null };
+      if (previous.title !== title || previous.listing.priceCents !== listing.priceCents || listing.saleWarning) {
+        previous.listing = { ...previous.listing, priceCents: null, saleWarning: previous.listing.saleWarning ?? listing.saleWarning };
+      }
       continue;
     }
     items.set(url.href, { title, source: domain, link: row.url, listing: unconfirmed ? { ...listing, priceCents: null } : listing, snippet: row.snippet, unconfirmed });

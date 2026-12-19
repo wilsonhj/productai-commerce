@@ -113,7 +113,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
 
 test('a conflicting URL label is recognized even when the separator is encoded or an underscore', async () => {
   for (const provider of ['perplexity', 'serper'] as const) {
-    for (const path of ['demo-sony-a7-v', 'sony-a7-v-demo', 'sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
+    for (const path of ['sony-a7-v-grade-b', 'sony-a7-v-demo.html', 'demo-sony-a7-v', 'sony-a7-v-demo', 'sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
       assert.deepEqual(await search('sony-a7-v', 'Sony a7 V Body (New)', provider, path), { browser: [], leads: [] }, path);
     }
     const expected = [['used', 249900]];
