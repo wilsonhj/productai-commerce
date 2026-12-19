@@ -201,6 +201,10 @@ async function compareNordListings(page, rows, decision) {
   await us.locator('[name="approved"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  // Keep a search result from before the stock change available to copy.
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  const copySearch = page.locator('.research-results').getByRole('button', { name: /Compare this listing/i });
+  await copySearch.waitFor();
   const refresh = async () => {
     await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/retailers/check')),
@@ -208,18 +212,42 @@ async function compareNordListings(page, rows, decision) {
     ]);
     await page.locator('#check-retailers:enabled').waitFor();
   };
+  // A stock update can arrive between keystrokes on an unrelated manual quote.
+  await page.getByRole('button', { name: 'Add a retailer' }).click();
+  const manual = rows.nth(3);
+  await manual.getByLabel('Retailer or seller').fill('Manual');
+  const amount = manual.getByLabel('Checkout total');
+  await amount.fill('2900');
+  await manual.getByLabel('Offer status').selectOption('confirmed');
+  await page.route('**/api/retailers/check', async route => {
+    await amount.selectText();
+    await amount.press('2');
+    await route.continue();
+  }, { times: 1 });
   await refresh();
+  assert.equal(await amount.inputValue(), '2');
+  assert.match(await decision.innerText(), /Manual is the only confirmed total at \$2,900\.00/);
+  await amount.pressSequentially('900');
+  await amount.blur();
+  assert.match(await decision.innerText(), /Manual is the only confirmed total at \$2,900\.00/);
+  await manual.getByLabel('Offer status').selectOption('pending');
   assert.match(await decision.innerText(), /example\.com: .*out of stock/i);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
   assert.equal(await us.locator('[name="approved"]').isChecked(), false);
   assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
   assert.equal(await eu.getByLabel('Checkout total').inputValue(), '2450');
+  await copySearch.click();
+  const duplicate = rows.nth(4);
+  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
+  assert.match(await duplicate.innerText(), /latest check lists this item out of stock/i);
   await refresh();
+  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
+  assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
   await us.locator('[name="approved"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');
-  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  assert.match(await decision.innerText(), /example\.com \(Option 2\) is the only confirmed total/);
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -233,7 +261,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const demo = createApp({
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
-        lookup: async () => ({
+        lookup: async card => card.id === 'nord-electro-7-hp' ? {
+          mode: 'live', options: [{
+            id: 'nord', title: card.productName, relation: 'matching_title', condition: 'new',
+            merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
+            priceCents: 280000, observedAt: '2026-01-02T10:00:00Z',
+          }], evidence: [],
+        } : ({
           mode: 'live', options: [], evidence: [{
             merchant: 'example.org', field: 'product_page', status: 'published', url: 'https://example.org/body',
             text: 'Canon EOS R6 Mark III. Check the price at the seller.', observedAt: '2026-01-02T10:00:00Z',

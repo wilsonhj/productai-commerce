@@ -213,11 +213,17 @@ function initComparison(form) {
   coverage.addEventListener('change', () => {
     for (const row of grid.children) setProtectionField(row);
   });
-  function updateResult() {
+  // A stock reply may arrive between keystrokes. Reuse the last committed text
+  // while applying the new availability and confirmation state immediately.
+  const committed = new WeakMap();
+  function updateResult({ stockRefresh = false } = {}) {
     const quotes = Array.from(grid.children, row => {
       const fields = row.elements;
+      if (!stockRefresh) committed.set(row, {
+        seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value,
+      });
       return {
-        seller: fields.seller.value.trim(), base: fields.base.value, plan: fields.plan.value, eligibility: fields.eligibility.value,
+        ...committed.get(row), eligibility: fields.eligibility.value,
         estimate: readEstimate(row), match: fields.match?.checked, approved: fields.approved?.checked,
       };
     });
@@ -232,6 +238,7 @@ function initComparison(form) {
     });
     const row = empty || addRow();
     showListing(row, event.detail);
+    applyStock(row);
     if (result.textContent) updateResult();
   });
   grid.addEventListener('click', event => {
@@ -267,26 +274,32 @@ function initComparison(form) {
   bindResultUpdates(form, result, updateResult);
   form.hidden = false;
 
-  // Keep the original observation and the shopper's amounts. A fresh stock conflict
-  // invalidates every linked confirmation for that URL, never a manual quote.
+  // A shopper can still copy an earlier search result after a retailer recheck.
+  // Keep the latest known stock for this page, including URLs with no quote yet.
+  const soldOut = new Set();
+  function applyStock(row) {
+    if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
+    const hold = soldOut.has(row.dataset.listingUrl);
+    if (hold === Boolean(row.dataset.stockHold)) return;
+    row.dataset.stockHold = hold ? 'latest check lists this item out of stock' : '';
+    const fields = row.elements;
+    fields.eligibility.value = 'pending';
+    fields.eligibility.disabled = hold;
+    fields.importConfirmed.checked = false;
+    if (fields.approved) fields.approved.checked = false;
+    row.querySelector('.estimate-only').textContent = hold
+      ? 'Latest check lists this item out of stock. This quote is on hold.'
+      : 'Stock is available again. Confirm the quote again before comparing.';
+  }
   return function refreshStock(observations) {
-    for (const row of grid.children) {
-      if (!row.dataset.listingUrl || row.dataset.estimateOnly) continue;
-      const latest = observations.find(entry => entry.url === row.dataset.listingUrl);
-      if (!latest || !['in_stock', 'out_of_stock'].includes(latest.stock)) continue;
-      const soldOut = latest.stock === 'out_of_stock';
-      if (soldOut === Boolean(row.dataset.stockHold)) continue;
-      row.dataset.stockHold = soldOut ? 'latest check lists this item out of stock' : '';
-      const fields = row.elements;
-      fields.eligibility.value = 'pending';
-      fields.eligibility.disabled = soldOut;
-      fields.importConfirmed.checked = false;
-      if (fields.approved) fields.approved.checked = false;
-      row.querySelector('.estimate-only').textContent = soldOut
-        ? 'Latest check lists this item out of stock. This quote is on hold.'
-        : 'Stock is available again. Confirm the quote again before comparing.';
+    for (const { url, stock } of observations) {
+      if (!URL.canParse(url)) continue;
+      const href = new URL(url).href;
+      if (stock === 'out_of_stock') soldOut.add(href);
+      if (stock === 'in_stock') soldOut.delete(href);
     }
-    if (result.textContent) updateResult();
+    for (const row of grid.children) applyStock(row);
+    if (result.textContent) updateResult({ stockRefresh: true });
   };
 }
 
