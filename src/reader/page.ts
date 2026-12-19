@@ -54,13 +54,13 @@ function category(id: string) {
   return 'Recording gear';
 }
 
-const matchPolicy = '<a href="https://www.guitarcenter.com/pages/low-price-guarantee" target="_blank" rel="noopener noreferrer">Guitar Center’s Low Price Guarantee (opens in a new tab)</a>';
+const matchPolicies = new Map([[nord, '<a href="https://www.guitarcenter.com/pages/low-price-guarantee" target="_blank" rel="noopener noreferrer">Guitar Center’s Low Price Guarantee (opens in a new tab)</a>']]);
 
 function buyingGuide(id: string, available: Card[]) {
   if (id === nord) return `<aside class="buying-guide" aria-labelledby="guide-heading">
           <h2 id="guide-heading">Check the HP version</h2>
           <p>Look for “7 HP” or “7HP” and Kawai hammer action on the seller’s page. Both 73-key versions span six octaves.</p>
-          <p>${matchPolicy} requires the identical item in stock at an authorized US dealer. A foreign offer alone cannot establish eligibility. Keep the dated ad and ask the store to verify the match.</p>
+          <p>${matchPolicies.get(id)} requires the identical item in stock at an authorized US dealer. A foreign offer alone cannot establish eligibility. Keep the dated ad and ask the store to verify the match.</p>
         </aside>`;
   const camera = cameraBodies.get(id);
   if (!camera) return `<div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>`;
@@ -81,7 +81,7 @@ function quoteGuide(id: string) {
         <ol>
           <li>Check the quote says Electro 7 HP with Kawai hammer action. Mark the waterfall version as a different configuration.</li>
           <li>Enter the seller’s total in USD. For an international offer, confirm shipping, taxes, duties and currency conversion fees. Leave the total blank until you know the final USD charge.</li>
-          <li>Check ${matchPolicy}. Show an authorized US dealer’s ad for the identical in-stock HP and its checkout price including shipping and handling. A foreign offer alone is insufficient.</li>
+          <li>Check ${matchPolicies.get(id)}. Show an authorized US dealer’s ad for the identical in-stock HP and its checkout price including shipping and handling. A foreign offer alone is insufficient.</li>
           <li>Add a separate Guitar Center row and select <strong>Proposed price match</strong>. Keep it at <strong>Needs confirmation</strong> until the store approves the price.</li>
         </ol>
       </section>`;
@@ -307,7 +307,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
               <option value="different">Different configuration or condition</option>
               <option value="excluded">Price or match ineligible</option>
             </select></label>
-            ${card.id === nord ? `<div class="match-fields">
+            ${matchPolicies.has(card.id) ? `<div class="match-fields">
               <label><input type="checkbox" name="match"> Proposed price match</label>
               <label hidden><input type="checkbox" name="approved"> The US seller approved this price match.</label>
             </div>` : ''}
