@@ -35,7 +35,7 @@ const camera = 'Sony a7 V ILCE-7M5';
 for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' reads title condition consistently in catalog research and case search', async () => {
     for (const [label, condition] of [
-      ['- Demo', 'open_box'], ['B-Stock', 'open_box'], ['Ex-display', 'open_box'],
+      ['- Demo', 'open_box'], ['Demo', 'open_box'], ['[Demo]', 'open_box'], ['OpenBox', 'open_box'], ['B-Stock', 'open_box'], ['Ex-display', 'open_box'],
       ['Body Only', 'unspecified'], ['Used', 'used'], ['(New)', 'new'], ['Open Box', 'open_box'],
       ['(New) | Shop', 'new'], ['- New — Shop', 'new'], ['(New) | Other', 'unspecified'],
       ['Like New', 'used'], ['Renewed', 'refurbished'], ['can be used with Mac', 'unspecified'],
@@ -52,7 +52,8 @@ for (const provider of ['perplexity', 'serper'] as const) {
     const hp = 'Nord Electro 7 73 HP';
     for (const [id, title, path] of [
       ['sony-a7-v', camera + ' (Asia)'], ['sony-a7-v', camera, 'sony-intl-version'],
-      ['sony-a7-v', camera + ' Rental'], ['sony-a7-v', camera, 'sony-rentals'],
+      ['sony-a7-v', camera + ' Rental'], ['sony-a7-v', camera + ' Not in stock'],
+      ['sony-a7-v', camera, 'sony-a7-v-not-in-stock'], ['sony-a7-v', camera, 'sony-rentals'],
       ['sony-a7-v', camera + ' (International Version)'], ['sony-a7-v', camera + ' 28-70mm Lens Kit'],
       ['sony-a7-v', 'Sony a7 IV ILCE-7M5'], ['sony-a7-v', camera, 'sony-a7-iv'],
       ['nord-electro-7-hp', 'Nord Electro 7 73 Waterfall'], ['nord-electro-7-hp', hp + ' Stand'],
@@ -77,6 +78,7 @@ test('contradictory or missing snippet evidence leaves a link without a price on
     'Check in store', 'Price: $2,499.00 · Used - Good', 'Price: $2,499.00 · Rental',
     'Price: $2,499.00 · Canon EOS R6 Mark III', 'Price: $2,499.00 · Lens kit',
     'Price: $2,499.00 · International model', 'Price: $2,499.00 · Sold out',
+    'Price: $2,499.00 (Demo)', 'Price: $2,499.00. Not in stock.', 'Price: $2,499.00. 28-70 F2.8.',
   ]) {
     const result = await search('sony-a7-v', camera, 'perplexity', 'item', snippet);
     assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] }, snippet);
@@ -93,6 +95,7 @@ test('camera alternatives can be compared on the card but are not leads for the 
 test('lens ranges, mismatched camera codes and incompatible keyboard actions invalidate an apparent model match', async () => {
   for (const provider of ['perplexity', 'serper'] as const) {
     for (const [id, title, path] of [
+      ['sony-a7-v', 'Sony a7 V 24–70'], ['sony-a7-v', camera, 'sony-a7-v-28-70'],
       ['sony-a7-v', 'Sony a7 V + FE 28-70'], ['sony-a7-v', 'Sony a7 V Camera with FE 28-70'],
       ['sony-a7-v', 'Sony a7 V + 24-70 F2.8 GM II'], ['sony-a7-v', 'Sony a7 V + 24–70 F2.8'],
       ['sony-a7-v', 'Sony a7 V Mirrorless Camera w/ 28-70'],
@@ -105,7 +108,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
     ]) {
       assert.deepEqual(await search(id, title, provider, path), { browser: [], leads: [] }, title);
     }
-    for (const [id, title] of [['sony-a7-v', 'Sony a7 V ILCE-7M5/B Body Only'], ['nord-electro-7-hp', 'Nord Electro 7 HP 73']]) {
+    for (const [id, title] of [['sony-a7-v', 'Sony a7 V 24-30 fps'], ['sony-a7-v', 'Sony a7 V ILCE-7M5/B Body Only'], ['nord-electro-7-hp', 'Nord Electro 7 HP 73']]) {
       const expected = [['unspecified', 249900]];
       assert.deepEqual(await search(id, title, provider), { browser: expected, leads: expected }, title);
     }
@@ -114,7 +117,7 @@ test('lens ranges, mismatched camera codes and incompatible keyboard actions inv
 
 test('a conflicting URL label is recognized even when the separator is encoded or an underscore', async () => {
   for (const provider of ['perplexity', 'serper'] as const) {
-    for (const path of ['sony-a7-v-grade-b', 'sony-a7-v-demo.html', 'demo-sony-a7-v', 'sony-a7-v-demo', 'sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
+    for (const path of ['sony-a7-v-openbox', 'sony-a7-v-grade-b', 'sony-a7-v-demo.html', 'demo-sony-a7-v', 'sony-a7-v-demo', 'sony_a7_v_used', 'sony%5Fa7%5Fv%5Fused', 'sony-a7-v%20open%20box', 'sony%2Drental', 'sony%2Dilce%2D7m4', 'sony%255Fused', 'sony%zz']) {
       assert.deepEqual(await search('sony-a7-v', 'Sony a7 V Body (New)', provider, path), { browser: [], leads: [] }, path);
     }
     const expected = [['used', 249900]];
@@ -139,7 +142,7 @@ test('a new price for another unit cannot price a used listing, or the reverse',
 });
 
 test('new-only research and case prices reject explicit prior use across field separators', async () => {
-  for (const note of ['Used for seven months', 'Used for 10 minutes', 'Used for less than a year',
+  for (const note of ['Used for the past 2 years', 'Used for 6 mos', 'Used for seven months', 'Used for 10 minutes', 'Used for less than a year',
     'Used by one owner', 'Used by two previous owners', 'One owner', 'Used on seven shoots']) {
     for (const separator of ['. ', ' · ']) {
       const snippet = 'Price: $899.00' + separator + note;
@@ -177,7 +180,7 @@ test('only an explicit matching camera kit request can receive the kit price', a
       assert.deepEqual(result, { browser: [], leads: [['unspecified', 249900]] }, provider);
     }
     for (const [title, path] of [
-      [kit.replace('28-70', '24-105')], [kit.replace('7M5K', '7M5K2')], [kit + ' battery'],
+      [kit.replace('28-70mm', '24-105')], [kit.replace('28-70', '24-105')], [kit.replace('7M5K', '7M5K2')], [kit + ' battery'],
       [kit, 'sony-a7-v-body-only'], [kit, 'sony-ilce7m4'], [kit, 'sony-a7-v-24-105mm-kit'],
       [kit, 'sony-a7-v-plus-24-70'], [kit + ' + 24-70'],
     ]) {
