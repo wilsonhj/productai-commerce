@@ -1,3 +1,4 @@
+import { germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
 import { catalogSearch, conflictingDetails, modelRelation, requestedKit, saleIssue } from './models.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -31,9 +32,10 @@ export const conditionRightAfter = new RegExp(String.raw`^[\s(\[:,–—-]*used\
 
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {
-  if (openBox.test(value) || (label && /^demo\b|(?<!video )\bdemo$/i.test(value.trim()))) return 'open_box';
-  if (refurbished.test(value)) return 'refurbished';
-  if (used.test(value)) return 'used';
+  if (germanOpenBox.test(value) || openBox.test(value) || (label && /^demo\b|(?<!video )\bdemo$/i.test(value.trim()))) return 'open_box';
+  if (germanRefurbished.test(value) || refurbished.test(value)) return 'refurbished';
+  if (germanUsed.test(value) || used.test(value)) return 'used';
+  if (negatedNew.test(value)) return 'unspecified';
   if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
   return 'unspecified';
 }
@@ -75,15 +77,18 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const pathCondition = slug.split('/').some(part => /^demo\b|\bdemo$/i.test(part.trim()))
     ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
+  const pathConflict = grade.test(slug) || negatedNew.test(slug) || germanCondition.test(slug)
+    || (pathCondition !== 'unspecified' && pathCondition !== condition);
   const excluded = saleIssue(country, title, path ?? '')
     ?? (!relation || !path || conflictingDetails(title, path, kit) ? 'variant'
-      : grade.test(slug) || (pathCondition !== 'unspecified' && pathCondition !== condition) ? 'condition' : null);
+      : pathConflict ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
     ? priorUse.test(snippet) || (condition !== 'unspecified' && condition !== 'new')
     : snippetCondition !== 'unspecified' && snippetCondition !== condition;
   const saleWarning = saleIssue(country, snippet);
   const conflict = conditionConflict || conflictingDetails(title, snippet, kit) || saleWarning
+    || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet));
   return {
     title, condition, relation, excluded, snippetCondition, saleWarning, currency,

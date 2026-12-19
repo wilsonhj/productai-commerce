@@ -21,12 +21,19 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
     return [home, ...others.map(({ id }) => ({ card: cards.find(item => item.id === id)!, country: 'US' as const }))];
   }
   if (profile?.kind !== 'keyboard') return [home];
+  prompt = prompt.replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', ''));
   const requested = new Set<Country>();
   const excluded = new Set<Country>();
   const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
+  let previousEnd = 0;
+  let excluding = false;
   for (const match of prompt.matchAll(regions)) {
-    const prefix = prompt.slice(0, match.index);
-    const set = /\b(?:exclude|avoid|without|no|not|except)\s+(?:the\s+)?$/i.test(prefix) ? excluded : requested;
+    const between = prompt.slice(previousEnd, match.index).trim();
+    // Continue "no US or UK" only through a list, never into a new sentence.
+    excluding = /\b(?:exclude|avoid|without|no|not|except|skip)(?:\s+the)?$/i.test(between)
+      || (excluding && /^(?:,|\/|&|,?\s*(?:and|or|nor))(?:\s+the)?$/i.test(between));
+    previousEnd = match.index + match[0].length;
+    const set = excluding ? excluded : requested;
     if (/^europe/i.test(match[0])) set.add('DE').add('GB');
     else if (/^(?:eu|german|de|thomann)/i.test(match[0])) set.add('DE');
     else if (/^(?:uk|gb|brit|united kingdom|andertons)/i.test(match[0])) set.add('GB');

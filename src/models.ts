@@ -1,3 +1,5 @@
+import { cameraFamily, otherKeyboard, otherNord } from './model-families.ts';
+
 // A model name is stronger evidence than word overlap for short names such as a7 V.
 // Keep incompatible variants out, even if they share the same brand and family.
 const cameras = [
@@ -38,8 +40,7 @@ const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?
   + String.raw`|(?:grey|gray) (?:markets?|imports?)|(?:parallel|direct|u ?s(?: ?a)?|${region}) imports?|parallel imported|imported from [a-z]+|${warrantyGap})\b`, 'i');
 // A label in brackets names the market the unit was made for: "(Import)", "(Asia)", "[Intl Version]".
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
-// Retailer checks and browser cards are US-based. A case can instead ask for
-// the edition sold at its destination. Explicit import and rental labels still apply.
+// An edition sold at the requested destination is local. Explicit import and rental labels still apply.
 const domesticRegions = new Map<string, RegExp>([
   ['GB', /\buk\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
   ['CA', /\bcanad(?:a|ian)\b/gi], ['KR', /\bkorean?\b/gi],
@@ -79,10 +80,8 @@ const lens = /\b(?:\d{1,4} ?mm|(?:fe|rf|nikkor z) ?\d{1,3})\b/i;
 const addedLens = /(?:\+|\b(?:with|plus|w\/))[\s-]*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i;
 // A bare zoom range can be the only kit label. Frame rates and dates are not lenses.
 const zoom = /\b(?:16[-–—]35|24[-–—](?:70|105)|28[-–—]70|70[-–—]200)\b(?![-\s]*fps\b)/i;
-const otherSonyCode = /\bilce ?(?!7m5\b)\d[a-z0-9]*\b/i;
-// An additional camera or audio interface in a catalog slug contradicts a single-item listing.
-const differentProduct = /\b(?:a6\d{3}|scarlett (?:solo|\d+i\d+))\b/i;
-const otherKeyboard = /\b(?:sw ?(?:61|73)|(?:7 ?)?hp ?61|61 ?hp|61 keys?)\b/i;
+// An additional audio interface in a catalog slug contradicts a single-item listing.
+const differentProduct = /\bscarlett (?:solo|\d+i\d+)\b/i;
 
 // The catalog requests bodies. A case may instead name a lens kit by
 // its focal range or by the kit's part number.
@@ -123,7 +122,10 @@ export function conflictingDetails(title: string, detail: string, kit?: Kit): bo
   if (expected === 'nord-electro-7-hp') {
     if (otherKeyboard.test(text)) return true;
   } else if (lens.test(text) || addedLens.test(detail) || zoom.test(detail)) return true;
-  if (otherSonyCode.test(text) || differentProduct.test(text)) return true;
+  const aliases = cameras.find(([id]) => id === expected)?.[1];
+  const remainder = aliases ? text.replace(new RegExp(aliases, 'gi'), ' ') : text;
+  if (cameraFamily.test(remainder) || otherNord.test(text)) return true;
+  if (differentProduct.test(text)) return true;
   return accessories.test(text) || rental.test(text) || variants.test(text)
     || cameras.some(([id, pattern]) => id !== expected && pattern.test(text))
     || (expected !== 'nord-electro-7-hp' && hp.test(text));

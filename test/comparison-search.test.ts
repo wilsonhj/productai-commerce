@@ -120,3 +120,15 @@ test('catalog aliases, local requests and exclusions keep the search narrow', ()
     assert.equal(regionalPrice(value, 'GB'), null);
   }
 });
+
+test('Nord market requests accept dotted abbreviations and coordinated exclusions', () => {
+  for (const [prompt, expected] of [
+    ['U.S. vs Europe', ['US', 'DE', 'GB']], ['US vs U.K.', ['US', 'GB']],
+    ['E.U. and U.S.A.', ['US', 'DE']], ['EU only, no US or UK', ['DE']],
+    ['Europe except the U.S. and the U.K.', ['DE']], ['UK, exclude Germany, US', ['GB']],
+    ['No U.S. offers, compare Germany and Britain', ['DE', 'GB']],
+    ['No UK. US and Germany only', ['US', 'DE']],
+  ] as const) {
+    assert.deepEqual(comparisonTargets(nord, prompt).map(target => target.country), expected, prompt);
+  }
+});
