@@ -35,7 +35,8 @@ export function postalCharacterPattern(character: string): string {
  * its own characters: there the code must stand alone whatever its length.
  */
 export function postalBoundaries(characters: string[], identifier = false): { before: string; after: string } {
-  const strict = { before: `(?<![${letterClass}${digitClass}])`, after: `(?![${letterClass}${digitClass}])` };
+  // A URL escape such as %20 can precede the digits or a state prefix in a source note.
+  const strict = { before: `(?:(?<![${letterClass}${digitClass}])|(?<=%[0-9a-f]{2}))`, after: `(?![${letterClass}${digitClass}])` };
   if (identifier || characters.length < joinedPostalCharacters) return strict;
   const kinds = new Set(characters.map(character => /\d/.test(character) ? 'digit' : 'letter'));
   if (kinds.size > 1) return { before: '', after: '' };

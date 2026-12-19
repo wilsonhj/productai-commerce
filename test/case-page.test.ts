@@ -473,6 +473,10 @@ test('compact postal input hides spaced or punctuated text and encoded store lin
     ['GB', 'SW1A1AA', 'SW1A 1AA', '%53W1A%201AA'],
     ['GB', 'SW1A1AA', 'SW1A_1AA', 'SW1A_1AA'],
     ['US', '92780', 'CA92_780', '92_780'],
+    ['US', '92780', '92780', 'Tustin%20CA92780'],
+    ['US', '92780', '92780', 'Tustin%20ZIP92780'],
+    ['US', '92780', '92\u200b780', '92\u200b780'],
+    ['US', '92780', '92\u00ad780', '92\u00ad780'],
     ['US', '92780-1234', '92780‑1234', '92780%E2%80%911234'],
   ]) {
     c.context.destination = { country, postalCode };
