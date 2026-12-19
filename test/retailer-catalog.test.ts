@@ -262,7 +262,7 @@ test('a wrapped variant can contradict stock without supplying a different selle
 
 test('retailer condition and import labels disqualify an otherwise matching body', async () => {
   for (const label of ['Canada', 'Australia', 'Canadian Edition', 'Korean Version', 'Not Brand New', 'Gebraucht', 'B-Ware',
-    'Floor Model', 'Scratch and Dent', 'OpenBox', 'Australian Import', 'Scratched & Dented',
+    'Not (New)', 'Not [Brand New]', 'Opened Box', 'Like (New)', 'Floor Model', 'Scratch and Dent', 'OpenBox', 'Australian Import', 'Scratched & Dented',
     'Scratch-n-Dent', 'ExDemo', 'Display Unit', 'Grade A', 'Grade B', 'Very Good Condition', 'Single Owner', 'One-owner']) {
     const name = 'Sony a7 V (' + label + ')';
     assert.deepEqual(await procam(ld({ ...sonyBody, name })), [null, 'unknown', 'ambiguous'], label);
