@@ -128,7 +128,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 70 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 54 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
@@ -260,7 +260,7 @@ Every `createLiveDeals` call in `test/` passes `fetch`. That is what keeps the s
 
 `createApp({ now })`, `cachedDeals(adapter, { now })`, `new Feedback(now)` and `new Metrics(now)` all take a clock. Tests hold a number and move it forward to cross a boundary exactly: 12 hours for a grant, 30 minutes for a feedback token, 60 seconds for the pilot write window, the reuse lifetime to the millisecond. The rendering functions take the time and time zone as arguments: `renderLookup(lookup, now, timeZone)`.
 
-Two files use other timing tools. `test/reader.test.ts` uses `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
+The [claim tests](../test/reader-claims.ts) loaded by `test/reader.test.ts` use `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
 
 ### Hosted and pilot servers in tests
 
@@ -1214,7 +1214,7 @@ Freshness: when the provider marks evidence stale, "Offer evidence may be out of
 
 ### Product claim checks
 
-Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
+Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. The reader suite imports [claim checks](../test/reader-claims.ts) and [research and retailer checks](../test/reader-research.ts). Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
 
 For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
 
