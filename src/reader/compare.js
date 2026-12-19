@@ -578,11 +578,11 @@ export function renderRetailers(list, rows) {
       : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
-    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
-      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', 'Checked ' + new Date(row.checkedAt).toLocaleString()));
     }
+    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
     offerEstimate(item, row, { retailer: true, stock });
     items.push(item);
   }

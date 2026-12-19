@@ -97,10 +97,10 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/listing.test.ts` | 14 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
-| `test/comparison-search.test.ts` | 8 | none | Named models, markets, filters and local pricing. |
-| `test/research-retailers.test.ts` | 4 | none | Direct prices, stock, budgets, advisor scope and source failures. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
+| `test/comparison-search.test.ts` | 8 | none | Named models, markets, filters and local pricing. |
+| `test/research-retailers.test.ts` | 4 | none | Direct prices, stock, budgets, advisor scope and source failures. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
 | `test/engine-case.test.ts` | 30 | none | Offline comparisons, eligibility and the decision time. |

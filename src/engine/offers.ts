@@ -1,7 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
-import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } from '../models.ts';
+import { catalogSearch, conflictingDetails, modelRelation } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
 import { isTablePrice } from '../price-context.ts';
 import { conditionRightAfter, interpretListing, otherCondition } from '../listing.ts';
@@ -344,7 +344,6 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (!url || !title || title.length > 180 || articlePath.test(url.pathname)) continue;
         if (catalog && domains && (modelRelation(title, catalog.model) !== 'matching_title'
           || conflictingDetails(title, url.pathname) || /\b(?:kits?|bundles?)\b/i.test(url.pathname))) continue;
-        if (country.toUpperCase() === 'US' && rentalOrGreyMarket(title, url.pathname)) continue;
         const names = namesPart(title, partNumber);
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
