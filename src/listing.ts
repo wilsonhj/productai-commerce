@@ -12,12 +12,16 @@ export function retailerPageTitle(value: string, domain: string): string {
 // Use the same condition vocabulary for title labels and for amounts in free text.
 const openBox = /\b(?:open[- ]box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
-// “Used for recording” describes a purpose. “Used for six months” states prior use.
-const used = /\b(?:used(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on)\b)(?! for\b(?! (?:\d+|an?|one|two|three|four|five|six|several|a few|only) (?:hours?|days?|weeks?|months?|years?)\b))|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i;
+// Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
+const count = /(?:\d+|an?|one|two|three|four|five|six|several|a few|only)/;
+const priorUse = String.raw`used (?:by (?:the |a |its |one )?(?:previous|prior|former|original|first|last) owners?|on ${count.source} \w+|for ${count.source} (?:hours?|days?|weeks?|months?|years?))`;
+const usedLabel = /used(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on|for)\b)|pre[- ]?owned|second[- ]?hand|like[- ]new/;
+const used = new RegExp(String.raw`\b(?:${priorUse}|${usedLabel.source})\b`, 'i');
 const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 export const otherCondition = new RegExp(nonNew, 'i');
-export const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:${nonNew})`, 'i');
+// Directly after an amount, even “used with care” qualifies the price.
+export const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|${nonNew})`, 'i');
 
 // Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
 export function productCondition(value: string, label = true): Condition {

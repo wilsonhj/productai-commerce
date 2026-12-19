@@ -123,6 +123,8 @@ test('a conflicting URL label is recognized even when the separator is encoded o
 
 test('a new price for another unit cannot price a used listing, or the reverse', async () => {
   for (const [label, price, condition] of [
+    ['(New)', 'Price: $899.00 · Used by the previous owner', 'new'],
+    ['(New)', 'Price: $899.00 · Used on two shoots', 'new'],
     ['(New)', 'Price: $899.00 · Refurb', 'new'], ['(New)', 'Price: $899.00. Excellent condition', 'new'],
     ['(New)', 'Price: $899.00 · Grade B', 'new'], ['(New)', 'New $1499.00 (floor model)', 'new'],
     ['(New)', 'New $1499.00 (display unit)', 'new'],

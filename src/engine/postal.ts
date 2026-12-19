@@ -12,6 +12,31 @@ export function postalCharacters(postalCode: string | undefined): string[] {
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
+/**
+ * The pattern between two of the code's characters. Where the stored code has a separator there, any short run
+ * of other characters may stand for it (92780–1234 with an en dash, SW1A·1AA); elsewhere only a space, dot, plus,
+ * dash, underscore or invisible character may (92_780), so other text that happens to hold the code's digits
+ * ($9.27, 80) is not taken for it.
+ */
+export function postalSeparators(postalCode: string | undefined): string[] {
+  const code = (postalCode ?? '').normalize('NFKC');
+  const gaps: boolean[] = [];
+  let seen = false, separated = false;
+  for (const character of code) {
+    if (/[A-Za-z0-9]/.test(character)) {
+      if (seen) gaps.push(separated);
+      seen = true;
+      separated = false;
+    } else if (seen) separated = true;
+  }
+  // Read with the u flag: spaces, dots, plus, any dash, an underscore or an invisible character (a zero-width space
+  // or soft hyphen) may stand between any two characters, in plain or URL-encoded text.
+  const narrow = String.raw`(?:[\s.+\uFF0B\uFF0E\p{Pd}\p{Pc}\p{Cf}]|%2[0bde]|%5f)*`;
+  // An escaped byte stands for a separator unless it encodes an ASCII letter or digit (%30-%39, %41-%5A, %61-%7A).
+  const wide = `(?:[^${letterClass}${digitClass}%]|%(?:[01289a-f][\\da-f]|3[a-f]|[46]0|[57][b-f])){0,3}`;
+  return gaps.map(gap => gap ? wide : narrow);
+}
+
 // Full-width letters and digits (U+FF10-FF19, FF21-FF3A, FF41-FF5A) read as the same code.
 const fullWidth = (character: string) => String.fromCharCode(character.charCodeAt(0) + 0xfee0);
 const letterClass = 'A-Za-z\\uFF21-\\uFF3A\\uFF41-\\uFF5A';
