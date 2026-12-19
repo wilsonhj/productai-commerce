@@ -199,9 +199,13 @@ function pageCountry(domain: string): string {
 // shipping perks, team members or a rewards club for a restricted price.
 function memberPrice(before: string, after: string) {
   const words = (value: string) => value.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '');
-  const left = words(before);
-  return /\b(?:only )?members?(?:hip)?(?: (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?|just|for|available))*\s*[:(]?\s*$/i.test(left)
-    || /^\s*[(,]?\s*(?:(?:for|with|only) )?members?(?:hip)?\b/i.test(words(after));
+  // Cross a field break only for a restriction. “Shipping for members.
+  // Price: …” still describes a public price.
+  const left = words(before).replace(/\b(members? (?:only|exclusive))\s*[.·•|;:]\s*/gi, '$1 ');
+  const right = words(after);
+  return /\b(?:only )?members?(?:hip)?(?: (?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?|just|for|available))*(?: (?:of|is))?\s*[:(]?\s*$/i.test(left)
+    || /^\s*[(,]?\s*(?:(?:for|with|only) )?members?(?:hip)?\b/i.test(right)
+    || /^\s*[.·•|;:]\s*(?:members? (?:only|exclusive)|(?:only )?for members?)\b/i.test(right);
 }
 
 // Other qualifiers describe the amount immediately following them.
