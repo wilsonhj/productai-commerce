@@ -11,7 +11,7 @@ export function retailerPageTitle(value: string, domain: string): string {
 }
 
 // Use the same condition vocabulary for title labels and for amounts in free text.
-const openBox = /\b(?:open[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
+const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
@@ -23,7 +23,7 @@ const duration = String.raw`for (?:(?:less than|more than|approximately|about|ov
 const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
 const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${duration})|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
-const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b`, 'i');
+const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|(?:like|as)[- ]+[(\["“]?\s*new)\b`, 'i');
 const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 export const otherCondition = new RegExp(nonNew, 'i');
@@ -74,7 +74,7 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const condition = productCondition(title);
   const path = pathLabels(url);
   const slug = path?.replace(/\.html?$/i, '').replace(/[+−–—-]+/g, ' ') ?? '';
-  const pathCondition = slug.split('/').some(part => /^demo\b|\bdemo$/i.test(part.trim()))
+  const pathCondition = /(?<!video )\bdemo\b(?! video\b)/i.test(slug)
     ? 'open_box' : productCondition(slug);
   const snippetCondition = productCondition(snippet, false);
   const pathConflict = grade.test(slug) || negatedNew.test(slug) || germanCondition.test(slug)

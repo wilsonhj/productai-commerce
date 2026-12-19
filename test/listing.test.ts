@@ -331,3 +331,21 @@ test('specifications in snippets do not turn the requested product into an acces
     assert.deepEqual(result, { browser: [], leads: [['unspecified', null]] });
   }
 });
+
+test('punctuation cannot turn a negated label, used item or demo into a new body', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    for (const label of ['Not (New)', 'Not [Brand New]', 'Like (New)', 'As (New)', 'Store demo', 'Opened box']) {
+      const result = await search('sony-a7-v', camera + ' - ' + label, provider, 'item', undefined, { prompt: 'New only' });
+      assert.deepEqual(result.browser, [], label);
+      assert.notEqual(result.leads[0]?.[0], 'new', label);
+      if (label.startsWith('Not')) assert.equal(result.leads[0]?.[1], null);
+    }
+    for (const path of ['sony-a7-v-demo-body-only', 'sony-a7-v-opened-box']) {
+      assert.deepEqual(await search('sony-a7-v', camera + ' (New)', provider, path), { browser: [], leads: [] });
+    }
+  }
+  for (const label of ['Store demo', 'Floor demo', 'Opened box']) {
+    const result = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', 'Price: $2,499.00. ' + label + '.');
+    assert.deepEqual(result, { browser: [], leads: [['new', null]] }, label);
+  }
+});
