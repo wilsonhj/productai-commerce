@@ -97,7 +97,7 @@ test('B6 the access link sets a strict, secure, script-hidden grant and redirect
   const reader = page.headers['set-cookie'];
   assert(reader && reader.length === 1);
   assert.match(reader[0], /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
-  for (const path of ['/style.css', '/client.js']) assert.equal((await get(path, { Cookie: cookie })).status, 200);
+  for (const path of ['/style.css', '/client.js', '/stock.js']) assert.equal((await get(path, { Cookie: cookie })).status, 200);
 
   const another = await grant();
   assert.equal(another.response.headers.location, '/');
@@ -377,7 +377,7 @@ test('C1 pilot grants are secure and Lax, expire, and count toward a process-wid
   assert.match(page.body, /data-pilot="true"/, 'a pilot guest whose grant expires is asked for the passphrase');
   const reader = page.headers['set-cookie']![0];
   assert.match(reader, /^reader=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
-  for (const path of ['/style.css', '/client.js']) assert.equal((await get(path, { Cookie: grant })).status, 200);
+  for (const path of ['/style.css', '/client.js', '/stock.js']) assert.equal((await get(path, { Cookie: grant })).status, 200);
   assert.equal((await post('/api/events', { cardId: scarlett, event: 'retailer_click' }, { Cookie: grant, Origin: 'https://other.example' })).status, 403);
   assert.equal((await enter('wrong')).status, 401);
   const second = await enter(token, '/');

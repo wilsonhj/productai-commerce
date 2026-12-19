@@ -1,3 +1,4 @@
+import { createStockTracker, stockKey } from './stock.js';
 import { onFollow, sendClick } from './client.js';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -198,35 +199,6 @@ function showListing(row, listing) {
   item.focus();
 }
 
-// Compare catalog product paths without changing the original outbound links.
-function stockKey(value) {
-  if (!URL.canParse(value)) return;
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || url.username || url.password || url.port) return;
-  return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/$/, '');
-}
-
-// Direct checks and research can finish in either order. Unknown stock never
-// reverses a known observation. A tie requires a later check to lift a hold.
-export function createStockTracker() {
-  const latest = new Map();
-  return {
-    update(observations) {
-      for (const { url, stock, checkedAt } of observations) {
-        if (stock !== 'in_stock' && stock !== 'out_of_stock') continue;
-        const key = stockKey(url);
-        const time = Date.parse(checkedAt);
-        if (!key || !Number.isFinite(time)) continue;
-        const previous = latest.get(key);
-        if (!previous || time > previous.time || (time === previous.time && stock === 'out_of_stock')) {
-          latest.set(key, { time, stock });
-        }
-      }
-    },
-    soldOut: url => latest.get(stockKey(url))?.stock === 'out_of_stock',
-  };
-}
-
 function initComparison(form, stock) {
   bindRetailerClicks(form.closest('main') ?? document, form.dataset.cardId);
   const grid = form.querySelector('.quote-grid');
@@ -277,7 +249,8 @@ function initComparison(form, stock) {
     });
     const row = empty || addRow();
     showListing(row, event.detail);
-    applyStock(row);
+    // A sold-out observation is reversible. Only the listing type is permanent.
+    applyStock(row, true);
     if (result.textContent) updateResult();
   });
   grid.addEventListener('click', event => {
@@ -318,7 +291,7 @@ function initComparison(form, stock) {
 
   // A shopper can still copy an earlier search result after a retailer recheck.
   // Keep the latest known stock for this page, including URLs with no quote yet.
-  function applyStock(row) {
+  function applyStock(row, initial = false) {
     if (!row.dataset.listingUrl || row.dataset.estimateOnly) return;
     const hold = stock.soldOut(row.dataset.listingUrl);
     if (hold === Boolean(row.dataset.stockHold)) return;
@@ -326,6 +299,12 @@ function initComparison(form, stock) {
     const fields = row.elements;
     fields.eligibility.value = 'pending';
     fields.eligibility.disabled = hold;
+    // Leave existing quotes visible for editing. A row first added while sold
+    // out exposes its checkout fields once a newer observation clears the hold.
+    if (initial || !hold) {
+      row.querySelector('.checkout').hidden = hold;
+      fields.importConfirmed.parentElement.hidden = hold;
+    }
     resetApprovals(fields);
     row.querySelector('.estimate-only').textContent = hold
       ? 'Last known status is out of stock. This quote is on hold.'
@@ -422,8 +401,7 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
   button.setAttribute('aria-label', 'Compare this listing from ' + row.merchant);
   button.onclick = () => {
     const estimateOnly = mode === 'fixture' ? 'example listing' : row.field === 'product_page'
-      ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model'
-      : row.stock === 'out_of_stock' ? 'listed out of stock' : '';
+      ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model' : '';
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
