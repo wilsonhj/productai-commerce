@@ -2,10 +2,6 @@
 
 [Run the app](../README.md#run-it) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
 
-## Compare configurations and seller terms
-
-[Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
-
 ## Start with a task
 
 | I want to… | Read this |
@@ -17,6 +13,10 @@
 | Rehearse a pilot | [Deployment profiles](deployment.md) and [operator runbook](milestone-three/pilot-runbook.md) |
 
 Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The purchase-case library runs separately. The proposals below describe potential integrations and business experiments.
+
+## Compare configurations and seller terms
+
+[Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
 
 ## Reference guides for the publisher card
 
