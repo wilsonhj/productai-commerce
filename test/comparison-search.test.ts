@@ -160,6 +160,24 @@ test('Nord market requests accept dotted abbreviations and coordinated exclusion
 });
 
 for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' follows inclusive and alternative-only camera requests across both lookups', async () => {
+    const { withRetailerObservations } = await import('../src/research-retailers.ts');
+    for (const [prompt, wanted] of [
+      ['Compare not only Sony a7 V but also Nikon Z6 III.', [sony.id, 'nikon-z6-iii']],
+      ['Please compare only Canon R6 Mark III and Nikon Z6 III.', ['canon-r6-iii', 'nikon-z6-iii']],
+      ['Look for Nikon Z6 III only.', ['nikon-z6-iii']],
+    ] as const) {
+      const { compare, calls } = search(provider, () => [body(0, 'New'), body(1, 'New'), body(2, 'New')]);
+      const ids: string[] = [];
+      const lookup = withRetailerObservations(compare, async id => { ids.push(id); return []; });
+      const result = await lookup(sony, { prompt });
+      assert.deepEqual(ids, wanted, prompt);
+      const names = wanted.map(id => cards.find(c => c.id === id)!.productName);
+      assert.deepEqual(calls.filter(c => c.terms.includes('body only')).map(c => c.terms.split(' body only')[0]), names, prompt);
+      assert.deepEqual(result.options.map(o => o.title), names.map(name => name + ' Body New'), prompt);
+    }
+  });
+
   test(provider + ' respects shopping exclusions before sending product, policy and seller requests', async () => {
     const { withRetailerObservations } = await import('../src/research-retailers.ts');
     for (const [prompt, wanted] of [
@@ -168,6 +186,11 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['US-only storefronts', ['US']],
       ['Please avoid any retailers based in Germany or the UK.', ['US']],
       ['Only use US retailers', ['US']],
+      ['Look for German sellers. I am based in the US.', ['DE']],
+      ['Compare German shops; my delivery address is in the US.', ['DE']],
+      ['I’m not sure whether Germany or the UK has better prices. Please compare them.', ['DE', 'GB']],
+      ['UK sellers must not be included. Compare Germany.', ['DE']],
+      ['Check not only Germany but also the UK.', ['DE', 'GB']],
       ['I only want US sellers.', ['US']],
       ['No shops located in Germany or the UK.', ['US']],
       ['Ignore the UK and Germany.', ['US']],

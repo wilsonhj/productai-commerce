@@ -19,8 +19,12 @@ export type Target = { card: Card; country: Country; includeExports?: boolean; e
 
 type Mention<T> = { before: string; after: string; values: T[] };
 const listJoin = /^(?:(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bodies|cameras?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor|vs\.?))(?:\s+the)?$/i;
-const negative = /\b(?:excl\.?|exclud(?:e|ing)|avoid(?:ing)?|ignor(?:e|ing)|skip(?:ping)?|without|except|no(?! more than)|not|don['’]t|never|omit|leave out|rule out)\b/i;
-const negativeAfter = /^\s*(?:(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bodies|cameras?)\s+)?(?:(?:must|should|will|can|to)\s+be\s+|(?:is|are)\s+)?(?:excluded|ignored|omitted|skipped|off limits|out of scope)\b/i;
+const negative = /\b(?:excl\.?|exclud(?:e|ing)|avoid(?:ing)?|ignor(?:e|ing)|skip(?:ping)?|without|except|no(?! more than)|not(?!\s+(?:sure|certain)\b)|don['’]t|never|omit|leave out|rule out)\b/i;
+function negativeAfter(text: string) {
+  const predicate = text.trimStart().replace(/^(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bodies|cameras?)\s+/i, '');
+  return /^(?:(?:must|should|will|can|to)\s+be\s+|(?:is|are)\s+)?(?:excluded|ignored|omitted|skipped|off limits|out of scope)\b/i.test(predicate)
+    || /^(?:(?:must|should|will|can)\s+not\s+be|(?:is|are)\s+not)\s+(?:allowed|included|considered)\b/i.test(predicate);
+}
 const onlyAfter = /^\s+(?:(?:sellers?|shops?|stores?|retailers?|offers?|cameras?)\s+)?(?:only|exclusively)\b/i;
 const onlyBefore = /\b(?:only|exclusively)(?:\s+(?:want|need|use|buy|order|shop|include|search|check|consider|show|compare|look|for|from|in|the|new|sellers?|shops?|stores?|retailers?))*$/i;
 
@@ -49,7 +53,7 @@ function selection<T>(mentions: Mention<T>[]) {
     const only = onlyAfter.test(after);
     if (!listJoin.test(before) || (excluding && before.includes(',') && only)) finishGroup();
     const clause = before.split(/[,;!?]|\.(?:\s|$)|\b(?:but|instead|however)\b/i).at(-1)!;
-    excluding ||= negative.test(clause) || /\bexcl\.$/i.test(before) || negativeAfter.test(after);
+    excluding ||= negative.test(clause) || /\bexcl\.$/i.test(before) || negativeAfter(after);
     exclusive ||= only || onlyBefore.test(clause);
     for (const value of values) group.add(value);
   }
@@ -57,8 +61,13 @@ function selection<T>(mentions: Mention<T>[]) {
   return { requested: allowed ?? requested, excluded, exclusive: Boolean(allowed) };
 }
 
+// In "not only A but also B", both choices are requested.
+function inclusiveLists(prompt: string) {
+  return prompt.replace(/\bnot\s+only\s+(?=[^;.!?]*\bbut\b)/gi, '');
+}
+
 export function cameraMentions(prompt: string) {
-  const text = prompt.replace(/[^a-z0-9α,;.!?&/'’]+/gi, ' ');
+  const text = inclusiveLists(prompt).replace(/[^a-z0-9α,;.!?&/'’]+/gi, ' ');
   const matches = products.filter(p => p.profile.kind === 'camera').flatMap(({ id, aliases }) =>
     Array.from(text.matchAll(new RegExp(aliases, 'gi')), match => ({ id, match })))
     .sort((a, b) => a.match.index - b.match.index);
@@ -76,7 +85,7 @@ export function cameraMentions(prompt: string) {
 }
 
 function marketSelection(prompt: string) {
-  prompt = prompt.replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
+  prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only').replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
   const regions = /\b(?:europe(?:an)?|eu|germany?|de|thomann\.de|uk|gb|british|britain|united kingdom|andertons|usa?|united states|american|guitar center)\b/gi;
   const mentions: Mention<Country>[] = [];
   let end = 0;
@@ -86,7 +95,9 @@ function marketSelection(prompt: string) {
     const after = prompt.slice(end);
     // Ignore the pronoun in “show us UK stores” and destinations in delivery terms.
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
-    if (/\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+the)?$/i.test(before)
+    if (/\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:based|located|living|live|reside)\s+in(?:\s+the)?$/i.test(before)
+      || /\b(?:(?:shipping|delivery|home|billing) address|(?:my|our) (?:address|location|residence))\b[^,;.!?]*\b(?:is|in|at|to)(?:\s+the)?$/i.test(before)
+      || /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+the)?$/i.test(before)
       || /^\s+(?:shipping|shipment|delivery|pickup)\b/i.test(after)) continue;
     const region = match[0];
     const values: Country[] = /^europe/i.test(region) ? ['DE', 'GB']
@@ -110,10 +121,12 @@ export function comparisonTargets(card: Card, prompt: string): Target[] {
   if (profile?.kind !== 'keyboard' && (!requested.has('US') || excluded.has('US'))) return [];
   if (profile?.kind === 'camera') {
     const { requested, excluded, exclusive } = cameraMentions(prompt);
-    if (excluded.has(profile.model) || (exclusive && !requested.some(item => item.id === profile.model))) return [];
+    const includeHome = !excluded.has(profile.model) && (!exclusive || requested.some(item => item.id === profile.model));
     if (exclusive || excluded.size) home.exactModelOnly = true;
     const others = requested.filter(({ id }) => id !== profile.model);
-    return [home, ...others.map(({ id }) => ({ card: cards.find(item => item.id === id)!, country: 'US' as const }))];
+    const targets: Target[] = includeHome ? [home] : [];
+    for (const { id } of others) targets.push({ card: cards.find(item => item.id === id)!, country: 'US', exactModelOnly: true });
+    return targets;
   }
   if (profile?.kind !== 'keyboard') return [home];
   const targets: Target[] = [];
