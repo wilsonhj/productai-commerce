@@ -41,22 +41,30 @@ export function renderPreview({ requests, manual, expiresAt }) {
     </div>`;
 }
 
-function finding(item) {
+const day = 86_400_000;
+const observation = row => Date.parse(row.listing.observedAt ?? row.listing.checkedAt);
+
+function finding(item, now) {
   const conditions = [item.text, item.plainTruth, item.condition, item.qualifier, item.whatWouldChange].filter(Boolean);
   const expiry = Date.parse(item.reuseUntil);
+  const expired = expiry <= now;
   const validity = !Number.isFinite(expiry) ? 'No reuse date supplied' :
-    `${expiry <= Date.now() ? 'Expired' : 'Reuse until'} · ${when(item.reuseUntil)}`;
-  return `<p><strong>${text(item.state)}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
+    `${expired ? 'Expired' : 'Reuse until'} · ${when(item.reuseUntil)}`;
+  return `<p><strong>${expired ? 'Recheck this claim' : text(item.state)}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
 }
 
-export function renderEvidence(result) {
+export function renderEvidence(result, now = Date.now()) {
   const { provider, scope, claim, listing, leads } = result;
   let detail = '';
   if (listing) {
-    detail = `<p>${listing.stock === 'in_stock' ? 'Listed in stock online' : 'Listed sold out online'} · SKU ${text(result.sku)}</p>
-      <p>Page checked ${when(listing.checkedAt)}. The seller’s last update time is unknown. Call to confirm pickup.</p>`;
+    const soldOut = listing.stock === 'out_of_stock';
+    const stale = now - observation(result) >= day;
+    const label = stale ? 'Stale · previously ' + (soldOut ? 'sold out' : 'in stock') :
+      soldOut ? 'Listed sold out online' : 'Listed in stock online';
+    detail = `<p>${label} · SKU ${text(result.sku)}</p>
+      <p>Page evidence as of ${when(observation(result))}. The seller’s last inventory update is unknown. Call to confirm pickup.</p>`;
   } else if (claim?.claims) {
-    detail = claim.claims.map(finding).join('');
+    detail = claim.claims.map(item => finding(item, now)).join('');
   } else if (leads) {
     detail = leads.length ? `<p>Leads to verify · ${leads.map(url => link(url)).join(' · ')}</p>` :
       '<p>No matching reviewed links. Check the seller directly.</p>';
@@ -68,6 +76,27 @@ export function renderEvidence(result) {
   return `<article><strong>${providers[provider]}</strong> · ${scopes[scope]}
     ${provider === 'retailers' ? ' · ' + link(result.url) : ''}
     ${detail}<small>Checked by Commerce · ${when(result.retrievedAt)}</small></article>`;
+}
+
+// Keep one dated observation per source. A failed refresh never changes its age.
+export function updateEvidence(previous, rows) {
+  const sources = new Map(previous.map(item => [item.id, item]));
+  for (const row of rows) {
+    const id = row.scope + ':' + row.url;
+    const prior = sources.get(id)?.last;
+    const last = row.listing && (!prior || observation(row) >= observation(prior)) ? row : prior;
+    sources.set(id, { id, row, last });
+  }
+  return [...sources.values()];
+}
+
+export function renderHistory(items, now = Date.now()) {
+  return items.map(({ row, last }) => {
+    if (!last || last === row) return renderEvidence(row, now);
+    const note = last.listing.stock === 'out_of_stock' ? 'sold out' : 'in stock';
+    const warning = `<p>Stale · formerly ${note} as of ${when(observation(last))}. Recheck with this seller.</p>`;
+    return renderEvidence({ ...row, listing: undefined, status: row.listing ? 'older observation' : row.status }, now) + warning;
+  }).join('');
 }
 
 async function post(action, body) {
@@ -110,7 +139,7 @@ const markup = `
   <div data-preview tabindex="-1"></div>
   <div data-results></div>`;
 
-export function initResearch(root, quotes) {
+export function initResearch(root, quotes, stores) {
   root.innerHTML = markup;
   const form = root.querySelector('form');
   const { candidate, market, intent, share, zip } = form.elements;
@@ -128,7 +157,20 @@ export function initResearch(root, quotes) {
   const current = () => entries.find(entry => entry.candidate.id === candidate.value);
   const key = () => [candidate.value, market.value, intent.value].join('/');
 
+  let refreshTimer;
+  function displayHistory() {
+    clearTimeout(refreshTimer);
+    const items = history.get(key()) ?? [];
+    const now = Date.now();
+    results.innerHTML = renderHistory(items, now);
+    const deadlines = items.flatMap(({ row }) => row.listing ? [observation(row) + day] :
+      row.claim?.claims?.map(item => Date.parse(item.reuseUntil)) ?? []);
+    const next = Math.min(...deadlines.filter(at => at > now));
+    if (Number.isFinite(next)) refreshTimer = setTimeout(displayHistory, Math.min(next - now, day));
+  }
+
   function reset() {
+    clearTimeout(refreshTimer);
     ++version;
     clearTimeout(timer);
     if (pending) void post('cancel', { approval: pending.approval }).catch(() => {});
@@ -154,8 +196,7 @@ export function initResearch(root, quotes) {
     const source = item?.observations.find(o => o.requirementId === 'claim')?.evidence?.url;
     root.querySelector('[data-source]').innerHTML = link(source, 'Manufacturer source') +
       (item?.condition === 'open-box' ? ' · Research only until a specific store unit is identified.' : '');
-    const old = history.get(key());
-    if (old) results.innerHTML = old;
+    displayHistory();
   }
 
   function sync(next) {
@@ -180,7 +221,13 @@ export function initResearch(root, quotes) {
     status.focus();
   }
 
-  form.addEventListener('input', configure);
+  form.addEventListener('input', event => {
+    // A pickup lead cannot be reused for a different postal scope.
+    if (event.target === share || event.target === zip || event.target === search) {
+      history.delete(key());
+    }
+    configure();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     reset();
@@ -220,6 +267,9 @@ export function initResearch(root, quotes) {
     } else if (event.target.matches('[data-approve]') && pending) {
       const request = pending;
       const id = candidate.value;
+      const prior = history.get(key()) ?? [];
+      history.delete(key());
+      displayHistory();
       pending = null;
       clearTimeout(timer);
       preview.replaceChildren();
@@ -228,21 +278,20 @@ export function initResearch(root, quotes) {
       status.focus();
       try {
         const answer = await post('check', request);
-        if (request.version !== version || answer.version !== version || id !== candidate.value ||
-            answer.cardId !== request.cardId) return;
-        submit.disabled = false;
+        if (answer.version !== request.version || answer.cardId !== request.cardId) return;
+        // A late sellout still suspends the original matching quote. Only
+        // the currently selected scope can update the visible evidence.
         const rows = answer.results;
         for (const row of rows) {
           if (row.listing?.stock !== 'out_of_stock') continue;
-          const storeId = new URL(row.url).hostname.replace(/^www\./, '').replaceAll('.', '-');
+          const storeId = stores.find(store => store.pages[request.cardId] === row.url)?.id;
           quotes.invalidate(id, q => q.storeId === storeId && q.method === 'delivery' &&
-            Date.parse(q.stockAt) <= Date.parse(row.listing.checkedAt));
+            Date.parse(q.stockAt) <= observation(row));
         }
-        const stale = rows.some(row => ['unavailable', 'timeout', 'rate_limited'].includes(row.status));
-        const prior = stale && history.get(key());
-        const output = rows.map(renderEvidence).join('');
-        results.innerHTML = output + (prior ? '<details><summary>Earlier results · stale, verify again</summary>' + prior + '</details>' : '');
-        if (!stale || !prior) history.set(key(), output);
+        if (request.version !== version || id !== candidate.value) return;
+        submit.disabled = false;
+        history.set(key(), updateEvidence(prior, rows));
+        displayHistory();
         status.textContent = 'Check complete. Verify any price and availability directly with the seller.';
       } catch (error) { fail(error, request.version); }
     }

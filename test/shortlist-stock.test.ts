@@ -133,3 +133,24 @@ test('the quote endpoint checks the reader’s latest sellout without sending th
   assert.equal((await result(other.cookie)).ranked, true);
   assert.deepEqual(calls, [['GET', undefined], ['GET', undefined]]);
 });
+
+test('an older cached sellout cannot override newer written stock', async () => {
+  const history = createStockHistory();
+  const checks = createShortlistChecks({
+    now: () => now,
+    fetch: async (url, init) => {
+      const response = await retailer('OutOfStock')(url, init);
+      response.headers.set('age', '10800');
+      response.headers.set('date', new Date(at(-180)).toUTCString());
+      return response;
+    },
+  });
+  const preview = checks.preview('reader', scope);
+  assert.ok(!('error' in preview));
+  const answer = await checks.execute('reader', { ...scope, approval: preview.approval });
+  assert.ok(!('error' in answer));
+  history.record('reader', answer.cardId, answer.results);
+  assert.equal(history.forReader('reader')(quote.candidateId, quote.storeId), Date.parse(at(-180)));
+  const request = { exampleId: 'camera-bodies', currency: 'USD', quotes: [quote] };
+  assert.equal(assessQuotes(request, now, liveCatalog, history.forReader('reader')).cases[0].first, 'q1');
+});

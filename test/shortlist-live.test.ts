@@ -91,3 +91,30 @@ test('check previews disclose the exact destination and fields and avoid leaking
   assert.match(block, /expired/i);
   assert.doesNotMatch(block, /<b>Claim/);
 });
+
+test('partial outages keep the new sellout and label only the failed source stale across revisits', async () => {
+  const { updateEvidence, renderHistory } = await import('../src/reader/shortlist-live.js');
+  const retrievedAt = new Date().toISOString();
+  const row = (url: string, stock: string) => ({
+    url, provider: 'retailers', scope: 'online', status: 'ok', retrievedAt, sku: 'sku',
+    listing: { url, checkedAt: retrievedAt, observedAt: retrievedAt, stock },
+  });
+  const a = 'https://example.com/product';
+  const b = 'https://example.org/product';
+  const first = updateEvidence([], [row(a, 'in_stock'), row(b, 'in_stock')]);
+  const next = updateEvidence(first, [row(a, 'out_of_stock'), { ...row(b, 'unknown'), listing: undefined, status: 'unavailable' }]);
+  const html = renderHistory(next);
+  assert.match(html, /Listed sold out online/);
+  assert.match(html, /stale/i);
+  assert.doesNotMatch(html, /Listed in stock online/);
+  assert.doesNotMatch(renderHistory(next, Date.now() + 86_400_001), /Listed sold out online/);
+});
+
+test('an expired claim stays visible for context without an active grade', async () => {
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const claim = { claims: [{ text: 'Specific statement', state: 'verified', reuseUntil: '2026-12-19T14:10:00Z' }] };
+  const result = { claim, provider: 'claim', scope: 'claim', status: 'graded', retrievedAt: '2026-12-19T13:00:00Z' };
+  const after = renderEvidence(result, Date.parse('2026-12-19T15:00:00Z'));
+  assert.match(after, /Expired/);
+  assert.doesNotMatch(after, />verified</);
+});

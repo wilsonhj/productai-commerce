@@ -118,8 +118,10 @@ export function createShortlistChecks({
   let remaining = 20;
   let active = false;
 
+  const readerKey = (session: string) => createHash('sha256').update(session).digest('hex');
+
   function invalidate(session: string) {
-    approvals.delete(session);
+    approvals.delete(readerKey(session));
   }
 
   function preview(session: string, body: unknown): Preview | Failure {
@@ -130,18 +132,18 @@ export function createShortlistChecks({
     if (!requests.length) return { requests, manual, approval: null, expiresAt: null };
     if (!remaining) return { error: 'allowance_used' };
     const time = now();
-    for (const [id, entry] of approvals) if (entry.expires <= time) invalidate(id);
+    for (const [id, entry] of approvals) if (entry.expires <= time) approvals.delete(id);
     if (approvals.size >= 128) return { error: 'busy' };
     const token = randomBytes(32).toString('hex');
     const expires = time + 120_000;
-    approvals.set(session, { token, expires, fingerprint });
+    approvals.set(readerKey(session), { token, expires, fingerprint });
     return { requests, manual, approval: token, expiresAt: new Date(expires).toISOString() };
   }
 
   async function dispatch(request: Request, selection: Plan, signal: AbortSignal) {
     switch (request.provider) {
       case 'claim': {
-        const claim = await checkClaim!(selection.statement);
+        const claim = await checkClaim!(selection.statement, signal);
         return { status: claim.status ?? claim.error, claim };
       }
       case 'search': {
@@ -153,7 +155,7 @@ export function createShortlistChecks({
         return searchLinks(response, request, selection);
       }
       case 'retailers': {
-        const listing = await onlineStock(selection.cardId, request.url, send, signal, now);
+        const listing = await onlineStock(selection.cardId, request.url, send, signal, now, request.sku);
         return listing ? { status: 'ok', listing } : { status: 'unavailable' };
       }
     }
@@ -177,7 +179,7 @@ export function createShortlistChecks({
   }
 
   async function execute(session: string, body: unknown) {
-    const entry = approvals.get(session);
+    const entry = approvals.get(readerKey(session));
     const matches = entry && object(body) && entry.token === body.approval;
     if (matches) invalidate(session); // consume synchronously, even on malformed approval
     const selection = plan(body, true, !!key, checkClaim);
@@ -197,7 +199,7 @@ export function createShortlistChecks({
   }
 
   function cancel(session: string, token: unknown) {
-    if (typeof token === 'string' && approvals.get(session)?.token === token) invalidate(session);
+    if (typeof token === 'string' && approvals.get(readerKey(session))?.token === token) invalidate(session);
   }
 
   return { preview, execute, cancel, invalidate };

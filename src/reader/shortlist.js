@@ -179,7 +179,7 @@ function initShortlist(root, shortlistExamples, live) {
   const examples = root.querySelectorAll('[data-example]');
   const decisions = new Map();
   const quotes = initQuotes(root.querySelector('#shortlist-quotes'), { stores: live?.stores });
-  const research = live?.initResearch(root.querySelector('#shortlist-research'), quotes);
+  const research = live?.initResearch(root.querySelector('#shortlist-research'), quotes, live.stores);
 
   let view;
   let comparison;

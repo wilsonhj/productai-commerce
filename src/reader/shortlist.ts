@@ -1,20 +1,24 @@
 import { liveCatalog } from '../shortlist/catalog.ts';
 import { targets } from '../shortlist/check-targets.ts';
+import { sellerId } from '../shortlist/stock.ts';
 import { cards } from '../cards.ts';
 
 function catalogData() {
-  const stores = new Map<string, string>();
+  const stores = new Map<string, { name: string; pages: Record<string, string> }>();
   for (const card of cards) {
     for (const market of ['US', 'DE', 'GB']) {
       for (const target of targets(card, market)) {
         const name = new URL(target.url).hostname.replace(/^www\./, '');
-        stores.set(name.replaceAll('.', '-'), name);
+        const id = sellerId(target.url);
+        const store = stores.get(id) ?? { name, pages: {} as Record<string, string> };
+        store.pages[card.id] = target.url;
+        stores.set(id, store);
       }
     }
   }
   return JSON.stringify({
     groups: liveCatalog.map(({ id, title, defaultCandidateIds, create }) => ({ id, title, defaultCandidateIds, decision: create() })),
-    stores: [...stores].map(([id, name]) => ({ id, name })),
+    stores: [...stores].map(([id, store]) => ({ id, ...store })),
   }).replaceAll('<', '\\u003c');
 }
 

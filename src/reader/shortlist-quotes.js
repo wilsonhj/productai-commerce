@@ -209,9 +209,11 @@ export function renderQuoteResults(entries, quotes, response, stores = []) {
       ${saved.map(quote => {
         const seller = storesFor(candidate, stores).find(s => s.id === quote.storeId);
         const result = group?.quotes.find(item => item.id === quote.id);
+        const page = candidate.condition === 'new' && seller.pages?.[candidate.hardwareGroupId];
         return `<article class="quote-row">
           <div>
             <h4>${escape(seller.name)} · ${quote.method === 'pickup' ? 'Pickup' : 'Delivery'} · Quote ${escape(quote.id.slice(1))}</h4>
+            ${page ? `<a href="${escape(page)}" target="_blank" rel="noreferrer noopener">Review on ${escape(seller.name)}</a>` : ''}
             ${outcome(quote, result, group, response, candidate.condition === 'open-box' ? newTotals.get(candidate.hardwareGroupId) : null)}
           </div>
           <div class="actions">
@@ -256,7 +258,7 @@ export function saveQuote(quotes, updated, now = Date.now()) {
   return saved;
 }
 
-export function initQuotes(root, { stores = [], prepare = request => request } = {}) {
+export function initQuotes(root, { stores = [] } = {}) {
   const controls = root.querySelector('#quote-controls');
   const editor = root.querySelector('#quote-editor');
   const results = root.querySelector('#quote-results');
@@ -303,15 +305,21 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
   }
 
   function invalidate(candidateId, matches = () => true) {
-    const affected = book.quotes.filter(q => q.candidateId === candidateId && matches(q));
-    for (const quote of affected) revoke(quote);
+    let affected = false;
+    for (const decision of books.values()) {
+      for (const quote of decision.quotes) {
+        if (quote.candidateId !== candidateId || !matches(quote)) continue;
+        revoke(quote);
+        if (decision === book) affected = true;
+      }
+    }
     const message = 'Seller information changed. Review the affected quote and confirm the terms again.';
     if (editing) {
       if (editing.entry.candidate.id === candidateId) {
         clearApproval(editor.querySelector('form'));
         status.textContent = message;
       }
-    } else if (affected.length) reset(message);
+    } else if (affected) reset(message);
   }
 
   function edit(quote) {
@@ -331,10 +339,10 @@ export function initQuotes(root, { stores = [], prepare = request => request } =
     const button = controls.querySelector('[data-quote=compare]');
     button.disabled = true;
     try {
-      const request = prepare({
+      const request = {
         exampleId: book.exampleId, currency: book.currency, quotes: structuredClone(book.quotes),
         ...(book.neededBy && { neededBy: book.neededBy }),
-      });
+      };
       const response = await fetch('/api/shortlist/quotes', {
         method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),

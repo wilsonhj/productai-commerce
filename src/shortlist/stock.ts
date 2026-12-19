@@ -5,6 +5,10 @@ type Answer = Awaited<ReturnType<ReturnType<typeof createShortlistChecks>['execu
 type Results = Extract<Answer, { results: unknown }>['results'];
 export type LatestSellout = (cardId: string, storeId: string) => number | undefined;
 
+export function sellerId(url: string) {
+  return new URL(url).hostname.replace(/^www\./, '').replaceAll('.', '-');
+}
+
 function key(session: string, cardId: string, storeId: string) {
   return createHash('sha256').update(JSON.stringify([session, cardId, storeId.toLowerCase()])).digest('hex');
 }
@@ -19,10 +23,10 @@ export function createStockHistory() {
     for (const result of results) {
       if (result.provider !== 'retailers' || result.scope !== 'online' || result.status !== 'ok'
         || !('listing' in result) || result.listing?.stock !== 'out_of_stock') continue;
-      const { checkedAt, url } = result.listing;
-      const time = Date.parse(checkedAt);
+      const { observedAt, url } = result.listing;
+      const time = Date.parse(observedAt);
       if (url !== result.url || !(time <= Date.parse(result.retrievedAt))) continue;
-      const storeId = new URL(url).hostname.replace(/^www\./, '').replaceAll('.', '-');
+      const storeId = sellerId(url);
       const id = key(session, cardId, storeId);
       // A later online listing cannot revoke a sellout. Only the shopper's
       // own newer observation and confirmation can qualify the quote again.

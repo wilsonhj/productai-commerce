@@ -223,10 +223,34 @@ async function checkSellerPreview(page, local, dispatched) {
   assert.deepEqual(dispatched, ['www.thomann.de']);
   assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
   await audit(page, false);
+
+  // The check is approved for Sony. Switching to Canon while it is running
+  // must still withdraw the matching Sony quote without filling Canon's panel.
+  await page.getByRole('button', { name: 'Camera bodies' }).click();
+  await market.selectOption('US');
+  await compareWrittenQuotes(page, true);
+  await preview.click();
+  await approve.waitFor();
+  const arrived = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  await page.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    arrived.resolve();
+    await resume.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await approve.click();
+  await arrived.promise;
+  await section.locator('[name=candidate]').selectOption('canon-r6-iii');
+  resume.resolve();
+  await page.locator('.quote-brief').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.quote-rank').count(), 0);
+  assert.equal(await section.locator('[data-results]').innerText(), '');
+  assert.equal(dispatched.length, 3);
 }
 
-async function compareWrittenQuotes(page) {
-  await page.getByRole('button', { name: 'MacBook for AI' }).click();
+async function compareWrittenQuotes(page, live = false) {
+  if (!live) await page.getByRole('button', { name: 'MacBook for AI' }).click();
   const section = page.locator('#shortlist-quotes');
   const editor = section.locator('form');
   const field = name => editor.locator('[name="' + name + '"]');
@@ -237,9 +261,10 @@ async function compareWrittenQuotes(page) {
     const date = new Date(Date.now() - 3600000);
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
-  await section.locator('[name=candidateId]').selectOption('m5-24');
+  await section.locator('[name=candidateId]').selectOption(live ? 'sony-a7-v' : 'm5-24');
   await section.getByRole('button', { name: 'Add quote' }).click();
-  await field('partNumber').selectOption('EX-M5P-24-1TB');
+  if (live) await field('storeId').selectOption('procam-com');
+  await field('partNumber').selectOption(live ? 'ILCE7M5/B' : 'EX-M5P-24-1TB');
   await field('stock').selectOption('ready');
   for (const name of ['observedAt', 'stockAt']) await field(name).fill(observed);
   for (const name of ['shipping', 'duty', 'fee', 'discount', 'bonus']) await field(name).fill('0');
@@ -251,7 +276,7 @@ async function compareWrittenQuotes(page) {
   await field('tax').fill('151.25');
   assert.equal(await field('confirmed').isChecked(), false);
   await field('confirmed').check();
-  await audit(page);
+  await audit(page, !live);
   await editor.getByRole('button', { name: 'Save quote' }).click();
   assert.deepEqual(sent, [], 'editing and saving stay in the tab');
   await section.getByRole('button', { name: 'Compare quotes' }).click();
@@ -259,7 +284,7 @@ async function compareWrittenQuotes(page) {
   const totals = await section.locator('.quote-totals').innerText();
   assert.match(totals, /USD 2,101\.25/);
   assert.match(totals, /USD 1,701\.25/);
-  await audit(page);
+  await audit(page, !live);
   assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
   page.off('request', observe);
 }
@@ -350,7 +375,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       shortlistResearch: {
         apiKey: 'example-only',
         fetch: async url => {
-          dispatched.push(new URL(url).hostname);
+          const host = new URL(url).hostname;
+          dispatched.push(host);
+          if (host === 'procam.com') {
+            const product = {
+              '@type': 'Product', sku: 'ILCE7M5/B',
+              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/OutOfStock' },
+            };
+            return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
+              { headers: { 'Content-Type': 'text/html' } });
+          }
           return new Response('', { status: 503 });
         },
       },
