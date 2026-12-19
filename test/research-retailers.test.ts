@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { readJson, startApp } from './fixtures/http.ts';
 import { cards } from '../src/cards.ts';
 import { createComparisonAdvisor } from '../src/comparison-ai.ts';
 import type { ComparisonAdapter } from '../src/comparison.ts';
@@ -78,4 +80,76 @@ test('an unavailable German storefront stays a manual link without creating an e
   assert.match(text, /Check price at seller \(EUR\)/);
   assert.match(text, /Stock unconfirmed/);
   assert.doesNotMatch(text, /No listings found in this group/);
+});
+
+test('selected markets refresh stock independently of missing, over-budget and wrong-condition prices', async () => {
+  const sold = { ...row, stock: 'out_of_stock' as const };
+  const lookup = withRetailerObservations(search, async (_id, currencies) => {
+    assert.deepEqual(currencies, ['USD', 'EUR']);
+    return [
+      { ...sold, priceCents: null },
+      { ...sold, url: row.url + '-expensive', condition: 'new' },
+      { ...sold, url: row.url + '-unspecified', priceCents: 9000 },
+      { ...row, url: row.url + '-de', currency: 'EUR' },
+      { ...row, url: row.url + '-gb', currency: 'GBP' },
+      { ...sold, reason: 'ambiguous' },
+      { ...row, stock: 'unknown' },
+    ];
+  });
+  const result = await lookup(nord, { prompt: 'US and German prices, new only, under $100' });
+  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.stockUpdates, ['', '-expensive', '-unspecified', '-de'].map(suffix => ({
+    url: row.url + suffix, stock: suffix === '-de' ? 'in_stock' : 'out_of_stock', checkedAt: row.checkedAt,
+  })));
+});
+
+test('a stock-only observation survives search failure', async () => {
+  const lookup = withRetailerObservations(async () => { throw Error('offline'); }, async () => [{ ...row, priceCents: null }]);
+  const result = await lookup(nord, { prompt: 'Compare prices' });
+  assert.match(result.notice, /Search unavailable/);
+  assert.deepEqual(result.stockUpdates, [{ url: row.url, stock: row.stock, checkedAt: row.checkedAt }]);
+  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.options, []);
+});
+
+test('the advisor never receives or selects a sold-out listing, even if its price was hidden', async () => {
+  const sold = { ...row, stock: 'out_of_stock' as const };
+  const lead = { id: 'sold', url: 'https://www.store.example/model/#reviews', title: nord.productName, currency: 'USD' as const,
+    condition: 'new' as const, relation: 'matching_title' as const, observedAt: row.checkedAt, priceCents: 9000, merchant: row.merchant };
+  const other = { ...lead, id: 'other', url: row.url + '-other' };
+  const advise = createComparisonAdvisor(async prompt => {
+    assert.deepEqual(JSON.parse(prompt.split('\n').at(-1)!).options.map(option => option.id), ['other']);
+    return { picks: [lead, other].map(({ id }) => ({ id, reason: 'compare_price' })) };
+  });
+  const request = { prompt: 'under $100' };
+  const result = await search(nord, request);
+  const lookup = withRetailerObservations(async () => ({ ...result, options: [lead, other] }), async () => [sold]);
+  const answer = await lookup(nord, request);
+  assert.deepEqual((await advise(nord, request, answer))?.picks.map(pick => pick.id), ['other']);
+  assert.equal(await advise(nord, request, { ...answer, options: [lead] }), undefined);
+  assert.equal(await advise(nord, request, { ...result, options: [lead], retailerObservations: [
+    { ...sold, title: nord.productName, relation: 'matching_title' },
+  ] }), undefined);
+});
+
+test('the comparison route returns stock without disclosing a filtered offer or recommending it', async t => {
+  const listing = { id: 'lead', url: row.url, title: nord.productName, currency: row.currency, merchant: row.merchant,
+    condition: 'new' as const, relation: 'matching_title' as const, observedAt: row.checkedAt, priceCents: 9000 };
+  const lookup = withRetailerObservations(async (card, input) => ({
+    ...await search(card, input), options: [listing],
+  }), async () => [{ ...row, stock: 'out_of_stock' }]);
+  let calls = 0;
+  const recommend = createComparisonAdvisor(async () => {
+    calls++;
+    return { picks: [{ id: listing.id, reason: 'matching_title' }] };
+  });
+  const app = await startApp(t, {
+    mode: 'live', deals: fixtureDeals, cards, comparison: { mode: 'live', lookup, recommend },
+  });
+  const result = await readJson(await app.post('/api/comparison', { cardId: nord.id, prompt: 'under $100' }), 200);
+  assert.deepEqual(result.stockUpdates, [{ url: row.url, stock: 'out_of_stock', checkedAt: row.checkedAt }]);
+  assert.equal(result.retailerObservations, undefined);
+  assert.equal(result.decision, undefined);
+  assert.deepEqual(result.options, [listing]);
+  assert.equal(calls, 0);
 });
