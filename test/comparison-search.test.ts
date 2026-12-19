@@ -164,6 +164,12 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['US stores only. No sellers from Europe', ['US']],
       ['Do not check Germany or the UK', ['US']],
       ['US-only storefronts', ['US']],
+      ['Please avoid any retailers based in Germany or the UK.', ['US']],
+      ['Only use US retailers', ['US']],
+      ['German sellers only, shipment to the US is required.', ['DE']],
+      ['Germany only. Must offer US shipping.', ['DE']],
+      ['Check Germany and the UK. Germany only, please.', ['DE']],
+      ['Check only US sellers. Please skip any listings from Germany and the UK.', ['US']],
       ['Germany only. US shipping required', ['DE']],
       ['US only. Do not show Germany or UK', ['US']],
       ['Germany only (US shipping required)', ['DE']],
@@ -187,12 +193,17 @@ for (const provider of ['perplexity', 'serper'] as const) {
     const { compare, calls } = search(provider, () => [body(0, 'New'), body(1, 'New'), body(2, 'New')]);
     const ids: string[] = [];
     const lookup = withRetailerObservations(compare, async id => { ids.push(id); return []; });
-    for (const prompt of ['Sony a7 V only, exclude Canon R6 Mark III and Nikon Z6 III',
+    for (const prompt of ['Compare Sony a7 V only. No need to check Nikon Z6 III or Canon EOS R6 Mark III.',
+      'Sony a7 V only, exclude Canon R6 Mark III and Nikon Z6 III',
       "Sony a7 V, don't include Canon R6 Mark III or Nikon Z6 III"]) {
       const result = await lookup(sony, { prompt });
       assert.deepEqual(result.options.map(o => o.title), [body(0, 'New').title], prompt);
     }
-    assert.deepEqual(ids, [sony.id, sony.id]);
+    assert.deepEqual(ids, [sony.id, sony.id, sony.id]);
+    const count = calls.length;
+    await lookup(sony, { prompt: 'Germany only. Do not check any US sellers.', zip: '01234' });
+    assert.equal(calls.length, count);
+    assert.equal(ids.length, 3);
     assert.ok(calls.every(q => !/nikon|canon/i.test(q.terms)));
   });
 }
