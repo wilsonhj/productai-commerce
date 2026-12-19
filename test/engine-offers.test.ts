@@ -342,6 +342,13 @@ test('a stated period of use is a used condition, but "used for" a purpose is no
     [null, null, null, null, 149900, 149900, 149900]);
 });
 
+test('"used" right after an amount, or used by a previous owner or on some outings, is a used condition', async () => {
+  await assertWebPrices(
+    ['$899.00 used by the previous owner.', '$899.00 used on two shoots.', '$899.00 used with care', 'Used by the previous owner for a year. $899.00',
+      'Used on 3 tours. $899.00', 'Used by professionals. Price $1,499.00', 'Can be used on stage. $1,499.00'],
+    [null, null, null, null, null, 149900, 149900]);
+});
+
 test('a new label in the title or before the amount never outweighs a condition stated right after the amount', async () => {
   const cases = [
     { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00 used, ships today.' },
