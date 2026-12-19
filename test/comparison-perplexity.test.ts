@@ -186,6 +186,31 @@ test('a rental, lease or hire named in the title or path is never a buying optio
   assert.deepEqual(serper.options, []);
 });
 
+test('financing toward ownership and a bare import word do not make a sale listing a rental or grey-market unit', async () => {
+  for (const title of [`${card.productName} - Hire Purchase available`, `${card.productName} - Lease-to-own available`]) {
+    const result = await search([{ ...item, title }]);
+    assert.deepEqual(result.options.map(row => [row.title, row.priceCents]), [[title, 14999]], title);
+  }
+  // A separate seller and price for each row, so neither the per-seller limit nor de-duplication hides one.
+  const listing = (title: string, path: string, index: number) =>
+    ({ title, price: `$${100 + index}.00`, source: `seller ${index}`, link: `https://example.com/${path}` });
+  const shopping = [
+    [`${card.productName} - Rent-to-own or buy`, 'p/financed'], [`${card.productName}, Imported`, 'p/imported'],
+    [card.productName, 'shop/imports/scarlett-2i2'], [`${card.productName} Release Notes Edition`, 'p/release'],
+    [card.productName, 'leaseweb/scarlett-2i2'],
+    [`${card.productName} (Import)`, 'p/a'], [`${card.productName} Import Version`, 'p/b'],
+    [`${card.productName} Grey Import`, 'p/c'], [`${card.productName} EU Model`, 'p/d'],
+    [card.productName, 'rentals/scarlett-2i2'], [`${card.productName} for Rent`, 'p/e'],
+    [`Lease the ${card.productName}`, 'p/f'],
+  ].map(([title, path], index) => listing(title, path, index));
+  const sellers = new Map(shopping.map(row => [row.source, 'example.com']));
+  const serper = await createLiveComparison('test-only', { provider: 'serper', now, retailers: sellers,
+    fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }) })(card, { prompt: '' });
+  assert.deepEqual(serper.options.map(row => new URL(row.url).pathname).sort(), [
+    '/leaseweb/scarlett-2i2', '/p/financed', '/p/imported', '/p/release', '/shop/imports/scarlett-2i2',
+  ]);
+});
+
 test('refusals, malformed and oversized responses fail closed without fallback, retries or raw details', async () => {
   let count = 0;
   const compare = createLiveComparison('test-only', { now, fetch: async (_url, init) => {

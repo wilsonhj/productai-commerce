@@ -27,10 +27,13 @@ const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6
 
 // Whatever the card, a title or URL path can show that a listing is not the item a US shopper buys:
 // a rental, lease or hire is not a purchase, and a grey-market unit usually lacks the US warranty
-// and price-match eligibility.
-const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b/i;
-const greyMarket = /\b(?:international (?:models?|versions?|editions?)|(?:grey|gray) market|imports?|imported|(?:asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese) (?:models?|versions?))\b/i;
-export const notForSale = (...details: string[]) => details.some(detail => rental.test(words(detail)) || greyMarket.test(words(detail)));
+// and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
+// rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
+const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
+const greyMarket = /\b(?:(?:international|import(?:ed)?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|hong kong|china|chinese) (?:models?|versions?|editions?)|(?:grey|gray) (?:markets?|imports?)|parallel imports?|parallel imported)\b/i;
+const importLabel = /[([]\s*import(?:ed)?\s*[)\]]/i;
+export const notForSale = (...details: string[]) => details.some(detail => rental.test(words(detail)) || greyMarket.test(words(detail))
+  || importLabel.test(detail));
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {
