@@ -103,7 +103,8 @@ export function saleIssue(country: string, ...details: string[]) {
   return null;
 }
 
-export const notForSale = (...details: string[]) => saleIssue('US', ...details) !== null;
+export const rentalOrGreyMarket = (...details: string[]) => saleIssue('US', ...details) !== null;
+export const greyMarketSnippet = (snippet: string) => saleIssue('US', snippet) === 'import';
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
 export function conflictingDetails(title: string, detail: string): boolean {

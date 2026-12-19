@@ -1,8 +1,8 @@
-import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
+import { catalogSearch, conflictingDetails, greyMarketSnippet, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -91,8 +91,17 @@ function dollars(value: unknown): number | null {
   return amount > 0 && amount <= 100_000_000 ? amount : null;
 }
 
-function productCondition(value: string): ComparisonOption['condition'] {
+/**
+ * The condition a listing's text states. `label` marks a title or path, whose first or last word labels the
+ * unit; a snippet's first word may be about the page instead ("Demo video available"), so it is read for
+ * stated conditions only.
+ */
+function productCondition(value: string, label = true): ComparisonOption['condition'] {
   if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
+  // Demo, display and blemished stock is sold like open box. "Demo" alone counts only as a label at either end
+  // of a title or path, so a snippet that mentions a demo video still says nothing about the unit.
+  if (/\b(?:b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?)\b/i.test(value)
+    || (label && /^demo\b|(?:\s[-–—|:]\s*demo|\(demo\))$/i.test(value.trim()))) return 'open_box';
   if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
   // Ignore the verb in "can be used with" without losing a separate "Used" label.
   const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
@@ -125,6 +134,12 @@ function related(title: string, productName: string): boolean {
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
   const overlap = new Set(words.split(' ').filter(word => anchor.has(word)));
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
+}
+
+// A related title can still name another model, such as a Nikon body on a Sony card or a Scarlett Solo on a 2i2 card.
+function sameModel(title: string, productName: string): boolean {
+  const search = catalogSearch(productName);
+  return search ? modelRelation(title, search.model) === 'matching_title' : !mixedModels(`${productName} ${title}`);
 }
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
@@ -219,9 +234,9 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
     const condition = productCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
-    if (notForSale(title, new URL(url).pathname)) continue;
+    const path = new URL(url).pathname;
+    if (rentalOrGreyMarket(title, path) || (model && conflictingDetails(title, path))) continue;
     const name = titleKey(title);
-    if (model && conflictingDetails(title, new URL(url).pathname)) continue;
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
     if (!relation) continue;
     if (relation === 'alternative' && !related(title, card.productName)) continue;
@@ -457,12 +472,13 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
     const condition = productCondition(title);
     const pathCondition = productCondition(url.pathname);
-    const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
-    if ((!intent.accepts(null, condition) && !unconfirmed)
-      || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
-    const snippetCondition = productCondition(row.snippet);
+    const accepted = intent.accepts(null, condition);
+    const unconfirmed = !accepted && intent.unconfirmedNew(condition);
+    if ((!accepted && !unconfirmed) || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
+    const snippetCondition = productCondition(row.snippet, false);
     if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
-    const price = !unconfirmed && !conflictingDetails(title, row.snippet)
+    // A snippet that calls the unit international or grey market leaves the page for the shopper to check, unpriced.
+    const price = !unconfirmed && !conflictingDetails(title, row.snippet) && !greyMarketSnippet(row.snippet)
       && (snippetCondition === 'unspecified' || snippetCondition === condition)
       ? snippetPrice(title, url.pathname, row.snippet) : undefined;
     const previous = items.get(url.href);
@@ -472,8 +488,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     }
     items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet, unconfirmed });
   }
+  // The product page stands for the card's own item, so another model never fills it, whatever the result order.
   for (const item of items.values()) {
-    if (dollars(item.price) || pages.has(item.source)) continue;
+    if (dollars(item.price) || pages.has(item.source) || !sameModel(item.title, card.productName)) continue;
     pages.set(item.source, {
       merchant: item.source, field: 'product_page', status: 'published', url: item.link,
       text: item.unconfirmed

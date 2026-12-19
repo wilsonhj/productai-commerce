@@ -17,6 +17,7 @@ import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
+import { hasPostalCode } from './postal.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
@@ -59,12 +60,6 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
   if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
   if (hasPostalCode(text, postalCode)) return 'the postal code';
   return null;
-}
-
-function hasPostalCode(text: string, postalCode?: string): boolean {
-  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const code = normalize(postalCode ?? '');
-  return code.length > 0 && normalize(text).includes(code);
 }
 
 function checkProductLink(parsed: URL, postalCode?: string): void {
