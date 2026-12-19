@@ -49,7 +49,7 @@ export function snippetPrice(title: string, path: string, snippet: string): stri
   const field = snippet.split(/[|·•;\n]|\.\s/).find(part => part.includes('$'))?.trim();
   if (!field || (!snippet.trimStart().startsWith(field) && !/^(?:(?:our|your|sale|current) )?price\b/i.test(field))) return undefined;
   if (/\b(?:warranty|cables?|accessor(?:y|ies)|shipping|delivery|fees?)\b/i.test(snippet.slice(0, snippet.indexOf('$')))) return undefined;
-  const price = /^(?:(?:(?:our|your|sale|current) )?price\s*:?\s*)?((?:US\s*)?\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s*USD)?)(?:\s+(?:in stock|add to cart|free shipping))?\.?$/i.exec(field)?.[1];
+  const price = /^(?:(?:(?:our|your|sale|current) )?price\s*:?\s*)?((?:US\s*)?\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s*USD)?)(?:\s+(?:in stock|add to cart|free shipping))?(?:\s*\.)?$/i.exec(field)?.[1];
   if (!price) return undefined;
   // A field boundary may itself be a misplaced thousands separator.
   const after = snippet.slice(snippet.indexOf(price) + price.length);

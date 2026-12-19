@@ -97,14 +97,19 @@ test('member and trade-in terms withhold a price across shopping and web searche
     [sony.productName, 'Price: $2,499.00 | Members only', null],
     [sony.productName + ' - Members Only', 'Price: $2,499.00.', null],
     [sony.productName, 'Member price | $2,499.00', null],
+    [sony.productName, "Member's price. Price: $2,499.00.", null],
+    [sony.productName + ' - Member’s rate', 'Price: $2,499.00.', null],
+    [sony.productName, 'Price: $2,499.00. Exclusive to members.', null],
     [sony.productName, 'Trade-in credit: $2,499.00', null],
     [sony.productName, '$2,499.00 after trade-in', null],
     [sony.productName, 'Price: $2,499.00. Free shipping for members.', 249900],
+    [sony.productName, 'Price: $2,499.00, members receive free standard delivery.', 249900],
     [sony.productName, 'Price: $2,499.00. Membership required for free delivery.', 249900],
     [sony.productName, 'Price: $2,499.00. Optional membership available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in credit available.', 249900],
     [sony.productName, 'Price: $2,499.00 with free shipping for members', 249900],
+    [sony.productName, 'Price: $2,499.00 with free shipping for members.', 249900],
   ] as const;
   for (const [title, snippet, price] of cases) {
     const fetch = searchRows([{ title, url: productUrl, snippet }]);
