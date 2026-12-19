@@ -9,8 +9,9 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | Route | Method | Purpose | Local | Hosted | Pilot |
 |---|---|---|---|---|---|
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
-| [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare example configurations in the browser | Fixture only | Not served | Not served |
-| [`/api/shortlist/quotes`](#post-apishortlistquotes) | `POST` | Assess written quotes | Fixture only | Disabled | Disabled |
+| [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare configurations | Fixture or live Perplexity | Not served | Not served |
+| [`/api/shortlist/quotes`](#post-apishortlistquotes) | `POST` | Assess written quotes | Fixture or live Perplexity | Disabled | Disabled |
+| [`/api/shortlist/preview`, `/check`, `/cancel` under the same prefix](#shortlist-research) | `POST` | Plan, run or discard a seller check | Live Perplexity | Disabled | Disabled |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
@@ -69,14 +70,14 @@ Headers that Node adds by default, such as `Date` and `Connection`, are not list
 
 | Cookie | Value | Attributes | Set when |
 |---|---|---|---|
-| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A card, catalog, worksheet or store check request arrives without a valid `reader` cookie |
+| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A card, catalog, worksheet, live shortlist or store check request arrives without a valid `reader` cookie |
 | `access` | 64 hex characters | `Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`. `SameSite=Lax` in a pilot. | The access link or the passphrase form succeeds |
 
-The `reader` cookie identifies one browser session to the feedback logic. The server does not store it. The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
+The `reader` cookie identifies one browser session to the feedback and live shortlist logic. The shortlist [keeps hashed identifiers in memory](product-rules.md#what-is-kept-private). The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
 
 ### `HEAD`
 
-Every `GET` route also answers `HEAD` with the same status and headers and no body. The catalog, card and worksheet pages set the `reader` cookie on both methods.
+Every `GET` route also answers `HEAD` with the same status and headers and no body. The catalog, card, worksheet and live shortlist pages set the `reader` cookie on both methods.
 
 ### POST requests
 
@@ -158,13 +159,18 @@ Cache-Control: no-store
 
 ### `GET /shortlist`
 
-The local fixture server returns a labelled comparison page. Its dedicated assets are `/reader/shortlist.css`, `/reader/shortlist.js`, `/reader/shortlist-quotes.css`, `/reader/shortlist-quotes.js`, `/shortlist/model.js` and `/shortlist/examples.js`. The page and these assets support `GET` and `HEAD`, set `Cache-Control: no-store` and issue no reader cookie.
+The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's selections and edits.
 
-Changing the shortlist makes no request. Only **Compare quotes** sends the structured terms to this server. The page allows same-origin connections and blocks form submissions. Reloading clears edits. Live, hosted and pilot profiles do not serve this example page.
+| Local profile | Catalog and assets | Cookie |
+|---|---|---|
+| Fixture, including loopback Docker preview | Two examples from `/shortlist/examples.js` | No cookie issued by the shortlist |
+| Live deals and live comparison with Perplexity | Six reviewed products in the page and `/reader/shortlist-live.js` and `.css` | Sets `reader` if absent |
+
+Both serve `/shortlist/model.js` and the JS and CSS files for `/reader/shortlist` and `/reader/shortlist-quotes`. Each profile excludes the other catalog's assets. Other live configurations, hosted and pilot return `404` for the shortlist and its API after the usual access checks.
 
 ### `POST /api/shortlist/quotes`
 
-In the local fixture profile, **Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). No cookie or key is required. No provider, file, cart or payment operation runs. The response is uncached.
+**Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). Fixture requests omit cookies. Live requests require the reader cookie and a [live decision and candidate](../src/shortlist/catalog.ts). A later sellout from a matching seller can hold a delivery quote until stock and terms are freshly confirmed. The response is uncached. No provider, file, cart or payment operation runs.
 
 | Field | Meaning |
 |---|---|
@@ -180,6 +186,30 @@ In the local fixture profile, **Compare quotes** sends one JSON snapshot. The se
 A `200` response contains the decision ID, currency, shared `asOf` time and `cases`. Each case has a candidate ID, case ID, first and fallback quote IDs, any saving and assessed quotes. Inspect `holds` before using amounts. Unsupported rows retain their dated sources and line items but have no ranked total. A valid result expires at `validUntil`. The client must stop showing its recommendation then.
 
 Malformed requests and unknown decision or candidate IDs return `400`. A mismatched part or seller unit receives `200` with a hold. The route returns `404` outside enabled profiles. See a [complete request and assertions](../test/shortlist-http.test.ts).
+
+### Shortlist research
+
+Use the local live Perplexity profile and keep the cookie from [the shortlist page](#get-shortlist). Each route requires JSON, the same origin and the reader cookie. A missing origin or reader returns `403`. The browser sends the following example to **`POST /api/shortlist/preview`** before contacting any seller or provider.
+
+```json
+{
+  "cardId": "sony-a7-v",
+  "version": 1,
+  "market": "US",
+  "condition": "new",
+  "intent": "shipping",
+  "providers": ["search", "retailers", "claim"]
+}
+```
+
+- Supply a catalog ID, positive safe integer version, two uppercase market letters, `new` or `open-box`, and `shipping` or `pickup`. Select one or more distinct providers from the example. Only a US pickup search accepts the optional five-digit string `zip`. Only its policy query receives the ZIP.
+- Preview returns `200` with `requests`, `manual`, `approval` and `expiresAt`. Each planned operation lists its provider, scope, method, URL, fields and any retailer SKU. Unsupported markets return manual guidance and null approval and expiry. A new preview replaces this reader's earlier approval.
+- **`POST /api/shortlist/check`** requires the same fields plus the returned `approval`. The server verifies the exact plan and consumes the approval once within 120 seconds. It returns `200` with `cardId`, `version` and `results`. Inspect each status independently. Results carry a retrieval time and may contain approved links, a listing or a claim. The listing observation time accounts for HTTP cache age. Price stays unknown. A pending claim requires a new preview.
+- **`POST /api/shortlist/cancel`** accepts only `{"approval":"<returned token>"}` and returns `204`. It discards a matching unused approval. It cannot retract a request already sent.
+
+A preview lists up to four operations for one selection. Axioms may also connect and disconnect at its MCP host. The server allows up to 128 outstanding previews, one active check and 20 runs per process including failed attempts. Claims share the product-check allowance. Each operation has a 16-second outer timeout. The server never retries a check automatically.
+
+Malformed fields return `400`. An expired, replaced, changed or consumed approval returns `409` with `expired`. A busy server or spent check allowance returns `429` with `busy` or `allowance_used`. See the [request planner](../src/shortlist/checks.ts) and [offline regressions](../test/shortlist-checks.test.ts).
 
 ### `GET /cards/<id>`
 

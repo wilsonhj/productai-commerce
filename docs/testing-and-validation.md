@@ -656,6 +656,18 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
+#### Local research regression
+
+Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. No provider credentials are required.
+
+| Exercise | Expected result |
+|---|---|
+| Preview, cancel, change the market or replay an approval | Preview and cancel send nothing upstream. An obsolete approval cannot start a check. |
+| Choose US pickup with a ZIP | Only the pickup policy query receives the ZIP. No seller inventory request runs. |
+| Let one provider time out while another answers | Successful evidence survives. A failed read cannot refresh old stock. A delayed connection cannot start a claim after timeout. |
+| Switch products during a seller check | A delayed sellout withdraws the affected delivery brief. The new product never inherits the old result. |
+| Return a cached or contradictory offer | A stale page or mismatched listing cannot overrule newer confirmed terms. |
+
 ### 4.6 Buying-options worksheet
 
 An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.

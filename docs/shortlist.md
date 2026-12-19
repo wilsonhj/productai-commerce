@@ -31,6 +31,21 @@ Try the following exercise with **Example data**. In **MacBook for AI**, go to *
 
 **What leaves the tab.** Editing stays local. **Compare quotes** submits the written terms to the local case engine, which keeps no copy. Reloading clears the quotes. The [request contract](api.md#post-apishortlistquotes) lists the fields. The [purchase-case guide](architecture.md#purchase-cases) explains ranking.
 
+## Preview a live check
+
+Start the [local server in live mode](../README.md#research-a-live-purchase) with the default Perplexity provider. Return to [the shortlist](http://127.0.0.1:3000/shortlist). **Local research** replaces the examples with six catalog products. Each belongs to a decision about camera bodies, audio interfaces or a stage piano.
+
+1. Under **Check sellers**, choose **Sony a7 V · New**, **United States** and **Shipping**. Select Perplexity Search, retailer stock and the optional Axioms product claim. Choose **Preview requests**. No provider has been contacted.
+2. Inspect the search terms, seller URLs, SKUs and statement with its manufacturer link. **Cancel** ends the preview. **Approve and check once** authorizes only the displayed work. Changes require another preview. An unused approval expires after two minutes.
+3. Compare the dated results with a written quote. Perplexity supplies leads. Axioms checks the product statement. The seller pages supply online stock for matching new items. Enter price, delivery terms, discounts and trade-in terms yourself. The shortlist never reserves stock, submits a cart or pays.
+4. Select the corresponding seller when entering a delivery quote. A newer sellout at that seller puts the quote on hold. Verify stock and reconfirm the terms before comparing again. A failed refresh cannot renew an old observation. Keep working with manual quotes if a source fails.
+
+![The local Sony request preview shows each destination, the exact claim and the choice to approve or cancel.](media/shortlist-preview.png)
+
+**Coverage.** US targets cover Sony a7 V, Canon EOS R6 Mark III, Nikon Z6 III, Scarlett 2i2, Scarlett Solo and Nord Electro 7 HP. The Nord also has German and UK targets. Markets without reviewed sellers stay manual. For pickup, call the store. Only an optional US pickup policy search can include your ZIP. Open-box searches can find leads, but a live result cannot identify or approve an individual open-box unit. The camera rig and MacBook examples stay offline.
+
+**Limits.** A pending claim needs a new preview to check again. Manufacturer evidence remains available when a claim cannot be verified. The shortlist does not run a separate store-code lookup or advisor. See the [live request contract](api.md#shortlist-research) and [privacy rules](product-rules.md#what-is-kept-private).
+
 ## Identity and evidence
 
 [model.js](../src/shortlist/model.js) holds a versioned decision with an ordered list of candidates, a baseline, and required or optional features. A hardware group identifies an exact configuration by part number, with its included items. A body and a kit have different groups. The same applies to builds with different memory capacities. A new candidate and an open-box candidate can share a hardware group and have distinct case IDs. Another seller of the same new configuration does not create another candidate. Each hardware group can have one unresolved open-box candidate alongside individually identified units. A unit ID is scoped to the seller's store ID, which identifies a specific location across sellers. Two units at that location can share a part number.
@@ -67,4 +82,21 @@ The [DeepWiki-Open](https://github.com/wilsonhj/deepwiki-open) repository scanne
 - [src/engine/brief.ts](../src/engine/brief.ts)
 - [test/shortlist-http.test.ts](../test/shortlist-http.test.ts)
 - [test/shortlist-quotes.test.ts](../test/shortlist-quotes.test.ts)
+</details>
+
+<details>
+<summary>Preview and approve a live check</summary>
+
+- [src/shortlist/catalog.ts](../src/shortlist/catalog.ts)
+- [src/reader/shortlist-live.js](../src/reader/shortlist-live.js)
+- [src/server.ts](../src/server.ts)
+- [src/app.ts](../src/app.ts)
+- [src/shortlist/checks.ts](../src/shortlist/checks.ts)
+- [src/shortlist/check-targets.ts](../src/shortlist/check-targets.ts)
+- [src/shortlist/check-identity.ts](../src/shortlist/check-identity.ts)
+- [src/shortlist/stock.ts](../src/shortlist/stock.ts)
+- [test/shortlist-checks.test.ts](../test/shortlist-checks.test.ts)
+- [test/shortlist-live.test.ts](../test/shortlist-live.test.ts)
+- [test/shortlist-stock.test.ts](../test/shortlist-stock.test.ts)
+- [test/shortlist-timeout.test.ts](../test/shortlist-timeout.test.ts)
 </details>

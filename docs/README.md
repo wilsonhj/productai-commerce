@@ -18,6 +18,8 @@ Commerce is the maintained repository. The card, local listing research and chec
 
 [Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
 
+[Preview a seller check](shortlist.md#preview-a-live-check) or [trace the request through the source](shortlist.md#developer-paths). The [live API](api.md#shortlist-research) separates local previews from approved requests.
+
 ## Reference guides for the publisher card
 
 Start with the guide that matches what you are doing.

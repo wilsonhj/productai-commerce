@@ -20,7 +20,8 @@ This file is for anyone changing the code, including coding agents. The [README]
 ## Rules the code must keep
 
 - Make one merchant lookup on explicit shopper intent. Loading a page makes zero provider calls.
-- Use a server-side credential. The browser sends only a card ID, or a feedback token and an outcome, or, for research, a card ID with the shopper's research prompt and an optional US ZIP.
+- Use a server-side credential. For the publisher card and worksheet the browser sends only a card ID, or a feedback token and an outcome, or, for research, a card ID with the shopper's research prompt and an optional US ZIP.
+- Keep [written quotes](docs/api.md#post-apishortlistquotes) on the local server and in the tab. Send only the fields in the [approved live plan](docs/api.md#shortlist-research) to providers. The optional ZIP belongs only in the US pickup policy search.
 - Validate provider responses, including tool-level errors, before showing anything.
 - Preserve the provider's order and the original permitted destination.
 - Display SimplyCodes attribution, the store-level scope sentence and provider timestamps when available.
