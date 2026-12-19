@@ -1,3 +1,4 @@
+import { products } from '../cards.ts';
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
@@ -83,7 +84,8 @@ async function postJson(fetchProvider: typeof fetch, url: string, headers: Recor
 
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string'
-    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
+    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<[^>]*>/g, '').replace(/\s+/gu,
+      (space, at, text) => /^[\u00a0\u202f]$/.test(space) && /\d/.test(text[at - 1]) && /\d/.test(text[at + 1]) ? space : ' ').trim().slice(0, limit)
     : '';
 }
 const alphanumeric = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -293,13 +295,17 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
 // These are search hints, never evidence that a result belongs to a seller,
 // has the requested variant, or can be delivered in this market.
 function sellerDomains(model: string | undefined, country: string) {
-  if (model === 'sony-a7-v' && country === 'US') {
-    return ['bhphotovideo.com', 'adorama.com', 'electronics.sony.com', 'procam.com', 'glazerscamera.com', 'bestbuy.com'];
+  const product = products.find(p => p.id === model);
+  if (!product) return;
+  const domains = product.targets.filter(t => (t.country ?? 'US') === country && !t.exportFrom)
+    .map(t => new URL(t.url).hostname.replace(/^www\./, ''));
+  if (!domains.length) return;
+  if (country === 'US') {
+    for (const match of product.profile.sites.matchAll(/site:([\w.-]+)/g)) domains.push(match[1]);
+    if (product.profile.kind === 'keyboard') domains.push('musiciansfriend.com');
   }
-  if (model === 'nord-electro-7-hp') {
-    if (country === 'US') return ['guitarcenter.com', 'sweetwater.com', 'musiciansfriend.com', 'bhphotovideo.com'];
-    if (country === 'DE') return ['thomann.de', 'musicstore.de', 'musik-produktiv.de', 'schlaile.de', 'session.de'];
-  }
+  if (country === 'DE') domains.push('musicstore.de', 'musik-produktiv.de', 'schlaile.de', 'session.de');
+  return [...new Set(domains)];
 }
 
 function searchTerms(text: string, country: string) {
@@ -369,7 +375,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         seen.add(domain);
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
-        const ambiguous = table || snippet.length > 8192 || (domains && conflictingDetails(title, snippet));
+        const ambiguous = table || snippet.length > 8192;
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
         const priceCents = country.toUpperCase() === 'US' && greyMarketSnippet(snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);

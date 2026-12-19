@@ -56,7 +56,7 @@ Ask for `case_find_offers` to run one search for the item and destination. Perpl
 
 A search price is an estimate. A German listing can show the same amount as `2.899,95 €` or `EUR 2899,95`. A competing price, an instalment, a shipping charge or an ambiguous condition can leave the link without a price. A part number mentioned only in the description leaves the title match unconfirmed.
 
-If the shopper also wants a check of supported public seller pages, pass `checkRetailers: true`. Only the storefronts configured for the case market are contacted. Keep the dated retailer observations separate from the search leads. Check the exact variant, condition, stock and checkout charges before recording an offer.
+If the shopper also wants a check of supported public seller pages, pass `checkRetailers: true`. This reads up to two domestic catalog pages for a matching new item and currency. Export storefronts are separate in the browser. Check `retailerStatus` for `checked`, `unsupported`, `not_configured` or `unavailable`. A check may yield no usable prices. Keep the dated retailer observations separate from the search leads. Check the exact variant, condition, stock and checkout charges before recording an offer.
 
 ## From research to a shopper-facing comparison
 

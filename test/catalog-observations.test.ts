@@ -47,3 +47,24 @@ test('unrelated models, conflicting parts, variants and private queries cannot i
   }
   assert.equal(reads, 0);
 });
+
+test('catalog checks disclose whether a seller was queried and cover other exact catalog names', async t => {
+  const offers = { find: async () => [] };
+  const request = async (product: object, snapshots?: Parameters<typeof connect>[3]) => {
+    const { client, call } = await connect(undefined, undefined, undefined, { offers, ...snapshots });
+    t.after(() => client.close());
+    const { caseId } = (await call('case_open', { item: product, context })).data;
+    return (await call('case_find_offers', { caseId, checkRetailers: true })).data;
+  };
+  assert.equal((await request(sony)).retailerStatus, 'not_configured');
+  const reads: string[] = [];
+  const configured = { snapshots: async (id: string) => { reads.push(id); return []; } };
+  const unsupported = await request(item, configured);
+  assert.equal(unsupported.retailerStatus, 'unsupported');
+  assert.equal(unsupported.retailerNote, undefined);
+  for (const [name, mpn] of [['Nikon Z6 III', '1890'], ['Canon EOS R6 Mark III body', '7084C002'],
+    ['Focusrite Scarlett Solo (4th Generation)', 'MOSC0032'], ['Focusrite Scarlett 2i2 (4th Generation)', 'MOSC0033']]) {
+    assert.equal((await request({ ...item, name, mpn }, configured)).retailerStatus, 'checked');
+  }
+  assert.deepEqual(reads, ['nikon-z6-iii', 'canon-r6-iii', 'scarlett-solo', 'scarlett-2i2']);
+});
