@@ -236,7 +236,7 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
-  if (!symbol || isTablePrice(title) || isTablePrice(snippet)) return null;
+  if (!symbol) return null;
   const text = title + '\n' + snippet;
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
@@ -327,7 +327,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
-        const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        // Inspect the raw fields before clean() removes table markup and truncates long cells.
+        const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
+        const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
         const price = singlePrice(title, snippet, symbol, currency);
         const listing = interpretListing({ product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
