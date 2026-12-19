@@ -88,6 +88,14 @@ test('a price match requires two identifiable, independent sellers', () => {
     assert.equal(compareCase(c).unranked.find(a => a.path === match.id)?.reason, 'match_unavailable', domain);
     assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
   }
+  for (const suffix of ['example', 'co.uk', 'myshopify.com']) {
+    match.domain = 'pickup.seller.' + suffix;
+    competitor.domain = 'shop.seller.' + suffix;
+    assert.equal(compareCase(c).first, null, suffix);
+    assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
+    competitor.domain = 'shop.other.' + suffix;
+    assert.equal(compareCase(c).first, match.id, suffix);
+  }
   competitor.domain = 'other.example';
   competitor.seller = ' ' + match.seller.toUpperCase();
   assert.equal(compareCase(c).first, null);

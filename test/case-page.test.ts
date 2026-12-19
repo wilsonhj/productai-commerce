@@ -260,6 +260,10 @@ test('price-match links and direct visits require matching items, dated stock an
     'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
     'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
     'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'sibling-stores': c => {
+      c.paths[0].domain = 'pickup.seller.example';
+      c.paths[1].domain = 'shop.seller.example';
+    },
     'blackout-start': c => { c.context.purchaseOn = '2026-11-19'; },
     'blackout-end': c => { c.context.purchaseOn = '2026-11-30'; },
     'future-rule': c => { c.paths[0].eligibility.effectiveOn = '2026-12-13'; },
@@ -612,8 +616,14 @@ test('a stale competitor with a valid quote needs a new stock check before a pri
   const c = fixture('macbook-2026-12-12.json');
   c.evidence.older = { ...c.evidence['e-notes'], id: 'older', observedAt: '2024-01-01T12:00:00Z' };
   c.paths[0].fulfilment.evidence = 'older';
-  const app = await casesApp(t, { 'hold.json': c });
+  const imported = structuredClone(c);
+  imported.paths[0].channel = 'import';
+  imported.evidence.older.source = 'simplycodes';
+  const app = await casesApp(t, { 'hold.json': c, 'import.json': imported });
   const { html } = await page(app, '/cases/hold');
+  const importPage = text((await page(app, '/cases/import')).html);
+  assert.match(importPage, /Stock unconfirmed, observed Jan 1, 2024/);
+  assert.doesNotMatch(importPage, /Ready for pickup at Tustin/);
   assert.match(text(html), /Stock assessed at the end of Dec 12, 2026 \(UTC\)/);
   assert.match(text(html), /Recheck stock with the seller/);
   assert.match(text(html), /Stock unconfirmed, observed Jan 1, 2024/);

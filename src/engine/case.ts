@@ -1,5 +1,6 @@
 // The purchase case: one record that holds a whole buying decision, and the rules that compare
 // its paths. See docs/superpowers/specs/2026-12-07-purchase-decision-engine-design.md.
+import { getDomain } from 'tldts';
 import type { Lookup, StoreCheck } from '../contract.ts';
 import { mismatch, stockTime } from './schema.ts';
 import { sellerHost } from './policy.ts';
@@ -224,13 +225,12 @@ function assess(c: PurchaseCase, p: Path, asOfMs: number): Assessment {
     && !supports(p, c.evidence[line.evidence], 'amount')).map(line => line.kind))];
   const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
     ? null : sum(credits.map(l => l.cents as number));
-  // The first release takes single-currency cases only, and no import paths.
-  if (p.channel === 'import' || p.lines.some(l => l.observed)) {
-    return { path: p.id, relation, totalCents: null, missing: [], unconfirmed, creditCents, outOfPocketCents: null, estimated: [], ranked: false, reason: 'unsupported' };
-  }
-  const total = totalOf(c, p);
+  // Imports and foreign-currency lines have no comparable total. The page still displays stock.
+  const unsupported = p.channel === 'import' || p.lines.some(l => l.observed);
+  const total = unsupported ? { cents: null, missing: [], estimated: [] } : totalOf(c, p);
   const stock = stockReason(c, p, asOfMs);
-  const reason: Reason | null = excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
+  const reason: Reason | null = unsupported ? 'unsupported'
+    : excludedOn(p.eligibility, c.context.purchaseOn) ? 'excluded'
     : stock === 'sold_out' ? 'sold_out'
     : relation !== 'match' ? relation
     : p.eligibility.state === 'pending' ? 'pending'
@@ -335,10 +335,16 @@ export function eligibleForMatch(a: Assessment): boolean {
   return a.ranked || a.reason === 'estimated' || a.reason === 'missing_line';
 }
 
+// Compare registrable domains so pickup and online branches cannot match each other.
+// Private suffixes let independent stores on a shared hosting platform compete.
+function sellerDomain(p: Path): string | null {
+  const host = listingHost(p);
+  return host && getDomain(host, { allowPrivateDomains: true });
+}
+
 function independentSellers(a: Path, b: Path): boolean {
-  const left = listingHost(a), right = listingHost(b);
-  if (!left || !right || left === right || same(a.seller, b.seller)) return false;
-  return !left.endsWith('.' + right) && !right.endsWith('.' + left);
+  const left = sellerDomain(a), right = sellerDomain(b);
+  return left !== null && right !== null && left !== right && !same(a.seller, b.seller);
 }
 
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */

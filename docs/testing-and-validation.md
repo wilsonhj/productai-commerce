@@ -41,7 +41,7 @@ npm test
 
 | Command | What it proves | Expected result | Time observed |
 |---|---|---|---|
-| `npm ci` | The exact dependency versions in `package-lock.json` install. There is no build step. | `added 98 packages, and audited 99 packages`, exit status 0 | 2 s with a warm npm cache |
+| `npm ci` | The exact dependency versions in `package-lock.json` install. There is no build step. | Exit status 0 | 2 s with a warm npm cache |
 | `npm run check` | `tsc --noEmit` finds no type error in `src/`, and `node --check` finds no syntax error in the browser script `src/reader/client.js`. | Only the two script header lines, exit status 0 | 2 s |
 | `npm test` | All behavior tests pass, offline. | Passed count equals test count, with zero failures and skips. | About five seconds on the reference machine |
 

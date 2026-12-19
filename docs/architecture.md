@@ -72,7 +72,7 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
 | [`../src/engine/postal.ts`](../src/engine/postal.ts) | How a postal code is found in text: its letters and digits, the three-character minimum, and which neighbouring characters make a match part of a longer token. The case server refuses text holding it; the case pages withhold it. | None |
 
-The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
+The runtime dependencies are `@modelcontextprotocol/sdk` for MCP and `tldts` for comparing sellers’ registrable domains with an offline copy of the Public Suffix List.
 
 ## Request lifecycle
 
@@ -242,7 +242,7 @@ A case also keeps what the shopper asked SimplyCodes about, under `platform`: th
 
 `compareCase` returns the assessment instant in `asOf`. The case sets that instant, so replaying a saved decision never depends on the machine clock. [Stock checks](purchase-decisions.md#when-to-refresh-stock) use the 24 hours through that instant. `supports` checks whether each piece of evidence can establish the cited fact. Insufficient evidence can hold a quote with a `reason` and an actionable `nextCheck` while retaining its total. The comparison and checkout brief list unsupported amounts by kind in `unconfirmed`, independently of that primary reason. If a credit lacks evidence, the aggregate credit and out-of-pocket values remain unknown. The case page flags the unsupported credit without showing a redeemable amount.
 
-Before ranking, `compareCase` checks each proposed price match against an independent competitor offer. If the pair fails the item, seller, stock or eligibility checks, the engine keeps any existing reason for holding the match or assigns `match_unavailable`.
+Before ranking, `compareCase` checks each proposed price match against an independent competitor offer. The seller names and registrable domains must differ. Sibling subdomains of a store count as one seller. The domain check includes private suffixes so distinct storefronts on a shared hosting platform can compete. If the pair fails the item, seller, stock or eligibility checks, the engine keeps any existing reason for holding the match or assigns `match_unavailable`.
 
 Credits stay beside the total, and a single ranked path has no fallback and no saving. The library checks no inventory and places no order. [`../test/engine-case.test.ts`](../test/engine-case.test.ts) holds worked cases, and the [engine design](superpowers/specs/2026-12-07-purchase-decision-engine-design.md) describes the planned integrations.
 

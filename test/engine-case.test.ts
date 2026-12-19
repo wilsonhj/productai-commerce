@@ -208,9 +208,13 @@ test('import paths and lines seen in another currency are not supported in the f
   const imported = path('thomann', 280000, 25200, { channel: 'import' });
   const euros = path('euro-seller', 280000, 25200);
   euros.lines[0].observed = { cents: 259000, currency: 'EUR', rate: 1.081, rateEvidence: 'e-page' };
-  const result = compareCase(macbook([microCenter(), imported, euros]));
+  const c = macbook([microCenter(), imported, euros]);
+  c.evidence.older = { ...c.evidence['e-page'], id: 'older', observedAt: '2026-11-20T00:00:00Z' };
+  imported.fulfilment.evidence = euros.fulfilment.evidence = 'older';
+  const result = compareCase(c);
   for (const id of ['thomann', 'euro-seller']) {
     assert.equal(find(result, id).reason, 'unsupported');
+    assert.equal(find(result, id).stockIssue, 'stale_stock');
     assert.equal(find(result, id).totalCents, null);
   }
 });
