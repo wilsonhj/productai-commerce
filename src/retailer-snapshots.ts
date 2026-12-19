@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { products, type Product, type SellerTarget } from './cards.ts';
-import { conflictingVariant } from './models.ts';
+import { conflictingDetails, conflictingVariant } from './models.ts';
 import type { RetailerSnapshot } from './contract.ts';
 export type { RetailerSnapshot } from './contract.ts';
 
@@ -308,11 +308,32 @@ function readJsonLd(body: string): unknown {
   return data;
 }
 
+// Compare the parsed hosts to the reviewed storefront, allowing its www alias.
+function storefrontLink(value: unknown, storefront: URL): URL | null {
+  const link = record(value) ? value['@id'] : value;
+  if (typeof link !== 'string' || !link.trim() || /[\s\\]/.test(link.trim())) return null;
+  const parsed = URL.parse(link, storefront);
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+    || parsed.username || parsed.password || parsed.port
+    || parsed.hostname.replace(/^www\./, '') !== storefront.hostname.replace(/^www\./, '')) return null;
+  return parsed;
+}
+
+function conflictingOfferLinks(offer: Fields, product: Product, storefront: URL): boolean {
+  if (offer.url !== undefined) {
+    const page = storefrontLink(offer.url, storefront);
+    if (!page || conflictingDetails(product.productName, decodeURIComponent(page.pathname))) return true;
+  }
+  const sellers = Array.isArray(offer.seller) ? offer.seller : [offer.seller];
+  return sellers.some(seller => record(seller) && seller.url !== undefined && !storefrontLink(seller.url, storefront));
+}
+
 // Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
 function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { format: 'json-ld' }>): ParsedOffer | undefined {
   const { sku, repeated, mpnIsGtin, placeholderOfferName } = source;
   const gtin = expected.gtin12;
+  const storefront = new URL(source.url);
   const mpnAlias = mpnIsGtin === 'unpadded' ? gtin?.replace(/^0+/, '') : mpnIsGtin && gtin;
   const matches: Fields[] = [];
   const conflictingIds = new Set<string>();
@@ -332,6 +353,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     const offers = product.offers;
     const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
     if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
+    if (conflictingOfferLinks(offer, expected, storefront)) return;
     // itemOffered may identify the product, but cannot introduce a second offer.
     const item = offer.itemOffered;
     if (offer.offers !== undefined || product.itemOffered !== undefined) return;

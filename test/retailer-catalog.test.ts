@@ -27,6 +27,42 @@ test('a new seller needs only a catalog target and its existing metadata format'
     [['photo.example', 'GBP', 129900, 'in_stock', undefined]]);
 });
 
+test('offer and seller links must agree with the reviewed storefront', async () => {
+  const target = { url: 'https://www.photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const;
+  const catalog: Product[] = [{ ...products.find(row => row.id === 'nikon-z6-iii')!, targets: [target] }];
+  let calls = 0;
+  const read = async (offer: object) => (await retailerSnapshots('nikon-z6-iii', async url => {
+    assert.equal(url, target.url);
+    calls++;
+    return html(ld(product('1890', offer)));
+  }, catalog))[0];
+  const accepted = [
+    {},
+    { url: target.url, seller: { url: 'https://photo.example/' } },
+    { url: '/products/1890?utm_source=example', seller: { url: { '@id': '/about' } } },
+    { url: { '@id': '//PHOTO.EXAMPLE/products/z6iii' } },
+  ];
+  for (const offer of accepted) {
+    const row = await read(offer);
+    assert.deepEqual([row.priceCents, row.stock, row.url], [17995, 'in_stock', target.url]);
+  }
+  const rejected = [
+    { url: 'https://another-seller.example/products/canon-r6-mark-iii' },
+    { url: '/products/canon-r6-mark-iii' },
+    { url: 'https://www.photo.example.other.example/products/z6iii' },
+    { url: 'https://photo.example@other.example/products/z6iii' },
+    { url: 'https://other.example@photo.example/products/z6iii' },
+    { url: 'https://photo.example:8443/products/z6iii' },
+    { seller: { url: 'https://another-seller.example/' } },
+    { seller: [{ name: 'Photo' }, { url: { '@id': '//another-seller.example' } }] },
+  ];
+  for (const offer of rejected) {
+    const row = await read(offer);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], JSON.stringify(offer));
+  }
+  assert.equal(calls, accepted.length + rejected.length);
+});
+
 test('an exact SKU cannot rescue a conflicting variant on the product or its offer', async () => {
   const correct = { ...product('ILCE7M5/B', { availability: 'https://schema.org/OutOfStock' }), name: 'Sony a7 V Sold out' };
   const sony = await retailerSnapshots('sony-a7-v', async () => html(ld(correct)));
