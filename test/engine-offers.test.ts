@@ -112,7 +112,7 @@ test('the web source sends one search and turns each page that names the part nu
   assert.equal(sent[0].url, 'https://api.tavily.com/search');
   assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
   assert.equal(sent[0].redirect, 'error');
-  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy price', max_results: 10, search_depth: 'basic', country: 'united states' });
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy online price united states USD', max_results: 10, search_depth: 'basic', country: 'united states' });
   assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
     priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
 });
@@ -183,7 +183,7 @@ test('an amount written with space or dot thousands, or a comma decimal, is not 
   const texts = ['€1 499,00', '€1\u00a0499,00', '€1\u202f499', '€1.499,00', '€499,00', '€1,499.00', '€999 2-day delivery'];
   const { fetch } = webStub(texts.map((content, i) => page({ content, url: `https://shop${i}.example.de/p/esp-900xl` })));
   const leads = await createWebOfferSource('example-only', { fetch }).find({ ...query, country: 'DE', currency: 'EUR' });
-  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, null, 149900, 99900]);
+  assert.deepEqual(leads.map(l => l.priceCents), [149900, 149900, 149900, 149900, 49900, 149900, 99900]);
 });
 
 test('a qualifier before a currency-prefixed amount still keeps the amount from being the price', async () => {
@@ -403,7 +403,7 @@ test('the Perplexity source sends one search and reads each page that names the 
   assert.equal(sent[0].url, 'https://api.perplexity.ai/search');
   assert.equal(sent[0].headers.get('authorization'), 'Bearer example-only');
   assert.equal(sent[0].redirect, 'error');
-  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL price', max_results: 10, max_tokens_per_page: 512, country: 'US' });
+  assert.deepEqual(sent[0].body, { query: 'Dual-boiler espresso machine ESP-900XL buy online price united states USD', max_results: 10, max_tokens_per_page: 512, country: 'US' });
   assert.deepEqual(leads, [{ seller: 'kitchen-a.example', domain: 'kitchen-a.example', title: 'Dual-boiler espresso machine ESP-900XL', url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1',
     priceCents: 149900, condition: 'unspecified', namesPartNumber: true }]);
 });

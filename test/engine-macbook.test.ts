@@ -88,13 +88,24 @@ test('a price match requires two identifiable, independent sellers', () => {
     assert.equal(compareCase(c).unranked.find(a => a.path === match.id)?.reason, 'match_unavailable', domain);
     assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
   }
+  for (const suffix of ['example', 'co.uk', 'myshopify.com']) {
+    match.domain = 'pickup.seller.' + suffix;
+    competitor.domain = 'shop.seller.' + suffix;
+    assert.equal(compareCase(c).first, null, suffix);
+    assert.throws(() => checkoutBrief(c, match.id), /match_unavailable/);
+    competitor.domain = 'shop.other.' + suffix;
+    assert.equal(compareCase(c).first, match.id, suffix);
+  }
   competitor.domain = 'other.example';
   competitor.seller = ' ' + match.seller.toUpperCase();
   assert.equal(compareCase(c).first, null);
 });
 
 test('inside the competitor-match blackout the price match is excluded and Micro Center leads', () => {
-  const result = compareCase(macbook(c => { c.context.purchaseOn = '2026-11-30'; }));
+  const result = compareCase(macbook(c => {
+    c.context.purchaseOn = '2026-11-30';
+    c.evidence['e-notes'].observedAt = '2026-11-30T10:00:00Z';
+  }));
   assert.equal(result.unranked.find(a => a.path === 'bb-match')!.reason, 'excluded');
   assert.equal(result.provisional[0].path, 'mc-tustin');
 });
@@ -249,4 +260,182 @@ test('a case file whose evidence link carries credentials, a query or a fragment
   const clean = JSON.parse(text);
   clean.evidence['e-notes'].url = 'https://bestbuy.example/site/p';
   assert.doesNotThrow(() => parseCase(JSON.stringify(clean)));
+});
+
+test('either side of a price match needs a stock observation within 24 hours through the decision instant', () => {
+  const c = macbook();
+  c.context.asOf = '2026-12-12T12:00:00-08:00';
+  confirmFee(c, 'bb-match');
+  c.evidence.stock = { ...c.evidence['e-notes'], id: 'stock' };
+  for (const path of c.paths.slice(0, 2)) {
+    path.fulfilment.evidence = 'stock';
+    for (const [time, reason] of [
+      ['2026-12-11T19:59:59.999Z', 'stale_stock'],
+      ['2026-12-12T20:00:00.001Z', 'future_stock'],
+      ['2026-12-11T20:00:00Z', null],
+      ['2026-12-12T20:00:00Z', null],
+    ] as const) {
+      c.evidence.stock.observedAt = time;
+      const result = compareCase(c);
+      if (reason) {
+        assert.equal(result.first, null);
+        assert.equal(result.unranked.find(a => a.path === path.id)?.reason, reason);
+        assert.throws(() => checkoutBrief(c, 'bb-match'), /cannot be bought/);
+      } else {
+        assert.equal(result.first, 'bb-match');
+        assert.equal((checkoutBrief(c, 'bb-match') as { ranked: boolean }).ranked, true);
+      }
+    }
+    path.fulfilment.evidence = 'e-notes';
+  }
+});
+
+test('a policy or store verdict cannot confirm a listing, stock, price, fee or discount on either side of a match', () => {
+  for (const source of ['policy', 'simplycodes'] as const) {
+    for (const id of ['mc-tustin', 'bb-match']) {
+      for (const fact of ['identity', 'stock', 'item', 'fee', 'discount'] as const) {
+        const c = macbook();
+        confirmFee(c, 'bb-match');
+        const p = c.paths.find(p => p.id === id)!;
+        c.evidence.weak = { ...c.evidence['e-notes'], id: 'weak', source };
+        if (fact === 'identity') p.offered.evidence = 'weak';
+        else if (fact === 'stock') p.fulfilment.evidence = 'weak';
+        else if (fact === 'discount') p.lines.push({ kind: fact, evidence: 'weak', status: 'confirmed', cents: 100 });
+        else Object.assign(p.lines.find(l => l.kind === fact)!, { evidence: 'weak', status: 'confirmed' });
+        const result = compareCase(parseCase(JSON.stringify(c)));
+        const held = result.unranked.find(a => a.path === id)!;
+        assert.equal(held?.reason, fact === 'stock' ? 'unknown_stock' : fact === 'identity' ? 'unresolved' : 'unconfirmed_amount',
+          [id, source, fact].join(' '));
+        assert.ok(held.nextCheck);
+        assert.ok(!result.provisional.some(a => a.path === 'bb-match'));
+        assert.ok(!result.ranked.some(a => a.path === 'bb-match'));
+        assert.throws(() => checkoutBrief(c, 'bb-match'), /cannot be bought/);
+      }
+    }
+  }
+});
+
+test('a single seller page cannot establish both offers, even across a delegated domain', () => {
+  for (const url of [null, 'https://spec-example.s3.amazonaws.com/offer']) {
+    const c = macbook();
+    const [direct, match] = c.paths;
+    if (url) {
+      direct.domain = new URL(url).hostname;
+      match.domain = 'amazonaws.com';
+    }
+    Object.assign(c.evidence['e-notes'], { source: 'page', url });
+    for (const status of ['estimated', 'confirmed'] as const) {
+      match.lines.find(line => line.kind === 'fee')!.status = status;
+      const result = compareCase(c);
+      assert.ok(result.provisional.some(a => a.path === direct.id));
+      assert.ok(![...result.ranked, ...result.provisional].some(a => a.path === match.id));
+      assert.throws(() => checkoutBrief(c, match.id), { code: 'not_available' });
+    }
+  }
+});
+
+test('a page must be under the seller host and share its registrable domain', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  c.paths = [p];
+  for (const [seller, host, usable] of [
+    ['shop.example', 'checkout.shop.example', true],
+    ['shop.seller.example', 'other.seller.example', false],
+    ['myshopify.com', 'spec-example.myshopify.com', false],
+    ['amazonaws.com', 'spec-example.s3.amazonaws.com', false],
+  ] as const) {
+    p.domain = seller;
+    Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://' + host + '/offer' });
+    const result = compareCase(c);
+    assert.equal(result.provisional.length, usable ? 1 : 0, host);
+    if (!usable) {
+      assert.equal(result.unranked[0].stockIssue, 'unknown_stock');
+      assert.deepEqual(result.unranked[0].unconfirmed, ['item', 'shipping']);
+      assert.ok(result.unranked[0].reasons.includes('unknown_eligibility'));
+    }
+  }
+});
+
+test('repeated whitespace and a variant stated on only one side cannot create a match', () => {
+  for (const edit of [
+    (c: PurchaseCase) => { c.paths[0].seller = ' BEST  Buy '; },
+    (c: PurchaseCase) => { c.paths[0].offered.variant.region = 'Japan'; },
+    (c: PurchaseCase) => { c.paths[1].offered.variant.region = 'Japan'; },
+  ]) {
+    const c = macbook(edit);
+    confirmFee(c, 'bb-match');
+    assert.equal(compareCase(c).first, null);
+    assert.throws(() => checkoutBrief(c, 'bb-match'), /match_unavailable/);
+  }
+});
+
+test('both ends of the stock window respect fractional milliseconds and timezone offsets', () => {
+  const c = macbook();
+  c.paths = c.paths.slice(0, 1);
+  c.context.asOf = '2026-12-12T12:00:00.0005-08:00';
+  for (const [time, issue] of [
+    ['2026-12-11T20:00:00.0004999Z', 'stale_stock'],
+    ['2026-12-11T20:00:00.00050Z', undefined],
+    ['2026-12-12T20:00:00.000500Z', undefined],
+    ['2026-12-12T20:00:00.0005001Z', 'future_stock'],
+  ] as const) {
+    c.evidence['e-notes'].observedAt = time;
+    assert.equal(compareCase(c).unranked[0].stockIssue, issue, time);
+    assert.equal(checkoutBrief(c, c.paths[0].id).stockIssue, issue, time);
+  }
+});
+
+test('the brief keeps independent holds and checks when pending approval masks old stock', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  p.eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  p.fulfilment.evidence = 'old';
+  p.lines = p.lines.filter(l => l.kind !== 'fee');
+  for (const row of [compareCase(c).unranked[0], checkoutBrief(c, p.id)]) {
+    assert.equal(row.reason, 'pending');
+    assert.equal(row.stockIssue, 'stale_stock');
+    assert.equal(row.stockObservedAt, c.evidence.old.observedAt);
+    assert.deepEqual(row.reasons, ['pending', 'stale_stock', 'missing_line', 'estimated']);
+    for (const check of [/approval/i, /recheck stock/i, /fee/i, /tax/i]) assert.match(row.nextCheck!, check);
+  }
+});
+
+test('estimated later credits are labelled without holding back confirmed cash', () => {
+  const c = macbook();
+  const [p] = c.paths;
+  for (const line of p.lines) line.status = 'confirmed';
+  p.lines.push({ kind: 'credit', redeem: 'later', cents: 1000, status: 'estimated', evidence: 'e-notes' });
+  for (const row of [compareCase(c).ranked[0], checkoutBrief(c, p.id)]) {
+    assert.equal(row.ranked, true);
+    assert.equal(row.creditCents, 1000);
+    assert.deepEqual(row.estimated, ['credit']);
+    assert.equal(row.outOfPocketCents, row.totalCents);
+  }
+});
+
+test('a pending match still reports the competitor stock hold and the checks for both sellers', () => {
+  const c = macbook();
+  const [competitor, match] = c.paths;
+  confirmFee(c, match.id);
+  match.eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  competitor.fulfilment.evidence = 'old';
+  const result = compareCase(c);
+  const row = result.unranked.find(a => a.path === match.id)!;
+  assert.equal(row.reason, 'pending');
+  assert.deepEqual(row.reasons, ['pending', 'match_unavailable']);
+  assert.ok(!result.provisional.includes(row));
+  assert.match(row.nextCheck!, /approval/i);
+  assert.match(row.nextCheck!, /competitor.*recheck stock.*24 hours/i);
+  assert.throws(() => checkoutBrief(c, match.id), {
+    code: 'not_available', message: /approval.*competitor.*recheck stock.*24 hours/i,
+  });
+
+  // Once stock and approval are confirmed, an estimated competitor price is discussable.
+  competitor.fulfilment.evidence = 'e-notes';
+  competitor.lines.find(l => l.kind === 'item')!.status = 'estimated';
+  assert.deepEqual(compareCase(c).unranked.find(a => a.path === match.id)!.reasons, ['pending']);
+  match.eligibility.state = 'eligible';
+  assert.equal(checkoutBrief(c, match.id).priceMatch?.priceStatus, 'estimated');
 });

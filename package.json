@@ -14,7 +14,8 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "tldts": "7.6.9"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
