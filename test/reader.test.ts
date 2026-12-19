@@ -5,7 +5,7 @@ import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindClaimCheck, renderClaimFindings, bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { ResearchNode, researchForm } from './fixtures/research-form.ts';
 import { bindRetailers } from '../src/reader/compare.js';
-import { renderIndex, renderReader } from '../src/reader/page.ts';
+import { renderComparison, renderIndex, renderReader } from '../src/reader/page.ts';
 import { exampleLookup, revealUrl } from './fixtures/checkout.ts';
 
 const card: Card = {
@@ -958,6 +958,34 @@ test('the example store check is labelled as an example', () => {
   const { html } = renderLookup({ ...exampleLookup, store });
   assert.match(html, /<strong>Example store check:<\/strong> 2 codes listed as working/);
   assert.doesNotMatch(html, /Store check by SimplyCodes/);
+});
+
+test('only safe shopping sources offer a local estimate, including manual price checks', async () => {
+  const listing = { merchant: 'Seller', title: 'Interface', relation: 'matching_title', currency: 'USD', priceCents: 14900 };
+  const harness = researchForm(async () => Response.json({
+    mode: 'live',
+    options: [{ ...listing, url: 'https://shop.example.com/product' }, { ...listing, url: 'javascript:void(0)' }],
+    evidence: [
+      { field: 'product_page', merchant: 'Shop', text: 'Check price', url: 'https://shop.example.com/item' },
+      { field: 'returns', merchant: 'Shop', text: 'Review terms', url: 'https://shop.example.com/returns' },
+    ],
+  }), 'live');
+  await harness.submit();
+  const buttons = harness.results.descendants.filter(node => node.tag === 'button' && node.textContent === 'Compare this listing');
+  assert.equal(buttons.length, 2);
+  for (const action of buttons) assert.equal(action.attrs.type, 'button');
+  const seller = retailerCheck(async () => Response.json({ mode: 'live', retailers: [retailerRow] }));
+  await seller.click();
+  assert.ok(seller.list.descendants.some(node => node.tag === 'button' && node.textContent === 'Compare this listing'));
+});
+
+test('a worksheet keeps the exact model, import checks and match approval separate from the USD quote', () => {
+  const html = renderComparison({ ...card, id: 'nord-electro-7-hp' }, 'live', { automatic: true });
+  assert.match(html, /class="estimate"[^]*Recording &lt;Interface&gt;/);
+  assert.match(html, /US shipping eligibility.*destination tax.*warranty.*regional compatibility/);
+  assert.match(html, /exchange rate and timestamp/);
+  assert.match(html, /name="approved">.*US seller/);
+  assert.doesNotMatch(html, /name="(?:importConfirmed|approved|match)" checked/);
 });
 
 const worksheetNote = 'You can still compare your checkout quotes below.';

@@ -82,7 +82,7 @@ function quoteGuide(id: string) {
           <li>Check the quote says Electro 7 HP with Kawai hammer action. Mark the waterfall version as a different configuration.</li>
           <li>Enter the seller’s total in USD. For an international offer, confirm shipping, taxes, duties and currency conversion fees. Leave the total blank until you know the final USD charge.</li>
           <li>Check ${matchPolicy}. Show an authorized US dealer’s ad for the identical in-stock HP and its checkout price including shipping and handling. A foreign offer alone is insufficient.</li>
-          <li>Add a separate Guitar Center row for a proposed match. Keep it at <strong>Needs confirmation</strong> until the store approves the price.</li>
+          <li>Add a separate Guitar Center row and select <strong>Proposed price match</strong>. Keep it at <strong>Needs confirmation</strong> until the store approves the price.</li>
         </ol>
       </section>`;
 }
@@ -261,19 +261,57 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
         <button class="action action-check" type="submit">Compare quotes</button>
         <p class="quote-result" role="status"></p>
       </form>
+      <template id="listing-estimate">
+        <div class="estimate">
+          <strong>Target · <span class="model">${product}</span></strong>
+          <p class="listing-title"></p>
+          <p class="evidence muted"></p>
+          <p class="original"></p>
+          <p class="estimate-only"></p>
+          <label>Fulfillment<select name="origin">
+            <option value="">Check with seller</option>
+            <option value="us">Ships within the US</option>
+            <option value="import">Import to the US</option>
+          </select></label>
+          <p>Estimate in <strong class="currency"></strong>. Use a decimal point. Enter 0 for included charges.</p>
+          <div class="costs">
+            <label>Item price<input name="item" inputmode="decimal"></label>
+            <label>Shipping<input name="shipping" inputmode="decimal"></label>
+            <label>Destination tax<input name="tax" inputmode="decimal"></label>
+            <label>Other fees<input name="fees" inputmode="decimal"></label>
+            <label class="duty">Duty<input name="duty" inputmode="decimal"></label>
+          </div>
+          <div class="estimate-totals" role="status">
+            <strong class="subtotal"></strong>
+            <p class="missing"></p>
+          </div>
+          <div class="import-checks">
+            <p>Verify US shipping eligibility, destination tax treatment (including VAT), duty, warranty and regional compatibility.</p>
+            <p class="fx">Check the exchange rate and timestamp, plus conversion fees.</p>
+            <label><input type="checkbox" name="importConfirmed"> I checked these import terms and the final USD charge.</label>
+          </div>
+          <button class="clear-estimate" type="button">Clear this option</button>
+        </div>
+      </template>
       <template id="quote-row">
         <fieldset class="quote">
           <legend></legend>
-          <label>Retailer or seller<input name="seller" autocomplete="off" maxlength="100"></label>
-          <label>Checkout total (USD)<input name="base" type="text" inputmode="decimal" placeholder="0.00" title="A dollar amount such as 2,799.99"></label>
-          <label class="plan-field" hidden>Extra protection, including tax (USD)<input name="plan" type="text" inputmode="decimal" placeholder="Unknown" title="The extra amount added at checkout"></label>
-          <label>Offer status<select name="eligibility">
-            <option value="pending">Needs confirmation</option>
-            <option value="confirmed">Exact item, available at this price</option>
-            <option value="unavailable">Unavailable by my deadline</option>
-            <option value="different">Different configuration or condition</option>
-            <option value="excluded">Price or match ineligible</option>
-          </select></label>
+          <div class="checkout">
+            <label>Retailer or seller<input name="seller" autocomplete="off" maxlength="100"></label>
+            <label>Checkout total (USD)<input name="base" type="text" inputmode="decimal" placeholder="0.00" title="A dollar amount such as 2,799.99"></label>
+            <label class="plan-field" hidden>Extra protection, including tax (USD)<input name="plan" type="text" inputmode="decimal" placeholder="Unknown" title="The extra amount added at checkout"></label>
+            <label>Offer status<select name="eligibility">
+              <option value="pending">Needs confirmation</option>
+              <option value="confirmed">Exact item, available at this price</option>
+              <option value="unavailable">Unavailable by my deadline</option>
+              <option value="different">Different configuration or condition</option>
+              <option value="excluded">Price or match ineligible</option>
+            </select></label>
+            ${card.id === nord ? `<div class="match-fields">
+              <label><input type="checkbox" name="match"> Proposed price match</label>
+              <label hidden><input type="checkbox" name="approved"> The US seller approved this price match.</label>
+            </div>` : ''}
+          </div>
         </fieldset>
       </template>
     </main>
