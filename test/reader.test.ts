@@ -531,13 +531,13 @@ test('the card index links each recommendation with its claim and escapes card t
   assert.doesNotMatch(renderIndex(cards, 'live'), /Example data/);
 });
 
-test('catalog navigation targets the first matching card and uses only local illustrations', () => {
+test('catalog navigation targets the first matching card and omits photos for unrecognized models', () => {
   const html = renderIndex([card, { ...card, id: 'second' }, { ...card, id: 'sony-a7-v' }], 'fixture');
   assert.match(html, /href="#pick-0">Recording gear/);
   assert.match(html, /href="#pick-2">Full-frame camera/);
   assert.doesNotMatch(html, /href="#pick-1"|href="\/discover"|<script/);
   assert.match(html, /id="pick-2"/);
-  assert.deepEqual([...html.matchAll(/src="([^"]+)"/g)].map(match => match[1]), ['/studio.webp']);
+  assert.doesNotMatch(html, /<img|<svg/);
   assert.match(html, /href="#recommendations">Browse products/);
   assert.doesNotMatch(html, /Claim checks by Axioms/);
   assert.doesNotMatch(renderIndex([card], 'live'), /Claim checks by Axioms/);

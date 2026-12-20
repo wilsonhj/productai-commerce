@@ -17,7 +17,7 @@ test('the catalog preserves the Scarlett demo and links each product to a matchi
     for (const link of [card.sourceUrl, card.retailerUrl, `/cards/${card.id}/compare`]) {
       assert.ok(page.includes(`href="${link}"`), link);
     }
-    assert.equal(page.includes('interface-drawing'), card.id.startsWith('scarlett-'));
+    assert.doesNotMatch(page, /<svg|interface-drawing/);
   }
 });
 

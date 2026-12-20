@@ -17,6 +17,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
+| [`/photos/<id>.webp`](#static-assets) | `GET`, `HEAD` | Approved catalog photo | Open | Grant | Grant |
 | [`/style.css`, `/client.js`, `/compare.js`, `/stock.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
@@ -367,10 +368,12 @@ Hosted and pilot access checks still run before this handler.
 
 ### Static assets
 
-**Purpose.** The stylesheet and the browser script.
+The app loads styles, scripts, a typeface and approved product photos from its own server. A missing or unrecognized photo path returns `404`.
 
 | Path | `Content-Type` | Source |
 |---|---|---|
+| `/photos/<id>.webp` | `image/webp` | [Product photos](product-rules.md#product-photos) |
+| `/jakarta.woff2` | `font/woff2` | [Local font license](../src/reader/jakarta-OFL.txt) |
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
 | `/stock.js` | `text/javascript; charset=utf-8` | [Shared stock history](../src/reader/stock.js) |
 | `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |

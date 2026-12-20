@@ -606,6 +606,8 @@ The script covers the local profile and the Docker preview. It does not cover th
 
 ### 4.5 Browser walkthrough
 
+Check each [product photo](product-rules.md#product-photos) at desktop and phone widths. Compare the catalog with the product page and worksheet. Confirm the part number and included items match. An item without an approved image should remain readable. The live shortlist shows model photos for new items only. Check the Network panel for same-origin image requests and run `node --test test/product-photos.test.ts`.
+
 Open `http://127.0.0.1:3000/` with the fixture server running. The "Result" column records what the author ran in headless Chromium. Repeat it by hand in the browsers you support.
 
 Dates in the example data are fixed. From January 1, 2027 (UTC), "Example offer B" reads **Ended Dec 31, 2026**, its row is marked **Ended**, and the summary line becomes "The one current offer passed its last checkout test. 1 offer has ended." The expected text below is as observed on December 6, 2026.

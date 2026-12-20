@@ -287,7 +287,7 @@ test('discovery only links an enabled shortlist, and the catalog serves local br
   const settings = local({ find: async () => assert.fail('unexpected lookup') });
   const instance = await startApp(t, settings);
   assert.doesNotMatch(await (await instance.request('/discover')).text(), /href="\/shortlist"/);
-  for (const [path, type] of [['/studio.webp', 'image/webp'], ['/jakarta.woff2', 'font/woff2']]) {
+  for (const [path, type] of [['/photos/nikon-z6-iii.webp', 'image/webp'], ['/jakarta.woff2', 'font/woff2']]) {
     const file = await instance.request(path);
     assert.equal(file.status, 200);
     assert.equal(file.headers.get('content-type'), type);

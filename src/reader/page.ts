@@ -1,7 +1,13 @@
 import type { Card, SourceMode } from '../contract.ts';
 import { cards as catalog } from '../cards.ts';
-import { artwork, artworkDefinitions } from './artwork.ts';
+import { photoFor } from './photos.ts';
 import { escapeHtml } from './client.js';
+
+// Each placement already names the model in adjacent text.
+function productPhoto(card: Card) {
+  const src = photoFor(card);
+  return src ? `<div class="product-photo"><img src="${src}" alt="" decoding="async"></div>` : '';
+}
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
@@ -90,7 +96,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
             <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
           </div>
         </div>
-        ${artworkDefinitions()}${artwork(id)}
+        ${productPhoto(card)}
       </article>
 
       ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
@@ -129,6 +135,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
 
 // Lists the cards when the catalog holds more than one.
 export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlist?: boolean; discovery?: boolean; claims?: boolean } = {}): string {
+  const featured = cards.find(card => card.id === 'nikon-z6-iii' && photoFor(card));
   const categories = new Map<string, number>();
   cards.forEach(({ id }, i) => {
     const name = category(id).split(' · ')[0];
@@ -165,17 +172,16 @@ export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlis
           ${options.shortlist ? `<a class="action" href="/shortlist">${mode === 'live' ? 'Compare products and check sellers' : 'Compare camera and MacBook configurations'}</a>` : ''}
         </div>
       </div>
-      <figure class="studio">
-        <img src="/studio.webp" alt="" width="1536" height="1024">
-        <figcaption><span>Full-frame cameras</span>Switching systems? Include the cost of replacing your lenses.</figcaption>
-      </figure>
+      ${featured ? `<figure class="studio">
+        <img src="${photoFor(featured)}" alt="Nikon Z6 III camera body" fetchpriority="high">
+        <figcaption><span>Nikon Z6 III</span>Switching systems? Include the cost of replacing your lenses.</figcaption>
+      </figure>` : ''}
     </section>
     <div class="layout" id="recommendations">
       <h1 class="index-heading">Recommendations</h1>
-      ${artworkDefinitions()}
       <ul class="card-list">
         ${cards.map((card, i) => `<li class="card-entry" id="pick-${i}">
-          ${artwork(card.id)}
+          ${productPhoto(card)}
           <span class="category">${category(card.id)}</span>
           <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
           <p class="card-claim">${escapeHtml(card.claim)}</p>
@@ -245,7 +251,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
           <h1>Compare buying options</h1>
           <h2>${product}</h2>
         </div>
-        ${artworkDefinitions()}${artwork(card.id)}
+        ${productPhoto(card)}
       </div>
       ${research}
       ${quoteGuide(card.id)}

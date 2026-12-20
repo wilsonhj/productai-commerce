@@ -9,3 +9,6 @@ node_modules/
 .DS_Store
 /cases/
 /inventory/
+
+# Locally supplied product photos are served by the app but stay out of Git.
+/product-photos/

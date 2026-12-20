@@ -22,10 +22,11 @@ import { createShortlistChecks } from './shortlist/checks.ts';
 import { liveCatalog } from './shortlist/catalog.ts';
 import { assessQuotes } from './shortlist/quotes.ts';
 import { renderShortlist } from './reader/shortlist.ts';
+import { photoAssets } from './reader/photos.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
-  ['/studio.webp', { type: 'image/webp', data: readFileSync(new URL('./reader/studio.webp', import.meta.url)) }],
+  ...photoAssets,
   ['/jakarta.woff2', { type: 'font/woff2', data: readFileSync(new URL('./reader/jakarta.woff2', import.meta.url)) }],
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
   ['/stock.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/stock.js', import.meta.url)) }],

@@ -296,6 +296,17 @@
   font-weight: 700;
 }
 
+.shortlist-photo {
+  display: block;
+  width: 100%;
+  height: clamp(4rem, 8vw, 7rem);
+  margin-block: .65rem;
+  border-radius: .5rem;
+  background: white;
+  object-fit: contain;
+  padding: .35rem;
+}
+
 .shortlist-candidate-name {
   display: block;
   margin-block-end: .3rem;

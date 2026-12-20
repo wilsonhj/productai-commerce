@@ -2,6 +2,7 @@ import { liveCatalog } from '../shortlist/catalog.ts';
 import { targets } from '../shortlist/check-targets.ts';
 import { sellerId } from '../shortlist/stock.ts';
 import { cards } from '../cards.ts';
+import { photoFor } from './photos.ts';
 
 function catalogData() {
   const stores = new Map<string, { name: string; pages: Record<string, string> }>();
@@ -18,6 +19,7 @@ function catalogData() {
   }
   return JSON.stringify({
     groups: liveCatalog.map(({ id, title, defaultCandidateIds, create }) => ({ id, title, defaultCandidateIds, decision: create() })),
+    photos: Object.fromEntries(cards.map(card => [card.id, photoFor(card)])),
     stores: [...stores].map(([id, store]) => ({ id, ...store })),
   }).replaceAll('<', '\\u003c');
 }
