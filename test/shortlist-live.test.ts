@@ -118,3 +118,21 @@ test('an expired claim stays visible for context without an active grade', async
   assert.match(after, /Expired/);
   assert.doesNotMatch(after, />verified</);
 });
+
+test('online sellout wins a timestamp tie in either order, including after a failed refresh', async () => {
+  const { updateEvidence, renderHistory } = await import('../src/reader/shortlist-live.js');
+  const retrievedAt = '2026-12-19T14:00:00Z';
+  const now = Date.parse(retrievedAt);
+  const base = { url: 'https://example.com/product', provider: 'retailers', scope: 'online', retrievedAt, sku: 'sku' };
+  const sold = { ...base, status: 'ok', listing: { stock: 'out_of_stock', observedAt: retrievedAt } };
+  const ready = { ...base, status: 'ok', listing: { stock: 'in_stock', observedAt: '2026-12-19T09:00:00-05:00' } };
+  const outage = { ...base, status: 'timeout' };
+  for (const rows of [[sold, ready], [ready, sold], [sold, outage, ready]]) {
+    const tied = updateEvidence([], rows);
+    assert.match(renderHistory(tied, now), /sold out/);
+    assert.doesNotMatch(renderHistory(tied, now), /Listed in stock online/);
+    assert.match(renderHistory(updateEvidence(tied, [outage]), now), /Stale · formerly sold out/);
+    const newer = { ...ready, listing: { ...ready.listing, observedAt: new Date(now + 1).toISOString() } };
+    assert.match(renderHistory(updateEvidence(tied, [newer]), now + 1), /Listed in stock online/);
+  }
+});

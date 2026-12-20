@@ -264,6 +264,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   const results = root.querySelector('#quote-results');
   const status = root.querySelector('#quote-status');
   const books = new Map();
+  const stockChecks = new Set();
   let book;
   let entries;
   let editing;
@@ -271,10 +272,13 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   let nextId = 1;
   let timer;
 
+  const checkingStock = () => [...stockChecks].some(matches => book.quotes.some(matches));
+  const waiting = 'Checking delivery stock. Compare quotes again when the check finishes.';
+
   function clearComparison(message) {
     ++version;
     clearTimeout(timer);
-    status.textContent = message;
+    status.textContent = checkingStock() ? waiting : message;
     results.innerHTML = renderQuoteResults(entries, book.quotes, null, stores);
   }
 
@@ -289,7 +293,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       ${select('Compare in', 'currency', currencies.map(c => [c, c]), currency)}
       ${dayInput('Needed by (optional, UTC)', 'neededBy', book.neededBy)}
       <button type="button" data-quote="add" class="action action-retailer"${quotes.length >= 20 ? ' disabled' : ''}>Add quote</button>
-      <button type="button" data-quote="compare" class="action action-check"${quotes.length ? '' : ' disabled'}>Compare quotes</button>` : '';
+      <button type="button" data-quote="compare" class="action action-check"${quotes.length && !checkingStock() ? '' : ' disabled'}>Compare quotes</button>` : '';
   }
 
   // The visible mobile pair is only a view. Keep quotes for every selected configuration.
@@ -304,22 +308,39 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     reset();
   }
 
-  function invalidate(candidateId, matches = () => true) {
-    let affected = false;
-    for (const decision of books.values()) {
-      for (const quote of decision.quotes) {
-        if (quote.candidateId !== candidateId || !matches(quote)) continue;
-        revoke(quote);
-        if (decision === book) affected = true;
-      }
+  // A comparison ranks the whole book. Retire it before dispatch and block a
+  // replacement even if the shopper edits a quote or switches views mid-check.
+  function beginStockCheck(candidateId, storeIds) {
+    const matches = q => q.candidateId === candidateId && q.method === 'delivery' && storeIds.includes(q.storeId);
+    stockChecks.add(matches);
+    if (book.quotes.some(matches)) {
+      clearComparison(waiting);
+      controls.querySelector('[data-quote=compare]').disabled = true;
     }
-    const message = 'Seller information changed. Review the affected quote and confirm the terms again.';
-    if (editing) {
-      if (editing.entry.candidate.id === candidateId) {
-        clearApproval(editor.querySelector('form'));
-        status.textContent = message;
+    return sellouts => {
+      stockChecks.delete(matches);
+      const superseded = q => matches(q) && Date.parse(q.stockAt) <= sellouts.get(q.storeId);
+      let changed = false;
+      for (const decision of books.values()) {
+        for (const quote of decision.quotes) {
+          if (!superseded(quote)) continue;
+          revoke(quote);
+          if (decision === book) changed = true;
+        }
       }
-    } else if (affected) reset(message);
+      if (editing?.entry.candidate.id === candidateId) {
+        const form = editor.querySelector('form');
+        if (superseded({ candidateId, ...Object.fromEntries(new FormData(form)) })) {
+          clearApproval(form);
+          changed = true;
+        }
+      }
+      if (!book.quotes.some(matches) && !changed) return;
+      clearComparison(changed
+        ? 'Seller information changed. Review the affected quote and confirm the terms again.'
+        : 'Compare quotes again to check delivery stock against the latest seller information.');
+      controls.querySelector('[data-quote=compare]').disabled = !book.quotes.length || checkingStock();
+    };
   }
 
   function edit(quote) {
@@ -333,6 +354,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   }
 
   async function compare() {
+    if (checkingStock()) return;
     revokeSuperseded(book.quotes, Date.now());
     reset('Comparing quotes…');
     const current = version;
@@ -373,7 +395,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       reset('Could not compare. Your quotes are still here. Review the amounts and dates, then try again.');
       status.focus();
     } finally {
-      button.disabled = false;
+      if (version === current) button.disabled = false;
     }
   }
 
@@ -389,7 +411,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     if (!book.quotes.length) return;
     book.quotes.forEach(revoke);
     clearComparison('Deadline changed. Edit quotes to confirm fulfillment dates and terms again.');
-    controls.querySelector('[data-quote=compare]').disabled = false;
+    controls.querySelector('[data-quote=compare]').disabled = checkingStock();
   });
 
   controls.addEventListener('change', ({ target }) => {
@@ -457,5 +479,5 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     if (action === 'compare') compare();
     if (action === 'print') window.print();
   });
-  return { sync, invalidate };
+  return { sync, beginStockCheck };
 }

@@ -53,12 +53,12 @@ function finding(item, now) {
   return `<p><strong>${expired ? 'Recheck this claim' : text(item.state)}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
 }
 
-export function renderEvidence(result, now = Date.now()) {
+export function renderEvidence(result, now = Date.now(), outdated = false) {
   const { provider, scope, claim, listing, leads } = result;
   let detail = '';
   if (listing) {
     const soldOut = listing.stock === 'out_of_stock';
-    const stale = now - observation(result) >= day;
+    const stale = outdated || now - observation(result) >= day;
     const label = stale ? 'Stale · previously ' + (soldOut ? 'sold out' : 'in stock') :
       soldOut ? 'Listed sold out online' : 'Listed in stock online';
     detail = `<p>${label} · SKU ${text(result.sku)}</p>
@@ -84,15 +84,18 @@ export function updateEvidence(previous, rows) {
   for (const row of rows) {
     const id = row.scope + ':' + row.url;
     const prior = sources.get(id)?.last;
-    const last = row.listing && (!prior || observation(row) >= observation(prior)) ? row : prior;
+    const newer = row.listing && (!prior || observation(row) > observation(prior) ||
+      (observation(row) === observation(prior) && prior.listing.stock !== 'out_of_stock'));
+    const last = newer ? row : prior;
     sources.set(id, { id, row, last });
   }
   return [...sources.values()];
 }
 
 export function renderHistory(items, now = Date.now()) {
-  return items.map(({ row, last }) => {
-    if (!last || last === row) return renderEvidence(row, now);
+  return items.map(({ row, last, stale }) => {
+    if (!last) return renderEvidence(row, now);
+    if (row.listing && observation(row) === observation(last)) return renderEvidence(last, now, stale);
     const note = last.listing.stock === 'out_of_stock' ? 'sold out' : 'in stock';
     const warning = `<p>Stale · formerly ${note} as of ${when(observation(last))}. Recheck with this seller.</p>`;
     return renderEvidence({ ...row, listing: undefined, status: row.listing ? 'older observation' : row.status }, now) + warning;
@@ -172,7 +175,7 @@ export function initResearch(root, quotes, stores) {
   function reset() {
     ++version;
     clearTimeout(timer);
-    if (pending) void post('cancel', { approval: pending.approval }).catch(() => {});
+    if (pending) void post('cancel', { approval: pending.request.approval }).catch(() => {});
     pending = null;
     preview.replaceChildren();
     status.textContent = '';
@@ -213,7 +216,9 @@ export function initResearch(root, quotes, stores) {
     root.hidden = !next.length;
     document.querySelector('#research-link').hidden = root.hidden;
     for (const saved of history.keys()) {
-      if (!entries.some(e => saved.startsWith(e.candidate.id + '/'))) history.delete(saved);
+      if (!entries.some(e => saved.startsWith(e.candidate.id + '/'))) {
+        history.set(saved, history.get(saved).filter(item => item.row.scope === 'online'));
+      }
     }
     candidate.replaceChildren(...entries.map(({ candidate: c, hardware }) =>
       new Option(hardware.name + (c.condition === 'new' ? ' · New' : ' · Open box'), c.id)));
@@ -253,7 +258,8 @@ export function initResearch(root, quotes, stores) {
       preview.innerHTML = renderPreview(data);
       preview.focus();
       if (!data.approval) return;
-      pending = { ...request, approval: data.approval };
+      const pages = data.requests.filter(row => row.provider === 'retailers' && row.scope === 'online').map(row => row.url);
+      pending = { request: { ...request, approval: data.approval }, pages };
       timer = setTimeout(() => {
         reset();
         status.textContent = errors.expired;
@@ -266,10 +272,15 @@ export function initResearch(root, quotes, stores) {
       reset();
       submit.focus();
     } else if (event.target.matches('[data-approve]') && pending) {
-      const request = pending;
+      const { request, pages } = pending;
       const id = candidate.value;
-      const prior = history.get(key()) ?? [];
-      history.delete(key());
+      const scope = key();
+      const sellers = stores.filter(store => pages.includes(store.pages[request.cardId]));
+      const sellouts = new Map();
+      const finish = quotes.beginStockCheck(id, sellers.map(store => store.id));
+      const prior = history.get(scope) ?? [];
+      history.set(scope, prior.map(item => item.row.scope === 'online' && pages.includes(item.row.url)
+        ? { ...item, stale: true } : item));
       displayHistory();
       pending = null;
       clearTimeout(timer);
@@ -279,22 +290,25 @@ export function initResearch(root, quotes, stores) {
       status.focus();
       try {
         const answer = await post('check', request);
-        if (answer.version !== request.version || answer.cardId !== request.cardId) return;
+        if (answer.version !== request.version || answer.cardId !== request.cardId) throw new Error('Invalid check');
         // A late sellout still suspends the original matching quote. Only
         // the currently selected scope can update the visible evidence.
         const rows = answer.results;
         for (const row of rows) {
           if (row.listing?.stock !== 'out_of_stock') continue;
-          const storeId = stores.find(store => store.pages[request.cardId] === row.url)?.id;
-          quotes.invalidate(id, q => q.storeId === storeId && q.method === 'delivery' &&
-            Date.parse(q.stockAt) <= observation(row));
+          const seller = sellers.find(store => store.pages[request.cardId] === row.url);
+          if (seller) sellouts.set(seller.id, observation(row));
         }
         if (request.version !== version || id !== candidate.value) return;
         submit.disabled = false;
-        history.set(key(), updateEvidence(prior, rows));
+        history.set(scope, updateEvidence(history.get(scope), rows));
         displayHistory();
         status.textContent = 'Check complete. Verify any price and availability directly with the seller.';
-      } catch (error) { fail(error, request.version); }
+      } catch (error) {
+        fail(error, request.version);
+      } finally {
+        finish(sellouts);
+      }
     }
   });
   return { sync };

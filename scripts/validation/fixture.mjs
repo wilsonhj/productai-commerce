@@ -229,42 +229,100 @@ async function checkSellerPreview(page, local, dispatched) {
   assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
   await audit(page, false);
 
-  // The check is approved for Sony. Switching to Canon while it is running
-  // must still withdraw the matching Sony quote without filling Canon's panel.
   await page.getByRole('button', { name: 'Camera bodies' }).click();
   await market.selectOption('US');
-  await compareWrittenQuotes(page, true);
-  await preview.click();
-  await approve.waitFor();
-  const arrived = Promise.withResolvers();
-  const resume = Promise.withResolvers();
-  await page.route('**/api/shortlist/check', async route => {
-    const response = await route.fetch();
-    arrived.resolve();
-    await resume.promise;
-    await route.fulfill({ response });
-  }, { times: 1 });
-  await approve.click();
-  await arrived.promise;
-  await section.locator('[name=candidate]').selectOption('canon-r6-iii');
-  resume.resolve();
-  await page.locator('.quote-brief').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.quote-rank').count(), 0);
-  assert.equal(await section.locator('[data-results]').innerText(), '');
-  assert.equal(dispatched.length, 3);
-
   const results = section.locator('[data-results]');
   const intent = section.locator('[name=intent]');
   const search = section.locator('[value=search]');
+  const compare = page.getByRole('button', { name: 'Compare quotes' });
   const run = async () => {
     await preview.click();
     await approve.click();
     await section.getByText(/Check complete/).waitFor();
   };
+  const retired = page.locator('.quote-brief, .quote-rank, .quote-totals');
+  await compareWrittenQuotes(page, true);
+
+  // A quote comparison started before approval cannot restore the old ranking.
+  const comparing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/shortlist/quotes', async route => {
+    const response = await route.fetch();
+    comparing.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await compare.click();
+  await comparing.promise;
+  await run();
+  assert.match(await results.innerText(), /Listed in stock online/);
+  const completed = page.waitForEvent('requestfinished', req => req.url().endsWith('/api/shortlist/quotes'));
+  release.resolve();
+  await completed;
+  await page.getByText(/Compare quotes again/).waitFor();
+  assert.equal(await retired.count(), 0);
+  await compare.click();
+  await page.locator('.quote-brief summary').click();
+
+  // Drop a real response after the server records the sellout. Even an open
+  // brief is withdrawn before the request returns, including in print.
+  await preview.click();
+  await approve.waitFor();
+  assert.equal(await page.locator('.quote-brief[open]').count(), 1);
+  const arrived = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  await page.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    arrived.resolve();
+    await resume.promise;
+    await route.abort();
+  }, { times: 1 });
+  await approve.click();
+  await arrived.promise;
+  assert.equal(await retired.count(), 0);
+  assert.equal(await compare.isDisabled(), true);
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+  resume.resolve();
+  await section.getByText(/could not finish/).waitFor();
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await retired.count(), 0);
+  await page.emulateMedia({ media: 'screen' });
+  await compare.click();
+  await page.locator('#quote-results').getByText(/showed sold out/).waitFor();
+  assert.equal(await retired.count(), 0);
+
+  // A late Sony sellout still revokes its approval without filling Canon's panel.
+  const delayed = Promise.withResolvers();
+  await page.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    await delayed.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await preview.click();
+  await approve.click();
+  await section.locator('[name=candidate]').selectOption('canon-r6-iii');
+  assert.equal(await compare.isDisabled(), true);
+  delayed.resolve();
+  await page.getByText(/Seller information changed/).waitFor();
+  assert.equal(await results.innerText(), '');
+  assert.equal(dispatched.length, 7);
   await section.locator('[name=candidate]').selectOption('sony-a7-v');
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+
+  // Delivery evidence cannot revoke a pickup confirmation at the same seller.
+  const quotes = page.locator('#shortlist-quotes');
+  await quotes.getByRole('button', { name: 'Edit quote' }).click();
+  await quotes.locator('[name=method]').selectOption('pickup');
+  await quotes.locator('[name=confirmed]').check();
+  await quotes.getByRole('button', { name: 'Save quote' }).click();
+  await compare.click();
+  await quotes.locator('.quote-brief summary').click();
   await search.check();
   await run();
   assert.match(await results.innerText(), /Listed sold out online/);
+  assert.equal(await quotes.locator('.quote-brief[open]').count(), 1);
   await search.uncheck();
   await run();
   assert.match(await results.innerText(), /Stale · formerly sold out/, 'changing search must keep unrelated stock history');
@@ -552,10 +610,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           const host = new URL(url).hostname;
           dispatched.push(host);
           if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
-          if (host === 'procam.com' && dispatched.filter(item => item === host).length <= 2) {
+          const reads = dispatched.filter(item => item === host).length;
+          if (host === 'procam.com' && reads <= 4) {
             const product = {
               '@type': 'Product', sku: 'ILCE7M5/B',
-              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: 'https://schema.org/OutOfStock' },
+              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: reads === 1 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
             };
             return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
               { headers: { 'Content-Type': 'text/html' } });
