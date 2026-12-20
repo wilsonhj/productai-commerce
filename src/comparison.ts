@@ -378,7 +378,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     ?? { merchant: scope.domain, field, status: 'needs_confirmation', text: unknowns[field], url: null });
 }
 
-async function boundedJson(response: Response): Promise<unknown> {
+export async function boundedJson(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) {
     void response.body?.cancel().catch(() => {});
     throw new Error('Comparison provider unavailable');

@@ -45,7 +45,7 @@ To get your own:
 
 Keep it safe:
 
-- Put it only in `AXIOMS_API_KEY`, set in your shell, in a local `.env` file, or in a host's secret store. `.env` is ignored by git, and `npm start` loads it when present.
+- Set `AXIOMS_API_KEY` in your shell, an [ignored local settings file](configuration.md#local-credentials) or a host’s secret store. Local web startup reads `.local.env` before `.env`.
 - Never commit a key, bake one into an image, or paste one into an issue, pull request, chat or log.
 - The server never logs or returns the key. In pilot mode it refuses to start if the key equals the guest passphrase or the operator token.
 - If a key is exposed, revoke it in the console and create a new one.
@@ -54,8 +54,8 @@ Keep it safe:
 
 Fixture mode needs no credential. Claim checks are hidden. Offline tests exercise their states with stubs.
 
-1. `npm ci`, `npm run check` and `npm test` run offline against a transport stub.
-2. `npm start` serves labelled example data.
+1. Install dependencies with `npm ci`. Run `npm run check` and `npm test` offline. The tests use a transport stub.
+2. `npm run demo` serves labelled **Example data** and skips both environment files.
 3. For a live check of your branch, ask the operator to run it with their own key and record the result.
 
 Automated agents and CI should stay in fixture mode. Run live checks by hand.

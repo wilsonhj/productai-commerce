@@ -93,9 +93,12 @@ for (const profile of ['hosted', 'pilot']) {
     const cookie = access.split(';')[0];
     const admitted = { ...json, cookie };
     assert.match((await request(card, 200, { cookie })).text, /data-mode="fixture"/);
-    await request('/api/shortlist/quotes', 404, admitted, '{}');
+    for (const action of ['preview', 'check', 'cancel', 'quotes']) {
+      await request('/api/shortlist/' + action, 404, admitted, '{}');
+    }
     assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
     for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
+      '/reader/shortlist-live.js', '/reader/shortlist-live.css',
       '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js']) {
       await request(path, 404, { cookie });
     }
@@ -193,8 +196,198 @@ async function checkWideComparison(page) {
   await page.setViewportSize(desktop);
 }
 
-async function compareWrittenQuotes(page) {
-  await page.getByRole('button', { name: 'MacBook for AI' }).click();
+async function checkSellerPreview(page, local, dispatched) {
+  await page.goto(local + '/shortlist');
+  const section = page.locator('#shortlist-research');
+  const preview = section.getByRole('button', { name: 'Preview requests' });
+  const approve = section.getByRole('button', { name: 'Approve and check once' });
+  const market = section.locator('[name=market]');
+  await preview.click();
+  await approve.waitFor();
+  const requests = section.locator('[data-preview]');
+  assert.match(await requests.innerText(), /procam\.com/);
+  assert.match(await requests.innerText(), /glazerscamera\.com/);
+  assert.equal(await requests.locator('li').count(), 3);
+  await audit(page, false);
+  await market.selectOption('DE');
+  assert.equal(await approve.count(), 0, 'the prior preview is invalid after changing markets');
+  await preview.click();
+  await section.getByText(/No reviewed seller/).waitFor();
+  assert.equal(await approve.count(), 0);
+  assert.deepEqual(dispatched, []);
+
+  await page.getByRole('button', { name: 'Stage piano' }).click();
+  await section.locator('[value=search]').uncheck();
+  await preview.click();
+  await approve.waitFor();
+  assert.equal(await requests.locator('li').count(), 1);
+  assert.match(await requests.innerText(), /thomann\.de/);
+  assert.deepEqual(dispatched, []);
+  await approve.click();
+  await section.getByText(/Check complete/).waitFor();
+  assert.deepEqual(dispatched, ['www.thomann.de']);
+  assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
+  await audit(page, false);
+
+  await page.getByRole('button', { name: 'Camera bodies' }).click();
+  await market.selectOption('US');
+  const results = section.locator('[data-results]');
+  const intent = section.locator('[name=intent]');
+  const search = section.locator('[value=search]');
+  const compare = page.getByRole('button', { name: 'Compare quotes' });
+  const run = async () => {
+    await preview.click();
+    await approve.click();
+    await section.getByText(/Check complete/).waitFor();
+  };
+  const retired = page.locator('.quote-brief, .quote-rank, .quote-totals');
+  await compareWrittenQuotes(page, true);
+
+  // A quote comparison started before approval cannot restore the old ranking.
+  const comparing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/shortlist/quotes', async route => {
+    const response = await route.fetch();
+    comparing.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await compare.click();
+  await comparing.promise;
+  await run();
+  assert.match(await results.innerText(), /Listed in stock online/);
+  const completed = page.waitForEvent('requestfinished', req => req.url().endsWith('/api/shortlist/quotes'));
+  release.resolve();
+  await completed;
+  await page.getByText(/Compare quotes again/).waitFor();
+  assert.equal(await retired.count(), 0);
+  await compare.click();
+  await page.locator('.quote-brief summary').click();
+
+  // A second tab shares the reader cookie. Its open brief must retire too.
+  const peer = await page.context().newPage();
+  peer.setDefaultTimeout(8000);
+  await peer.goto(local + '/shortlist');
+  await peer.locator('#shortlist-research [type=submit]').waitFor();
+  await compareWrittenQuotes(peer, true);
+  const peerCompare = peer.getByRole('button', { name: 'Compare quotes' });
+  await page.bringToFront();
+
+  // Drop a real response after the server records the sellout. Even an open
+  // brief is withdrawn before the request returns, including in print.
+  await preview.click();
+  await approve.waitFor();
+  assert.equal(await page.locator('.quote-brief[open]').count(), 1);
+  const arrived = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  await page.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    arrived.resolve();
+    await resume.promise;
+    await route.abort();
+  }, { times: 1 });
+  await approve.click();
+  await arrived.promise;
+  await peer.locator('.quote-brief').waitFor({ state: 'detached' });
+  assert.equal(await peerCompare.isDisabled(), true);
+  await peer.emulateMedia({ media: 'print' });
+  assert.equal(await peer.locator('.quote-brief, .quote-rank, .quote-totals').count(), 0);
+  await peer.emulateMedia({ media: 'screen' });
+  assert.equal(await retired.count(), 0);
+  assert.equal(await compare.isDisabled(), true);
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+  resume.resolve();
+  await section.getByText(/could not finish/).waitFor();
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await retired.count(), 0);
+  await page.emulateMedia({ media: 'screen' });
+  await compare.click();
+  await page.locator('#quote-results').getByText(/showed sold out/).waitFor();
+  assert.equal(await retired.count(), 0);
+
+  await peerCompare.click();
+  await peer.locator('#quote-results').getByText(/showed sold out/).waitFor();
+  await peer.close();
+
+  // A late Sony sellout still revokes its approval without filling Canon's panel.
+  const delayed = Promise.withResolvers();
+  await page.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    await delayed.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await preview.click();
+  await approve.click();
+  await section.locator('[name=candidate]').selectOption('canon-r6-iii');
+  assert.equal(await compare.isDisabled(), true);
+  delayed.resolve();
+  await page.getByText(/Seller information changed/).waitFor();
+  assert.equal(await results.innerText(), '');
+  assert.equal(dispatched.length, 7);
+  await section.locator('[name=candidate]').selectOption('sony-a7-v');
+  assert.match(await results.innerText(), /Stale · previously in stock/);
+
+  // Delivery evidence cannot revoke a pickup confirmation at the same seller.
+  const quotes = page.locator('#shortlist-quotes');
+  await quotes.getByRole('button', { name: 'Edit quote' }).click();
+  await quotes.locator('[name=method]').selectOption('pickup');
+  await quotes.locator('[name=confirmed]').check();
+  await quotes.getByRole('button', { name: 'Save quote' }).click();
+  await compare.click();
+  await quotes.locator('.quote-brief summary').click();
+  await search.check();
+  await run();
+  assert.match(await results.innerText(), /Listed sold out online/);
+  assert.equal(await quotes.locator('.quote-brief[open]').count(), 1);
+  await search.uncheck();
+  await run();
+  assert.match(await results.innerText(), /Stale · formerly sold out/, 'changing search must keep unrelated stock history');
+
+  await search.check();
+  await intent.selectOption('pickup');
+  await section.locator('[name=share]').check();
+  await section.locator('[name=zip]').fill('01234');
+  await run();
+  assert.match(await results.innerText(), /Pickup policy/);
+  await intent.selectOption('shipping');
+  await intent.selectOption('pickup');
+  assert.equal(await section.locator('[name=zip]').inputValue(), '');
+  assert.doesNotMatch(await results.innerText(), /Pickup policy/, 'clearing consent retires ZIP-scoped results');
+  assert.match(await results.innerText(), /Product discovery/);
+
+  // The server can finish a check long before the network delivers its
+  // response. A newer approval in a different tab takes precedence.
+  await intent.selectOption('shipping');
+  await section.locator('[value=retailers]').check();
+  const late = await page.context().newPage();
+  late.setDefaultTimeout(8000);
+  await late.goto(local + '/shortlist');
+  const earlier = late.locator('#shortlist-research');
+  const received = Promise.withResolvers();
+  const deliver = Promise.withResolvers();
+  await late.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    received.resolve();
+    await deliver.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await earlier.getByRole('button', { name: 'Preview requests' }).click();
+  await earlier.getByRole('button', { name: 'Approve and check once' }).click();
+  await received.promise;
+  await run();
+  assert.match(await results.innerText(), /Listed sold out online/);
+  deliver.resolve();
+  await earlier.getByText(/Check complete/).waitFor();
+  assert.match(await earlier.innerText(), /Stale · previously in stock/);
+  assert.doesNotMatch(await earlier.innerText(), /Listed in stock online/);
+  await late.close();
+}
+
+async function compareWrittenQuotes(page, live = false) {
+  if (!live) await page.getByRole('button', { name: 'MacBook for AI' }).click();
   const section = page.locator('#shortlist-quotes');
   const editor = section.locator('form');
   const field = name => editor.locator('[name="' + name + '"]');
@@ -205,9 +398,10 @@ async function compareWrittenQuotes(page) {
     const date = new Date(Date.now() - 3600000);
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
-  await section.locator('[name=candidateId]').selectOption('m5-24');
+  await section.locator('[name=candidateId]').selectOption(live ? 'sony-a7-v' : 'm5-24');
   await section.getByRole('button', { name: 'Add quote' }).click();
-  await field('partNumber').selectOption('EX-M5P-24-1TB');
+  if (live) await field('storeId').selectOption('procam-com');
+  await field('partNumber').selectOption(live ? 'ILCE7M5/B' : 'EX-M5P-24-1TB');
   await field('stock').selectOption('ready');
   for (const name of ['observedAt', 'stockAt']) await field(name).fill(observed);
   for (const name of ['shipping', 'duty', 'fee', 'discount', 'bonus']) await field(name).fill('0');
@@ -219,15 +413,18 @@ async function compareWrittenQuotes(page) {
   await field('tax').fill('151.25');
   assert.equal(await field('confirmed').isChecked(), false);
   await field('confirmed').check();
-  await audit(page);
+  await audit(page, !live);
   await editor.getByRole('button', { name: 'Save quote' }).click();
   assert.deepEqual(sent, [], 'editing and saving stay in the tab');
+  const comparison = page.waitForRequest('**/api/shortlist/quotes');
   await section.getByRole('button', { name: 'Compare quotes' }).click();
+  const cookie = await (await comparison).headerValue('cookie');
+  assert.equal(Boolean(cookie), live, 'only live quote assessment needs the reader cookie');
   await section.locator('summary').click();
   const totals = await section.locator('.quote-totals').innerText();
   assert.match(totals, /USD 2,101\.25/);
   assert.match(totals, /USD 1,701\.25/);
-  await audit(page);
+  await audit(page, !live);
   assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
   page.off('request', observe);
 }
@@ -451,7 +648,26 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
     // Use the live profile with entirely local doubles. No API keys, external requests or carts.
     let reads = 0;
+    const dispatched = [];
     const demo = createApp({
+      shortlistResearch: {
+        apiKey: 'example-only',
+        fetch: async url => {
+          const host = new URL(url).hostname;
+          dispatched.push(host);
+          if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
+          const reads = dispatched.filter(item => item === host).length;
+          if (host === 'procam.com' && (reads <= 4 || reads === 6 || reads === 7)) {
+            const product = {
+              '@type': 'Product', sku: 'ILCE7M5/B',
+              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: reads === 1 || reads === 6 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
+            };
+            return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
+              { headers: { 'Content-Type': 'text/html' } });
+          }
+          return new Response('', { status: 503 });
+        },
+      },
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
         lookup: async card => card.id === 'nord-electro-7-hp' ? {
@@ -495,7 +711,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(preview);
+    await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
     await compareWrittenQuotes(page);
     await page.goto(preview);

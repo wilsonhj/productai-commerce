@@ -1,6 +1,5 @@
 import { addCandidate, clearCandidates, compareShortlist, createShortlist, pinBaseline, removeCandidate } from '../shortlist/model.js';
 import { initQuotes } from './shortlist-quotes.js';
-import { shortlistExamples } from '../shortlist/examples.js';
 
 const statusLabel = { met: 'Met', unmet: 'Unmet', unverified: 'Unverified' };
 const fitLabel = {
@@ -92,7 +91,7 @@ export function renderComparison(comparison, { compact = false, onlyDifferences 
   if (comparison.state === 'empty') {
     return `<div class="shortlist-empty">
       <h3>Your shortlist is empty</h3>
-      <p>Add configurations from this example to start a comparison.</p>
+      <p>Add configurations to start a comparison.</p>
     </div>`;
   }
   const { candidates, rows } = comparison;
@@ -143,10 +142,10 @@ function renderRequirements(requirements, selected) {
   </label>`).join('');
 }
 
-function renderAddList(entries) {
+function renderAddList(entries, live) {
   return `<form id="shortlist-add-form">
     <fieldset>
-      <legend>Choose from this example</legend>
+      <legend>${live ? 'Choose a configuration' : 'Choose from this example'}</legend>
       ${entries.map(entry => {
         const { candidate, hardware } = entry;
         return `<label class="shortlist-choice shortlist-add-choice">
@@ -161,7 +160,7 @@ function renderAddList(entries) {
   </form>`;
 }
 
-function initShortlist(root) {
+function initShortlist(root, shortlistExamples, live) {
   const compact = window.matchMedia('(max-width: 47.99rem)');
   const workspace = root.querySelector('#shortlist-workspace');
   const heading = root.querySelector('#shortlist-compare-title');
@@ -179,7 +178,8 @@ function initShortlist(root) {
   const dialogClose = root.querySelector('[data-action="close-dialog"]');
   const examples = root.querySelectorAll('[data-example]');
   const decisions = new Map();
-  const quotes = initQuotes(root.querySelector('#shortlist-quotes'));
+  const quotes = initQuotes(root.querySelector('#shortlist-quotes'), { stores: live?.stores, live: Boolean(live) });
+  const research = live?.initResearch(root.querySelector('#shortlist-research'), quotes, live.stores);
 
   let view;
   let comparison;
@@ -243,6 +243,7 @@ function initShortlist(root) {
     const selected = new Set(candidates.map(candidate => candidate.id));
     const quoteEntries = view.palette.filter(({ candidate }) => selected.has(candidate.id));
     quotes.sync(view.example.id, quoteEntries);
+    research?.sync(quoteEntries);
     differences.disabled = !eligiblePeers.length;
     differences.checked = view.onlyDifferences && !differences.disabled;
   }
@@ -306,7 +307,7 @@ function initShortlist(root) {
     example.addEventListener('click', () => {
       if (view.example.id === example.dataset.example) return;
       selectExample(example.dataset.example);
-      status.textContent = `${example.textContent} example loaded.`;
+      status.textContent = `${example.textContent} loaded.`;
     });
   }
 
@@ -314,7 +315,7 @@ function initShortlist(root) {
     const trigger = event.target.closest('button[data-action]');
     if (!trigger) return;
     const { action, id } = trigger.dataset;
-    if (action === 'open-add') showDialog('Add configurations', renderAddList(availableConfigurations()), trigger);
+    if (action === 'open-add') showDialog('Add configurations', renderAddList(availableConfigurations(), live), trigger);
     if (action === 'close-dialog') dialog.close();
     if (action === 'clear') {
       view.decision = clearCandidates(view.decision);
@@ -425,4 +426,14 @@ function initShortlist(root) {
 }
 
 const shortlist = typeof document !== 'undefined' ? document.querySelector('[data-shortlist]') : null;
-if (shortlist) initShortlist(shortlist);
+if (shortlist) {
+  const catalog = shortlist.querySelector('#reviewed-catalog');
+  if (catalog) {
+    const { groups, stores } = JSON.parse(catalog.textContent);
+    const { initResearch } = await import('./shortlist-live.js');
+    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, initResearch });
+  } else {
+    const { shortlistExamples } = await import('../shortlist/examples.js');
+    initShortlist(shortlist, shortlistExamples);
+  }
+}

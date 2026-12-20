@@ -4,10 +4,14 @@
 
 ## Start with a task
 
-With Node.js 24, run `npm ci` and then `npm start` from the repository root. Open the [local catalog](http://127.0.0.1:3000/) and look for **Example data**. The examples work without API keys.
+With Node.js 24, run `npm ci` from the repository root. Add your [local credentials](configuration.md#local-credentials) to the ignored `.local.env` file and run `npm start`. Open the [local catalog](http://127.0.0.1:3000/). The server uses the live services you configured when you request a check.
+
+For the walkthroughs below, run `npm run demo` and look for **Example data**. This command skips both environment files and needs no credentials.
 
 | I want to… | Start here |
 |---|---|
+| Bring live comparisons to guides and partner apps | [Read the rollout proposal and measurement plan](growth.md) |
+| Compare camera configurations and trade-in timing | [Watch the shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) or [follow the examples](shortlist.md#try-the-two-examples) |
 | See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
 | Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
 | Compare an import with a US price match | [Try the Nord worksheet](tour.md#try-a-different-purchase) |
@@ -22,6 +26,8 @@ Before making a change, read the [contributor guide](../AGENTS.md) and [product 
 ## Compare configurations and seller terms
 
 [Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
+
+[Preview a seller check](shortlist.md#preview-a-live-check) or [trace the request through the source](shortlist.md#developer-paths). The [live API](api.md#shortlist-research) separates local previews from approved requests.
 
 ## Reference guides for the publisher card
 

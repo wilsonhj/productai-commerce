@@ -4,7 +4,9 @@ The shortlist compares exact configurations for one buying decision. The compari
 
 ## Try the two examples
 
-Start the local fixture server with `npm ci` and `npm start`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
+[Watch the 40-second shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) · [Download the video](https://github.com/wilsonhj/productai-commerce/raw/ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4)
+
+Start the local demo with `npm ci` and `npm run demo`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
 
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
 2. Choose **MacBook for AI**. Compare the two memory capacities, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile example](media/shortlist-macbooks.png).
@@ -30,6 +32,22 @@ Try the following exercise with **Example data**. In **MacBook for AI**, go to *
 **Timing and conflicts.** Enter **Needed by** and the seller’s **Promised by** date to compare a delivery or pickup deadline. These are UTC calendar days. An earlier revision or conflicting price from the same store cannot create a saving. A confirmed open-box premium warns you when identical hardware is cheaper new.
 
 **What leaves the tab.** Editing stays local. **Compare quotes** submits the written terms to the local case engine, which keeps no copy. Reloading clears the quotes. The [request contract](api.md#post-apishortlistquotes) lists the fields. The [purchase-case guide](architecture.md#purchase-cases) explains ranking.
+
+## Preview a live check
+
+Stop the demo. Set `PERPLEXITY_API_KEY` in the [ignored local settings file](configuration.md#local-credentials) and add `AXIOMS_API_KEY` for product claims. Run `npm start` with the default Perplexity provider. Return to [the shortlist](http://127.0.0.1:3000/shortlist). **Local research** replaces the examples with six catalog products. Each belongs to a decision about camera bodies, audio interfaces or a stage piano.
+
+1. Under **Check sellers**, choose **Sony a7 V · New**, **United States** and **Shipping**. Select Perplexity Search, retailer stock and the optional Axioms product claim. Choose **Preview requests**. No provider has been contacted.
+2. Inspect the search terms, seller URLs, SKUs and statement with its manufacturer link. **Cancel** ends the preview. **Approve and check once** authorizes only the displayed work. Changes require another preview. An unused approval expires after two minutes.
+3. Compare the dated results with a written quote. Perplexity supplies leads. Axioms checks the product statement. The seller pages supply online stock for matching new items. Enter price, delivery terms, discounts and trade-in terms yourself. The shortlist never reserves stock, submits a cart or pays.
+4. Select the corresponding seller when entering a delivery quote. An approved inventory check pauses the matching recommendation and removes its printable brief across open shortlist tabs in the same browser. Tabs exchange public catalog IDs and a temporary check identifier. The quote, ZIP and provider response stay out of those messages. If the response is lost, prior observations stay visible as stale. Select **Compare quotes** again to read the server’s decision.
+5. A sellout holds a matching quote even if the in-stock observation has the same timestamp. Confirm fresh stock and terms with the seller before ranking the quote again. A failed check never renews old stock evidence.
+
+![The local Sony request preview shows each destination, the exact claim and the choice to approve or cancel.](media/shortlist-preview.png)
+
+**Coverage.** US targets cover Sony a7 V, Canon EOS R6 Mark III, Nikon Z6 III, Scarlett 2i2, Scarlett Solo and Nord Electro 7 HP. The Nord also has German and UK targets. Markets without reviewed sellers stay manual. For pickup, call the store. Only an optional US pickup policy search can include your ZIP. Open-box searches can find leads, but a live result cannot identify or approve an individual open-box unit. The camera rig and MacBook examples stay offline.
+
+**Limits.** A pending claim needs a new preview to check again. Manufacturer evidence remains available when a claim cannot be verified. The shortlist does not run a separate store-code lookup or advisor. See the [live request contract](api.md#shortlist-research) and [privacy rules](product-rules.md#what-is-kept-private).
 
 ## Identity and evidence
 
@@ -67,4 +85,23 @@ The [DeepWiki-Open](https://github.com/wilsonhj/deepwiki-open) repository scanne
 - [src/engine/brief.ts](../src/engine/brief.ts)
 - [test/shortlist-http.test.ts](../test/shortlist-http.test.ts)
 - [test/shortlist-quotes.test.ts](../test/shortlist-quotes.test.ts)
+</details>
+
+<details>
+<summary>Preview and approve a live check</summary>
+
+- [src/shortlist/catalog.ts](../src/shortlist/catalog.ts)
+- [src/reader/shortlist-live.js](../src/reader/shortlist-live.js)
+- [src/server.ts](../src/server.ts)
+- [src/app.ts](../src/app.ts)
+- [src/shortlist/checks.ts](../src/shortlist/checks.ts)
+- [src/shortlist/check-targets.ts](../src/shortlist/check-targets.ts)
+- [src/retailer-snapshots.ts](../src/retailer-snapshots.ts)
+- [src/retailer-terms.ts](../src/retailer-terms.ts)
+- [src/reader/stock.js](../src/reader/stock.js)
+- [src/shortlist/stock.ts](../src/shortlist/stock.ts)
+- [test/shortlist-checks.test.ts](../test/shortlist-checks.test.ts)
+- [test/shortlist-live.test.ts](../test/shortlist-live.test.ts)
+- [test/shortlist-stock.test.ts](../test/shortlist-stock.test.ts)
+- [test/shortlist-timeout.test.ts](../test/shortlist-timeout.test.ts)
 </details>

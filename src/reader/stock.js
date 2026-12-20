@@ -8,17 +8,21 @@ export function stockKey(value) {
 
 // Direct checks and research can finish in either order. Unknown stock never
 // reverses a known observation. A tie requires a later check to lift a hold.
+export function supersedesStock(time, stock, previous) {
+  return Number.isFinite(time) && (stock === 'in_stock' || stock === 'out_of_stock')
+    && (!previous || time > previous.time || (time === previous.time && stock === 'out_of_stock'));
+}
+
 export function createStockTracker() {
   const latest = new Map();
   return {
     update(observations) {
       for (const { url, stock, checkedAt } of observations) {
-        if (stock !== 'in_stock' && stock !== 'out_of_stock') continue;
         const key = stockKey(url);
         const time = Date.parse(checkedAt);
-        if (!key || !Number.isFinite(time)) continue;
+        if (!key) continue;
         const previous = latest.get(key);
-        if (!previous || time > previous.time || (time === previous.time && stock === 'out_of_stock')) {
+        if (supersedesStock(time, stock, previous)) {
           latest.set(key, { time, stock });
         }
       }

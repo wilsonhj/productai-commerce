@@ -297,25 +297,24 @@ For where a change needs a test, see the "Where things go" list in [`AGENTS.md`]
 
 ## 4. Manual validation, fixture mode
 
-Fixture mode serves labelled example data and never contacts the provider. It is the default.
+Use `npm run demo` for labelled example data. It skips both local environment files and contacts no provider.
 
 ### 4.1 Start the server
 
 1. In one terminal:
 
    ```sh
-   DEALS_MODE=fixture npm start
+   npm run demo
    ```
 
    ```
-   > productai-commerce@0.1.0 start
-   > node --env-file-if-exists=.env src/server.ts
+   > productai-commerce@0.1.0 demo
+   > node src/local.ts --demo
 
-   .env not found. Continuing without it.
    Listening on http://127.0.0.1:3000 (fixture)
    ```
 
-   The `.env not found` line appears only when there is no `.env` file. A value given on the command line wins over the same name in `.env`, so `DEALS_MODE=fixture` here keeps the server in fixture mode even if `.env` says `live`.
+   The [local startup tests](../test/local-settings.test.ts) exercise mode selection with synthetic settings. On a clean checkout with no keys or modes set, `npm start` should exit with setup guidance and point to the demo.
 
 2. Leave it running. Stop it with Ctrl-C when you finish.
 
@@ -684,9 +683,23 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
+#### Local research regression
+
+Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. No provider credentials are required.
+
+| Exercise | Expected result |
+|---|---|
+| Preview, cancel, change the market or replay an approval | Preview and cancel send nothing upstream. An obsolete approval cannot start a check. |
+| Choose US pickup with a ZIP | Only the pickup policy query receives the ZIP. No seller inventory request runs. |
+| Lose a seller response after approving an inventory check | The printable ranking clears in the initiating tab and in another tab sharing its reader cookie. Prior observations remain dated and stale. Comparing again observes any server-side hold. |
+| Return different stock states at the same instant | Sold out wins in either arrival order, including after an unavailable refresh. |
+| Let one provider time out while another answers | Successful evidence survives. A failed read cannot refresh old stock. A delayed connection cannot start a claim after timeout. |
+| Switch products during a seller check | A delayed sellout withdraws the affected delivery brief. The new product never inherits the old result. |
+| Return a cached or contradictory offer | A stale page or mismatched listing cannot overrule newer confirmed terms. |
+
 ### 4.6 Buying-options worksheet
 
-An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.
+An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `npm run demo`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.
 
 Use these invented USD amounts for the exercise. Both quotes represent the same item and condition. Mark both **Exact item, available at this price**.
 
@@ -717,7 +730,7 @@ For the judged demo, the presenter must separately [show a fresh live tool respo
 
 ### 4.7 Case pages
 
-The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm start` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
+The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm run demo` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
 
 | Page | What a valid page shows |
 |---|---|
@@ -1184,7 +1197,7 @@ Live mode spends the account's daily allowance. Never run it from a test, a scri
    Listening on http://127.0.0.1:3000 (live)
    ```
 
-   If you see `.env not found. Continuing without it.` above that line, the key was not loaded. Stop and fix the file.
+   If the launcher says that store savings require `AXIOMS_API_KEY`, stop and check [local credential precedence](configuration.md#local-credentials).
 
 2. Open `http://127.0.0.1:3000/` and choose a card. Expect no **Example data** label, and under "Store savings" the text "Check offers at **guitarcenter.com**." Loading pages makes no provider call: the server's terminal shows no new line.
 
@@ -1504,7 +1517,7 @@ Complete this before a demo or a pilot. Record the commit, the Node version and 
 Every release:
 
 - [ ] `node --version` prints `v24.x`.
-- [ ] `git status` shows no uncommitted change, and `git check-ignore .env` prints `.env`.
+- [ ] `git status` shows no uncommitted change. Run `git check-ignore --no-index .env .local.env .local.env.bak .local.env~ .env.example` and verify that Git lists all four private filenames and omits the template.
 - [ ] `npm ci` succeeds.
 - [ ] `npm run check` prints no error.
 - [ ] `npm test` exits successfully. All tests pass with zero skips.
@@ -1560,7 +1573,7 @@ If live mode is used, by the operator with their own key:
 | The server exits at start with `PILOT_OPERATOR_TOKEN must be distinct from ACCESS_TOKEN and at least 24 characters`, `PILOT_REQUEST_LIMIT must be a whole number of at least 0` or `Live pilot requires a separate AXIOMS_API_KEY`. | A pilot setting is missing or repeats another secret. A live pilot needs an explicit `PILOT_REQUEST_LIMIT`. | Set the named variable. See [configuration](configuration.md). | Run |
 | The server exits at start with `<NAME> is set but PILOT_MODE is not. Set PILOT_MODE=1 for a pilot run, or PILOT_MODE=0 to run without it`. | `PILOT_MODE` is unset while `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT`, `PILOT_GRANT_LIMIT` or `PILOT_OPERATOR_TOKEN` is set. | Set `PILOT_MODE=1` for a pilot, or `PILOT_MODE=0` to run without the pilot profile. | Code |
 | The server exits at start with `listen EADDRINUSE`. | Another process holds the port. | Stop it, or set `PORT`. | Run |
-| A live check answers 403 `access` and the page says "Store checks require SimplyCodes access." | The server process has no key. `npm start` prints `.env not found. Continuing without it.` when there is no `.env`, and `node src/server.ts` never reads `.env`. Other causes in the code: the provider rejected the key, or the account lacks the two tools the card uses. | Put the key in `.env` and start with `npm start`. Then check the account with the provider. | No key: run. Rejected key and missing tools: code |
+| A live check answers 403 `access` and the page says "Store checks require SimplyCodes access." | The server process has no key. `node src/server.ts` never reads either environment file. Check [local settings](configuration.md#local-credentials). Other causes in the code: the provider rejected the key, or the account lacks the two tools the card uses. | Put the key in `.env` and start with `npm start`. Then check the account with the provider. | No key: run. Rejected key and missing tools: code |
 | A live check answers 502 or 504 `unavailable` on a network that needs an outbound proxy. | Node's `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set, and the application adds no proxy handling of its own. | Start the server with `NODE_USE_ENV_PROXY=1`. | Node's behavior: run, against `example.com`. The live symptom: code |
 | A live check keeps answering 429 `rate_limited` with a falling `retryAfterSeconds`, and the provider sees no request. | The provider rate-limited an earlier lookup, and the server holds lookups until its delay has passed, or for 30 seconds when it gave none. | Wait for the stated seconds. A restart also clears the hold. | Code |
 | The status says "Previous answer reused." when a fresh answer was expected. | The store's answer is reused for `LOOKUP_CACHE_SECONDS`, 900 by default, and both shipped cards share a store. | Restart the server, or start it with `LOOKUP_CACHE_SECONDS=0`. | Run, in fixture mode |

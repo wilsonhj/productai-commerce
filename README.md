@@ -1,82 +1,115 @@
 # Product.ai Commerce
 
-Compare listings, check store savings and decide which seller can deliver the right product at the best confirmed price. The browser worksheet keeps quotes in your tab. You decide whether to buy.
+Research a product, compare exact configurations and see what you would owe at checkout. Commerce separates seller listings from confirmed quotes, flags missing costs and checks whether delivery meets your deadline. **You complete any purchase yourself.**
 
-[![Play the 40-second Commerce demo. A delivery deadline changes which checkout quote wins.](docs/media/commerce-tour.png)](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4)
+[Run live](#run-it) · [Product strategy](docs/growth.md) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Architecture and sequence diagrams](docs/architecture.md#request-lifecycle)
 
-[Watch the 40-second demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Download the MP4](https://github.com/wilsonhj/productai-commerce/raw/3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Read the walkthrough](docs/tour.md#follow-the-demo) · [Developer guides](docs/README.md#start-with-a-task)
+## Watch the app in action
+
+| Compare two sellers | Choose a configuration |
+| --- | --- |
+| [![Play the seller comparison. A delivery deadline changes the winning quote.](docs/media/commerce-tour.png)](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) | [![Play the shortlist demo. Check camera audio inputs and compare MacBook trade-in terms.](docs/media/shortlist-tour.png)](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) |
+| [Watch the worksheet · 40 seconds](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) | [Watch the shortlist · 40 seconds](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) |
+| Check store savings and see why a cheaper offer can miss a delivery deadline. | Inspect the difference between a camera body and a kit. See what a $400 trade-in changes at checkout. |
+| [Download MP4](https://github.com/wilsonhj/productai-commerce/raw/3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Text walkthrough](docs/tour.md#follow-the-demo) | [Download MP4](https://github.com/wilsonhj/productai-commerce/raw/ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) · [Text walkthrough](docs/shortlist.md#try-the-two-examples) |
+
+Both videos use **Example data**. Each poster opens a captioned MP4 in your browser.
 
 ## Run it
 
-Use **Node.js 24** and npm. A fresh checkout starts with labeled example data. You need no API key, database or build step.
+Use Node.js 24 and npm. For the full experience, get [provider access](docs/provider-access.md) for Perplexity Search and Axioms.ai.
 
 ```sh
 git clone https://github.com/wilsonhj/productai-commerce.git
 cd productai-commerce
-npm ci
-npm start
 ```
 
-1. Open the [Sony a7 V comparison](http://127.0.0.1:3000/cards/sony-a7-v/compare). Check for **Example data**, then choose **Find buying options**.
-2. Select **Compare this listing**. Add shipping or tax to see the subtotal change. Example listings stay out of the ranking.
-3. To see a buying decision, [try two checkout quotes](docs/tour.md#follow-the-demo). Change a seller’s availability and watch the result update.
+If your checkout lacks `src/local.ts`, run `gh pr checkout 30` for the [live shortlist preview](https://github.com/wilsonhj/productai-commerce/pull/30).
 
-![Example Sony a7 V search result with its source, price, condition and Compare this listing button.](docs/media/sony-listings.png)
+```sh
+npm ci
+git check-ignore .local.env
+```
 
-## Compare a shortlist
+Confirm Git prints `.local.env`. In that file, set `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` locally. Keep real keys out of source files, screenshots and issue reports. Then run `npm start` and open the [catalog](http://127.0.0.1:3000/).
 
-Open the [local shortlist](http://127.0.0.1:3000/shortlist). Start with **Cinema camera rig** and check what the FX5 body needs to match the kit. Pin the Nikon ZR and choose **Only differences**. Select a fact to see its source and the next question to ask.
+| What you want to do | How to start |
+| --- | --- |
+| Check an exact product with live data | `npm start` uses your [configured providers](docs/configuration.md#local-credentials). A missing key limits the features available. |
+| Try the video examples without keys | `npm run demo` starts a local **Example data** session and skips both environment files. |
+| Research an item outside the six live cards | Use the [purchase-case tools](#purchase-case-server-local-only) to search by model and part number. |
 
-![The shortlist compares an FX5 kit, the body alone and a Nikon ZR against the same audio and lens requirements.](docs/media/shortlist-cameras.png)
-
-Choose **MacBook for AI** to compare builds and open-box units. Add a written quote and check what you would pay today. The local server calculates the comparison on request. A trade-in paid later stays separate. [Try the quote walkthrough](docs/shortlist.md#compare-written-quotes) · [Phone screenshot](docs/media/shortlist-macbooks.png)
-
-## Build with Commerce
-
-Start with [a local API call](docs/tour.md#check-the-api-locally) or [add a recommendation](docs/tour.md#add-a-recommendation). The [developer task table](docs/README.md#start-with-a-task) links to the relevant guides and tests. See [how a request moves through the app](docs/architecture.md#request-lifecycle).
+Opening the app makes no provider requests. A failed lookup stays unavailable. Without keys or explicit modes, startup explains how to configure live data or run the demo.
 
 ## Research a live purchase
 
-Local live research uses Perplexity Search by default. Axioms checks the recommendation’s claim through its Truth Graph and store savings through SimplyCodes. Each check starts only when you choose it. The providers have separate access requirements and allowances.
+Local live mode uses Perplexity Search for discovery. Axioms checks product claims through Truth Graph and store savings through SimplyCodes. Provider checks use your account allowances. [Check provider access](docs/provider-access.md) before enabling them.
 
-Put `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` in the ignored `.local.env` file. Stop the example server before starting live mode.
-
-```sh
-DEALS_MODE=live COMPARISON_MODE=live node --env-file=.local.env src/server.ts
-```
-
-Open a recommendation, choose **Compare buying options** and select **Find buying options**. For supported products, **Check retailer pages** reads public prices and stock in the seller’s currency. When a seller omits a price or stock status, follow the link for a manual check.
-
-On the [Nord Electro 7 HP worksheet](http://127.0.0.1:3000/cards/nord-electro-7-hp/compare), compare two listings side by side. The example below shows why the lower sticker price can still leave the buyer with unanswered questions.
+Open the [live shortlist](http://127.0.0.1:3000/shortlist) and choose **Sony a7 V**, **United States** and **Shipping**. Select **Preview requests** to inspect the seller pages, searches and optional claim before approving them. [Follow the live walkthrough](docs/shortlist.md#preview-a-live-check).
 
 <details>
-<summary>See the US and European estimates side by side (example data)</summary>
+<summary>See the request preview before approval</summary>
 
-![Example Nord comparison. The US subtotal includes tax. The EUR subtotal still needs destination tax, fees and duty. Neither final USD quote is confirmed.](docs/media/nord-estimates.png)
+![Sony a7 V preview with one Perplexity search, two retailer pages and an optional Axioms claim.](docs/media/shortlist-preview.png)
 
 </details>
 
-Enter estimates in each seller’s currency. For imports, verify US shipping, tax, duty, fees, the dated exchange rate, warranty and regional compatibility. Enter the final USD charge separately and confirm the item and availability. A proposed price match also needs the US seller’s approval.
+A matching inventory check pauses the delivery recommendation. If the response is lost, compare again to see the latest decision. Verify the model, stock and final cost with the seller before paying.
 
-[Provider access](docs/provider-access.md) · [Use Serper instead or enable the optional Claude shortlist](docs/configuration.md#comparison_mode)
+[Other provider settings](docs/configuration.md#comparison_mode) · [Data and privacy rules](docs/product-rules.md#what-is-kept-private)
 
-Hosted and pilot profiles retain the manual worksheet and disable automatic research and claim checks. The server keeps state in memory and refuses Vercel startup.
+Hosted and pilot profiles keep the manual worksheet and disable automatic research and claim checks. The server keeps state in memory and refuses Vercel startup.
+
+## Compare a shortlist
+
+The following camera rig and MacBook exercises use `npm run demo`. The live catalog covers three camera bodies, two audio interfaces and one stage piano.
+
+1. Open the [shortlist](http://127.0.0.1:3000/shortlist) and select **Cinema camera rig**. Select **XLR handle missing** to see why the FX5 body falls short of the audio requirement.
+2. Pin the body as your baseline and choose **Only differences**. Compare the kit and the Nikon ZR against the same requirements.
+3. Switch to **MacBook for AI**. [Enter a written quote](docs/shortlist.md#compare-written-quotes) and change the trade-in timing from **At checkout** to **Paid later**. Watch **Due today** change while the cash total stays the same.
+
+![Example camera comparison with the FX5 kit, FX5 body and Nikon ZR evaluated for audio inputs and lens compatibility.](docs/media/shortlist-cameras.png)
+
+[Mobile comparison](docs/media/shortlist-macbooks.png) · [Sample checkout brief](docs/media/shortlist-checkout.png)
+
+## Compare sellers for one product
+
+Open the [Sony a7 V worksheet](http://127.0.0.1:3000/cards/sony-a7-v/compare). Choose **Find buying options**, then **Compare this listing**. Add shipping and tax to see the estimated subtotal. Example listings stay out of the ranking. [Try two confirmed quotes](docs/tour.md#follow-the-demo) to see how availability changes the recommendation.
+
+![Sony search result with a dated source, price, condition and Compare this listing button.](docs/media/sony-listings.png)
+
+<details>
+<summary>Compare a US price and a European import for the Nord Electro 7 HP</summary>
+
+Open the [Nord worksheet](http://127.0.0.1:3000/cards/nord-electro-7-hp/compare). Record each estimate in the seller’s currency. Check shipping, tax, duty, exchange rates, fees, warranty and regional compatibility. Confirm the final USD charge or a US price match with the seller.
+
+![Example Nord comparison. The US estimate includes tax. The European estimate still needs destination tax, fees and duty.](docs/media/nord-estimates.png)
+
+</details>
+
+## Build with Commerce
+
+The [developer task table](docs/README.md#start-with-a-task) links each change to its guide and tests. Start with [a local API call](docs/tour.md#check-the-api-locally), [add a recommendation](docs/tour.md#add-a-recommendation) or [trace a shortlist comparison](docs/shortlist.md#developer-paths).
+
+The worksheet keeps quotes in the browser tab. The shortlist sends a snapshot to the local server when you select **Compare quotes**. Neither flow places orders. Reloading clears edits.
 
 ## Purchase-case server (local only)
 
 Want an assistant to compare offers? [Connect the local MCP server](docs/purchase-decisions.md#connect-the-purchase-case-tools) to Codex or Claude Code. Use the Node command directly so your client receives only protocol messages.
 
 ```sh
-node --env-file-if-exists=.env src/engine/stdio.ts
+node --env-file-if-exists=.env --env-file-if-exists=.local.env src/engine/stdio.ts
 ```
 
 The [purchase-case tools](docs/architecture.md#purchase-cases) can record offers, check eligibility, rank confirmed costs and prepare a checkout brief offline. Searches, claim checks and store lookups require separate credentials and explicit requests. The server places no orders.
 
-To inspect a saved example, stop the web server and run `CASES_DIR=test/fixtures/cases npm start`. Open [the case list](http://127.0.0.1:3000/cases). Use a separate directory such as `CASES_DIR=cases` for your own saved cases.
+For example, ask the connected assistant to research two 14-inch MacBook Pro configurations with 24 GB of memory and 1 TB of storage. Supply the exact part number for each, keep open-box units separate and request an offer search for each case. Ask it to show the evidence before you enter a quote. A search result alone cannot establish stock or a final price. See [how to extend this workflow across categories](docs/growth.md#one-workflow-for-many-categories).
+
+To inspect a saved example, stop the web server and run `CASES_DIR=test/fixtures/cases npm run demo`. Open [the case list](http://127.0.0.1:3000/cases). Use a separate directory such as `CASES_DIR=cases` for your own saved cases.
 
 ## Verify a change
 
-From another terminal in the repo, with the default example server running, use these offline checks.
+From another terminal in the repo, with `npm run demo` running, use these offline checks.
 
 ```sh
 npm run check

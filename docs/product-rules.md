@@ -94,7 +94,8 @@ The original wording of these rules is in the [reader, server and provider contr
 
 - The server logs one line per API operation: the operation name, its duration, the resulting state and the HTTP status. Nothing else.
 - It never logs or returns a key, a session ID, a code, a code reference, a link query or a raw provider response. The one exception is the approved outbound link in the reader's own response.
-- Counts are per card and per event, held in memory, and reset on restart. Nothing about the shopper is stored: no address, cookie, session or user agent.
+- Counts are per card and per event, held in memory, and reset on restart.
+- A live shortlist preview keeps an opaque approval, a request fingerprint and an expiry under a hash of the reader cookie. A matching sellout leaves only a timestamp keyed by a hash of the reader, product and store. These records stay in memory. The server keeps no raw cookie, ZIP or written quote in these records. [Review the approval flow](shortlist.md#preview-a-live-check).
 
 ## What the provider is promised
 
