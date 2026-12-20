@@ -118,7 +118,7 @@ const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|e
 // A period alone ("12 month warranty") or a reference to members is not a rate.
 const currencyCode = [...currencies].join('|');
 const money = String.raw`\p{Sc}\s*\d+(?:[.,]\d+)*(?:\s+(?:${currencyCode})\b)?`;
-const memberAmount = new RegExp(String.raw`\bmembers?\s*:?\s*(?:(?:${currencyCode})\s*|[A-Z]{1,2})?${money}`
+const memberAmount = new RegExp(String.raw`^\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:?\s*(?:(?:${currencyCode})\s*|[A-Z]{1,2})?${money}`
   + String.raw`|${money}\s+with\s+(?:an?\s+)?${membershipPlan}\b`, 'iu');
 const interval = String.raw`(?:\/\s*|(?:per|each|a)\s+)(?:${paymentPeriod}|wks?|mos?|yrs?)`;
 const periodicAmount = new RegExp(String.raw`${money}\s*\(?(?:${interval}|daily|weekly|monthly|yearly|annually)\b`
@@ -132,7 +132,6 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
     const context = withoutUnrelatedTerms(detail);
     // Keep punctuation for amount labels. “Members: $99” is different
     // from a reference to staff or faculty members earlier in the sentence.
-    if (/(?:^|[|;·•.\n])\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:\s*[$€£]\s*\d/i.test(context)) return true;
     if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     return context.split(clauses).some(clause => {
       if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
