@@ -38,7 +38,7 @@ export class TruthError extends Error {
 export type TruthSource = {
   consult(category: string, question: string): Promise<ShelfAnswer>;
   ground(category: string): Promise<ShelfAnswer>;
-  check(input: { claim: string; category?: string } | { checkId: string }): Promise<ClaimAnswer>;
+  check(input: { claim: string; category?: string } | { checkId: string }, signal?: AbortSignal): Promise<ClaimAnswer>;
   close?(): Promise<void>;
 };
 
@@ -150,7 +150,7 @@ export function createLiveTruth(
   const credential = apiKey?.trim();
   let connection: Promise<Session> | undefined;
 
-  async function open(): Promise<Session> {
+  async function open(signal?: AbortSignal): Promise<Session> {
     const transport = new StreamableHTTPClientTransport(endpoint, {
       requestInit: { headers: { Authorization: `Bearer ${credential}` } },
       reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
@@ -167,7 +167,7 @@ export function createLiveTruth(
     });
     const client = new Client({ name: 'productai-commerce', version: '0.1.0' });
     try {
-      await client.connect(transport, { timeout: timeoutMs });
+      await client.connect(transport, { timeout: timeoutMs, signal });
       return { client, transport };
     } catch (error) {
       await client.close().catch(() => {});
@@ -182,12 +182,14 @@ export function createLiveTruth(
     await opened.client.close().catch(() => {});
   }
 
-  async function call(name: string, args: Record<string, unknown>): Promise<{ payload: unknown; isError: boolean }> {
+  async function call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ payload: unknown; isError: boolean }> {
     if (!credential) throw new TruthError('access');
-    const session = connection ??= open();
+    signal?.throwIfAborted();
+    const session = connection ??= open(signal);
     try {
       const { client } = await session;
-      const result = await client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema, { timeout: timeoutMs });
+      signal?.throwIfAborted();
+      const result = await client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema, { timeout: timeoutMs, signal });
       return { payload: decodeResult(result), isError: result.isError === true };
     } catch (error) {
       // Any transport failure retires the session, so the next call opens a fresh one.
@@ -206,9 +208,9 @@ export function createLiveTruth(
       const { payload, isError } = await call('axioms_ground', { category });
       return mapShelf(payload, isError);
     },
-    async check(input) {
+    async check(input, signal) {
       const args = 'checkId' in input ? { check_id: input.checkId } : { claim: input.claim, ...(input.category ? { category: input.category } : {}) };
-      const { payload, isError } = await call('axioms_check', args);
+      const { payload, isError } = await call('axioms_check', args, signal);
       return mapCheck(payload, isError);
     },
     async close() {

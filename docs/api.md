@@ -9,12 +9,13 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | Route | Method | Purpose | Local | Hosted | Pilot |
 |---|---|---|---|---|---|
 | [`/`](#get-) | `GET`, `HEAD` | The card, or the card index | Open | Grant | Grant |
-| [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare example configurations in the browser | Fixture only | Not served | Not served |
-| [`/api/shortlist/quotes`](#post-apishortlistquotes) | `POST` | Assess written quotes | Fixture only | Disabled | Disabled |
+| [`/shortlist` and its modules](#get-shortlist) | `GET`, `HEAD` | Compare configurations | Fixture or live Perplexity | Not served | Not served |
+| [`/api/shortlist/quotes`](#post-apishortlistquotes) | `POST` | Assess written quotes | Fixture or live Perplexity | Disabled | Disabled |
+| [`/api/shortlist/preview`, `/check`, `/cancel` under the same prefix](#shortlist-research) | `POST` | Plan, run or discard a seller check | Live Perplexity | Disabled | Disabled |
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
-| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
+| [`/style.css`, `/client.js`, `/compare.js`, `/stock.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
 | [`/api/claims/check`](#post-apiclaimscheck) | `POST` | Check the displayed product claim | Live on loopback with an Axioms key | Disabled | Disabled |
@@ -34,7 +35,7 @@ Any other path answers `404` with the text `Not found`. In the hosted and pilot 
 
 ### Base address and the `Host` header
 
-The examples use a local fixture server started with `npm start`, which listens on `http://127.0.0.1:3000`.
+The offline examples use a local fixture server started with `npm run demo`, which listens on `http://127.0.0.1:3000`.
 
 The server checks the `Host` header before anything else. A request with any other host gets:
 
@@ -69,14 +70,14 @@ Headers that Node adds by default, such as `Date` and `Connection`, are not list
 
 | Cookie | Value | Attributes | Set when |
 |---|---|---|---|
-| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A card, catalog, worksheet or store check request arrives without a valid `reader` cookie |
+| `reader` | A random UUID | `Path=/; HttpOnly; SameSite=Strict`. `SameSite=Lax` in a pilot. `Secure` is added in the hosted and pilot profiles. No `Max-Age`, so it lasts for the browser session. | A card, catalog, worksheet, live shortlist or store check request arrives without a valid `reader` cookie |
 | `access` | 64 hex characters | `Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`. `SameSite=Lax` in a pilot. | The access link or the passphrase form succeeds |
 
-The `reader` cookie identifies one browser session to the feedback logic. The server does not store it. The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
+The `reader` cookie identifies one browser session to the feedback and live shortlist logic. The shortlist [keeps hashed identifiers in memory](product-rules.md#what-is-kept-private). The `access` cookie is a grant that lasts 12 hours. Neither cookie holds a secret that the operator configured.
 
 ### `HEAD`
 
-Every `GET` route also answers `HEAD` with the same status and headers and no body. The catalog, card and worksheet pages set the `reader` cookie on both methods.
+Every `GET` route also answers `HEAD` with the same status and headers and no body. The catalog, card, worksheet and live shortlist pages set the `reader` cookie on both methods.
 
 ### POST requests
 
@@ -158,13 +159,18 @@ Cache-Control: no-store
 
 ### `GET /shortlist`
 
-The local fixture server returns a labelled comparison page. Its dedicated assets are `/reader/shortlist.css`, `/reader/shortlist.js`, `/reader/shortlist-quotes.css`, `/reader/shortlist-quotes.js`, `/shortlist/model.js` and `/shortlist/examples.js`. The page and these assets support `GET` and `HEAD`, set `Cache-Control: no-store` and issue no reader cookie.
+The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's selections and edits.
 
-Changing the shortlist makes no request. Only **Compare quotes** sends the structured terms to this server. The page allows same-origin connections and blocks form submissions. Reloading clears edits. Live, hosted and pilot profiles do not serve this example page.
+| Local profile | Catalog and assets | Cookie |
+|---|---|---|
+| Fixture, including loopback Docker preview | Two examples from `/shortlist/examples.js` | No cookie issued by the shortlist |
+| Live deals and live comparison with Perplexity | Six reviewed products in the page and `/reader/shortlist-live.js` and `.css` | Sets `reader` if absent |
+
+Both serve `/shortlist/model.js` and the JS and CSS files for `/reader/shortlist` and `/reader/shortlist-quotes`. Each profile excludes the other catalog's assets. Other live configurations, hosted and pilot return `404` for the shortlist and its API after the usual access checks.
 
 ### `POST /api/shortlist/quotes`
 
-In the local fixture profile, **Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). No cookie or key is required. No provider, file, cart or payment operation runs. The response is uncached.
+**Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). Fixture requests omit cookies. Live requests require the reader cookie and a [live decision and candidate](../src/shortlist/catalog.ts). An approved inventory request in progress holds matching delivery quotes for that reader, item and seller. Retry the comparison after the check ends, including after a lost response. A matching sellout holds the quote until newer ready stock and terms are confirmed. The shortlist reports request start as `checkedAt` and the conservative page timestamp as `observedAt`. The response is uncached. No provider, file, cart or payment operation runs.
 
 | Field | Meaning |
 |---|---|
@@ -180,6 +186,30 @@ In the local fixture profile, **Compare quotes** sends one JSON snapshot. The se
 A `200` response contains the decision ID, currency, shared `asOf` time and `cases`. Each case has a candidate ID, case ID, first and fallback quote IDs, any saving and assessed quotes. Inspect `holds` before using amounts. Unsupported rows retain their dated sources and line items but have no ranked total. A valid result expires at `validUntil`. The client must stop showing its recommendation then.
 
 Malformed requests and unknown decision or candidate IDs return `400`. A mismatched part or seller unit receives `200` with a hold. The route returns `404` outside enabled profiles. See a [complete request and assertions](../test/shortlist-http.test.ts).
+
+### Shortlist research
+
+Use the local live Perplexity profile and keep the cookie from [the shortlist page](#get-shortlist). Each route requires JSON, the same origin and the reader cookie. A missing origin or reader returns `403`. The browser sends the following example to **`POST /api/shortlist/preview`** before contacting any seller or provider.
+
+```json
+{
+  "cardId": "sony-a7-v",
+  "version": 1,
+  "market": "US",
+  "condition": "new",
+  "intent": "shipping",
+  "providers": ["search", "retailers", "claim"]
+}
+```
+
+- Supply a catalog ID, positive safe integer version, two uppercase market letters, `new` or `open-box`, and `shipping` or `pickup`. Select one or more distinct providers from the example. Only a US pickup search accepts the optional five-digit string `zip`. Only its policy query receives the ZIP.
+- Preview returns `200` with `requests`, `manual`, `approval` and `expiresAt`. Each planned operation lists its provider, scope, method, URL, fields and any retailer SKU. Unsupported markets return manual guidance and null approval and expiry. A new preview replaces this reader's earlier approval.
+- **`POST /api/shortlist/check`** requires the same fields plus the returned `approval`. The server verifies the exact plan and consumes the approval once within 120 seconds. It returns `200` with `cardId`, `version` and `results`. Inspect each status independently. Results carry a retrieval time and may contain approved links, a listing or a claim. The listing observation time accounts for HTTP cache age. Price stays unknown. A pending claim requires a new preview.
+- **`POST /api/shortlist/cancel`** accepts only `{"approval":"<returned token>"}` and returns `204`. It discards a matching unused approval. It cannot retract a request already sent.
+
+A preview lists up to four operations for one selection. Axioms may also connect and disconnect at its MCP host. The server allows up to 128 outstanding previews, one active check and 20 runs per process including failed attempts. Claims share the product-check allowance. Each operation has a 16-second outer timeout. The server never retries a check automatically.
+
+Malformed fields return `400`. An expired, replaced, changed or consumed approval returns `409` with `expired`. A busy server or spent check allowance returns `429` with `busy` or `allowance_used`. See the [request planner](../src/shortlist/checks.ts) and [offline regressions](../test/shortlist-checks.test.ts).
 
 ### `GET /cards/<id>`
 
@@ -246,9 +276,21 @@ The [usual request checks](#post-requests) apply. Unknown cards and disabled che
 
 ### `POST /api/retailers/check`
 
-Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s source list](../src/retailer-snapshots.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
+Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s product catalog](../src/cards.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
 
-A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` time for the request. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` timestamp. A dated observation uses the earliest of request start, HTTP `Date` and the time implied by `Age`. A catalog export also carries `exportFrom`, the two-letter origin country. A USD price does not remove its import requirements. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+
+A seller response must match the approved product page and SKU. The reader checks nested offers and shipping references. Conflicting seller identities, unresolved references, pickup restrictions and expired terms leave the item for manual review. Observations at least 24 hours old are discarded.
+
+A row with observed price or stock may include `condition: "new"` when the matching product or offer explicitly declares schema.org `NewCondition`. A missing condition leaves the item’s condition unverified. The SKU alone cannot establish it.
+
+When both facts are unknown, the row keeps its seller link and supplies a fixed `reason`. A row with a price or stock omits this field.
+
+| `reason` | What happened |
+|---|---|
+| `manual` | This target is a link only. No request was sent. |
+| `unavailable` | The server could not read the page within the request and response limits. |
+| `ambiguous` | Missing or conflicting product data prevented the server from verifying a single offer. |
 
 Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 
@@ -258,13 +300,15 @@ The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
-A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A preference such as “prefer open-box” can also return other conditions. “New only” lists a price only when the listing title says new. A Perplexity product page whose title states no condition can still appear as a `product_page` link without a price, and its text asks the shopper to confirm that it is new; a page whose title, path or snippet states used, refurbished or open-box is left out.
+A budget such as “under $150” filters listed prices. A delivery deadline such as “under 3 days” describes time. An explicit condition such as “open-box only” filters listings before the per-retailer limit. “Preowned” and “secondhand” count as used, while “renewed” counts as refurbished. A listing labelled demo, B-stock, scratch and dent, ex-display or display unit is reported as `open_box`, so “new only” leaves it out. A preference such as “prefer open-box” can also return other conditions. “New only” lists a price only when the listing title says new. A Perplexity product page whose title states no condition can still appear as a `product_page` link without a price, and its text asks the shopper to confirm that it is new; a result whose title, path or snippet states used, refurbished or open-box is left out. If results for the same page disagree on its price or condition, an otherwise eligible page can appear as a manual link with a conflict notice.
 
 Item-level availability and condition evidence must match a displayed listing. Retailer-wide return terms can still appear when no listing meets the shopper’s filters. A deal requires affirmative offer language, such as “use a coupon”, “discount available” or “10% off”. Questions, failed attempts and exclusions alone leave the status at `needs_confirmation`. An expiry notice such as “This deal has expired” disqualifies the preceding offer. A sentence containing “expired” cannot establish an offer. A full end date more than one day in the past disqualifies the entire search result. The end date must follow “ends”, “ended”, “expires”, “expired”, “valid through/thru/until”, “through” or “thru” and include a four-digit year, written as MM/DD/YYYY (US order), YYYY-MM-DD or “Month D, YYYY”. Dates without a year, and other end wording such as “offer over”, are not judged.
 
-Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price. Prices, stock and checkout terms still require retailer confirmation.
+Live search uses Perplexity Search by default or Serper when selected. Perplexity listings require a relevant direct product page on an approved host and one clear USD price in the snippet. A page with ambiguous pricing can appear as a published `product_page` link without a listed price, and so can a page whose snippet calls the unit an international or non-US model, grey market or without US warranty. A title or path that names a rental, lease, hire or grey-market unit (for example "International Version", "Intl Model", "(Import)" or "(Asia)") is left out entirely. Prices, stock and checkout terms still require retailer confirmation.
 
-Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
+Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. That row is always the card's own model: a page for another model, such as a Nikon body on the Sony card or a Scarlett Solo on the 2i2 card, can only appear as a priced `alternative` listing, never as the retailer's product page. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
+
+A published `product_page` includes `observedAt`, the UTC time of the search. Check the exact model and configuration on the linked page. The worksheet keeps these links as estimates only.
 
 | Status | Meaning |
 |---|---|
@@ -286,6 +330,7 @@ Hosted and pilot access checks still run before this handler.
 | Path | `Content-Type` | Source |
 |---|---|---|
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
+| `/stock.js` | `text/javascript; charset=utf-8` | [Shared stock history](../src/reader/stock.js) |
 | `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |
 | `/client.js` | `text/javascript; charset=utf-8` | [`../src/reader/client.js`](../src/reader/client.js) |
 
@@ -322,7 +367,7 @@ Content-Type: text/javascript; charset=utf-8
 | `/cases/<name>` | `200` with the case: the decision first, one row per way to buy in ranking order, and the sources. `422` when the file is not a valid case, with the reason. `404` when there is no such file or the name is not a plain file name. |
 | `/cases/<name>/counter/<path>` | `200` with a printable sheet when another seller independently offers the same item and both paths have dated ready stock and qualify on the purchase date. Otherwise the case omits the link and a direct visit returns `404`. |
 
-The pages never show the case's postal code, even where the case's own text repeats it. A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
+The pages replace matching free-text fields with “Withheld: this may contain your postal code”. A matching source URL has no link. Only standalone matches hide a displayed part number or GTIN. See the [case page rules](product-rules.md#what-a-case-page-may-show). A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
 
 ### `GET /health`
 

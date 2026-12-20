@@ -11,7 +11,7 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
   let remaining = 10;
   let limitedUntil = 0;
 
-  return async (card: Card) => {
+  const check = async (card: Card, signal?: AbortSignal) => {
     const previous = pending.get(card.id);
     const time = now();
     if (remaining === 0) return { error: 'allowance_used' } as const;
@@ -23,7 +23,8 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
     active = true;
     remaining--;
     try {
-      const answer = await source.check(previous ? { checkId: previous.checkId } : { claim: card.claim });
+      const answer = await source.check(previous ? { checkId: previous.checkId } : { claim: card.claim }, signal);
+      signal?.throwIfAborted();
       if (previous && 'checkId' in answer && answer.checkId && previous.checkId !== answer.checkId) {
         throw new TruthError('unavailable');
       }
@@ -50,4 +51,9 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
       active = false;
     }
   };
+
+  // An approval must cover either a fresh claim or this exact pending
+  // reference. The reference stays server-side, including during preview.
+  check.pendingId = (card: Card) => pending.get(card.id)?.checkId;
+  return check;
 }

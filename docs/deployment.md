@@ -4,7 +4,7 @@ This guide covers each way to run the publisher card, then day-to-day operations
 
 | # | Way to run it | Data | Who can open it |
 |---|---|---|---|
-| 1 | [Local development](#1-local-development) | fixture | this machine |
+| 1 | [Local development](#1-local-development) | offline demo | this machine |
 | 2 | [Local live](#2-local-live) | live | this machine |
 | 3 | [Docker fixture preview](#3-docker-fixture-preview) | fixture | the Docker host |
 | 4 | [Hosted behind a TLS proxy](#4-hosted-behind-a-tls-proxy) | fixture or live | holders of the access link |
@@ -30,27 +30,25 @@ You need Node 24. `package.json` requires `node >=24` and `.nvmrc` says `24`. Th
    node --version
    ```
 
-2. Install the locked dependencies. This needs network access to the npm registry.
+2. Install the locked dependencies. This may require access to the npm registry.
 
    ```sh
    npm ci
    ```
 
-3. Start the server.
+3. For live features, follow [local live setup](#2-local-live). To try the walkthroughs offline, start the demo.
 
    ```sh
-   npm start
+   npm run demo
    ```
-
-   It prints:
 
    ```text
    Listening on http://127.0.0.1:3000 (fixture)
    ```
 
-   With no `.env` file, Node also prints `.env not found. Continuing without it.` on stderr. That is not an error.
+   The demo skips `.local.env` and `.env` and runs on loopback, even when your shell selects live providers.
 
-4. Open http://127.0.0.1:3000. The page lists the two shipped cards. Open one and choose **Check store savings**. The page carries an **Example data** label and no provider is contacted.
+4. Open the [local catalog](http://127.0.0.1:3000/). Check for the **Example data** label. Open a card and choose **Check store savings**. This uses only example offers.
 
 5. Stop the server with Ctrl+C.
 
@@ -58,8 +56,9 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | The same as `npm start`, with Node's `--watch`. The server restarts when a source file changes. Each restart clears the in-memory state. |
-| `PORT=3001 npm start` | Listens on another port. |
+| `npm start` | Starts the [configured live services](#2-local-live) unless a mode is explicitly selected. |
+| `npm run dev` | Uses the same settings as `npm start` and restarts on source changes. Each restart clears in-memory state. |
+| `PORT=3001 npm run demo` | Runs the offline demo on another port. |
 | `npm run check` | Type-checks `src/` and syntax-checks the browser script. |
 | `npm test` | Runs the test suite. It uses local HTTP and a stubbed provider. |
 
@@ -68,42 +67,31 @@ Things to know:
 - **Port.** The default is 3000. If the port is taken, Node reports `listen EADDRINUSE` and exits.
 - **Address.** The server listens on `127.0.0.1` only. Another machine cannot connect.
 - **Host names.** It answers `http://127.0.0.1:<port>` and `http://localhost:<port>`. This guide uses `127.0.0.1`, which is the address the server binds.
-- **`.env`.** Both `npm start` and `npm run dev` load `.env` from the project folder when it exists. A value set in the shell wins over the same name in the file.
+- **Local settings.** For `npm start` and `npm run dev`, shell values take precedence over `.local.env`, then `.env`. Restart after editing a file. See [local credentials](configuration.md#local-credentials).
 
 See [testing and validation](testing-and-validation.md) for what to check after a change.
 
 ## 2. Local live
 
-Live mode makes real provider calls on your account. Read [provider access](provider-access.md) first. Outside pilot mode the server has no request limit: every check that the cache does not answer is a provider request.
+Live checks use your account’s [provider allowance](provider-access.md). Starting the server and loading a page make no provider requests.
 
-1. Copy the example settings file.
-
-   ```sh
-   cp .env.example .env
-   ```
-
-2. Edit `.env` so that it holds these two lines with no `#` in front. Put your own key in place of the placeholder.
+1. Check that Git prints `.local.env` before entering a key. On macOS or Linux, these commands copy the template if needed and restrict access to your account.
 
    ```sh
-   DEALS_MODE=live
-   AXIOMS_API_KEY=<your provider key>
+   git check-ignore .local.env &&
+     cp -n .env.example .local.env &&
+     chmod 600 .local.env
    ```
 
-   Git ignores `.env`. Do not put the key anywhere else in the project.
+2. Edit only `.local.env`. Uncomment and fill in `AXIOMS_API_KEY` for store savings and claims and `PERPLEXITY_API_KEY` for research. Keep credentials out of source control, terminal history and logs. Leave the mode settings commented for automatic selection. An explicit mode in the shell or either settings file takes precedence.
 
-3. Start the server.
+3. Run `npm start` and open the [catalog](http://127.0.0.1:3000/). With both keys configured, the terminal prints `Listening on http://127.0.0.1:3000 (live)`. With only one key, the terminal identifies the missing service. Without keys or explicit modes, startup stops and suggests `npm run demo`.
 
-   ```sh
-   npm start
-   ```
+4. To inspect the work before using your search allowance, open the [shortlist](http://127.0.0.1:3000/shortlist) and [preview a seller check](shortlist.md#preview-a-live-check). Only **Approve and check once** sends the displayed requests. For a store check, open a card and choose **Check store savings**. Count requests using the [provider ledger](provider-access.md#the-daily-allowance).
 
-   It prints `Listening on http://127.0.0.1:3000 (live)`. No provider request is made yet. The provider session opens on the first check.
+5. Stop the server with Ctrl+C. Closing an open provider session can use one more request.
 
-4. Open a card and choose **Check store savings** once. The first check after a start costs five provider requests. Later checks cost one, or none while the stored answer is reused.
-
-5. Stop the server with Ctrl+C. The server then ends the provider session with one more request.
-
-If you start in live mode with no key, the server still starts. Every check then answers 403 and the card says "Store checks require SimplyCodes access."
+With search alone, or with explicit `DEALS_MODE=live` and no Axioms key, store checks return 403 and claim checks are hidden. A failed live check never substitutes an example result.
 
 ### Behind an outbound HTTPS proxy
 
@@ -119,7 +107,7 @@ Node's built-in `fetch` connects directly unless told otherwise. On a network wh
 
 `NODE_USE_ENV_PROXY` does not work from `.env`. On Node v24.23.0 it was ignored there and `fetch` connected directly.
 
-The server calls one outbound host, `mcp.axioms.ai` on port 443. Without the proxy setting on such a network, live checks fail. Which error the card shows depends on how the network refuses the direct connection; that was not tested.
+Store and claim checks use `mcp.axioms.ai` on port 443. Research can also contact the selected search provider and approved retailers. On networks that require a proxy, missing proxy settings can cause live checks to fail.
 
 ## 3. Docker fixture preview
 
@@ -136,11 +124,11 @@ From `Dockerfile` and `.dockerignore`:
 | Base image | `node:24-bookworm-slim` |
 | Application files | `package.json`, `package-lock.json` and `src/`, under `/app` |
 | Dependencies | Production dependencies only, installed with `npm ci --omit=dev --ignore-scripts`. No TypeScript compiler is needed at run time. |
-| Left out | Tests, docs, examples, scripts, `.git` and any `.env`. `.dockerignore` excludes everything except `Dockerfile`, `package.json`, `package-lock.json` and `src/`. |
+| Left out | Tests, docs, examples, scripts, `.git` and both environment files. `.dockerignore` excludes everything except `Dockerfile`, `package.json`, `package-lock.json` and `src/`. |
 | User | `node`, not root |
 | Environment | `NODE_ENV=production`, `DEALS_MODE=fixture`, `FIXTURE_LISTEN_ALL=1` |
 | Port | `EXPOSE 3000`, the default when `PORT` is not set |
-| Start command | `node src/server.ts`. It does not load `.env`. |
+| Start command | `node src/server.ts`. It loads neither environment file. |
 
 ### Build and run
 
@@ -285,7 +273,7 @@ Notes on the example:
    npm ci --omit=dev
    ```
 
-3. Give the process its settings from the host's secret store, or from a `.env` file that only the service account can read. See the [hosted link settings](configuration.md#hosted-link).
+3. Give the process its settings from the host's secret store, or from a `.env` file that only the service account can read. When the environment or `.env` selects hosted or pilot mode, the npm launcher skips `.local.env`. Set `DEALS_MODE=live` explicitly for a live deployment. See the [hosted link settings](configuration.md#hosted-link).
 
 4. Start the server.
 

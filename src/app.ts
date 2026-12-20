@@ -13,17 +13,21 @@ import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './c
 import type { ComparisonDecision } from './comparison-ai.ts';
 import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
+import { createShortlistChecks } from './shortlist/checks.ts';
+import { liveCatalog } from './shortlist/catalog.ts';
 import { assessQuotes } from './shortlist/quotes.ts';
 import { renderShortlist } from './reader/shortlist.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
+  ['/stock.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/stock.js', import.meta.url)) }],
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
 // Use only these fixed paths. The browser loads the pure comparison model directly.
 const shortlistAssets = new Map([
+  '/reader/shortlist-live.js', '/reader/shortlist-live.css', '/reader/stock.js',
   '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css',
   '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js', '/shortlist/examples.js',
 ].map(path => [path, {
@@ -35,6 +39,8 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/shortlist/quotes', 'shortlist_quotes'],
+  ['/api/shortlist/preview', 'shortlist_preview'], ['/api/shortlist/check', 'shortlist_check'],
+  ['/api/shortlist/cancel', 'shortlist_cancel'],
   ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
   ['/api/comparison', 'comparison'], ['/api/retailers/check', 'retailers'], ['/api/claims/check', 'claim'],
 ]);
@@ -217,6 +223,7 @@ type AppOptions = {
   hosted?: Hosted;
   pilot?: Pilot;
   comparison?: LocalComparison;
+  shortlistResearch?: Pick<Parameters<typeof createShortlistChecks>[0], 'apiKey' | 'fetch' | 'timeoutMs'>;
   // Local case pages, read from case files on this computer. Off unless given.
   cases?: CaseSettings;
 };
@@ -224,9 +231,15 @@ type AppOptions = {
 export function createApp(options: AppOptions) {
   const { mode, deals, cards = defaultCards, now = Date.now, metrics = new Metrics(now), hosted, pilot, comparison } = options;
   const { claims } = options;
-  const shortlist = mode === 'fixture' && !hosted && !pilot;
+
   if (claims && (hosted || pilot || mode !== 'live')) throw new Error('Claim checks require local live mode');
   const checkClaim = claims && createClaimCheck(claims, now);
+  const { shortlistResearch } = options;
+  if (shortlistResearch && (hosted || pilot || mode !== 'live' || comparison?.provider !== 'perplexity')) {
+    throw new Error('Shortlist research requires local Perplexity research');
+  }
+  const checks = shortlistResearch && createShortlistChecks({ ...shortlistResearch, now, checkClaim });
+  const shortlist = Boolean(checks) || (mode === 'fixture' && !hosted && !pilot);
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
       (comparison.mode === 'fixture' && comparison.recommend))) {
@@ -457,9 +470,11 @@ export function createApp(options: AppOptions) {
         }
         if (shortlist && path === '/shortlist') {
           res.setHeader('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'");
-          return html(res, 200, renderShortlist());
+          if (checks) readerSession();
+          return html(res, 200, renderShortlist(Boolean(checks)));
         }
-        const asset = assets.get(path) ?? (shortlist ? shortlistAssets.get(path) : undefined);
+        const allowed = checks ? path !== '/shortlist/examples.js' : !path.startsWith('/reader/shortlist-live.');
+        const asset = assets.get(path) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
         if (asset) {
           if (shortlistAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
           res.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8' });
@@ -475,12 +490,33 @@ export function createApp(options: AppOptions) {
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
       if (path === '/api/shortlist/quotes') {
         if (!shortlist) throw new InputError(404);
+        if (checks && !session) throw new InputError(403);
         const input = await readInput(req, 32 * 1024);
         try {
-          return reply(200, assessQuotes(input, now()), 'assessed');
+          const result = checks && session
+            ? assessQuotes(input, now(), liveCatalog, checks.stockForReader(session))
+            : assessQuotes(input, now());
+          return reply(200, result, 'assessed');
         } catch {
           throw new InputError(400);
         }
+      }
+      if (path.startsWith('/api/shortlist/')) {
+        if (!checks) throw new InputError(404);
+        if (!session) throw new InputError(403);
+        const input = await readInput(req);
+        if (path === '/api/shortlist/cancel') {
+          if (Object.keys(input).length !== 1 || typeof input.approval !== 'string') throw new InputError(400);
+          checks.cancel(session, input.approval);
+          return reply(204, null, 'cancelled');
+        }
+        const result = path === '/api/shortlist/preview'
+          ? checks.preview(session, input) : await checks.execute(session, input);
+        if ('error' in result) {
+          const code = result.error === 'invalid' ? 400 : result.error === 'expired' ? 409 : 429;
+          return reply(code, { error: result.error });
+        }
+        return reply(200, result, 'ok');
       }
       if (path === '/api/claims/check') {
         if (!checkClaim) throw new InputError(404);

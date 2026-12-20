@@ -256,6 +256,21 @@ test('the web source keeps no price from a term payment, a reference price, a tr
     texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
 });
 
+test('the web source keeps no price from a graded or abbreviated used, refurbished or open-box amount, a starting price or a member rate', async () => {
+  const qualified = ['Used - Good $1,199.00', 'Refurbished (Excellent) $899.00', 'Renewed Premium $949.00', 'Open-box Excellent $1,049.00', 'Pre-Owned Very Good $999.00',
+    '$999.00 refurb', 'Like New $1,050.00', 'Used, Grade B: $899.00', 'Starting price $999.00', 'Members pay $949.00'];
+  const plain = ['Price: $1,499.00', 'Good price $1,499.00', 'Excellent value at $1,499.00', 'Used by professionals. Price $1,499.00'];
+  const texts = [...qualified, ...plain];
+  const prices: (number | null)[] = [];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    const { fetch } = webStub(batch.map((content, i) => page({ content, url: `https://shop${i}.example/p/esp-900xl` })));
+    prices.push(...(await createWebOfferSource('example-only', { fetch }).find(query)).map(l => l.priceCents));
+  }
+  assert.deepEqual(prices.map((cents, i) => [texts[i], cents]),
+    texts.map((text, i) => [text, i < qualified.length ? null : 149900]));
+});
+
 // The Perplexity Search API source. Values are invented.
 const result = (extra: Record<string, unknown> = {}) => ({ url: 'https://www.kitchen-a.example/p/esp-900xl?ref=1', title: 'Dual-boiler espresso machine ESP-900XL', snippet: 'In stock online. $1,499.00. Free shipping.', date: null, last_updated: '2026-12-10', ...extra });
 function perplexityStub(results: unknown[] | Response) {
@@ -285,6 +300,9 @@ test('both web sources keep the link but omit mixed currencies and instalment am
 });
 
 test('both web sources distinguish shipping and other fees from an item with free shipping', async () => {
+  await assertWebPrices(['Shipping fees are $12.00', 'Delivery charges are only $9.99', 'Shipping costs are $8.00'], [null, null, null]);
+  await assertWebPrices(['Shipping: only $12.00', 'Price: $12.00 (per month)'], [null, null]);
+  await assertWebPrices(['Shipping costs of $9', 'Shipping cost is $9', 'Delivery costs: $9', 'Shipping and handling: $9'], [null, null, null, null]);
   await assertWebPrices(
     ['Shipping: $9.99', '$9.99 USD shipping', 'Delivery fee of US$15', '$7.50 handling fee', '$12 for delivery',
       'Free shipping $1,499', '$1,499 free shipping', 'Free delivery US$1,499'],
@@ -303,6 +321,73 @@ test('both web sources omit recurring payments even when a currency code precede
   await assertWebPrices(
     ['Monthly $9.99', '$99 per year', '$99/day', 'US$99 annually', '$99 a day', 'Daily: $99', '$99 USD every 2 years', '$99 each'],
     [null, null, null, null, null, null, null, 9900]);
+});
+
+test('both web sources keep no price from an amount in a table, whose row and column labels it cannot see', async () => {
+  await assertWebPrices(['Plan | Price\n-- | --\nBasic | Price: $99.00'], [null]);
+  await assertWebPrices(['<table><tr><td>Price: $10</td></tr></table>', '<TD class="amount">$10</TD>'], [null, null]);
+  await assertWebPrices(
+    ['### ESP-900XL plans\n|Seller|Plans|Priced From|\n|--|--|--|\n|Example Wireless|8|$10|\n|**View All Plans**|||',
+      '|Condition|Price|\n|Used - Good|$219.00|', '|Store|Price|\n|Kitchen A|$1,499.00|', '| Kitchen A | **$1,499.00** |',
+      'Kitchen A | $1,499.00 in stock', 'In stock $1,499.00 | Free shipping'],
+    [null, null, null, null, 149900, 149900]);
+});
+
+test('both web sources keep no price from a member rate however the member is named', async () => {
+  await assertWebPrices(
+    ['Member pays $949.00', 'Members pay $949.00', 'Member price $949.00', 'Price for members $949.00', 'Members only: $949.00',
+      'Starting price: $999.00', 'Remember: price $1,499.00', 'Price: $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
+  await assertWebPrices(
+    ['Members\u2011only price: $899.00', 'Members only sale price: $899.00', 'Price: $899.00 (members only)',
+      'Members pay just $899.00', 'Only $899.00 for members', 'Member exclusive: $899.00', 'Price: $899.00. Free shipping.'],
+    [null, null, null, null, null, null, 89900]);
+  await assertWebPrices(
+    ['Members-only: $899.00', 'Members-only price: $899.00', 'Members only price: $899.00', 'Member-only pricing: $899.00',
+      'Member-only rate: $899.00', 'Member only: $899.00', 'Only $1,499.00', 'Remember only $1,499.00'],
+    [null, null, null, null, null, null, 149900, 149900]);
+});
+
+test('a stated period of use is a used condition, but "used for" a purpose is not', async () => {
+  await assertWebPrices(['Price: $899.00. Used for the past 2 years', 'Price: $899.00 · Used for 6 mos'], [null, null]);
+  await assertWebPrices(
+    ['$899.00 used for 6 months.', 'Used for a few weeks. $899.00', 'Only used for two years, $899.00', '$899.00, used for 3 days',
+      'Used for recording and mixing. Price $1,499.00', 'Can be used for live sound. $1,499.00', 'Used for 4K video. $1,499.00'],
+    [null, null, null, null, 149900, 149900, 149900]);
+});
+
+test('"used" right after an amount, or used by a previous owner or on some outings, is a used condition', async () => {
+  await assertWebPrices(
+    ['$899.00 used by the previous owner.', '$899.00 used on two shoots.', '$899.00 used with care', 'Used by the previous owner for a year. $899.00',
+      'Used on 3 tours. $899.00', 'Used by professionals. Price $1,499.00', 'Can be used on stage. $1,499.00'],
+    [null, null, null, null, null, 149900, 149900]);
+});
+
+test('a new label in the title or before the amount never outweighs a condition stated right after the amount', async () => {
+  const cases = [
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00 used, ships today.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'New $899.00 (refurbished)' },
+    { title: 'Dual-boiler espresso machine ESP-900XL New', content: '$899.00 - Open box' },
+    // A new label in the title does not carry over to an amount in the snippet that a condition elsewhere qualifies.
+    { title: 'Dual-boiler espresso machine ESP-900XL Brand New', content: '$899.00. Used units also listed.' },
+    { title: 'Dual-boiler espresso machine ESP-900XL', content: 'Brand new $1,499.00. Used units also listed.' },
+  ];
+  const { fetch } = webStub(cases.map((c, i) => page({ ...c, url: `https://shop${i}.example/p/esp-900xl` })));
+  const leads = await createWebOfferSource('example-only', { fetch }).find(query);
+  assert.deepEqual(leads.map(l => l.priceCents), [null, null, null, null, 149900]);
+});
+
+test('both web sources keep a price beside a stated used, refurbished or other non-new condition only when the amount is labelled new', async () => {
+  const qualified = ['Used ESP-900XL Good condition $899.00', '$899.00 - Used', '$899.00 · Pre-owned', 'Refurbished Excellent condition. $899.00',
+    'Condition: Used - Very Good. Price $225.95', 'Used - Like New $899.00', 'Demo unit $899.00', '$899.00 demo unit', 'Scratch and dent $899.00',
+    '$899.00 scratch & dent', 'Second-hand $899.00', '$899.00 second hand', 'Ex-display $899.00', '$899.00 ex-display', 'B-Stock $899.00', '$899.00 B-stock'];
+  const plain = ['Used by professionals. Price $1,499.00', 'Refurbished models also available. New $1,499.00', 'Refurbished units sold out, new $1,499.00',
+    'Not used, brand new $1,499.00', '$1,499.00 each', 'Good price $1,499.00', 'Price: $1,499.00'];
+  const texts = [...qualified, ...plain];
+  for (let start = 0; start < texts.length; start += 8) {
+    const batch = texts.slice(start, start + 8);
+    await assertWebPrices(batch, batch.map(text => qualified.includes(text) ? null : 149900));
+  }
 });
 
 test('a comparison in a snippet cannot identify a different product in the title', async () => {
@@ -392,4 +477,79 @@ test('both web sources search the destination country, and send no country they 
   }
   assert.deepEqual(perplexity.sent.map(s => s.body.country), ['CA', 'GB', 'BR', undefined]);
   assert.deepEqual(tavily.sent.map(s => s.body.country), ['canada', 'united kingdom', undefined, undefined]);
+});
+
+test('both web sources keep field boundaries for new labels but detect split price qualifiers', async () => {
+  const rows = [
+    ['Member', 'price $99.00'], ['Student', 'pricing $99.00'], ['Shipping', 'costs $99.00'],
+    ['(New)', 'Price: $99.00. Never used.'], ['Body only', 'Price: $99.00'],
+    ['Body only', '| Payment with free trial in the first two weeks $10.00 |'],
+    ['Body only', 'Starting price of $99.00'], ['Body only', 'Price: $99.00 · Used for seven months'],
+  ].map(([label, snippet], i) => result({ title: 'Machine ESP-900XL ' + label, url: 'https://item' + i + '.example/p', snippet, content: snippet }));
+  for (const source of [createWebOfferSource('example-only', webStub(rows)), createPerplexityOfferSource('example-only', perplexityStub(rows))]) {
+    assert.deepEqual((await source.find(query)).map(lead => lead.priceCents), [null, null, null, 9900, 9900, null, null, null]);
+  }
+});
+
+test('member benefits away from an amount leave public prices intact, while possessive rates are restricted', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00. Free shipping for members.', 'Price: $1,499.00. Earn 2% rewards with membership.',
+    'Price: $1,499.00. Join our member club for support.', 'Nord Stage 4 88 (loved by band members) - $5,699.00',
+    'Nord Stage 4 88. Team members: Alex, Sam. $5,699.00', "Member's price: $899.00", "Members' price: $899.00",
+    'Price: $899.00 (members)',
+  ], [149900, 149900, 149900, 569900, 569900, null, null, null]);
+  await assertWebPrices(['Members’ price: $899.00'], [null]);
+});
+
+test('both web sources distinguish membership price labels from unrelated benefits and staff', async () => {
+  const title = 'Sony a7 V Body';
+  const rows = [
+    'Members-only price of $2,599.00', 'Member price is $2,599.00',
+    'Members only. Price: $2,599.00', 'Price: $2,599.00 · Members only',
+    'Price: $2,599.00 · Members get free shipping', 'Team members: Alex and Sam. Price: $2,599.00',
+    'Free shipping for members. Price: $2,599.00', 'Price: $2,599.00 · Team members available to help',
+  ].map((snippet, i) => result({ title, url: 'https://shop' + i + '.example/item', snippet, content: snippet }));
+  for (const source of [
+    createWebOfferSource('example-only', webStub(rows)),
+    createPerplexityOfferSource('example-only', perplexityStub(rows)),
+  ]) {
+    const leads = await source.find({ text: title, country: 'US', currency: 'USD' });
+    assert.deepEqual(leads.map(lead => lead.priceCents), [null, null, null, null, 259900, 259900, 259900, 259900]);
+  }
+});
+
+test('membership disclaimers and shipping benefits beside a public price do not restrict it', async () => {
+  await assertWebPrices([
+    'Price: $1,499.00 (membership not required).', 'Price: $1,499.00, members get free shipping.',
+    'Price: $1,499.00 (membership is not required).', 'Price: $1,499.00, members receive free delivery.',
+    'Price: $1,499.00 (membership required).', 'Price: $1,499.00, members only.',
+    'Members-only price: $1,499.00, members get free shipping.', 'Price: $1,499.00 for members.',
+  ], [149900, 149900, 149900, 149900, null, null, null, null]);
+  await assertWebPrices([
+    'Nord Stage 4 88, loved by band members - $5,699.00',
+    'Trusted by faculty members: $1,499.00',
+    'Price: $1,499.00 (membership optional).',
+    'Price: $1,499.00 (membership not needed).',
+    'Price: $1,499.00 (members earn 2% rewards).',
+    'Price: $1,499.00, members get free returns.',
+  ], [569900, 149900, 149900, 149900, 149900, 149900]);
+  await assertWebPrices([
+    'Price: $1,499.00 (with membership).',
+    'Price: $1,499.00 USD with a paid membership.',
+    'Price: $1,499.00 for members only.',
+    'Price: $1,499.00 with free standard delivery for members.',
+    'Price: $1,499.00 with help from a staff member.',
+  ], [null, null, null, 149900, 149900]);
+});
+
+test('explicit purchase restrictions withhold member prices across both web sources', async () => {
+  await assertWebPrices([
+    'Price: $2,499.00. Must be a member to purchase at this price.',
+    'Price: $2,499.00. You must be a paid member to get this price.',
+    'Price: $2,499.00. Restricted to members.',
+    'Price: $2,499.00. Not sold to non-members.',
+    'Club members: $2,499.00', '$2,499.00 (loyalty members)',
+    '$2,499.00. Free shipping restricted to members.',
+    '$2,499.00. Not restricted to members.',
+  ], [null, null, null, null, null, null, 249900, 249900]);
 });

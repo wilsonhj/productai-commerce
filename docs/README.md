@@ -4,29 +4,38 @@
 
 ## Start with a task
 
-| I want to… | Read this |
-|---|---|
-| Compare two real checkout totals in my browser | [Follow the example](tour.md#follow-the-demo) |
-| Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
-| Understand a store check or research request | [Request lifecycle](architecture.md#request-lifecycle) and [local API example](tour.md#check-the-api-locally) |
-| Work on the purchase decision engine | [Purchase cases](architecture.md#purchase-cases) and [run the tests](../test/engine-case.test.ts) |
-| Rehearse a pilot | [Deployment profiles](deployment.md) and [operator runbook](milestone-three/pilot-runbook.md) |
+With Node.js 24, run `npm ci` from the repository root. Add your [local credentials](configuration.md#local-credentials) to the ignored `.local.env` file and run `npm start`. Open the [local catalog](http://127.0.0.1:3000/). The server uses the live services you configured when you request a check.
 
-Commerce is the maintained repository. The card, local listing research and checkout worksheet run today. The purchase-case library runs separately. The proposals below describe potential integrations and business experiments.
+For the walkthroughs below, run `npm run demo` and look for **Example data**. This command skips both environment files and needs no credentials.
+
+| I want to… | Start here |
+|---|---|
+| Bring live comparisons to guides and partner apps | [Read the rollout proposal and measurement plan](growth.md) |
+| Compare camera configurations and trade-in timing | [Watch the shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) or [follow the examples](shortlist.md#try-the-two-examples) |
+| See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
+| Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
+| Compare an import with a US price match | [Try the Nord worksheet](tour.md#try-a-different-purchase) |
+| Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
+| Call the store check from my app | [Run the local API example](tour.md#check-the-api-locally) and [trace the request](architecture.md#a-store-check) |
+| Change how the worksheet ranks quotes | [Read the comparison logic](../src/reader/compare.js) and [test the result](../test/compare.test.ts) |
+| Work on saved purchase cases | [Explore the separate engine](architecture.md#purchase-cases) and [connect its tools](purchase-decisions.md#connect-the-purchase-case-tools) |
+| Rehearse a pilot | [Choose a deployment profile](deployment.md) and [follow the operator runbook](milestone-three/pilot-runbook.md) |
+
+Before making a change, read the [contributor guide](../AGENTS.md) and [product rules](product-rules.md). Use the [module map](architecture.md#module-map) to find the code and [run the offline checks](../README.md#verify-a-change) to verify your work.
 
 ## Compare configurations and seller terms
 
 [Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
 
-## Reference guides for the publisher card
+[Preview a seller check](shortlist.md#preview-a-live-check) or [trace the request through the source](shortlist.md#developer-paths). The [live API](api.md#shortlist-research) separates local previews from approved requests.
 
-Start with the guide that matches what you are doing.
+## Reference guides for the publisher card
 
 | Guide | Use it to |
 |---|---|
 | [Demo runbook](demo-runbook.md) | Revisit the original December 6 hackathon pitch. |
 | [Testing and validation](testing-and-validation.md) | Run the automated tests, validate a build by hand and sign off a release. |
-| [Comparison validation](comparison-validation.md) | Independently test and adversarially review the automatic buying-options feature. |
+| [Comparison validation](comparison-validation.md) | Test listing research and estimates in a browser. |
 | [Architecture](architecture.md) | Learn the modules, the request lifecycle, the access profiles and the security properties. |
 | [API reference](api.md) | Look up a route, a request body, a response field or an error code. |
 | [Configuration](configuration.md) | Look up an environment variable, its default and what the server refuses at startup. |
@@ -38,11 +47,9 @@ Start with the guide that matches what you are doing.
 
 ### How the guides fit together
 
-- The **product rules** say what must be true. The **architecture** says where each rule is enforced. The **validation guide** says how to check it.
-- The **configuration** reference lists every setting. The **deployment** guide puts settings together into working profiles.
-- Use the [40-second walkthrough](tour.md) for a first demo and the [architecture guide](architecture.md) for implementation details.
+For a change to a shopper action, follow the [request lifecycle](architecture.md#request-lifecycle) and check the expected result in [testing and validation](testing-and-validation.md). For a server change, look up the [settings](configuration.md) for your [deployment profile](deployment.md).
 
-If a guide and the code disagree, the code is right and the guide has a defect. Fix the guide in the same change.
+The sections below cover proposals and earlier research.
 
 ## Post-hackathon revenue pilots
 

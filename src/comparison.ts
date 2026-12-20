@@ -1,7 +1,12 @@
-import { catalogSearch, conflictingDetails, modelRelation, notForSale } from './models.ts';
+import { conditionsConflict, statedCondition } from './condition-labels.ts';
+import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
+import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card } from './contract.ts';
-import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms } from './price-context.ts';
+import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+
+import type { ComparisonEvidence } from './contract.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
 export type ComparisonOption = {
@@ -10,12 +15,7 @@ export type ComparisonOption = {
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
   observedAt: string;
 };
-export type ComparisonEvidence = {
-  merchant: string;
-  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
-  status: 'published' | 'needs_confirmation';
-  text: string; url: string | null;
-};
+export type { ComparisonEvidence } from './contract.ts';
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
 };
@@ -24,17 +24,9 @@ export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promis
 const SHOPPING = 'https://google.serper.dev/shopping';
 const SEARCH = 'https://google.serper.dev/search';
 const RESPONSE_LIMIT = 512 * 1024;
+const LISTING_TEXT_LIMIT = 8192;
 const TIMEOUT_MS = 6500;
 const SHOPPING_TIME_MS = 4000;
-const retailerDomains = new Map([
-  ['apple', 'apple.com'], ['apple store', 'apple.com'], ['b h photo video audio', 'bhphotovideo.com'],
-  ['b h photo video', 'bhphotovideo.com'], ['b h photo', 'bhphotovideo.com'], ['best buy', 'bestbuy.com'],
-  ['costco', 'costco.com'], ['crutchfield', 'crutchfield.com'], ['focusrite', 'focusrite.com'],
-  ['guitar center', 'guitarcenter.com'], ['micro center', 'microcenter.com'],
-  ['musician s friend', 'musiciansfriend.com'], ['adorama', 'adorama.com'],
-  ['rei', 'rei.com'], ['reverb', 'reverb.com'], ['sweetwater', 'sweetwater.com'],
-  ['target', 'target.com'], ['the home depot', 'homedepot.com'], ['walmart', 'walmart.com'],
-]);
 const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, string> = {
   online_availability: 'Confirm that this exact item is available to order.',
   pickup: 'Confirm pickup and stock with the selected store.',
@@ -99,16 +91,6 @@ function dollars(value: unknown): number | null {
   return amount > 0 && amount <= 100_000_000 ? amount : null;
 }
 
-function productCondition(value: string): ComparisonOption['condition'] {
-  if (/\bopen[- ]box\b/i.test(value)) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  // Ignore the verb in "can be used with" without losing a separate "Used" label.
-  const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(labels)) return 'used';
-  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
-  return 'unspecified';
-}
-
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -116,7 +98,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function category(productName: string): string {
   const search = catalogSearch(productName);
   if (search) return search.category;
-  if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return 'USB audio interface';
+  if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return audioInterface.category;
   return normalized(productName).split(' ').slice(0, 5).join(' ');
 }
 
@@ -133,6 +115,16 @@ function related(title: string, productName: string): boolean {
   const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
   const overlap = new Set(words.split(' ').filter(word => anchor.has(word)));
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
+}
+
+// A related title can still name another model, such as a Nikon body on a Sony card or a Scarlett Solo on a 2i2 card.
+function sameModel(title: string, productName: string): boolean {
+  const search = catalogSearch(productName);
+  if (search) return modelRelation(title, search.model) === 'matching_title';
+  const model = normalized(productName).match(/\bscarlett (?:solo|\d+i\d+)\b/)?.[0];
+  if (!model) return titleKey(title) === titleKey(productName);
+  if (!normalized(title).includes(model)) return false;
+  return !mixedModels(`${productName} ${title}`);
 }
 
 const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
@@ -220,16 +212,21 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
   const anchor = titleKey(card.productName);
   const model = catalogSearch(card.productName)?.model;
   for (const row of rows) {
-    if (!object(row)) continue;
-    const title = text(row.title, 180);
+    if (!object(row) || typeof row.title !== 'string' || row.title.length > LISTING_TEXT_LIMIT
+      || (typeof row.snippet === 'string' && row.snippet.length > LISTING_TEXT_LIMIT)) continue;
+    const title = text(row.title, LISTING_TEXT_LIMIT);
+    const snippet = text(row.snippet, LISTING_TEXT_LIMIT);
     const merchant = text(row.source, 85);
     const priceCents = dollars(row.price);
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
-    const condition = productCondition(title);
+    const condition = statedCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
-    if (notForSale(title, new URL(url).pathname)) continue;
+    const path = new URL(url).pathname;
+    if (rentalOrGreyMarket(title, path, snippet) || hasQualifiedPurchaseTerms(title, snippet)
+      || conflictingCurrencyField('USD', title, snippet) || (model && conflictingDetails(title, path))) continue;
+    const snippetCondition = statedCondition(snippet, false);
+    if (conditionsConflict(condition, snippetCondition)) continue;
     const name = titleKey(title);
-    if (model && conflictingDetails(title, new URL(url).pathname)) continue;
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
     if (!relation) continue;
     if (relation === 'alternative' && !related(title, card.productName)) continue;
@@ -238,7 +235,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
     offers.set(fingerprint, {
       id: createHash('sha256').update(fingerprint).digest('hex').slice(0, 20),
-      title, merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
+      title: title.slice(0, 180), merchant, priceCents, currency: 'USD', url, relation, condition, observedAt,
     });
   }
   const items = [...offers.values()];
@@ -351,7 +348,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     const surface = normalized(`${url.pathname} ${title}`);
     if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const terms = normalized(excerpt);
-    const condition = productCondition(title);
+    const condition = statedCondition(title);
     const name = itemTitle(title, condition);
     const isItem = name !== '' && scope.options.some(option => {
       if (name !== itemTitle(option.title, option.condition)) return false;
@@ -396,7 +393,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     ?? { merchant: scope.domain, field, status: 'needs_confirmation', text: unknowns[field], url: null });
 }
 
-async function boundedJson(response: Response): Promise<unknown> {
+export async function boundedJson(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) {
     void response.body?.cancel().catch(() => {});
     throw new Error('Comparison provider unavailable');
@@ -451,45 +448,62 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
 function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof preferences>,
   retailers: ReadonlyMap<string, string>) {
   const pages = new Map<string, ComparisonEvidence>();
-  const items = new Map<string, { title: string; source: string; link: string; price?: string; snippet: string;
-    unconfirmed: boolean }>();
+  type Observation = { title: string; source: string; link: string; path: string; price?: string; snippet: string;
+    condition: ComparisonOption['condition']; snippetCondition: ComparisonOption['condition']; eligible: boolean; unconfirmed: boolean };
+  const observations = new Map<string, Observation[]>();
   const domains = new Set([card.merchant, ...retailers.values()]);
   for (const row of rows) {
     if (!object(row) || typeof row.url !== 'string' || typeof row.title !== 'string' || row.title.length > 180
-      || typeof row.snippet !== 'string' || row.snippet.length > 8192) continue;
+      || typeof row.snippet !== 'string' || row.snippet.length > LISTING_TEXT_LIMIT) continue;
     const url = publicLink(row.url);
     if (!url) continue;
     const domain = url.hostname.replace(/^(?:www|us)\./, '');
     if (!domains.has(domain) || !directProduct(url, card.retailerUrl)) continue;
     const title = retailerPageTitle(text(row.title, 180), domain);
-    if (!standalone(title, url.pathname) || !related(title, card.productName) || conflictingDetails(title, url.pathname)) continue;
-    const condition = productCondition(title);
-    const pathCondition = productCondition(url.pathname);
-    const unconfirmed = !intent.accepts(null, condition) && intent.unconfirmedNew(condition);
-    if ((!intent.accepts(null, condition) && !unconfirmed)
-      || (pathCondition !== 'unspecified' && pathCondition !== condition)) continue;
-    const snippetCondition = productCondition(row.snippet);
-    if (snippetCondition !== 'unspecified' && !intent.accepts(null, snippetCondition)) continue;
-    const price = !unconfirmed && !conflictingDetails(title, row.snippet)
-      && (snippetCondition === 'unspecified' || snippetCondition === condition)
-      ? snippetPrice(title, url.pathname, row.snippet) : undefined;
-    const previous = items.get(url.href);
-    if (previous) {
-      if (previous.title !== title || dollars(previous.price) !== dollars(price)) previous.price = undefined;
+    const path = url.pathname.replaceAll('_', '-');
+    const matches = standalone(title, path) && related(title, card.productName) && !conflictingDetails(title, path);
+    const condition = statedCondition(title);
+    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(path) ? 'open_box' : statedCondition(path);
+    const snippetCondition = statedCondition(row.snippet, false);
+    const accepted = intent.accepts(null, condition);
+    const unconfirmed = !accepted && intent.unconfirmedNew(condition);
+    const eligible = matches && (accepted || unconfirmed)
+      && (pathCondition === 'unspecified' || pathCondition === condition)
+      && (snippetCondition === 'unspecified' || intent.accepts(null, snippetCondition));
+    // A snippet that calls the unit a rental or grey-market item leaves an unpriced link.
+    const price = matches && !conflictingDetails(title, row.snippet) && !rentalOrGreyMarket(row.snippet)
+      && !conditionsConflict(condition, snippetCondition)
+      ? snippetPrice(title, path, row.snippet) : undefined;
+    const item = { title, source: domain, link: row.url, path, price, snippet: row.snippet,
+      condition, snippetCondition, eligible, unconfirmed };
+    const group = observations.get(url.href);
+    if (group) group.push(item);
+    else observations.set(url.href, [item]);
+  }
+
+  const listings: Observation[] = [];
+  for (const group of observations.values()) {
+    const item = group.find(row => row.eligible);
+    if (!item) continue;
+    // Compare all observations for this URL, including those excluded by the shopper's condition.
+    const conflict = group.some(other => other.title !== item.title || other.condition !== item.condition
+      || conditionsConflict(item.condition, other.snippetCondition)
+      || dollars(other.price) !== dollars(item.price));
+    if (!conflict && !item.unconfirmed && dollars(item.price)) {
+      listings.push(item);
       continue;
     }
-    items.set(url.href, { title, source: domain, link: row.url, price, snippet: row.snippet, unconfirmed });
-  }
-  for (const item of items.values()) {
-    if (dollars(item.price) || pages.has(item.source)) continue;
+    // The product page stands for the card's own item, so another model never fills it.
+    if (pages.has(item.source) || !sameModel(item.title, card.productName)
+      || mixedModels(`${card.productName} ${item.title} ${item.path}`)) continue;
+    const check = 'Check the exact configuration and current price on the retailer’s page.';
+    const note = conflict ? `Search results conflict for this page. ${check}`
+      : item.unconfirmed ? `The page title states no condition. Confirm it is new. ${check}` : check;
     pages.set(item.source, {
-      merchant: item.source, field: 'product_page', status: 'published', url: item.link,
-      text: item.unconfirmed
-        ? `${item.title}. The page title states no condition. Confirm it is new, and check the exact configuration and current price on the retailer’s page.`
-        : `${item.title}. Check the exact configuration and current price on the retailer’s page.`,
+      merchant: item.source, field: 'product_page', status: 'published', url: item.link, text: `${item.title}. ${note}`,
     });
   }
-  return { listings: [...items.values()], pages };
+  return { listings, pages };
 }
 
 export function createLiveComparison(
@@ -538,6 +552,8 @@ export function createLiveComparison(
     const products = perplexity ? productResults(found, card, intent, retailers) : undefined;
     const options = optionsFrom(products?.listings ?? found, card, new Date(now()).toISOString(), intent.accepts, retailers);
     const scopes = merchantScopes(card, options, retailers, products?.pages);
+    // Pages and prices came from the same search, before the separate policy lookup.
+    const observedAt = options[0]?.observedAt ?? new Date(now()).toISOString();
     const sites = scopes.map(scope => `site:${scope.domain}`);
     const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
     const [research] = scopes.length
@@ -550,7 +566,7 @@ export function createLiveComparison(
     const evidence = scopes.flatMap(scope => {
       const page = products?.pages.get(scope.domain);
       const facts = evidenceFor(scope, evidenceRows, now());
-      return page ? [page, ...facts] : facts;
+      return page ? [{ ...page, observedAt }, ...facts] : facts;
     });
     let notice = (perplexity ? 'Prices from Perplexity Search snippets may be outdated.' : 'Google Shopping listing prices can change.')
       + ' Confirm exact configuration, inventory, shipping, tax, and final checkout total with the retailer.';

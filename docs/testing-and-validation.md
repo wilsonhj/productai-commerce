@@ -91,37 +91,57 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 
 ## 2. Test suite map
 
-| File | Tests, with subtests | ID prefixes | Behavior it guards |
+The table records counts from earlier runs. To get the current count for a file, run it separately and read the `tests` line. These two suites check that search results withhold members-only prices and keep public prices when only free shipping requires membership.
+
+```sh
+node --test test/engine-offers.test.ts
+node --test test/search-boundaries.test.ts
+```
+
+The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these commands reported 47 and 9 tests respectively.
+
+| File | Recorded tests, including subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
-| `test/catalog.test.ts` | 8 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
+| `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
+| `test/retailer-catalog.test.ts` | 19 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
-| `test/engine-case.test.ts` | 28 | none | Offline case comparisons. |
+| `test/engine-case.test.ts` | 29 | none | Offline case comparisons. |
+| `test/engine-server.test.ts` | 64 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
+| `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
+| `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
+| `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/engine-postal.test.ts` | 4 | none | Case pages and outbound calls with mixed scripts and nested encodings. |
+| `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
+| `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
+| `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
+| `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
+| `test/engine-macbook.test.ts` | 21 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
+| `test/engine-espresso.test.ts` | 6 | none | A worked espresso-machine case with estimated lines. |
 | `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
-| `test/comparison-perplexity.test.ts` | 7 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
-| `test/deals.test.ts` | 70 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
+| `test/comparison-perplexity.test.ts` | 10 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
+| `test/deals.test.ts` | 79 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
 | `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
-| `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
+| `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
-| `test/case-page.test.ts` | 39 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
+| `test/case-page.test.ts` | 47 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
 | `test/fixtures/http.ts` | helper | | Starts the application on a free loopback port and sends requests to it. See section 3. |
 | `test/fixtures/checkout.ts` | helper | | Synthetic provider answers and the results the application should map them to. See section 3. |
-| `test/fixtures/case-server.ts` | helper | | The purchase-case MCP server in memory with stand-in store, checkout and Truth Graph sources, shared by `test/engine-server.test.ts` and `test/case-save.test.ts`. |
-
-Counts come from running each file with `node --test` and reading its `tests` line.
+| `test/fixtures/case-server.ts` | helper | | The purchase-case MCP server in memory with stand-in store, checkout and Truth Graph sources, shared by `test/engine-server.test.ts`, `test/engine-server-truth.test.ts`, `test/engine-server-offers.test.ts` and `test/case-save.test.ts`. |
 
 ### The ID prefixes
 
@@ -144,7 +164,7 @@ Some top-level test names start with an ID such as `A3`, `B6` or `C1`. The [desi
 | C1 | Guest entry by passphrase and operator access | `hosted` |
 | C2 | Bounded live traffic in a pilot | `hosted` |
 
-A2, A9, A10, B1, C3 and C4 are defined in the design record but appear in no test name. The other 109 top-level tests have no prefix.
+A2, A9, A10, B1, C3 and C4 are defined in the design record but appear in no test name. Many top-level tests use descriptive names without an ID.
 
 ### Run one file or one test
 
@@ -242,7 +262,7 @@ Every `createLiveDeals` call in `test/` passes `fetch`. That is what keeps the s
 
 `createApp({ now })`, `cachedDeals(adapter, { now })`, `new Feedback(now)` and `new Metrics(now)` all take a clock. Tests hold a number and move it forward to cross a boundary exactly: 12 hours for a grant, 30 minutes for a feedback token, 60 seconds for the pilot write window, the reuse lifetime to the millisecond. The rendering functions take the time and time zone as arguments: `renderLookup(lookup, now, timeZone)`.
 
-Two files use other timing tools. `test/reader.test.ts` uses `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
+The [claim tests](../test/reader-claims.ts) loaded by `test/reader.test.ts` use `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
 
 ### Hosted and pilot servers in tests
 
@@ -257,7 +277,7 @@ The browser script is tested without a browser. `src/reader/client.js` exports i
 1. **Stay offline.** Pass a `deals` object to `createApp`, or pass `fetch` to `createLiveDeals`. Never construct the live client without an injected `fetch`.
 2. **Never use a real provider answer or key.** Build on `test/fixtures/checkout.ts`. The transport stub expects the placeholder key `example-only`.
 3. **Keep secrets out of fixtures.** No real key, passphrase, coupon code, code reference or attributed link. Use values that are plainly synthetic, such as `synthetic-offer-a`.
-4. **Use reserved example domains.** `example.com`, `example.net` and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them.
+4. **Use reserved example domains.** `example.com`, `example.net`, `example.org` (all reserved by RFC 2606) and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them.
 5. **Guard one behavior that can regress.** Name the test after the behavior. Where the behavior is "no call was made", assert the recorded calls.
 6. **Start servers with `startApp`.** It picks a free loopback port and closes the server for you. Never listen on a fixed port.
 7. **Move the clock, do not wait.** Inject `now` and step it across the boundary.
@@ -269,25 +289,24 @@ For where a change needs a test, see the "Where things go" list in [`AGENTS.md`]
 
 ## 4. Manual validation, fixture mode
 
-Fixture mode serves labelled example data and never contacts the provider. It is the default.
+Use `npm run demo` for labelled example data. It skips both local environment files and contacts no provider.
 
 ### 4.1 Start the server
 
 1. In one terminal:
 
    ```sh
-   DEALS_MODE=fixture npm start
+   npm run demo
    ```
 
    ```
-   > productai-commerce@0.1.0 start
-   > node --env-file-if-exists=.env src/server.ts
+   > productai-commerce@0.1.0 demo
+   > node src/local.ts --demo
 
-   .env not found. Continuing without it.
    Listening on http://127.0.0.1:3000 (fixture)
    ```
 
-   The `.env not found` line appears only when there is no `.env` file. A value given on the command line wins over the same name in `.env`, so `DEALS_MODE=fixture` here keeps the server in fixture mode even if `.env` says `live`.
+   The [local startup tests](../test/local-settings.test.ts) exercise mode selection with synthetic settings. On a clean checkout with no keys or modes set, `npm start` should exit with setup guidance and point to the demo.
 
 2. Leave it running. Stop it with Ctrl-C when you finish.
 
@@ -656,9 +675,23 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
+#### Local research regression
+
+Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. No provider credentials are required.
+
+| Exercise | Expected result |
+|---|---|
+| Preview, cancel, change the market or replay an approval | Preview and cancel send nothing upstream. An obsolete approval cannot start a check. |
+| Choose US pickup with a ZIP | Only the pickup policy query receives the ZIP. No seller inventory request runs. |
+| Lose a seller response after approving an inventory check | The printable ranking clears in the initiating tab and in another tab sharing its reader cookie. Prior observations remain dated and stale. Comparing again observes any server-side hold. |
+| Return different stock states at the same instant | Sold out wins in either arrival order, including after an unavailable refresh. |
+| Let one provider time out while another answers | Successful evidence survives. A failed read cannot refresh old stock. A delayed connection cannot start a claim after timeout. |
+| Switch products during a seller check | A delayed sellout withdraws the affected delivery brief. The new product never inherits the old result. |
+| Return a cached or contradictory offer | A stale page or mismatched listing cannot overrule newer confirmed terms. |
+
 ### 4.6 Buying-options worksheet
 
-An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `DEALS_MODE=fixture npm start`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.
+An independent reviewer can run this on a clean checkout of the candidate commit with Node 24. Record `git rev-parse HEAD`, run the [automated checks](#1-quick-start), then start the app with `npm run demo`. In a second terminal run `scripts/validate-fixture.sh`. Open the Scarlett 2i2 recommendation in a fresh browser tab, confirm **Example data** is visible and choose **Compare buying options**.
 
 Use these invented USD amounts for the exercise. Both quotes represent the same item and condition. Mark both **Exact item, available at this price**.
 
@@ -673,11 +706,23 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price and leave the field, then turn protection off. The empty row should disappear from the result.
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
 
+For the [research walkthrough](comparison-validation.md), enable fixture research. The Chromium tests in [fixture validation](../scripts/validation/fixture.mjs) use local doubles for the other states.
+
+| Action | Expected worksheet state |
+|---|---|
+| Choose **Compare this listing** on a retailer result or research listing | Focus moves to the item price in an unused option. The model, source link, seller, original currency and amount, stock and any observed date stay visible. A link alone supplies no price. The checkout total stays blank. |
+| Recheck the same listing after confirming a quote | If the retailer now lists it out of stock, all linked quotes leave the ranking and keep the original amounts. An inconclusive check keeps the last known stock status. Copying the same URL from an earlier search also puts that option on hold. If stock returns, confirm again. A listing first copied while sold out also becomes available for confirmation in the same row. Other URLs and manual quotes stay independent. A refresh uses the last committed total while the shopper is typing. |
+| Edit the estimate | **Known subtotal** adds only the entered amounts in the original currency. **Still needed** names missing costs. Enter zero for an included charge. The original listing stays unchanged. |
+| Compare a sample, unpriced search page, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |
+| Compare a USD listing | Choose where it ships from when the origin is unknown. A known export shows its origin and locks the worksheet to import, even in USD. A domestic offer needs a separate final USD amount and confirmation of the exact available item. |
+| Compare a EUR, GBP or USD import | A cheaper sticker price alone never wins. Check US delivery, destination tax, duty, fees, the exchange rate and timestamp where applicable, warranty and regional compatibility. Complete all cost fields, enter the final USD charge and separately confirm the import terms and offer status. Changing a cost clears approval. |
+| Mark a Nord quote as a **Proposed price match** | Keep the US seller’s match separate from the foreign offer. Require explicit seller approval and a confirmed quote before ranking. Changing the price clears approval. |
+
 For the judged demo, the presenter must separately [show a fresh live tool response](milestone-three/pilot-runbook.md#judge-demonstration) using their own key.
 
 ### 4.7 Case pages
 
-The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm start` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
+The case pages are rendered on the server by `src/reader/case.ts`, not by the browser script, so their states are tested in `test/case-page.test.ts`. Start the app with `CASES_DIR=test/fixtures/cases npm run demo` and open `http://127.0.0.1:3000/cases`. Both example files carry `"example": true`.
 
 | Page | What a valid page shows |
 |---|---|
@@ -685,11 +730,14 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
 | `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
+| Postal code in a name, note, seller rule, pickup place or source URL | The matching field reads “Withheld: this may contain your postal code”. A withheld address has no link. An unrelated source link still opens. |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
 
 In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
 
-The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name. Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
+For current whole-field privacy coverage, run `node --test test/engine-postal.test.ts test/case-page.test.ts test/listing-reading.test.ts`. Check both rendered text and outbound search refusal.
+
+The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name, a long code after a state code (`CA92780`, withheld) and inside a model name (`Model A10001`, whole name withheld), and a short code inside a part number (`MX2026LL/A`, which stays whole). Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
 
 Row status wording, in row order: "First choice", "Fallback", "Ranked N", then provisional rows "Until checkout confirms the …", then held rows: "Excluded on <date> by its rule", "Sold out", "A different item or condition", "Not yet shown to be the same item", "Waiting for the seller to approve it", "Eligibility not confirmed", "Missing: <lines>", "Imports and other currencies are not compared yet". The espresso case shows "First choice", "Fallback", "Excluded on Dec 15, 2026 by its rule", "A different item or condition", "Sold out" and "Missing: plan".
 
@@ -1134,7 +1182,7 @@ Live mode spends the account's daily allowance. Never run it from a test, a scri
    Listening on http://127.0.0.1:3000 (live)
    ```
 
-   If you see `.env not found. Continuing without it.` above that line, the key was not loaded. Stop and fix the file.
+   If the launcher says that store savings require `AXIOMS_API_KEY`, stop and check [local credential precedence](configuration.md#local-credentials).
 
 2. Open `http://127.0.0.1:3000/` and choose a card. Expect no **Example data** label, and under "Store savings" the text "Check offers at **guitarcenter.com**." Loading pages makes no provider call: the server's terminal shows no new line.
 
@@ -1196,7 +1244,7 @@ Freshness: when the provider marks evidence stale, "Offer evidence may be out of
 
 ### Product claim checks
 
-Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
+Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. The reader suite imports [claim checks](../test/reader-claims.ts) and [research and retailer checks](../test/reader-research.ts). Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
 
 For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
 
@@ -1219,6 +1267,7 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 | Load a live research page | Page load. | None. | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
 | Loading | After **Check retailer pages**, before the response. | "Checking retailer pages…" | Clear the old results and disable the button while the server checks. |
 | One or more observations | Status 200 with `mode: "live"` and a retailer row with a price or stock. | "Store listings can change. Verify the final price and delivery with each retailer." | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
+| Unconfirmed seller | A row with neither a price nor stock. | The overall status depends on the other sellers. | Keep the seller link. Show “Check this listing manually” for `manual`, “Could not reach the listing” for `unavailable` and “Could not verify a single offer for this model” for `ambiguous`. Never display unknown reason text. |
 | No usable metadata | Status 200 with `mode: "live"` and no row with a price or stock, including an empty list. | "Live prices and stock are unavailable. Check the seller pages directly." | Keep the links. |
 | Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another retailer check is running or the page is sending too many. Try again in a moment." | No results. Manual comparison stays available. |
 | Allowance used | Status 429 with `{"error":"allowance_used"}`. | "The retailer check allowance has been used." | No results. Manual comparison stays available. |
@@ -1452,7 +1501,7 @@ Complete this before a demo or a pilot. Record the commit, the Node version and 
 Every release:
 
 - [ ] `node --version` prints `v24.x`.
-- [ ] `git status` shows no uncommitted change, and `git check-ignore .env` prints `.env`.
+- [ ] `git status` shows no uncommitted change. Run `git check-ignore --no-index .env .local.env .local.env.bak .local.env~ .env.example` and verify that Git lists all four private filenames and omits the template.
 - [ ] `npm ci` succeeds.
 - [ ] `npm run check` prints no error.
 - [ ] `npm test` exits successfully. All tests pass with zero skips.
@@ -1508,7 +1557,7 @@ If live mode is used, by the operator with their own key:
 | The server exits at start with `PILOT_OPERATOR_TOKEN must be distinct from ACCESS_TOKEN and at least 24 characters`, `PILOT_REQUEST_LIMIT must be a whole number of at least 0` or `Live pilot requires a separate AXIOMS_API_KEY`. | A pilot setting is missing or repeats another secret. A live pilot needs an explicit `PILOT_REQUEST_LIMIT`. | Set the named variable. See [configuration](configuration.md). | Run |
 | The server exits at start with `<NAME> is set but PILOT_MODE is not. Set PILOT_MODE=1 for a pilot run, or PILOT_MODE=0 to run without it`. | `PILOT_MODE` is unset while `PILOT_REQUEST_LIMIT`, `PILOT_FEEDBACK_LIMIT`, `PILOT_GRANT_LIMIT` or `PILOT_OPERATOR_TOKEN` is set. | Set `PILOT_MODE=1` for a pilot, or `PILOT_MODE=0` to run without the pilot profile. | Code |
 | The server exits at start with `listen EADDRINUSE`. | Another process holds the port. | Stop it, or set `PORT`. | Run |
-| A live check answers 403 `access` and the page says "Store checks require SimplyCodes access." | The server process has no key. `npm start` prints `.env not found. Continuing without it.` when there is no `.env`, and `node src/server.ts` never reads `.env`. Other causes in the code: the provider rejected the key, or the account lacks the two tools the card uses. | Put the key in `.env` and start with `npm start`. Then check the account with the provider. | No key: run. Rejected key and missing tools: code |
+| A live check answers 403 `access` and the page says "Store checks require SimplyCodes access." | The server process has no key. `node src/server.ts` never reads either environment file. Check [local settings](configuration.md#local-credentials). Other causes in the code: the provider rejected the key, or the account lacks the two tools the card uses. | Put the key in `.env` and start with `npm start`. Then check the account with the provider. | No key: run. Rejected key and missing tools: code |
 | A live check answers 502 or 504 `unavailable` on a network that needs an outbound proxy. | Node's `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set, and the application adds no proxy handling of its own. | Start the server with `NODE_USE_ENV_PROXY=1`. | Node's behavior: run, against `example.com`. The live symptom: code |
 | A live check keeps answering 429 `rate_limited` with a falling `retryAfterSeconds`, and the provider sees no request. | The provider rate-limited an earlier lookup, and the server holds lookups until its delay has passed, or for 30 seconds when it gave none. | Wait for the stated seconds. A restart also clears the hold. | Code |
 | The status says "Previous answer reused." when a fresh answer was expected. | The store's answer is reused for `LOOKUP_CACHE_SECONDS`, 900 by default, and both shipped cards share a store. | Restart the server, or start it with `LOOKUP_CACHE_SECONDS=0`. | Run, in fixture mode |

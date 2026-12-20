@@ -830,3 +830,15 @@ h1 {
   .case a { color: #000; }
   .case-sources a::after { content: " (" attr(href) ")"; }
 }
+
+.compare-listing { display: block; margin-top: .5rem; font-size: .9rem; }
+.estimate { overflow-wrap: anywhere; padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.estimate p { margin: .32rem 0; font-size: .9rem; }
+.estimate p:empty { display: none; }
+.costs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0 .65rem; }
+.costs label { min-width: 0; }
+.estimate-totals { padding: .65rem; background: var(--canvas); border-radius: .4rem; margin-block: .75rem; }
+.estimate-totals p { margin-bottom: 0; }
+.estimate-only { font-weight: 650; }
+.quote input[type="checkbox"] { display: inline-block; width: 1.1rem; min-height: 0; height: 1.1rem; vertical-align: middle; }
+.clear-estimate { min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; }

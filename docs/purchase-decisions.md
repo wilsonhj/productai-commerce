@@ -38,13 +38,21 @@ args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
 cwd = "/path/to/productai-commerce"
 ```
 
-Set `CASES_DIR` (for example `CASES_DIR=cases`, which git ignores) and the `case_save` tool writes the case there. Start the web app with the same setting (`npm start`) and open `http://127.0.0.1:3000/cases/<case id>` for the decision, one row per way to buy, and a printable price-match sheet for a price-match path. To see the two worked examples, start the app with `CASES_DIR=test/fixtures/cases`; both files carry `"example": true`, so their pages say **Example data**.
+Set `CASES_DIR=cases` to let `case_save` write to the ignored `cases/` directory. Create the directory first. Run `CASES_DIR=cases npm start` with [local credentials](configuration.md#local-credentials), or `CASES_DIR=cases npm run demo` for offline access. Open `http://127.0.0.1:3000/cases/<case id>` for the decision and a printable price-match sheet when applicable.
 
-With no key in `.env`, the five case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+To see the two worked examples, run `CASES_DIR=test/fixtures/cases npm run demo`. Both files carry `"example": true`, so their pages say **Example data**.
+
+The stdio command above reads the shell and `.env` only. Keys stored only in `.local.env` apply to the web launcher. With no provider keys, the case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
 
 ## From research to a shopper-facing comparison
 
 Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
+
+Select **Compare this listing** to start from a search result or retailer observation. Keep the original seller, model, link and currency visible while you edit costs. The worksheet adds known amounts and lists the charges still missing. Example listings, unpriced search pages, alternatives and unavailable items remain estimates. If a new check shows that listing sold out, the worksheet keeps your amounts and withdraws the quote. Confirm it again when stock returns. The browser worksheet works independently of the case server.
+
+For an import, verify shipping to the US, destination tax treatment, duty, fees, warranty and regional compatibility. Check the exchange rate and its timestamp for a foreign currency. Confirm the import terms and enter the final USD amount separately. If a US seller offers to match a Nord price, record that as a separate US quote and confirm the seller’s approval. Editing the amount clears that approval.
+
+[Try the worksheet](tour.md#try-a-different-purchase) · [Check the expected behavior](testing-and-validation.md)
 
 Further improvements could expand this manual comparison:
 
