@@ -95,6 +95,7 @@ test('direct product pages remain useful when no single USD price is supported',
     '$119.999', '$0', '$100. Was $150.', 'Free shipping over $50.', 'Save $50.', 'From $50.', 'List price: $149.',
     'Price: $99. Member discount.', 'Used. $100.', 'Choose a variant. Price: $120.', 'Price: $129. More bundles below.',
     'Scarlett Solo. Price $149.', 'Gen 3. Price $149.', '4 payments of $99', 'US $399.00 or £388.00', 'CAD $450',
+    'Price: $129. Full payment required. 4 payments available.', 'Price: $129. First payment required.',
     'Shipping · $10.00', 'Extended warranty | $25.00', 'Free delivery over · $35', 'USB cable · $9.99',
     'Shipping fee · $10', 'Price: $99. Sold out.', 'Scarlett 2i2 Studio. Price: $199', 'Price: $99. Backordered.', 'Deposit · $40', 'Protection plan. Price: $20.',
     '$2,000 · USD 2,499', '$2,000 · 2,499 USD', '$2,000 · HKD', '$2,000 · SGD', '$2,000 · CHF',
@@ -111,6 +112,12 @@ test('direct product pages remain useful when no single USD price is supported',
   assert.deepEqual(wrongGeneration.options, []);
   const disallowed = await search([{ ...item, snippet: 'Used. Price: $100.' }], 'Avoid used.');
   assert.ok(!disallowed.evidence.some(row => row.url));
+  const rental = { ...item, snippet: 'Price: $149.99 · Rental' };
+  for (const rows of [[item, rental], [rental, item]]) {
+    const conflict = await search(rows);
+    assert.deepEqual(conflict.options, []);
+    assert.match(conflict.evidence.find(row => row.field === 'product_page')?.text ?? '', /rental/i);
+  }
   const conflicting = await search([item, { ...item, snippet: '$150.00' }]);
   assert.deepEqual(conflicting.options, []);
   assert.equal(conflicting.evidence.find(row => row.field === 'product_page')?.url, item.url);
@@ -142,9 +149,10 @@ test('an unpriced page for another model never takes the retailer product page f
   const third = { title: 'Focusrite Scarlett 2i2 (3rd Generation)', url: 'https://example.net/products/scarlett-2i2-gen-3',
     snippet: 'See retailer for price.' };
   const own = { title: card.productName, url: 'https://example.net/products/scarlett-2i2', snippet: 'See retailer for price.' };
-  const result = await search([solo, third, own]);
+  const unrelated = { ...solo, title: 'Universal Audio Volt 2 USB Audio Interface', url: 'https://example.net/products/volt-2' };
+  const result = await search([unrelated, solo, third, own]);
   assert.deepEqual(result.evidence.filter(row => row.field === 'product_page').map(row => row.url), [own.url]);
-  const alone = await search([solo, third]);
+  const alone = await search([unrelated, solo, third]);
   assert.ok(!alone.evidence.some(row => row.field === 'product_page'));
   const priced = await search([{ ...solo, snippet: 'Price: $129.99.' }]);
   assert.deepEqual(priced.options.map(row => [row.relation, row.url]), [['alternative', solo.url]]);

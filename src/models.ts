@@ -1,3 +1,4 @@
+import { cameraFamily, otherKeyboard, otherNord } from './model-families.ts';
 import { germanCondition, negatedNew } from './condition-labels.ts';
 import { products, type Product } from './cards.ts';
 
@@ -8,7 +9,9 @@ const hp = products.find(product => product.id === 'nord-electro-7-hp')!.aliases
 const words = (s: string) => s.replace(/[^a-z0-9α]+/gi, ' ').trim();
 
 function cameraModel(title: string) {
-  const matches = cameras.filter(([, pattern]) => pattern.test(words(title)));
+  // The kit SKU identifies the same camera family. Check the lens separately.
+  const model = words(title).replace(sonyKit, 'ILCE7M5');
+  const matches = cameras.filter(([, pattern]) => pattern.test(model));
   return matches.length === 1 ? matches[0]![0] : undefined;
 }
 
@@ -17,6 +20,27 @@ export function catalogSearch(name: string) {
   const id = cameraModel(name) ?? (hp.test(words(name)) ? 'nord-electro-7-hp' : undefined);
   const product = products.find(entry => entry.id === id);
   if (product) return { ...product.profile, model: product.id };
+}
+
+// Compare explicit Scarlett labels only. A seller's opaque code need not
+// repeat the title, but a catalog part number identifies a specific model.
+const generationNames = new Map([
+  ['first', 'one', 'i'], ['second', 'two', 'ii'], ['third', 'three', 'iii'],
+  ['fourth', 'four', 'iv'], ['fifth', 'five', 'v'],
+].flatMap((names, index) => names.map(name => [name, String(index + 1)] as const)));
+const generationNumber = `(\\d(?:st|nd|rd|th)?|${[...generationNames.keys()].join('|')})`;
+const generationLabel = new RegExp(String.raw`\b(?:${generationNumber} ?gen(?:eration)?|(?:gen(?:eration)?|mk|mark) ?${generationNumber})\b`, 'g');
+export function mixedModels(value: string): boolean {
+  const text = words(value.replace(/\bmosc\d+\b/gi, code =>
+    products.find(p => p.profile.kind === 'audio' && p.mpn?.test(code))?.productName ?? code)).toLowerCase();
+  const models = text.replace(/\bscarlett(?=solo|\d+i\d+)/g, 'scarlett ').match(/\b(?:solo|\d+i\d+)\b/g);
+  if (new Set(models).size > 1) return true;
+  const generations = new Set<string>();
+  for (const match of text.matchAll(generationLabel)) {
+    const number = match[1] ?? match[2];
+    generations.add(generationNames.get(number) ?? number[0]);
+  }
+  return generations.size > 1;
 }
 
 // A page SKU establishes identity only if its own product and offer names do not contradict it.
@@ -60,15 +84,15 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
     || products.some(other => other.id !== product.id && other.aliases.test(text));
 }
 
-const accessories = /\b(?:batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
-const variants = /\b(?:(?:nikon )?z ?r|(?:sony )?fx ?[13569]|(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
+const accessories = /\b(?:kits?|bundles?|batter(?:y|ies)|charger|accessor(?:y|ies)|lens|grip|cables?|strap|bag|cases?|pedal|stand|covers?|screen|protector|waterfall|semi weighted|cages?|mounts?|adapter|filter|tripod|replacement|remote control|memory cards?|sd(?:xc|hc)? cards?|cfexpress|out of stock|sold out|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/i;
+const variants = /\b(?:(?:alpha |a ?|α ?)7 ?(?:iv|iii|ii|[rsc] ?[iv]+|[1-4])|r6 ?(?:mark |mk ?)?(?:ii|2)|z ?6 ?(?:ii|2)|electro 7 ?(?:61|73)(?! ?hp))\b/i;
 
 // Whatever the card, a title or URL path can show that a listing is not the item a US shopper buys:
 // a rental, lease or hire is not a purchase, and a grey-market unit usually lacks the US warranty
 // and price-match eligibility. Financing that ends in ownership (hire purchase, lease-to-own,
 // rent-to-own) is a way to pay for a sale, and a bare "imports" or "imported" says nothing about the unit.
 const rental = /\b(?:rent(?:s|ed|ing|als?)?|leas(?:e|es|ed|ing)|hire[ds]?|hiring)\b(?! (?:to own|purchase)\b)/i;
-const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|uk|british|united kingdom|german(?:y)?|hong kong|china|chinese|intl|international)';
+const region = '(?:australian?|canad(?:a|ian)|korean?|asian?|japan(?:ese)?|eu|europe(?:an)?|u ?k|british|(?:great )?britain|united kingdom|german(?:y)?|hong kong|china|chinese|intl|international)';
 const usWarranty = 'u ?s(?: ?a)? (?:(?:manufacturer|factory)(?: s)? )?warranty';
 const warrantyGap = `(?:(?:no|without) ${usWarranty}|${usWarranty} not included)`;
 const greyMarket = new RegExp(String.raw`\b(?:(?:${region}|import(?:ed)?|non u ?s) (?:models?|versions?|editions?|units?)`
@@ -78,11 +102,12 @@ const explicitImport = new RegExp(String.raw`\b${region} imports?\b`, 'i');
 const regionLabel = new RegExp(String.raw`[([]\s*(?:${region}|import(?:ed)?)(?:\s+(?:models?|versions?|editions?|imports?))?\s*[)\]]`, 'i');
 // An edition sold at the requested destination is local. Explicit import and rental labels still apply.
 const domesticRegions = new Map<string, RegExp>([
-  ['GB', /\buk\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
+  ['GB', /\b(?:u ?k|british|(?:great )?britain|united kingdom)\b/gi], ['AU', /\baustralian?\b/gi], ['HK', /\bhong kong\b/gi],
   ['CA', /\bcanad(?:a|ian)\b/gi], ['KR', /\bkorean?\b/gi],
   ['JP', /\bjapan(?:ese)?\b/gi], ['CN', /\b(?:china|chinese)\b/gi],
 ]);
-for (const country of ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
+domesticRegions.set('DE', /\b(?:eu|europe(?:an)?|german(?:y)?)\b/gi);
+for (const country of ['AT', 'BE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']) {
   domesticRegions.set(country, /\b(?:eu|europe(?:an)?)\b/gi);
 }
 const usEdition = /\bu ?s(?: ?a)? (?:models?|versions?|editions?|units?|imports?)\b/i;
@@ -110,24 +135,86 @@ export function saleIssue(country: string, ...details: string[]) {
   return null;
 }
 
-export const rentalOrGreyMarket = (...details: string[]) => saleIssue('US', ...details) !== null;
-export const greyMarketSnippet = (snippet: string) => saleIssue('US', snippet) === 'import';
+// These patterns run only for a recognized catalog model. A bare lens mount and
+// focal range can identify a kit even when the seller omits "lens", "kit" and "mm".
+const lens = /\b(?:\d{1,4} ?mm|(?:fe|rf|nikkor z) ?\d{1,3})\b/i;
+const addedLens = /(?:\+|\b(?:with|plus|w\/))[\s-]*\d{1,3}\s*[-–—]\s*\d{1,3}\b/i;
+// A bare zoom range can be the only kit label. Frame rates and dates are not lenses.
+const zoom = /\b(?:16[-–—]35|24[-–—](?:70|105)|28[-–—]70|70[-–—]200)\b(?![-\s]*fps\b)/i;
+// An additional audio interface in a catalog slug contradicts a single-item listing.
+const differentProduct = /\bscarlett (?:solo|\d+i\d+)\b/i;
+
+// The catalog requests bodies. A case may instead name a lens kit by
+// its focal range or by the kit's part number.
+const sonyKit = /\bilce ?7m5k\b/i;
+export function requestedKit(product: string, partNumber?: string) {
+  const text = words(product);
+  if (/\bbody only\b/i.test(text)) return;
+  const sony = sonyKit.test(text) || sonyKit.test(words(partNumber ?? ''));
+  if (!sony && !/\bkit\b/i.test(text)) return;
+  const range = /\b(\d{1,3})\s*[-–—]\s*(\d{1,3})\s*mm\b/i.exec(product);
+  if (!range && !sony) return;
+  const [, short, long] = range ?? ['', '28', '70'];
+  return { sony, lens: new RegExp(String.raw`\b${short}\s*[-–—]\s*${long}[-\s]*mm\b`, 'i') };
+}
+type Kit = ReturnType<typeof requestedKit>;
+
+// Specifications in prose describe the product. Keep accessory titles, URL
+// labels and explicit add-ons subject to the stricter standalone checks.
+export function conflictingSnippet(title: string, snippet: string, kit?: Kit) {
+  const specifications = /\b(?:35\s?mm[- ]full[- ]frame|battery life|e[- ]mount|sd card slots?|sustain pedal input|oled screen)\b/gi;
+  const components = /\b(?:np[- ]?fz100 battery|sd card(?! slots?\b)|power cable)\b/gi;
+  const detail = snippet.replace(components, (label, index) => {
+    const before = snippet.slice(Math.max(index - 40, 0), index);
+    const after = snippet.slice(index + label.length);
+    const addOn = /(?:\+|\b(?:extra|plus|additional|bonus|spare|with|includes?))\s*$/i.test(before);
+    return addOn || /^\s*[:–—-]?\s*[$€£\d]/.test(after) ? label : ' ';
+  }).replace(specifications, ' ');
+  return conflictingDetails(title, detail, kit);
+}
 
 // Opaque SKU paths are common. Reject an explicit mismatch even when the title looks right.
-export function conflictingDetails(title: string, detail: string): boolean {
-  const text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
+export function conflictingDetails(title: string, detail: string, kit?: Kit): boolean {
+  if (kit) {
+    detail = detail.replace(new RegExp(kit.lens, 'gi'), ' ');
+    // Another focal range before a kit or lens label contradicts the request, even without "mm".
+    if (/\b\d{1,3}\s*[-–—]\s*\d{1,3}[-\s]+(?:lens|kit)\b/i.test(detail)) return true;
+  }
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
-  // Lens kits often name the focal length without saying "kit" or "lens".
-  if (expected !== 'nord-electro-7-hp' && /\b\d{1,4} ?mm\b/i.test(text)) return true;
+  // Keep currency amounts out of key counts before words() splits $3,699.61 into 3, 699 and 61.
+  // A separate 61-key label must still disqualify the listing.
+  if (expected === 'nord-electro-7-hp') {
+    detail = detail.replace(/(?:[$£€]|\b(?:USD|GBP|EUR))\s*\d+(?:[.,]\d{3})*[.,]\d{2}\b|\b\d+(?:\.\d{3})*,\d{2}\s*(?:€|EUR\b)/gi, ' ');
+  }
+  let text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
+  if (/\bnot (?:in stock|available)\b/i.test(text)) return true;
+  if (kit) {
+    if (/\bbody only\b/i.test(text)) return true;
+    // Remove only the requested kit details. Extra lenses, accessories and
+    // conflicting camera codes still have to pass the usual checks.
+    if (kit.sony) {
+      if (/\bilce ?7m5b?\b/i.test(text)) return true;
+      text = text.replace(new RegExp(sonyKit, 'gi'), '');
+    }
+    text = text.replace(/\b(?:lens )?kit\b/gi, '');
+  }
+  if (expected === 'nord-electro-7-hp') {
+    if (otherKeyboard.test(text)) return true;
+  } else if (lens.test(text) || addedLens.test(detail) || zoom.test(detail)) return true;
+  const aliases = cameras.find(([id]) => id === expected)?.[1];
+  const remainder = aliases ? text.replace(new RegExp(aliases, 'gi'), ' ') : text;
+  if (cameraFamily.test(remainder) || otherNord.test(text)) return true;
+  if (differentProduct.test(text)) return true;
   return accessories.test(text) || rental.test(text) || variants.test(text)
     || cameras.some(([id, pattern]) => id !== expected && pattern.test(text))
     || (expected !== 'nord-electro-7-hp' && hp.test(text));
 }
 
-export function modelRelation(title: string, model: string) {
+export function modelRelation(title: string, model: string, kit?: Kit) {
   const item = words(title);
-  if (/\b(?:kits?|bundles?|for|vs|reviews?|comparison)\b/i.test(item) || conflictingDetails(title, title)) return null;
+  if (kit && (kit.sony ? !sonyKit.test(item) : !kit.lens.test(title) || !/\bkit\b/i.test(item))) return null;
+  if (/\b(?:for|vs|reviews?|comparison)\b/i.test(item) || conflictingDetails(title, title, kit)) return null;
   if (model === 'nord-electro-7-hp') return hp.test(item) ? 'matching_title' : null;
   const actual = cameraModel(item);
   return actual ? (model === actual ? 'matching_title' : 'alternative') : null;

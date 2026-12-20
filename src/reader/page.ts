@@ -213,7 +213,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
           <label>What matters to you?
             <textarea name="prompt" maxlength="600" rows="3" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(('Compare listings and alternatives for ' + card.productName + '.').slice(0, 600))}</textarea>
           </label>
-          ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details.</p>` : ''}
+          ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details. Camera and keyboard searches also check fixed retailer pages without sending your prompt or ZIP to those stores.</p>` : ''}
           <div class="research-actions">
             <label>US ZIP (optional)
               <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${mode === 'live' ? ' aria-describedby="research-privacy"' : ''} pattern="[0-9]{5}" maxlength="5">

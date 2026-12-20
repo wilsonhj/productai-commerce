@@ -375,9 +375,12 @@ function researchDateText(date, mode) {
 }
 
 function listedPrice(row) {
-  return row.currency === 'USD' && Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-    ? money(row.priceCents) + ' listed'
-    : 'Listed price unavailable';
+  if (!['USD', 'GBP', 'EUR'].includes(row.currency) || !Number.isSafeInteger(row.priceCents) || row.priceCents <= 0) {
+    return 'Listed price unavailable';
+  }
+  const price = row.currency === 'USD' ? money(row.priceCents)
+    : new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100);
+  return price + ' listed';
 }
 
 const supportedCurrency = currency => ['USD', 'GBP', 'EUR'].includes(currency);
@@ -473,6 +476,17 @@ function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
   if (answer.notice) results.append(researchElement(document, 'p', 'research-notice muted', answer.notice));
+  const byModel = new Map();
+  for (const row of answer.retailerObservations ?? []) {
+    if (!byModel.has(row.title)) byModel.set(row.title, []);
+    byModel.get(row.title).push(row);
+  }
+  for (const [title, observations] of byModel) {
+    const list = researchElement(document, 'ul', 'research-list');
+    renderRetailers(list, observations);
+    const label = observations[0].relation === 'alternative' ? 'Alternative' : 'Retailer pages';
+    results.append(researchElement(document, 'h3', '', label + ' · ' + title), list);
+  }
   if (answer.decision?.summary) {
     const decision = researchElement(document, 'section', 'research-decision');
     decision.append(researchElement(document, 'h3', '', 'AI recommendation'),
@@ -497,7 +511,7 @@ function renderResearch(results, answer, soldOut) {
     }
   }
   const pages = answer.evidence.filter(row => row.field === 'product_page');
-  if (rows.length || !pages.length) {
+  if (rows.length || (!pages.length && !byModel.size)) {
     results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
       listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode));
   }
@@ -603,7 +617,7 @@ export function renderRetailers(list, rows) {
     const stock = row.exportFrom ? availability + ' · Import from ' + row.exportFrom : availability;
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
-      : 'Check price at seller';
+      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     const reason = retailerReasons.get(row.reason);
@@ -611,6 +625,8 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
+    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
     offerEstimate(item, row, { retailer: true, stock });
     items.push(item);
   }

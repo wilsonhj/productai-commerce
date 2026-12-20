@@ -9,7 +9,7 @@ export const germanCondition = new RegExp([germanUsed, germanOpenBox, germanRefu
   .map(label => label.source).join('|'), 'i');
 
 // A demo label identifies stock. A video demo describes the product page.
-export const openBox = /\b(?:open(?:ed)?[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?|items?)|floor models?|(?:store|floor)[- ]demo)\b/i;
+export const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?|items?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 
 export function demoLabel(title: string) {
   return /^demo\b(?![- ]video\b)|(?<!video[- ])\bdemo$|[([]demo[)\]]/i.test(title.trim());
@@ -45,9 +45,10 @@ const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;
  * instead ("Demo: how to…"), so a snippet is read for stated conditions only.
  */
 export function statedCondition(value: string, label = true): StatedCondition {
-  if (openBox.test(value) || (label && demoLabel(value))) return 'open_box';
-  if (refurbished.test(value)) return 'refurbished';
-  if (used.test(value) || grade.test(value)) return 'used';
+  if (germanOpenBox.test(value) || openBox.test(value) || (label && demoLabel(value))) return 'open_box';
+  if (germanRefurbished.test(value) || refurbished.test(value)) return 'refurbished';
+  if (germanUsed.test(value) || used.test(value) || grade.test(value)) return 'used';
+  if (negatedNew.test(value)) return 'unspecified';
   if (statedNew.test(value) || (label && newLabel.test(value.trim()))) return 'new';
   return 'unspecified';
 }

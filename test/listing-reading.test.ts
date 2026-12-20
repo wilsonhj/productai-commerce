@@ -65,8 +65,8 @@ test('a shopping snippet that confirms new keeps the price, and one stating anot
   const leads = await shopping([
     { title: 'Sony a7 V', snippet: 'Price: $899.00. Brand new in box.' },
     { title: 'Sony a7 V Body', snippet: 'Demo: how to pull focus.' },
-    { title: 'Sony a7 V Kit', snippet: 'Lightly used for 6 months' },
-    { title: 'Sony a7 V Bundle', snippet: 'Refurb unit, Grade B' },
+    { title: 'Sony a7 V Mirrorless', snippet: 'Lightly used for 6 months' },
+    { title: 'Sony a7 V Camera', snippet: 'Refurb unit, Grade B' },
     { title: 'Sony a7 V Refurbished', snippet: 'Refurb unit, Grade B' },
   ]);
   assert.deepEqual(leads.map(lead => [lead.condition, lead.priceCents]),

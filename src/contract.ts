@@ -74,5 +74,28 @@ export type ComparisonEvidence = {
   field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
   status: 'published' | 'needs_confirmation';
   text: string; url: string | null;
+  relation?: 'matching_title' | 'alternative';
+  currency?: 'USD' | 'GBP' | 'EUR';
+  country?: 'US' | 'GB' | 'DE';
   observedAt?: string; // Search time for an unpriced product page.
+};
+
+export type ComparisonRequest = { prompt: string; zip?: string };
+export type ComparisonOption = {
+  id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: 'US' | 'GB' | 'DE'; url: string;
+  relation: 'matching_title' | 'alternative';
+  condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
+  observedAt: string;
+};
+export type ComparisonResult = {
+  mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
+  retailerObservations?: ResearchObservation[];
+  stockUpdates?: StockUpdate[];
+};
+
+export type StockUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt'> & { stock: 'in_stock' | 'out_of_stock' };
+
+export type ResearchObservation = RetailerSnapshot & {
+  title: string;
+  relation: ComparisonOption['relation'];
 };

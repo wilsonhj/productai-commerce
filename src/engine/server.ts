@@ -528,7 +528,7 @@ export function createCaseServer(options: {
       // The stored link keeps its origin and path only; the shopper gets the link as the search gave it.
       commit({ ...current, evidence: withEvidence(current, leads.map(lead => ({
         id: lead.evidence, source: 'search' as const, url: lead.url, observedAt,
-        text: clipped(`Search listing at ${lead.seller}: ${lead.title}${lead.priceCents == null ? '' : `, listed at ${amount(lead.priceCents)}`}`),
+        text: clipped(`Search listing at ${lead.seller}: ${lead.saleWarning ? '[' + lead.saleWarning + '] ' : ''}${lead.title}${lead.priceCents == null ? '' : `, listed at ${amount(lead.priceCents)}`}`),
       }))) });
     }
     const catalog = checkRetailers ? await catalogObservations(c, options.snapshots) : undefined;

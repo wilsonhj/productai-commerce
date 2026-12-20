@@ -1,5 +1,5 @@
-import { conflictingCurrencyField, hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
-import { rentalOrGreyMarket } from './models.ts';
+import { mixedModels } from './models.ts';
+import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -19,25 +19,20 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
 
 const packageWords = /\b(?:bundles?|packages?|kits?|variants?|(?:multi[- ]?)?packs?|sets?|combo|pair)\b/i;
 
-// True when the text names more than one Scarlett model or generation.
-export function mixedModels(value: string): boolean {
-  const words = value.toLowerCase().replace(/[-_]/g, ' ');
-  const models = words.match(/\b(?:solo|2i2|4i4|8i6|16i16|18i20)\b/g);
-  const generations = words.matchAll(/\b(?:(\d)(?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? (\d))\b/g);
-  return new Set(models).size > 1 || new Set([...generations].map(match => match[1] ?? match[2])).size > 1;
-}
-
 export function standalone(title: string, path: string): boolean {
-  const item = `${title} ${path.replace(/[-_]/g, ' ')}`;
-  return !packageWords.test(item) && !mixedModels(item) && !rentalOrGreyMarket(title, path)
+  const item = `${title.replace(/\bcan be used with\b/gi, ' ')} ${path.replace(/[-_]/g, ' ')}`;
+  return !packageWords.test(item) && !mixedModels(item)
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
-  if (hasQualifiedPurchaseTerms(title, snippet) || conflictingCurrencyField('USD', title, snippet)) return undefined;
-  snippet = withoutUnrelatedTerms(snippet);
+  if (isTablePrice(snippet) || hasQualifiedPurchaseTerms(title, snippet)) return undefined;
+  // A standalone request for payment in full leaves the item price
+  // intact. Keep any separate deposit or instalment terms for inspection.
+  snippet = withoutUnrelatedTerms(snippet)
+    .replace(/(^|[|·•;\n]|\.\s)\s*full payment (?:is )?required(?=\s*(?:[|·•;\n.]|$))/gi, '$1');
   if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)
     || /\b(?:shipping (?:fee|cost)|delivery (?:fee|cost)|deposit|protection plan|rental|minimum order|surcharge|taxes?)\b/i.test(snippet)

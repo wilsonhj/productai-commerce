@@ -1,11 +1,12 @@
-import { products } from '../cards.ts';
+import { demoLabel } from '../condition-labels.ts';
 // Offer leads: one shopping search for the case item, with seller hints for supported markets.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
-import { catalogSearch, conflictingDetails, modelRelation, saleIssue } from '../models.ts';
+import { products } from '../cards.ts';
+import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
-import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
-import { conflictingCurrencyField, hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
+import { isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
+import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -17,6 +18,7 @@ export type OfferLead = {
   // A plain amount in the case currency, or null. "From", monthly and other-currency prices are not kept.
   priceCents: number | null;
   condition: Condition;
+  saleWarning?: 'rental' | 'import';
   // Whether the listing title names the case's part number. Without it the item is not identified.
   namesPartNumber: boolean;
 };
@@ -29,7 +31,6 @@ export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
 const responseLimit = 512 * 1024;
-const listingTextLimit = 8192;
 // The countries searched, each once: its currency, the symbol its prices carry and the name Tavily knows it by.
 // A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
 // published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
@@ -132,6 +133,34 @@ function priceIn(value: unknown, symbol: string | null): number | null {
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
+type LeadObservation = Omit<OfferLead, 'priceCents' | 'condition'> & {
+  page: URL;
+  listing: ReturnType<typeof interpretListing>;
+  eligible: boolean;
+};
+
+function offerLeads(observations: LeadObservation[], perSellerLimit: number): OfferLead[] {
+  const leads: OfferLead[] = [];
+  const perSeller = new Map<string, number>();
+  for (const { rows, conflict } of groupListingsByPage(observations)) {
+    const candidate = rows.find(row => row.eligible);
+    if (!candidate) continue;
+    const { listing, seller, domain, title, url, namesPartNumber } = candidate;
+    const key = seller.toLowerCase();
+    const kept = perSeller.get(key) ?? 0;
+    if (kept >= perSellerLimit) continue;
+    perSeller.set(key, kept + 1);
+    const saleWarning = rows.find(row => row.listing.saleWarning)?.listing.saleWarning;
+    leads.push({ seller, domain, title: title.slice(0, 180), url, namesPartNumber,
+      ...(saleWarning && { saleWarning }),
+      priceCents: conflict ? null : listing.priceCents,
+      condition: conflict ? 'unspecified' : listing.condition,
+    });
+    if (leads.length === 8) break;
+  }
+  return leads;
+}
+
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -148,39 +177,28 @@ export function createShoppingOfferSource(
       if (!Array.isArray(rows)) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
-      const perSeller = new Map<string, number>();
-      const leads: OfferLead[] = [];
+      const observations: LeadObservation[] = [];
       for (const row of rows.slice(0, 40)) {
         if (typeof row !== 'object' || row === null) continue;
         const { title: rawTitle, source, price, link, snippet: rawSnippet } = row as Record<string, unknown>;
         if (typeof rawTitle !== 'string' || rawTitle.length > listingTextLimit) continue;
         const title = clean(rawTitle, listingTextLimit), seller = clean(source, 85);
         const snippet = clean(rawSnippet, listingTextLimit);
+        const oversized = typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit;
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
-        if (saleIssue(country, title, url.pathname)) continue;
-        // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
+        // A part number must be in the title before a shopping result can supply a lead.
         const names = namesPart(title, partNumber);
-        if (wanted && !names) continue;
-        const key = seller.toLowerCase();
-        const kept = perSeller.get(key) ?? 0;
-        if (kept >= 2) continue;
-        perSeller.set(key, kept + 1);
+        const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
+          priceCents: oversized ? null : priceIn(price, expectedSymbol(country, currency)) });
         const host = url.hostname.toLowerCase();
-        // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
-        const condition = statedCondition(title);
-        const holdPrice = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit)
-          || saleIssue(country, snippet) || hasQualifiedPurchaseTerms(title, snippet)
-          || conflictingCurrencyField(currency, title, snippet) || conditionsConflict(condition, statedCondition(snippet, false));
-        leads.push({
-          seller, title: title.slice(0, 180), url: link as string,
+        observations.push({
+          seller, title, url: link as string, page: url, listing, namesPartNumber: names,
+          eligible: (!wanted || names) && !listing.excluded && listing.relation !== 'alternative',
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          priceCents: holdPrice ? null : priceIn(price, expectedSymbol(country, currency)), condition,
-          namesPartNumber: names,
         });
-        if (leads.length === 8) break;
       }
-      return leads;
+      return offerLeads(observations, 2);
     },
   };
 }
@@ -209,14 +227,18 @@ function memberPrice(before: string, after: string): boolean {
 
 // Other qualifiers describe the amount immediately following them.
 const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
-const otherCondition = new RegExp(nonNew, 'i');
-// Directly after an amount, even “used with care” qualifies the price.
-const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|${nonNew})`, 'i');
-
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
 const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+
+function hasQualifierAfter(after: string): boolean {
+  // Staff assistance is a service, not a membership requirement.
+  const terms = after.replace(/\b(?:help|support|assistance) from (?:a )?(?:staff|team) members?\b/gi, '');
+  const label = qualifiedAfter.exec(terms)?.[0];
+  if (!label) return false;
+  // The qualifier matches the stem "member". Require a complete word.
+  return !/members?$/i.test(label) || /\b(?:members?|membership)\b/i.test(terms);
+}
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -231,15 +253,6 @@ function markedCurrency(before: string, after: string): string | null {
   const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
   if (prefix && suffix && prefix !== suffix) return '?';
   return prefix ?? suffix ?? null;
-}
-
-function hasQualifierAfter(after: string): boolean {
-  // Staff assistance is a service, not a membership requirement.
-  const terms = after.replace(/\b(?:help|support|assistance) from (?:a )?(?:staff|team) members?\b/gi, '');
-  const label = qualifiedAfter.exec(terms)?.[0];
-  if (!label) return false;
-  // The qualifier matches the stem "member". Require a complete word.
-  return !/members?$/i.test(label) || /\b(?:members?|membership)\b/i.test(terms);
 }
 
 // Check the words immediately beside an amount after removing its currency code.
@@ -265,11 +278,17 @@ function serviceCharge(before: string, after: string): boolean {
  * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
  * symbol alone would relabel it.
  */
-function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol || hasQualifiedPurchaseTerms(text) || conflictingCurrencyField(currency, text)) return null;
-  text = withoutUnrelatedTerms(text);
+function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
+  if (!symbol) return null;
+  title = withoutUnrelatedTerms(title);
+  snippet = withoutUnrelatedTerms(snippet);
+  const text = title + '\n' + snippet;
   const found = new Set<number>();
-  const statesOtherCondition = otherCondition.test(text) || demoLabel(text.split('\n', 1)[0]);
+  // A title can label the entire listing as used. A separate "Price: $…" field then
+  // belongs to that listing, unless the snippet itself qualifies the amount.
+  const listingPrice = /^price\s*:\s*(?:[A-Z]{2,3}\s*)?[$£€]/i.test(snippet) && !/\p{Sc}/u.test(title);
+  const statesOtherCondition = otherCondition.test(listingPrice ? snippet : text) || (!listingPrice && demoLabel(title));
+  let labelledAsNew = false;
   for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
@@ -285,7 +304,9 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
     // labels an amount in the snippet.
     const ownLine = (value: string) => value.slice(value.lastIndexOf('\n') + 1);
-    if (statesOtherCondition && !labelledNew.test(ownLine(before)) && !labelledNew.test(ownLine(unmarked))) return null;
+    const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
+    if (statesOtherCondition && !isNew) return null;
+    labelledAsNew ||= isNew;
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
@@ -293,7 +314,7 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     if (cents == null) return null;
     found.add(cents);
   }
-  return found.size === 1 ? [...found][0] : null;
+  return found.size === 1 ? { priceCents: [...found][0], labelledAsNew } : null;
 }
 
 // These are search hints, never evidence that a result belongs to a seller,
@@ -351,7 +372,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
       const destination = country.toUpperCase();
-      const kit = /\b(?:kits?|bundles?|ilce[- ]?7m5k)\b/i.test(text + ' ' + (partNumber ?? ''));
+      const kit = requestedKit(text, partNumber);
       const catalog = kit ? undefined : catalogSearch(text);
       const domains = sellerDomains(catalog?.model, destination);
       const data = await postJson(fetchProvider, provider.endpoint, { Authorization: `Bearer ${credential}` },
@@ -360,35 +381,29 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
       if (!Array.isArray(rows)) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
-      const seen = new Set<string>();
-      const leads: OfferLead[] = [];
+      const observations: LeadObservation[] = [];
       for (const row of rows.slice(0, 20)) {
         if (typeof row !== 'object' || row === null) continue;
         const fields = row as Record<string, unknown>;
         const url = publicLink(fields.url);
-        if (typeof fields.title !== 'string' || fields.title.length > listingTextLimit) continue;
-        const rawSnippet = fields[provider.snippetField];
-        const title = clean(fields.title, listingTextLimit), snippet = clean(rawSnippet, listingTextLimit);
-        if (!url || !title || articlePath.test(url.pathname)) continue;
-        if (catalog && domains && (modelRelation(title, catalog.model) !== 'matching_title'
-          || conflictingDetails(title, url.pathname) || /\b(?:kits?|bundles?)\b/i.test(url.pathname))) continue;
-        if (saleIssue(country, title, url.pathname)) continue;
+        const title = clean(fields.title, 181), snippet = clean(fields[provider.snippetField], 8193);
+        if (!url || !title || title.length > 180 || articlePath.test(url.pathname)) continue;
         const names = namesPart(title, partNumber);
-        // A snippet mention keeps the page as a lead. Only the title can identify the listing.
-        if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
-        if (seen.has(domain) || (domains && pageCountry(domain) !== destination)) continue;
-        seen.add(domain);
+        if (domains && pageCountry(domain) !== destination) continue;
         // Inspect the raw fields before clean() removes table markup and truncates long cells.
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
-        const ambiguous = table || (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit);
+        const ambiguous = table || snippet.length > 8192;
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
-        const priceCents = saleIssue(country, snippet)
-          ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
-        leads.push({ seller: domain, domain, title: title.slice(0, 180), url: fields.url as string, priceCents, condition: statedCondition(title), namesPartNumber: names });
-        if (leads.length === 8) break;
+        const price = singlePrice(title, snippet, symbol, currency);
+        const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
+          priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
+        // A snippet mention keeps the page as a lead. Only the title can identify the listing.
+        const namesItem = !wanted || names || namesPart(snippet, partNumber);
+        observations.push({ seller: domain, domain, title, url: fields.url as string, page: url, listing,
+          eligible: namesItem && !listing.excluded && listing.relation !== 'alternative', namesPartNumber: names });
       }
-      return leads;
+      return offerLeads(observations, 1);
     },
   };
 }
