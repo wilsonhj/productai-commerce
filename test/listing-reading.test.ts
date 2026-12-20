@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLiveComparison } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
-import { redactPostal } from '../src/engine/postal.ts';
+import { hasPostalCode } from '../src/engine/postal.ts';
 import { createShoppingOfferSource } from '../src/engine/offers.ts';
 import { snippetPrice } from '../src/perplexity.ts';
 import { hasQualifiedPurchaseTerms } from '../src/price-context.ts';
@@ -44,15 +44,14 @@ test('a number that opens the next field extends a price only when it reads as t
   }
 });
 
-test('a postal code is withheld without touching amounts, and a link elsewhere in a note relaxes nothing', () => {
+test('a note with overlapping digits is private even when it also contains an amount, date or link', () => {
   for (const [code, text] of [
     ['92780', 'Paid $1,927.80 today.'], ['92780', 'Paid USD 927.80 today.'], ['92780', 'Paid 1,927.80 dollars.'],
     ['92780', 'Paid $1,927.80, see https://shop.example/order.'], ['20261', 'On 2026-12-12 at https://shop.example/a.'],
-  ]) assert.equal(redactPostal(text, code), text, text);
-  assert.equal(redactPostal('Ship to 92780 via https://shop.example/a.', '92780'), 'Ship to [postal code] via https://shop.example/a.');
-  assert.equal(redactPostal('Ship to 9 2 7 8 0 or 92780-1234.', '92780-1234'), 'Ship to 9 2 7 8 0 or [postal code].');
-  assert.equal(redactPostal('See https://shop.example/92.780/item', '92780'), 'See https://shop.example/[postal code]/item');
-  for (const text of ['Code 1234⑸ here', 'Code 1234⒌ here']) assert.equal(redactPostal(text, '12345'), 'Code [postal code] here', text);
+    ['92780', 'Ship to 92780 via https://shop.example/a.'], ['92780-1234', 'Ship to 9 2 7 8 0 or 92780-1234.'],
+    ['92780', 'See https://shop.example/92.780/item'], ['12345', 'Code 1234⑸ here'], ['12345', 'Code 1234⒌ here'],
+  ]) assert.equal(hasPostalCode(text, code), true, text);
+  assert.equal(hasPostalCode('Paid $1,925.80 via https://shop.example/order.', '92780'), false);
 });
 
 // Shopping listings: the title names the condition; a snippet may confirm it, contradict it, or describe the page.
@@ -100,5 +99,5 @@ test('a comparison keeps a listing whose snippet confirms new beneath a title th
 });
 
 test('a lowercase word that shares a currency code never shields a postal code', () => {
-  assert.equal(redactPostal('Prices for all 92780 shoppers, top 92780 deals.', '92780'), 'Prices for all [postal code] shoppers, top [postal code] deals.');
+  assert.equal(hasPostalCode('Prices for all 92780 shoppers, top 92780 deals.', '92780'), true);
 });
