@@ -38,8 +38,12 @@ function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
     [key, typeof entry === 'string' && freeText.has(key) ? displayField(entry, postalCode, key) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
-function withheldCase(c: PurchaseCase): PurchaseCase {
-  return withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
+function withheldCase(c: PurchaseCase) {
+  // Two different part numbers can turn into the same notice. Record only
+  // which paths need the label, before applying the display policy.
+  const distinctParts = new Set(c.paths.filter(p => p.offered.mpn && p.offered.mpn !== c.item.mpn).map(p => p.id));
+  const display = withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
+  return { ...display, distinctParts };
 }
 
 const exampleLabel = '<span class="fixture-label">Example data</span>';
@@ -155,6 +159,15 @@ const sourceNames: Record<string, string> = {
 };
 const channelNames: Record<Path['channel'], string> = { direct: 'Direct', education: 'Education price', price_match: 'Price match', import: 'Import' };
 const conditionNames: Record<string, string> = { open_box: 'Open box', refurbished: 'Refurbished', used: 'Used', unspecified: 'Condition not stated' };
+
+function wayToBuy(c: ReturnType<typeof withheldCase>, p: Path): string {
+  const competitor = p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
+  const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
+  const condition = conditionNames[p.offered.variant.condition];
+  // A listing's own identifier is shown only where it differs from the item's.
+  const partNumber = c.distinctParts.has(p.id) ? `part number ${p.offered.mpn}` : '';
+  return [way, condition, partNumber].filter(Boolean).join(', ');
+}
 
 function stockText(c: PurchaseCase, p: Path): string {
   const { stock, method, place } = p.fulfilment;
@@ -286,17 +299,6 @@ export function renderCaseError(file: { id: string; error: string }): string {
 
 export function renderCase(id: string, original: PurchaseCase): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
-  function wayToBuy(display: PurchaseCase, p: Path): string {
-    const competitor = p.matches ? display.paths.find(other => other.id === p.matches) : undefined;
-    const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
-    const condition = conditionNames[p.offered.variant.condition];
-    // A listing's own identifier is shown only where it differs from the item's. Compare the recorded
-    // values: withholding can turn two different part numbers into the same notice.
-    const recorded = original.paths.find(other => other.id === p.id)?.offered.mpn;
-    const partNumber = recorded && recorded !== original.item.mpn ? `part number ${p.offered.mpn}` : '';
-    return [way, condition, partNumber].filter(Boolean).join(', ');
-  }
-
   const result = compareCase(original);
   const c = withheldCase(original);
   const currency = c.context.currency;

@@ -91,8 +91,6 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 
 ## 2. Test suite map
 
-The counts are a snapshot. For current whole-field privacy coverage, run `node --test test/engine-postal.test.ts test/case-page.test.ts test/listing-reading.test.ts`. Check both rendered text and outbound search refusal.
-
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
@@ -682,6 +680,8 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
 
 In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
+
+For current whole-field privacy coverage, run `node --test test/engine-postal.test.ts test/case-page.test.ts test/listing-reading.test.ts`. Check both rendered text and outbound search refusal.
 
 The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name, a long code after a state code (`CA92780`, withheld) and inside a model name (`Model A10001`, whole name withheld), and a short code inside a part number (`MX2026LL/A`, which stays whole). Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
 
