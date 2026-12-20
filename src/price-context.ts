@@ -17,6 +17,18 @@ export function hasUnexpectedCurrencyCode(text: string, allowed?: string): boole
   return false;
 }
 
+// A separate currency field can disambiguate a shared dollar symbol even when the
+// listing supplies its amount in a different field. A matching declaration is harmless.
+export function conflictingCurrencyField(currency: string, ...details: string[]): boolean {
+  return details.some(detail => {
+    for (const match of detail.matchAll(/\bcurrency\s*[:=]\s*([a-z]{3})\b/gi)) {
+      const code = match[1].toUpperCase();
+      if (currencies.has(code) && code !== currency) return true;
+    }
+    return false;
+  });
+}
+
 // Inspect raw fields before HTML or line breaks are stripped. A breadcrumb
 // with text on both sides of its pipes is not by itself a Markdown table.
 export function isTablePrice(text: unknown): boolean {
@@ -52,10 +64,13 @@ const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shippin
   + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively|restricted)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
   + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
 
+// A store can reserve a service for members without restricting the item.
+const memberService = new RegExp(String.raw`\b(?:support|returns?)\s+(?:(?:is|are)\s+)?(?:restricted|limited)\s+to\s+${memberGroup}\b`, 'giu');
+
 export function withoutUnrelatedTerms(text: string): string {
   // Negated financing requirements do not qualify the price. Zero down
   // payment, by contrast, can still describe an instalment offer.
-  return text.replace(memberShipping, ' ').replace(
+  return text.replace(memberShipping, ' ').replace(memberService, ' ').replace(
     /\b(?:no financing (?:is )?|financing (?:is )?not )(?:required|necessary|needed|mandatory)\b/gi, ' ');
 }
 
@@ -99,17 +114,27 @@ const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|e
   + String.raw`|(?:pay|payments?|charg(?:e|ed|es)) (?:every|each|per) (?:\d+ )?${paymentPeriod}`
   + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
+// Keep the symbol and slash until we have checked labels attached to an amount.
+// A period alone ("12 month warranty") or a reference to members is not a rate.
+const currencyCode = [...currencies].join('|');
+const money = String.raw`\p{Sc}\s*\d+(?:[.,]\d+)*(?:\s+(?:${currencyCode})\b)?`;
+const memberAmount = new RegExp(String.raw`^\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:?\s*(?:(?:${currencyCode})\s*|[A-Z]{1,2})?${money}`
+  + String.raw`|${money}\s+with\s+(?:an?\s+)?${membershipPlan}\b`, 'iu');
+const interval = String.raw`(?:\/\s*|(?:per|each|a)\s+)(?:${paymentPeriod}|wks?|mos?|yrs?)`;
+const periodicAmount = new RegExp(String.raw`${money}\s*\(?(?:${interval}|daily|weekly|monthly|yearly|annually)\b`
+  + String.raw`|^\s*(?:price\s*:?\s*)?${interval}\s*$`, 'iu');
+
 // Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
-const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
+const clauses = /\b(?:but|yet|however)\b|[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/i;
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
     const context = withoutUnrelatedTerms(detail);
     // Keep punctuation for amount labels. “Members: $99” is different
     // from a reference to staff or faculty members earlier in the sentence.
-    if (/(?:^|[|;·•.\n])\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:\s*[$€£]\s*\d/i.test(context)) return true;
     if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     return context.split(clauses).some(clause => {
+      if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
       const text = clause.replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
       return /\bnot (?:sold|available) to non ?members?\b/i.test(text)
         || memberGate.test(text) || membership.test(text) || tradeIn.test(text) || financing.test(text);

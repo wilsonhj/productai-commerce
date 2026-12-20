@@ -1,7 +1,7 @@
 import { conditionsConflict, germanCondition, grade, negatedNew, openBox, priorUse, refurbished, statedCondition as productCondition, used } from './condition-labels.ts';
 export { productCondition };
 import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
-import { hasQualifiedPurchaseTerms } from './price-context.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
 
 // Longer shopping fields are withheld before parsing. Display titles are trimmed afterwards.
@@ -76,7 +76,7 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const saleWarning = saleIssue(country, snippet);
   const expected = relation === 'alternative' ? labels : product + ' ' + labels;
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
-  const conflict = conditionConflict || modelConflict
+  const conflict = conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet) && condition !== 'refurbished');

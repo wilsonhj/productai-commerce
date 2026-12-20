@@ -29,10 +29,12 @@ const outings = String.raw`${extent} (?:(?:(?:photo|video)[ -]?)?shoots?|photos?
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
 const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
 export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})`
-  + String.raw`|(?<!\b(?:never|not) )\b(?:previously (?:used|owned)|(?:was|has been) used (?:by|on|for))`
+  + String.raw`|(?<!\b(?:never|not) )\b(?:previously (?:used|owned)|(?<!\bmodel )(?:was|has been) used (?:by|on|for))`
   + String.raw`|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
-export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|(?:like|as)[- ]+[(\["“]?\s*new)\b`, 'i');
+// "As new" can label a unit or introduce a clause about a future update.
+const asNew = /as[- ]+[(\["“]?\s*new(?=\s*(?:$|[.,;:!?|·•"”\])–—-]|condition\b))/;
+export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
 export const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const statedNew = /\b(?:brand[- ]new|new in box|new condition)\b/i;
 const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;

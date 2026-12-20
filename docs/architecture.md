@@ -255,6 +255,8 @@ The browser can report only the four click events. `check`, `cache_reuse` and `f
 
 ## Purchase cases
 
+The case pages run the decision engine on the saved values. Before rendering, they check each display field with [the postal matcher](../src/engine/postal.ts) used by outbound tools. Matching fields and links become plain notices. Only displayed part numbers and GTINs require a standalone match.
+
 The purchase-case library in [`../src/engine/case.ts`](../src/engine/case.ts) is offline. The browser worksheet does not call it; the local [case pages](api.md#get-cases) call it to show case files. A caller supplies one `PurchaseCase`: the item, the buying context, each way to buy it (a path) and the evidence each figure cites. `compareCase` returns the paths it can rank by confirmed cash total, the reason each other path is held back, the first choice, the fallback and the difference between them. It uses three functions in the same file:
 
 - `checkCase` rejects a record that cannot be compared: duplicate path IDs, a reference to evidence that is not in the case, or an invalid amount.
