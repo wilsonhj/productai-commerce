@@ -36,14 +36,18 @@ function restrictedDelivery(words: string) {
     || /\b(?:only available|available only) (?:in store|for (?:(?:in store|local|store) )?(?:pick ?up|collection))\b/i.test(words)
     || /(?<!\bno (?:in store |local |store )?)\b(?:pick ?up|collection) (?:is )?(?:required|mandatory)\b/i.test(words)
     || /\bno (?:shipping|(?:home )?delivery)\b(?! (?:costs?|charges?|fees?|restrictions?|delays?)\b)/i.test(words)
-    || /\b(?:(?:do|does|will) not (?:ship|deliver)|not shippable)\b/i.test(words)
+    || /\b(?:(?:(?:do|does|will) not|can ?not) (?:ship|deliver|be (?:shipped|delivered))|not shippable)\b/i.test(words)
     || /\b(?:shipping|delivery) (?:is )?(?:unavailable|not (?:available|offered|supported))\b/i.test(words)
     || /\b(?:unavailable|not available|not eligible) for (?:shipping|(?:home )?delivery)\b/i.test(words)
-    || /\b(?:can ?not (?:be (?:shipped|delivered)|ship)|ships? only to|ships? to (?:[a-z]+ ){1,4}only)\b/i.test(words);
+    || /(?<!\bnot )\bonly (?:ships?|delivers?) (?:to|within)\b/i.test(words)
+    || /\b(?:ships?|delivers?) (?:only (?:to|within)|(?:to|within) (?:[a-z]+ ){0,4}only)\b/i.test(words);
 }
 
 function restrictedLabel(text: string, description: boolean, country: string, productName: string) {
-  const words = text.replace(/[^a-z0-9]+/gi, ' ');
+  // Expand refusals before punctuation removal splits "don't" into "don t".
+  const words = text.replace(/\b(do|does|is)n['’]t\b/gi, '$1 not')
+    .replace(/\bcan['’]t\b/gi, 'cannot').replace(/\bwon['’]t\b/gi, 'will not')
+    .replace(/[^a-z0-9]+/gi, ' ');
   if (!description && /\b(?:parts?|spares?|repairs?|for|vs|reviews?|comparison|packages?|multi ?packs?|combo|pair)\b/i.test(words)) return true;
   // Prose can describe compatibility ("can be used with a tripod") without
   // labeling the unit used or including an accessory in the sale.

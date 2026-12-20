@@ -5,7 +5,7 @@ import { products } from '../cards.ts';
 import { catalogSearch, conflictingDetails, modelRelation, saleIssue } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
 import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
-import { hasQualifiedPurchaseTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -267,7 +267,7 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol || hasQualifiedPurchaseTerms(text)) return null;
-  text = withoutMemberShipping(text);
+  text = withoutUnrelatedTerms(text);
   const found = new Set<number>();
   const statesOtherCondition = otherCondition.test(text) || demoLabel(text.split('\n', 1)[0]);
   for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
