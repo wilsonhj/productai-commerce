@@ -2,7 +2,7 @@
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
 import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
-import { hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
 
@@ -168,7 +168,7 @@ export function createShoppingOfferSource(
         const condition = statedCondition(title);
         const holdPrice = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit)
           || saleIssue(country, snippet) || hasQualifiedPurchaseTerms(title, snippet)
-          || conditionsConflict(condition, statedCondition(snippet, false));
+          || conflictingCurrencyField(currency, title, snippet) || conditionsConflict(condition, statedCondition(snippet, false));
         leads.push({
           seller, title: title.slice(0, 180), url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
@@ -263,7 +263,7 @@ function serviceCharge(before: string, after: string): boolean {
  * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol || hasQualifiedPurchaseTerms(text)) return null;
+  if (!symbol || hasQualifiedPurchaseTerms(text) || conflictingCurrencyField(currency, text)) return null;
   text = withoutUnrelatedTerms(text);
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
