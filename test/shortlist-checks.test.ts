@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { cards } from '../src/cards.ts';
 import { createClaimCheck } from '../src/claims.ts';
 import { createLiveTruth, type ClaimAnswer } from '../src/engine/truth.ts';
@@ -220,11 +221,15 @@ test('a pending claim previews one exact Axioms tool call at a time and binds th
   assert.doesNotMatch(JSON.stringify([first, again, followUp, result]), /chk_|private|example-only/);
 });
 
-test('deadline returns partial results and a late claim cannot authorize a retry', async () => {
+test('deadline returns partial results and a late claim cannot authorize a retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const delayed = Promise.withResolvers<ClaimAnswer>();
   const checks = createShortlistChecks({ ...offline, timeoutMs: 30, checkClaim: createClaimCheck({ check: () => delayed.promise }) });
   const approved = approve(checks, { ...scope, providers: ['search', 'claim'] });
-  const result = await checks.execute('reader', approved);
+  const running = checks.execute('reader', approved);
+  await nextTurn(); // Let the immediate search result settle before advancing the deadline.
+  t.mock.timers.tick(30);
+  const result = await running;
   assert.ok(!('error' in result));
   assert.deepEqual(result.results.map(r => r.status), ['ok', 'timeout']);
   delayed.resolve(pending);

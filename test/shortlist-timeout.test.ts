@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createLiveTruth } from '../src/engine/truth.ts';
 import { createClaimCheck } from '../src/claims.ts';
 import { createShortlistChecks } from '../src/shortlist/checks.ts';
 
 test('a slow MCP initialization cannot send a claim after the approved check timed out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const connected = Promise.withResolvers<void>();
   const methods: string[] = [];
   const source = createLiveTruth('example-only', { fetch: async (_url, init = {}) => {
@@ -25,11 +26,14 @@ test('a slow MCP initialization cannot send a claim after the approved check tim
   const scope = { cardId: 'sony-a7-v', version: 1, market: 'US', intent: 'shipping', condition: 'new', providers: ['claim'] };
   const preview = checks.preview('reader', scope);
   assert.ok(!('error' in preview));
-  const answer = await checks.execute('reader', { ...scope, approval: preview.approval });
+  const running = checks.execute('reader', { ...scope, approval: preview.approval });
+  await nextTurn();
+  assert.ok(methods.includes('initialize'));
+  t.mock.timers.tick(30);
+  const answer = await running;
   connected.resolve();
   assert.ok(!('error' in answer));
   assert.equal(answer.results[0].status, 'timeout');
-  await delay(35);
-  assert.ok(methods.includes('initialize'));
+  await nextTurn();
   assert.ok(!methods.includes('tools/call'));
 });

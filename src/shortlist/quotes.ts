@@ -6,7 +6,7 @@ import { compareCase, relationOf, takenAtCheckout } from '../engine/case.ts';
 import type { CostLine, LineKind, Path, PurchaseCase } from '../engine/case.ts';
 import { choice, day as calendarDay, list, mismatch, nullable, obj, str } from '../engine/schema.ts';
 import { shortlistExamples } from './examples.js';
-import type { LatestSellout } from './stock.ts';
+import type { StockLookup } from './stock.ts';
 import type { Candidate, HardwareGroup, Shortlist } from './model.js';
 
 type Catalog = readonly { id: string; label?: string; create(): Shortlist }[];
@@ -93,7 +93,7 @@ function matchesUnit(q: Quote, candidate: Candidate) {
 
 const day = 24 * 60 * 60 * 1000;
 
-function stockHolds(q: Quote, quotes: Quote[], now: number, holds: string[], latestSellout?: LatestSellout) {
+function stockHolds(q: Quote, quotes: Quote[], now: number, holds: string[], lookupStock?: StockLookup) {
   if (q.stock !== 'ready') {
     holds.push(q.stock === 'sold_out' ? 'Sold out.' : q.method === 'pickup'
       ? 'Confirm pickup stock at this store.' : 'Confirm ready stock for delivery.');
@@ -107,8 +107,10 @@ function stockHolds(q: Quote, quotes: Quote[], now: number, holds: string[], lat
   if (age < 0) holds.push('Correct the future stock observation time.');
   if (age > day) holds.push('Check stock again. This observation is over 24 hours old.');
   if (q.condition === 'new' && q.method === 'delivery' && q.stock === 'ready') {
-    const soldAt = latestSellout?.(q.candidateId, q.storeId);
-    if (soldAt !== undefined && soldAt >= observed && soldAt <= now && now - soldAt <= day) {
+    const soldAt = lookupStock?.(q.candidateId, q.storeId);
+    if (soldAt === 'pending') {
+      holds.push('An online stock check is in progress. Compare quotes again when it finishes.');
+    } else if (soldAt !== undefined && soldAt >= observed && soldAt <= now && now - soldAt <= day) {
       holds.push('The online check at ' + new Date(soldAt).toISOString() + ' showed sold out. Recheck delivery stock and confirm the terms again.');
     }
   }
@@ -158,7 +160,7 @@ function revisionHold(q: Quote, matching: Quote[], now: number, paths: Path[]) {
   }
 }
 
-function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quote[], now: number, neededBy?: string, latestSellout?: LatestSellout) {
+function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quote[], now: number, neededBy?: string, lookupStock?: StockLookup) {
   const holds: string[] = [];
   const ids: string[] = [];
   function record(kind: string, observedAt: string | null) {
@@ -184,7 +186,7 @@ function prepare(c: PurchaseCase, candidate: Candidate, q: Quote, matching: Quot
   if (candidate.condition === 'open-box' && candidate.observations.find(o => o.requirementId === 'condition')?.status !== 'met') {
     holds.push('Verify the unit’s condition and remaining warranty.');
   }
-  const stockAgeMs = stockHolds(q, matching, now, holds, latestSellout);
+  const stockAgeMs = stockHolds(q, matching, now, holds, lookupStock);
   if (!q.observedAt || Date.parse(q.observedAt) > now) holds.push('Check the written quote date.');
   const revision = revisionHold(q, matching, now, c.paths);
   if (revision) holds.push(revision);
@@ -237,7 +239,7 @@ function deferred(path: Path) {
     .reduce((sum, line) => sum + line.cents!, 0);
 }
 
-function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Quote[], currency: string, now: number, example: boolean, neededBy?: string, latestSellout?: LatestSellout) {
+function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Quote[], currency: string, now: number, example: boolean, neededBy?: string, lookupStock?: StockLookup) {
   const asOf = new Date(now).toISOString();
   // No destination was requested. ZZ denotes an unknown region, and does
   // not select a seller market or infer anything from the quote currency.
@@ -251,7 +253,7 @@ function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Qu
   };
   const matching = quotes.filter(q => matchesUnit(q, candidate) && q.condition === candidate.condition &&
     q.partNumber.toLowerCase() === hardware.partNumber.toLowerCase());
-  const rows = quotes.map(q => prepare(c, candidate, q, matching, now, neededBy, latestSellout));
+  const rows = quotes.map(q => prepare(c, candidate, q, matching, now, neededBy, lookupStock));
   const { ranked, first, fallback, savingCents } = compareCase(c);
   return {
     candidateId: candidate.id, caseId: c.id, first, fallback, savingCents,
@@ -268,7 +270,7 @@ function compareQuotes(candidate: Candidate, hardware: HardwareGroup, quotes: Qu
 }
 
 /** A trusted catalog, never the request, defines the item and case for each comparison. */
-export function assessQuotes(value: unknown, now: number, catalog: Catalog = shortlistExamples, latestSellout?: LatestSellout) {
+export function assessQuotes(value: unknown, now: number, catalog: Catalog = shortlistExamples, lookupStock?: StockLookup) {
   const { exampleId, quotes, currency, neededBy } = request(value);
   const entry = catalog.find(e => e.id === exampleId);
   if (!entry) invalid();
@@ -279,7 +281,7 @@ export function assessQuotes(value: unknown, now: number, catalog: Catalog = sho
     if (!candidate) invalid();
     const hardware = shortlist.hardwareGroups.find(h => h.id === candidate.hardwareGroupId);
     if (!hardware) invalid();
-    cases.push(compareQuotes(candidate, hardware, group, currency, now, entry.label === 'Example data', neededBy, latestSellout));
+    cases.push(compareQuotes(candidate, hardware, group, currency, now, entry.label === 'Example data', neededBy, lookupStock));
   }
   return { exampleId, currency, ...(neededBy && { neededBy }), asOf: new Date(now).toISOString(), cases };
 }

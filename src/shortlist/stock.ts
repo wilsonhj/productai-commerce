@@ -3,7 +3,7 @@ import type { createShortlistChecks } from './checks.ts';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof createShortlistChecks>['execute']>>;
 type Results = Extract<Answer, { results: unknown }>['results'];
-export type LatestSellout = (cardId: string, storeId: string) => number | undefined;
+export type StockLookup = (cardId: string, storeId: string) => 'pending' | number | undefined;
 
 export function sellerId(url: string) {
   return new URL(url).hostname.replace(/^www\./, '').replaceAll('.', '-');
@@ -17,6 +17,14 @@ function key(session: string, cardId: string, storeId: string) {
  * targets bound this map. Keep no cookie, URLs, request fields or quotes. */
 export function createStockHistory() {
   const sold = new Map<string, number>();
+  const pending = new Set<string>();
+
+  // Only one approved run is active, with one target per seller.
+  function begin(session: string, cardId: string, url: string) {
+    const id = key(session, cardId, sellerId(url));
+    pending.add(id);
+    return () => pending.delete(id);
+  }
 
   function record(session: string, cardId: string, results: Results) {
     if (!session) return;
@@ -34,9 +42,12 @@ export function createStockHistory() {
     }
   }
 
-  function forReader(session: string): LatestSellout {
-    return (cardId, storeId) => sold.get(key(session, cardId, storeId));
+  function forReader(session: string): StockLookup {
+    return (cardId, storeId) => {
+      const id = key(session, cardId, storeId);
+      return pending.has(id) ? 'pending' : sold.get(id);
+    };
   }
 
-  return { record, forReader };
+  return { begin, record, forReader };
 }

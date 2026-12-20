@@ -103,6 +103,8 @@ test('older stock cannot override a newer observation and a sellout wins ties', 
 });
 
 test('the quote endpoint checks the reader’s latest sellout without sending the quote to a retailer', async t => {
+  const logs: string[] = [];
+  t.mock.method(console, 'info', (...args: unknown[]) => { logs.push(JSON.stringify(args)); });
   const calls: unknown[] = [];
   const { post, visit } = await startApp(t, {
     cards, mode: 'live', now: () => now, deals: fixtureDeals,
@@ -132,6 +134,92 @@ test('the quote endpoint checks the reader’s latest sellout without sending th
   assert.equal((await result(first.cookie)).ranked, false);
   assert.equal((await result(other.cookie)).ranked, true);
   assert.deepEqual(calls, [['GET', undefined], ['GET', undefined]]);
+  assert.ok(logs.some(line => line.includes('shortlist_quotes')));
+  assert.ok(logs.some(line => line.includes('shortlist_check')));
+  for (const value of [first.cookie.split('=')[1], other.cookie.split('=')[1], approval, quote.partNumber,
+    quote.storeId, quote.candidateId, quote.observedAt, String(quote.item)]) {
+    assert.ok(!logs.some(line => line.includes(value)), 'Private shortlist data in the operation log');
+  }
+});
+
+test('losing the check response cannot rank a matching delivery quote while stock is pending', async t => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  t.mock.method(console, 'info', (line: string) => {
+    if (JSON.parse(line).operation === 'shortlist_check') finished.resolve();
+  });
+  const { post, request, origin, visit } = await startApp(t, {
+    cards, mode: 'live', now: () => now, deals: fixtureDeals,
+    comparison: { mode: 'live', provider: 'perplexity', lookup: async () => { throw new Error('Unexpected research'); } },
+    shortlistResearch: {
+      fetch: async (url, init) => {
+        started.resolve();
+        await release.promise;
+        return retailer('OutOfStock')(url, init);
+      },
+    },
+  });
+  const { cookie } = await visit();
+  const other = await visit();
+  async function compare(reader: string, changes = {}) {
+    const body = { exampleId: 'camera-bodies', currency: 'USD', quotes: [{ ...quote, ...changes }] };
+    const response = await post('/api/shortlist/quotes', body, reader);
+    assert.equal(response.status, 200);
+    return (await response.json()).cases[0];
+  }
+  const { approval } = await (await post('/api/shortlist/preview', scope, cookie)).json();
+  assert.equal((await compare(cookie)).first, quote.id);
+  const controller = new AbortController();
+  const checking = request('/api/shortlist/check', {
+    method: 'POST', headers: { origin, cookie, 'Content-Type': 'application/json' },
+    signal: controller.signal, body: JSON.stringify({ ...scope, approval }),
+  });
+  await started.promise;
+  controller.abort();
+  await assert.rejects(checking, { name: 'AbortError' });
+  try {
+    const pending = await compare(cookie);
+    assert.equal(pending.first, null);
+    assert.equal(pending.quotes[0].totalCents, null);
+    assert.match(pending.quotes[0].holds.join(' '), /in progress/i);
+    assert.equal((await compare(other.cookie)).first, quote.id);
+    assert.equal((await compare(cookie, { method: 'pickup' })).first, quote.id);
+    assert.equal((await compare(cookie, { storeId: 'local-shop' })).first, quote.id);
+    assert.equal((await compare(cookie, { candidateId: 'canon-r6-iii', partNumber: '7084C002' })).first, quote.id);
+  } finally {
+    release.resolve();
+    await finished.promise;
+  }
+  const sold = await compare(cookie);
+  assert.equal(sold.first, null);
+  assert.match(sold.quotes[0].holds.join(' '), /sold out/i);
+  // The second reviewed seller was unavailable. Its written evidence still stands.
+  assert.equal((await compare(cookie, { storeId: 'glazerscamera-com' })).first, quote.id);
+});
+
+test('a retailer timeout releases pending checks without erasing an earlier sellout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let send = retailer('OutOfStock');
+  const checks = createShortlistChecks({ now: () => now, fetch: (...args) => send(...args), timeoutMs: 100 });
+  const stock = checks.stockForReader('reader');
+  function check() {
+    const preview = checks.preview('reader', scope);
+    assert.ok(!('error' in preview));
+    return checks.execute('reader', { ...scope, approval: preview.approval });
+  }
+  await check();
+  assert.equal(stock(quote.candidateId, quote.storeId), now);
+  send = () => new Promise<Response>(() => {});
+  const retry = check();
+  assert.equal(stock(quote.candidateId, quote.storeId), 'pending');
+  assert.equal(stock(quote.candidateId, 'glazerscamera-com'), 'pending');
+  t.mock.timers.tick(100);
+  const result = await retry;
+  assert.ok(!('error' in result));
+  assert.deepEqual(result.results.map(row => row.status), ['timeout', 'timeout']);
+  assert.equal(stock(quote.candidateId, quote.storeId), now);
+  assert.equal(stock(quote.candidateId, 'glazerscamera-com'), undefined);
 });
 
 test('an older cached sellout cannot override newer written stock', async () => {

@@ -15,7 +15,6 @@ import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
 import { createShortlistChecks } from './shortlist/checks.ts';
 import { liveCatalog } from './shortlist/catalog.ts';
-import { createStockHistory } from './shortlist/stock.ts';
 import { assessQuotes } from './shortlist/quotes.ts';
 import { renderShortlist } from './reader/shortlist.ts';
 import { renderCaseRequest } from './reader/case.ts';
@@ -240,7 +239,6 @@ export function createApp(options: AppOptions) {
     throw new Error('Shortlist research requires local Perplexity research');
   }
   const checks = shortlistResearch && createShortlistChecks({ ...shortlistResearch, now, checkClaim });
-  const stock = checks && createStockHistory();
   const shortlist = Boolean(checks) || (mode === 'fixture' && !hosted && !pilot);
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
@@ -496,7 +494,7 @@ export function createApp(options: AppOptions) {
         const input = await readInput(req, 32 * 1024);
         try {
           const result = checks && session
-            ? assessQuotes(input, now(), liveCatalog, stock!.forReader(session))
+            ? assessQuotes(input, now(), liveCatalog, checks.stockForReader(session))
             : assessQuotes(input, now());
           return reply(200, result, 'assessed');
         } catch {
@@ -518,7 +516,6 @@ export function createApp(options: AppOptions) {
           const code = result.error === 'invalid' ? 400 : result.error === 'expired' ? 409 : 429;
           return reply(code, { error: result.error });
         }
-        if ('results' in result) stock!.record(session, result.cardId, result.results);
         return reply(200, result, 'ok');
       }
       if (path === '/api/claims/check') {

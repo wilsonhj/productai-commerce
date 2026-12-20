@@ -4,6 +4,7 @@ import type { createClaimCheck } from '../claims.ts';
 import { boundedJson } from '../comparison.ts';
 import { perplexitySearch } from '../perplexity.ts';
 import { onlineStock, targets } from './check-targets.ts';
+import { createStockHistory } from './stock.ts';
 
 type ClaimCheck = ReturnType<typeof createClaimCheck>;
 type Options = {
@@ -115,6 +116,7 @@ export function createShortlistChecks({
 }: Options) {
   const key = apiKey?.trim();
   const approvals = new Map<string, Approval>();
+  const stock = createStockHistory();
   let remaining = 20;
   let active = false;
 
@@ -161,7 +163,7 @@ export function createShortlistChecks({
     }
   }
 
-  async function run(request: Request, selection: Plan) {
+  async function run(request: Request, selection: Plan, session: string) {
     const { fields, ...source } = request;
     const controller = new AbortController();
     const deadline = Promise.withResolvers<{status: 'timeout'}>();
@@ -169,11 +171,16 @@ export function createShortlistChecks({
       deadline.resolve({ status: 'timeout' });
       controller.abort();
     }, timeoutMs);
+    // A disconnected reader can compare again before the seller replies.
+    const finish = request.provider === 'retailers' ? stock.begin(session, selection.cardId, request.url) : undefined;
     try {
       const result = await Promise.race([dispatch(request, selection, controller.signal), deadline.promise])
         .catch(() => ({ status: 'unavailable' }));
-      return { ...source, ...result, retrievedAt: new Date(now()).toISOString() };
+      const answer = { ...source, ...result, retrievedAt: new Date(now()).toISOString() };
+      if (finish) stock.record(session, selection.cardId, [answer]);
+      return answer;
     } finally {
+      finish?.();
       clearTimeout(timer);
     }
   }
@@ -191,7 +198,7 @@ export function createShortlistChecks({
     remaining--;
     active = true;
     try {
-      const results = await Promise.all(selection.requests.map(request => run(request, selection)));
+      const results = await Promise.all(selection.requests.map(request => run(request, selection, session)));
       return { cardId: selection.cardId, version: selection.version, results };
     } finally {
       active = false;
@@ -202,5 +209,5 @@ export function createShortlistChecks({
     if (typeof token === 'string' && approvals.get(readerKey(session))?.token === token) invalidate(session);
   }
 
-  return { preview, execute, cancel, invalidate };
+  return { preview, execute, cancel, invalidate, stockForReader: stock.forReader };
 }
