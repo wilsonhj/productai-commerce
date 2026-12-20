@@ -24,14 +24,23 @@ export function catalogSearch(name: string) {
 
 // Compare explicit Scarlett labels only. A seller's opaque code need not
 // repeat the title, but a catalog part number identifies a specific model.
-const ordinals = ['first', 'second', 'third', 'fourth', 'fifth'];
+const generationNames = new Map([
+  ['first', 'one', 'i'], ['second', 'two', 'ii'], ['third', 'three', 'iii'],
+  ['fourth', 'four', 'iv'], ['fifth', 'five', 'v'],
+].flatMap((names, index) => names.map(name => [name, String(index + 1)] as const)));
+const generationNumber = `(\\d(?:st|nd|rd|th)?|${[...generationNames.keys()].join('|')})`;
+const generationLabel = new RegExp(String.raw`\b(?:${generationNumber} ?gen(?:eration)?|(?:gen(?:eration)?|mk|mark) ?${generationNumber})\b`, 'g');
 export function mixedModels(value: string): boolean {
   const text = words(value.replace(/\bmosc\d+\b/gi, code =>
     products.find(p => p.profile.kind === 'audio' && p.mpn?.test(code))?.productName ?? code)).toLowerCase();
   const models = text.replace(/\bscarlett(?=solo|\d+i\d+)/g, 'scarlett ').match(/\b(?:solo|\d+i\d+)\b/g);
   if (new Set(models).size > 1) return true;
-  const generations = text.matchAll(/\b(?:(\d)(?:st|nd|rd|th) ?gen(?:eration)?|gen(?:eration)? ?(\d)|(first|second|third|fourth|fifth) gen(?:eration)?)\b/g);
-  return new Set([...generations].map(match => match[1] ?? match[2] ?? String(ordinals.indexOf(match[3]) + 1))).size > 1;
+  const generations = new Set<string>();
+  for (const match of text.matchAll(generationLabel)) {
+    const number = match[1] ?? match[2];
+    generations.add(generationNames.get(number) ?? number[0]);
+  }
+  return generations.size > 1;
 }
 
 // A page SKU establishes identity only if its own product and offer names do not contradict it.

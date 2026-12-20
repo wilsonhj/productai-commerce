@@ -20,6 +20,9 @@ export type Target = { card: Card; country: Country; includeExports?: boolean; e
 type Mention<T> = { before: string; after: string; values: T[] };
 const listJoin = /^(?:(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bod(?:y|ies)|cameras?)\s*)?(?:,|\/|&|,?\s*(?:and|or|nor|vs\.?))(?:\s+the)?$/i;
 const negative = /\b(?:excl\.?|exclud(?:e|ing)|avoid(?:ing)?|ignor(?:e|ing)|skip(?:ping)?|without|except|no(?! more than)|not(?!\s+(?:sure|certain|know)\b)|don['’]t(?!\s+know\b)|never|omit|leave out|rule out)\b/i;
+function currentClause(text: string) {
+  return text.split(/[,;!?]|\.(?:\s|$)|\b(?:but|instead|however)\b/i).at(-1)!;
+}
 function negativeAfter(text: string) {
   const predicate = text.trimStart().replace(/^(?:sellers?|shops?|stores?|retailers?|offers?|listings?|bod(?:y|ies)|cameras?)\s+/i, '');
   return /^(?:(?:must|should|will|can|to)\s+be\s+|(?:is|are)\s+)?(?:excluded|ignored|omitted|skipped|off[-\s]+limits|out[-\s]+of[-\s]+scope)\b/i.test(predicate)
@@ -52,7 +55,7 @@ function selection<T>(mentions: Mention<T>[]) {
   for (const { before, after, values } of mentions) {
     const only = onlyAfter.test(after);
     if (!listJoin.test(before) || (excluding && before.includes(',') && only)) finishGroup();
-    const clause = before.split(/[,;!?]|\.(?:\s|$)|\b(?:but|instead|however)\b/i).at(-1)!;
+    const clause = currentClause(before);
     excluding ||= negative.test(clause) || /\bexcl\.$/i.test(before) || negativeAfter(after);
     exclusive ||= only || onlyBefore.test(clause);
     for (const value of values) group.add(value);
@@ -126,19 +129,29 @@ function shopperLocation(before: string, after: string, prefix: string) {
   const address = /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence|home)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?(?:\s+[\w -]+,)?$/i;
   // The prefix includes any origin in "ship from Germany to my US address".
   // A recipient or city can also intervene, as in "to customers in the US".
-  const destination = (earlier + before).replace(/\s+(?:mainland|continental|contiguous)$/i, '')
-    .replace(/\s+(?:the|a|an|my|our|your)$/i, '');
-  const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+[\w -]+(?:,| and| or| in| at))?$/i;
-  // Keep "in" attached to a recipient only up to the next market mention.
-  // Otherwise "ship to the US based in the UK" loses its UK origin.
-  const separateLocation = /\b(?:in|at)$/i.test(destination) && !/\b(?:to|into|within)\b/i.test(before);
-  if (residence.test(before) || address.test(before) || (delivery.test(destination) && !separateLocation)
-    || /^\s+(?:residents?|address(?:es)?)\b/i.test(after)) return true;
+  const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?|send(?:s|ing)?|sent)\b[^,;.!?]*,?$/i
+    .exec(earlier + before)?.[0];
+  // A route may contain a recipient, region or other qualifiers. Keep its
+  // direction local to this mention so "ship to the US based in the UK"
+  // does not lose its UK origin.
+  const direction = /\b(?:to|into|within|across|throughout|anywhere in|everywhere in)\b/i;
+  if (residence.test(before) || address.test(before) || (delivery && direction.test(delivery.slice(-before.length)))
+    || /^\s+(?:residents?|customers?|buyers?|shoppers?|address(?:es)?)\b/i.test(after)) return true;
   // "Stores in Germany shipping to ..." names a seller. "With US shipping"
   // describes a delivery requirement, even when the destination follows.
   const origin = /\b(?:from|(?:sellers?|shops?|stores?|retailers?) in)(?:\s+the)?$/i;
   if ((!before || /\b(?:check|only|search|compare)$/i.test(before)) && /^\s+shipping to\b/i.test(after)) return false;
   return !origin.test(before) && /^\s+(?:delivery|shipment|shipping)\b/i.test(after);
+}
+
+// When another market is named, an incidental US reference must not opt
+// the shopper into a US pickup query. Accept explicit storefront language,
+// named sellers and coordinated markets in either order.
+function usStorefront({ before, after }: Mention<MarketChoice>, next?: Mention<MarketChoice>) {
+  return listJoin.test(before) || (next && listJoin.test(next.before))
+    || /^\s+(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?|only|exclusively)\b/i.test(after)
+    || /\b(?:(?:shops?|sellers?|retailers?|stores?|prices?|offers?) (?:in|from)|ship(?:s|ping)? from|compare|include|search|check|show|only)(?: the)?$/i.test(before)
+    || negative.test(currentClause(before)) || negativeAfter(after);
 }
 
 function marketSelection(prompt: string) {
@@ -150,7 +163,7 @@ function marketSelection(prompt: string) {
     .replace(/\b(?:listings?|vendors?|suppliers?)\b/gi, 'sellers')
     .replace(/\b(?:(?:that offer|with) (?:in-store )?)?pick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
     .replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
-  const mentions: Mention<MarketChoice>[] = [];
+  const mentions: (Mention<MarketChoice> & { region: string })[] = [];
   let end = 0;
   let lastSeller = 0;
   for (const match of prompt.matchAll(regions)) {
@@ -173,10 +186,12 @@ function marketSelection(prompt: string) {
     const sellerPrefix = prompt.slice(lastSeller, match.index).trim()
       .replace(/\b(?:(?:that )?ships?|shipping) from(?: the)?$/i, 'from')
       .replace(/\b(?:based|located) in(?: the)?$/i, 'in');
-    mentions.push({ before: sellerPrefix, after, values });
+    mentions.push({ before: sellerPrefix, after, values, region });
     lastSeller = end;
   }
-  const intent = selection(mentions);
+  const hasForeignMarket = mentions.some(m => !m.values.includes('US'));
+  const intent = selection(mentions.filter((mention, i) => !hasForeignMarket || !mention.values.includes('US')
+    || /^guitar center$/i.test(mention.region) || usStorefront(mention, mentions[i + 1])));
   if (!intent.exclusive && !intent.requested.size) intent.requested.add('US');
   return intent;
 }

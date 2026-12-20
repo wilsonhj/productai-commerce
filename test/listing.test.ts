@@ -43,6 +43,11 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['scarlett-2i2', solo, '2i2'],
       ['scarlett-2i2', two, 'scarlett-2i2-gen-3'],
       ['scarlett-2i2', two, 'scarlett-2i2-gen3'],
+      ['scarlett-2i2', two, 'scarlett-2i2-gen-iii'],
+      ['scarlett-2i2', two, 'scarlett-2i2-gen-three'],
+      ['scarlett-2i2', two, 'scarlett-2i2-3-gen'],
+      ['scarlett-2i2', two, 'scarlett-2i2-mk3'],
+      ['scarlett-solo', solo, 'scarlett-solo-ii-generation'],
       ['scarlett-2i2', two, 'scarlett-2i2-third-generation'],
       ['scarlett-2i2', two, 'scarlett%2Dsolo'],
       ['scarlett-2i2', two + ' MOSC0033', 'scarlett-solo'],
@@ -56,7 +61,8 @@ for (const provider of ['perplexity', 'serper'] as const) {
         { browser: [], leads: [['unspecified', null]] });
     }
     const priced = [['unspecified', 249900]];
-    for (const path of ['scarlett-2i2', 'scarlett-2i2-gen-4', 'scarlett_2i2_fourth_generation', 'MOSC0033', '12345']) {
+    for (const path of ['scarlett-2i2', 'scarlett-2i2-gen-4', 'scarlett-2i2-gen-iv',
+      'scarlett-2i2-generation-four', 'scarlett_2i2_fourth_generation', 'MOSC0033', '12345']) {
       assert.deepEqual(await search('scarlett-2i2', two, provider, path), { browser: priced, leads: priced }, path);
     }
     for (const [title, path] of [[solo, 'scarlett-solo'], ['Scarlett 2i2 3rd Gen', 'scarlett-2i2-gen-3']]) {
