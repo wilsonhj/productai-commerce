@@ -527,6 +527,9 @@ test('a source link whose address holds the postal code is shown as text, not as
     ['https://shop.example/u/92/x/../780', 'HTTPS://SHOP.EXAMPLE:443/u/92/y/../780'],
     ['https://shop.example/u/92/x/../780', 'https://shop.example/u/%39%32/y/%2e%2e/%37%38%30'],
     ['https://shop.example/u/92/x/%252e%252e/780', 'https://SHOP.EXAMPLE/u/92/x/%252e%252e/780'],
+    // Decoding a path character must not hide the remaining segments as a query or fragment.
+    ['https://shop.example/a%3F/92/x/%252e%252e/780', 'https://SHOP.EXAMPLE/a%3f/92/x/%252e%252e/780'],
+    ['https://shop.example/a%23/92/x/%252e%252e/780', 'https://SHOP.EXAMPLE/a%23/92/x/%252e%252e/780'],
   ]) {
     macbook.evidence['e-notes'].url = source;
     macbook.evidence['e-notes'].text = 'Repeated address (' + repeated + ').';
@@ -549,7 +552,7 @@ test('a matching note leaves well-formed encoded source addresses usable on the 
   c.context.destination.postalCode = '92780';
   c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
   c.evidence['e-notes'].text = 'Quote for 92780.';
-  for (const slug of ['ABC%252F123', 'a%2520b', '100%25', 'caf%25C3%25A9']) {
+  for (const slug of ['ABC%252F123', 'a%2520b', '100%25', 'caf%25C3%25A9', 'a%3F/stock', 'a%23/model']) {
     const url = 'https://shop.example/' + slug;
     c.evidence['e-notes'].url = url;
     const app = await casesApp(t, { 'book.json': c });
@@ -623,9 +626,10 @@ test('a listing whose part number differs from the item still says so when both 
 test('a malformed or unsafe source is withheld even when a note repeats an equivalent address', async t => {
   const c = fixture('macbook-2026-12-12.json');
   c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
-  for (const slug of ['bad%2G', 'bad%252G', 'bad%25C3%2528', 'bad%250A', 'bad%255C']) {
+  for (const slug of ['bad%2G', 'bad%252G', 'bad%25C3%2528', 'bad%250A', 'bad%255C', 'bad%25250A']) {
     c.evidence['e-notes'].url = 'https://shop.example/' + slug;
-    c.evidence['e-notes'].text = 'Listing (https://SHOP.EXAMPLE:443/' + slug + ').';
+    const repeated = slug.replace(/[A-F]/g, letter => letter.toLowerCase());
+    c.evidence['e-notes'].text = 'Listing (https://SHOP.EXAMPLE:443/' + repeated + ').';
     const app = await casesApp(t, { 'book.json': c });
     for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
       const { html, status } = await page(app, path);

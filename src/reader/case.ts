@@ -91,7 +91,9 @@ const publicAddress = (url: URL): string => url.origin + url.pathname;
 
 /** Compare browser-normalized addresses, including percent spellings of unreserved path characters. */
 function sourceAddressKey(parsed: URL | null): string | undefined {
-  return parsed ? publicAddress(parsed).replace(/%[0-9a-f]{2}/gi, escape => {
+  return parsed ? publicAddress(parsed).replace(/%(?:25)*[0-9a-f]{2}/gi, escape => {
+    // Nested escapes keep their depth. The hex digits of %250a and %250A are equivalent.
+    if (escape.length > 3) return escape.toUpperCase();
     const character = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
     return /[a-z0-9._~-]/i.test(character) ? character : escape.toUpperCase();
   }) : undefined;
@@ -104,6 +106,12 @@ function inspectSource(value: string, postalCode?: string): 'public' | 'private'
   for (let depth = 0; depth <= 3; depth++) {
     const parsed = URL.parse(spelling);
     if (parsed && hasPostalCode(publicAddress(parsed), postalCode)) return 'private';
+    // A decoded ? or # can be path data. Resolve dot segments beyond it as well,
+    // without changing the original address used for a public link.
+    if (depth && postalCode && /[?#]/.test(spelling)) {
+      const path = URL.parse(spelling.replaceAll('?', '%3F').replaceAll('#', '%23'));
+      if (path && hasPostalCode(publicAddress(path), postalCode)) return 'private';
+    }
     if (!parsed || /[\u0000-\u001f\u007f\\]/.test(spelling)) return 'unsafe';
     // An escaped percent can stand alone after decoding, even before a word ("50%off"). One
     // followed by a hex digit reads as a malformed escape ("%2G", "%co") and still fails closed.

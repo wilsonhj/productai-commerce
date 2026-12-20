@@ -29,9 +29,10 @@ function* spellings(value: string): Generator<string | null> {
   let text = normalized(value);
   for (let depth = 0; depth <= decodingLayers; depth++) {
     yield text;
-    const decoded = text.replace(/%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}|%[0-9a-f]{2}/gi, part => {
-      try { return decodeURIComponent(part); } catch { return part; }
-    });
+    // Decode contiguous bytes together. A malformed byte becomes a separator
+    // without suppressing a valid Unicode digit on either side of it.
+    const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, run =>
+      Buffer.from(run.replaceAll('%', ''), 'hex').toString('utf8'));
     if (decoded === text) return;
     text = normalized(decoded);
   }
