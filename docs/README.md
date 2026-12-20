@@ -8,6 +8,7 @@ With Node.js 24, run `npm ci` and then `npm start` from the repository root. Ope
 
 | I want to… | Start here |
 |---|---|
+| Compare camera configurations and trade-in timing | [Watch the shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) or [follow the examples](shortlist.md#try-the-two-examples) |
 | See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
 | Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
 | Compare an import with a US price match | [Try the Nord worksheet](tour.md#try-a-different-purchase) |
