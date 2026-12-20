@@ -1,7 +1,7 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
-import { demoLabel, openBox } from '../condition-labels.ts';
+import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
 import { hasQualifiedPurchaseTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
 import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
@@ -129,15 +129,6 @@ function priceIn(value: unknown, symbol: string | null): number | null {
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
-// A condition is read only from words that state it. A title that says nothing is unspecified, never new.
-function conditionIn(title: string): Condition {
-  if (openBox.test(title) || demoLabel(title)) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
-  if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
-  if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
-  return 'unspecified';
-}
-
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -173,11 +164,11 @@ export function createShoppingOfferSource(
         if (kept >= 2) continue;
         perSeller.set(key, kept + 1);
         const host = url.hostname.toLowerCase();
-        const condition = conditionIn(title);
-        const snippetCondition = conditionIn(snippet);
+        // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
+        const condition = statedCondition(title);
         const holdPrice = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit)
           || saleIssue(country, snippet) || hasQualifiedPurchaseTerms(title, snippet)
-          || (snippetCondition !== 'unspecified' && snippetCondition !== condition);
+          || conditionsConflict(condition, statedCondition(snippet, false));
         leads.push({
           seller, title: title.slice(0, 180), url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
@@ -210,17 +201,6 @@ function pageCountry(domain: string): string {
 // member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
 // from the whole text instead, by `otherCondition`.
 const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
-// Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
-const count = /(?:\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|several|a few|a couple of)/;
-const owner = /(?:previous|prior|former|original|first|last)/;
-const byOwner = String.raw`by (?:me|(?:the |its |${count.source} )?(?:${owner.source} )?owners?)`;
-const duration = String.raw`for (?:(?:less than|more than|about|over|only|just|nearly|(?:the )?(?:past|last)) )?${count.source} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
-const priorUse = String.raw`(?:${byOwner}|on ${count.source} \w+|${duration})`;
-const label = /(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on|for)\b)/;
-// Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
-const used = new RegExp(String.raw`\b(?:(?<!\b(?:be|when|never|not)\s+)used(?: ${priorUse}|${label.source})|(?:one|single)[- ]owner|pre[- ]?owned|second[- ]?hand|like[- ]new)\b`, 'i');
-const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 const otherCondition = new RegExp(nonNew, 'i');
 // Directly after an amount, even “used with care” qualifies the price.
@@ -362,7 +342,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
         const priceCents = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit) || saleIssue(country, snippet)
           ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
-        leads.push({ seller: domain, domain, title: title.slice(0, 180), url: fields.url as string, priceCents, condition: conditionIn(title), namesPartNumber: names });
+        leads.push({ seller: domain, domain, title: title.slice(0, 180), url: fields.url as string, priceCents, condition: statedCondition(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;

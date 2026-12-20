@@ -26,34 +26,43 @@ function postalCharacters(postalCode: string | undefined): string[] {
   return characters.length >= minPostalCharacters ? characters : [];
 }
 
-// Decode only for comparison. Record the original offsets so replacing a postal code
-// leaves everything else, including the spelling of legitimate links, byte-for-byte intact.
-function comparisonLayer(value: string, decode: boolean) {
-  const offsets: number[] = [];
+// Decode only for comparison. Record where each comparison character starts and ends in the original, so
+// replacing a postal code leaves everything else, including the spelling of legitimate links, byte-for-byte
+// intact. A character that expands into several (an escape, or ⑸ into "(5)") spans its whole original.
+type Layer = { text: string; starts: number[]; ends: number[] };
+
+function comparisonLayer(value: string, decode: boolean): Layer {
+  const starts: number[] = [], ends: number[] = [];
   let text = '';
   for (const token of value.matchAll(/%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}|%[0-9a-f]{2}|./gisu)) {
     let part = token[0];
     if (decode && part.startsWith('%')) {
       try { part = decodeURIComponent(part); } catch { /* Keep an invalid escape verbatim. */ }
     }
+    const symbol = !part.startsWith('%') && [...part].length === 1;
     part = asciiDigits(part);
-    // All code units of one decoded symbol point to its original escape.
-    for (let i = 0; i < part.length; i++) offsets.push(token.index + (part === token[0] ? i : 0));
+    // An enclosed or punctuated numeral ("⑸", "⒌") reads as its digits alone.
+    if (symbol && /\d/.test(part)) part = part.replace(/[^\p{L}\p{N}]/gu, '');
+    const whole = part === token[0];
+    for (let i = 0; i < part.length; i++) {
+      starts.push(token.index + (whole ? i : 0));
+      ends.push(token.index + (whole ? i + 1 : token[0].length));
+    }
     text += part;
   }
-  offsets.push(value.length);
-  return { text, offsets };
+  return { text, starts, ends };
 }
 
 // Follow the same three-layer limit as the server's product-link check.
 // Carry original offsets through every decode to preserve unrelated text.
-function* spellings(value: string) {
+function* spellings(value: string): Generator<Layer> {
   let layer = comparisonLayer(value, false);
   yield layer;
   for (let depth = 0; depth < 3 && layer.text.includes('%'); depth++) {
     const next = comparisonLayer(layer.text, true);
     if (next.text === layer.text) break;
-    layer = { text: next.text, offsets: next.offsets.map(i => layer.offsets[i]!) };
+    const previous = layer;
+    layer = { text: next.text, starts: next.starts.map(i => previous.starts[i]!), ends: next.ends.map(i => previous.ends[i - 1]!) };
     yield layer;
   }
 }
@@ -67,26 +76,36 @@ export function hasPostalCode(value: string, postalCode?: string): boolean {
   return false;
 }
 
+const currencies = new Set(Intl.supportedValuesOf('currency'));
+const links = /https?:\/\/[^\s<>"'()]+/gi;
+
 export function redactPostal(value: string, postalCode: string | undefined, identifier = false): string {
   const characters = postalCharacters(postalCode);
   if (!characters.length) return value;
   const { before, after } = postalBoundaries(characters, identifier);
-  // Avoid joining numbers across clauses, or treating a monetary amount
-  // or the year of an ISO date as a postal code in a free-text note.
-  const url = /https?:\/\//i.test(value);
-  const separator = url || postalCode?.includes(',') ? String.raw`[^\p{L}\p{N}]*` : String.raw`(?:(?!,\s)[^\p{L}\p{N}])*`;
-  const body = characters.map(postalCharacterPattern).join(separator);
+  // Any punctuation may separate the code's characters, as a shopper might write it (92/780, CA92_780). In free
+  // text a comma and space ends a clause, and a code never starts inside an amount ($1,927.80), after a currency
+  // code (USD 927.80) or at the year of an ISO date. Inside a link these limits do not apply, but only there: a
+  // link elsewhere in a note relaxes nothing.
   const numeric = characters.every(c => /\d/.test(c));
-  const context = numeric && !url ? String.raw`(?<!\p{Sc}\s*)(?!\d{4}-\d\d-\d\d\b)` : '';
-  const pattern = new RegExp(before + context + body + after, 'giu');
-  if (!value.includes('%') && !/[^\x00-\x7f]/.test(value)) return value.replace(pattern, '[postal code]');
+  const context = numeric ? String.raw`(?<!\p{Sc}\s*)(?<!\d[.,])(?!\d{4}-\d\d-\d\d\b)` : '';
+  const pattern = (separator: string, guard: string) =>
+    new RegExp(before + guard + characters.map(postalCharacterPattern).join(separator) + after, 'giu');
+  const prose = pattern(postalCode?.includes(',') ? String.raw`[^\p{L}\p{N}]*` : String.raw`(?:(?!,\s)[^\p{L}\p{N}])*`, context);
+  const link = pattern(String.raw`[^\p{L}\p{N}]*`, '');
   // A literal % before two digits can itself look like an escape. Collect
   // matches at every depth, then replace their union in the original text.
   const spans: [number, number][] = [];
-  for (const { text, offsets } of spellings(value)) {
-    for (const match of text.matchAll(pattern)) {
-      spans.push([offsets[match.index], offsets[match.index + match[0].length]]);
-    }
+  for (const { text, starts, ends } of spellings(value)) {
+    const add = (match: RegExpMatchArray, base: number, inProse = false) => {
+      const from = base + match.index!;
+      // An amount after a currency code written as one, in capitals (USD 927.80); "all" or "top" is prose.
+      const code = inProse && numeric ? /(?<![\p{L}\d])(\p{Lu}{3})\s*$/u.exec(text.slice(Math.max(0, from - 8), from))?.[1] : undefined;
+      if (code && currencies.has(code)) return;
+      spans.push([starts[from]!, ends[from + match[0].length - 1]!]);
+    };
+    for (const match of text.matchAll(prose)) add(match, 0, true);
+    for (const url of text.matchAll(links)) for (const match of url[0].matchAll(link)) add(match, url.index!);
   }
   let result = '', start = 0;
   for (const [from, to] of spans.sort(([a], [b]) => a - b)) {
