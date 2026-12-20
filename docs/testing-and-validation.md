@@ -106,6 +106,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/engine-postal.test.ts` | 4 | none | Case pages and outbound calls with mixed scripts and nested encodings. |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
 | `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
