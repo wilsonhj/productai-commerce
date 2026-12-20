@@ -45,14 +45,44 @@ function pathLabels(url: URL): string | null {
   }
 }
 
+// A core count is not a screen size. Check features separately, before the
+// snippet is discarded. A snippet can contradict a title but cannot complete it.
+function notebookConflict(product: string, title: string, path: string, snippet: string) {
+  if (!/\bmacbook\b/i.test(product)) return false;
+  const accessory = /\b(?:sleeves?|cases?|covers?|skins?|chargers?|bags?|protectors?|adapters?|shells?)\b/i;
+  if (!accessory.test(product) && accessory.test(title + ' ' + path)) return true;
+  const chips = (text: string) => [...text.matchAll(/\bm\d+\b(?:[ -]+(?:pro|max|ultra)\b)?/gi)]
+    .map(match => match[0].toLowerCase().replace(/[ -]/g, ''));
+  const sizes = (text: string) => [...text.matchAll(/\b(1[2-7])(?:[ -]*(?:in(?:ch(?:es)?)?\b|["″])|\b(?![ -]*(?:core|gb|tb|cpu|gpu)\b))/gi)]
+    .map(match => match[1]);
+  const storage = (text: string) => [...text.matchAll(/\b(\d+(?:\.\d+)?)\s*(gb|tb)\b/gi)]
+    .filter(match => match[2].toLowerCase() === 'tb' || Number(match[1]) >= 256)
+    .map(match => match[1] + match[2].toLowerCase());
+  for (const values of [chips, sizes, storage]) {
+    const requested = values(product);
+    const listed = values(title);
+    if (requested.length && (!listed.length || !requested.every(value => listed.includes(value)))) return true;
+    if (new Set([...listed, ...values(snippet)]).size > 1) return true;
+  }
+  return false;
+}
+
+const japaneseNonNew = /中古|整備済|展示品|開封|訳あり|新品同様/;
+const japaneseSaleTerms = /月額|会員|分割|下取|割引|クーポン|から|最安|ポイント利用後|店頭受取限定|法人限定/;
+const japaneseUnavailable = /売り?切|在庫なし|品切れ|予約商品|予約受付中|販売停止|入荷未定/;
+const japaneseVariant = /レンズキット|専用|対応|用ケース|保護(?:フィルム|ガラス)|海外仕様|海外向けモデル/;
+
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
 export function interpretListing({ product, partNumber, title: raw, url, snippet = '', country, currency, priceCents, priceIsNew }: ListingInput) {
   const title = retailerPageTitle(raw, url.hostname);
   const catalog = catalogSearch(product);
   const kit = catalog?.kind === 'camera' ? requestedKit(product, partNumber) : undefined;
-  const condition = country === 'JP' && /中古/.test(title) ? 'used'
-    : country === 'JP' && /【新品】|\[新品\]/.test(title) ? 'new' : productCondition(title);
+  const stated = productCondition(title);
+  const markedNew = country === 'JP' && /【新品】|\[新品\]/.test(title);
+  const mixedCondition = markedNew && (japaneseNonNew.test(title) || (stated !== 'new' && stated !== 'unspecified'));
+  const condition = mixedCondition ? 'unspecified' : markedNew ? 'new'
+    : country === 'JP' && /中古/.test(title) ? 'used' : stated;
   const path = pathLabels(url);
   // An internally consistent alternative can appear in browser comparisons
   // but cannot supply a case lead for the requested Scarlett.
@@ -77,8 +107,10 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const saleWarning = saleIssue(country, snippet);
   const expected = relation === 'alternative' ? labels : product + ' ' + labels;
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
-  const yenConflict = currency === 'JPY' && /中古|整備済|展示品|開封|訳あり|月額|会員|分割|下取|割引|クーポン|売り切れ|在庫なし|レンズキット|専用|対応|用ケース|から|最安/.test(labels + ' ' + snippet);
-  const conflict = yenConflict || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
+  const yenConflict = currency === 'JPY' && [japaneseNonNew, japaneseSaleTerms, japaneseUnavailable, japaneseVariant]
+    .some(pattern => pattern.test(labels + ' ' + snippet));
+  const conflict = mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
+    || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet) && condition !== 'refurbished');

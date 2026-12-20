@@ -177,3 +177,80 @@ test('a notebook line name cannot substitute for an exact processor tier or stor
   assert.ok(!('error' in response));
   assert.deepEqual(response.leads.map(row => row.priceCents), [null, null, 199900, null]);
 });
+
+test('separated account numbers, compact postcodes, street addresses and IP paths stay out of previews', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const value of ['0000 0000 0000 0000', '0000-0000-0000-0000', '123 Example Drive', '192.0.2.1/p', 'SW1A1AA', 'W1A0AX']) {
+    for (const field of ['name', 'variant', 'partNumber']) {
+      assert.deepEqual(discovery.preview('reader', { ...item, [field]: value }), { error: 'invalid' });
+    }
+  }
+  for (const partNumber of ['MJ2W4LL/A', 'MHWX4LL/A', 'MX2026LL/A', 'ILCE-7M5/B']) {
+    const result = discovery.preview('reader', { ...item, name: 'MacBook Pro 14', variant: 'M5 Pro 24 GB 1 TB Solid State Drive', partNumber });
+    assert.ok(!('error' in result), partNumber);
+  }
+});
+
+test('Japan withholds contradictory condition labels and camera accessories', async () => {
+  const title = '【新品】Sony α7 V ILCE-7M5 ボディ';
+  // Invented .jp hosts exercise country detection offline only.
+  const results = ['Used', 'Refurbished', 'Open Box', '中古', '保護フィルム', '液晶保護ガラス', ''].map((extra, i) => ({
+    title: title + ' ' + extra, url: 'https://example-accessory-' + i + '.jp/p', snippet: '¥389,000',
+  }));
+  const offers = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
+  const leads = await offers.find({ text: 'Sony A7 V', partNumber: 'ILCE-7M5', country: 'JP', currency: 'JPY' });
+  assert.deepEqual(leads.filter(row => row.priceCents !== null).map(row => row.title), [title]);
+  assert.ok(leads.every(row => !/Used|Refurbished|Open Box|中古/.test(row.title) || row.condition !== 'new'));
+});
+
+test('notebook prices require one configuration in the title without accessory or snippet conflicts', async () => {
+  const exact = 'MacBook Pro 14-inch M5 Pro 24GB 1TB';
+  const results = [
+    [exact], [exact + ' sleeve'], [exact + ' hard case'], ['MacBook Pro 16-inch M5 Pro 14-core 1TB'],
+    [exact + ' / 2 TB'], [exact, 'M5 Max 2TB'], ['MacBook Pro M5 Pro 14-core 1TB'], [exact, 'M5 Pro 2TB'],
+  ].map(([title, note], i) => ({ title, url: 'https://shop' + i + '.example/p', snippet: (note ?? 'Price:') + ' $1999' }));
+  const offers = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
+  const discovery = createDiscovery('perplexity', offers);
+  const model = { name: 'MacBook Pro', variant: '14 M5 Pro 1TB', condition: 'any', market: 'US' };
+  const plan = discovery.preview('reader', model);
+  assert.ok(!('error' in plan));
+  const response = await discovery.search('reader', { ...model, approval: plan.approval });
+  assert.ok(!('error' in response));
+  assert.deepEqual(response.leads.map(row => row.priceCents), [199900, null, null, null, null, null, null, null]);
+});
+
+test('Serper never assigns a domestic price to a foreign country domain', async () => {
+  // The .ca and .co.uk hosts are invented country-suffix controls, never contacted.
+  const shopping = ['example-store.ca', 'example-store.co.uk', 'shop.example'].map(source => ({
+    title: 'Orbit headphones OM-42', link: 'https://' + source + '/p', source, price: '$99',
+  }));
+  const offers = createShoppingOfferSource('example-only', { fetch: async () => Response.json({ shopping }) });
+  const leads = await offers.find({ text: item.name, partNumber: item.partNumber, country: 'US', currency: 'USD' });
+  assert.deepEqual(leads.map(row => row.priceCents), [null, null, 9900]);
+});
+
+test('a part number inside a longer dashed or slashed code cannot establish an exact match', async () => {
+  const results = ['OM-42-XL', 'OM-42/XL', 'XL-OM-42', 'OM42', 'OM-42 - Black', 'OM-42.'].map((part, i) => ({
+    title: 'Orbit headphones ' + part, url: 'https://shop' + i + '.example/p', snippet: 'Price: $99',
+  }));
+  const offers = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
+  const leads = await offers.find({ text: item.name, partNumber: item.partNumber, country: 'US', currency: 'USD' });
+  assert.deepEqual(leads.map(row => row.title), results.slice(3).map(row => row.title));
+});
+
+test('Japanese import, condition, sale, eligibility and availability caveats leave no price', async () => {
+  const terms = ['海外仕様', '品切れ', '売切', '予約商品', 'ポイント利用後', '新品同様', '予約受付中', '販売停止',
+    '入荷未定', '会員様限定', '開封済み', '海外向けモデル', '店頭受取限定', '法人限定'];
+  const query = { text: 'Sony A7 V', partNumber: 'ILCE-7M5', country: 'JP', currency: 'JPY' };
+  for (const term of terms) {
+    // Invented .jp hosts used only by the in-memory transport to test market detection.
+    const title = '【新品】Sony α7 V ILCE-7M5 ボディ';
+    const shopping = [
+      { source: 'A', link: 'https://example-camera-a.jp/p', title: title + ' ' + term, price: '¥389,000' },
+      { source: 'B', link: 'https://example-camera-b.jp/p', title, snippet: term, price: '¥389,000' },
+    ];
+    const offers = createShoppingOfferSource('example-only', { fetch: async () => Response.json({ shopping }) });
+    const leads = await offers.find(query);
+    assert.ok(leads.every(lead => lead.priceCents === null), term);
+  }
+});
