@@ -1,4 +1,4 @@
-import { hasUnexpectedCurrencyCode } from '../price-context.ts';
+import { hasUnexpectedCurrencyCode, splitAmount } from '../price-context.ts';
 import { germanCondition } from '../condition-labels.ts';
 
 // Match whole number tokens first. Validate grouping separately so a bad
@@ -50,7 +50,7 @@ export function webAmounts(text: string, symbol: string, currency: string) {
     // side of the mark. A newline separates the title from the snippet.
     const fragment = match[3]
       ? /\p{Nd}[^\p{L}\p{N}\n]*$/u.test(before)
-      : /^[^\p{L}\p{N}\n]*\p{Nd}/u.test(after) && !/^ (?:\d{1,3}[ -](?:days?|Tage)\b|100%\s+(?:genuine|original)\b)/i.test(after);
+      : splitAmount(after.split('\n', 1)[0], parsed[2] !== undefined) && !/^ (?:\d{1,3}[ -](?:days?|Tage)\b|100%\s+(?:genuine|original)\b)/i.test(after);
     if (fragment) return [];
     results.push({ before: before.slice(-64), after: after.slice(0, 64), whole: parsed[1].replace(/[.,\u00a0\u202f]/g, ''), fraction: parsed[2] });
   }
