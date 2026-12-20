@@ -79,6 +79,21 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
   ]) await both(ld(sold({ description })), true);
 });
 
+test('contracted shipping refusals and destination limits do not establish delivery stock', async () => {
+  for (const description of [
+    "We don't ship this item.", 'We don’t ship this item.', "This item can't be shipped.",
+    'This item can’t be shipped.', 'We can’t deliver this item.', "This item doesn't ship.",
+    'We won’t deliver this item.', 'Shipping isn’t offered.', 'We only ship to California.',
+    'We ship only to California.', 'We ship to California only.', 'We only deliver to California.',
+    'We deliver only to California.', 'We deliver to New York only.', 'Ships only within California.',
+    'We deliver within New York only.', 'We only deliver within California.',
+  ]) await both(ld(sold({ description })), false);
+  for (const description of [
+    'No shipping fees.', 'We deliver to New York.', 'We ship to California and Oregon.',
+    'We don’t charge for shipping.', 'We not only ship to California but also deliver nationwide.',
+  ]) await both(ld(sold({ description })), true);
+});
+
 test('a second definition anywhere in the page cannot change the seller or attached offer', async () => {
   const seller = new URL(procam.url).origin + '/';
   const listing = ld(sold({ seller, '@id': '#stock' }));

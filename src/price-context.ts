@@ -52,8 +52,11 @@ const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shippin
   + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively|restricted)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
   + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
 
-export function withoutMemberShipping(text: string): string {
-  return text.replace(memberShipping, ' ');
+export function withoutUnrelatedTerms(text: string): string {
+  // Negated financing requirements do not qualify the price. Zero down
+  // payment, by contrast, can still describe an instalment offer.
+  return text.replace(memberShipping, ' ').replace(
+    /\b(?:no financing (?:is )?|financing (?:is )?not )(?:required|necessary|needed|mandatory)\b/gi, ' ');
 }
 
 // A requirement that its own clause negates ("No Prime membership required", "Doesn't require a membership")
@@ -65,9 +68,10 @@ const priceWord = String.raw`(?:\d+|prices?|pricing|rates?|deals?|offers?|discou
 
 // A purchase gate can be expressed as a requirement on the buyer or as
 // an action reserved for members. Free shipping by itself is a separate perk.
-const buy = String.raw`(?:buy|purchase|order|shop|check ?out|place (?:an?|the) order|make a purchase|(?:see|get|receive|pay|access|claim) (?:(?:this|the) )?(?:prices?|rates?|deals?|discounts?|offers?))`;
+const buy = String.raw`(?:buy|purchase|order|shop|check ?out|place (?:an?|the) order|make a purchase|(?:see|get|receive|pay|access|claim|unlock) (?:(?:this|the) )?(?:prices?|rates?|deals?|discounts?|offers?))`;
 const toBuy = String.raw`(?=\s*$| (?:(?:in order )?to|before(?: you(?: can)?)?) ${buy}\b)`;
 const memberGate = new RegExp(String.raw`\b${notNegated}(?:(?:only|exclusively) ${memberGroup} (?:can|may|are (?:eligible|able|allowed) to) ${buy}`
+  + String.raw`|only if (?:youre|you are|you become) (?:an? )?${memberGroup}`
   + String.raw`|(?:(?:must|have to|need to) be|(?:sign|log) in as) (?:an? )?${memberGroup}(?: of (?:[\p{L}\d]+ ){0,2}club)?${toBuy}`
   + String.raw`|(?:must|have to|need to) (?:have|hold) (?:an? )?${membershipPlan}${toBuy})\b`, 'iu');
 
@@ -82,7 +86,7 @@ const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members
 // An optional or absent trade-in does not qualify the price ("Optional trade-in credit", "No trade-in required").
 const tradeItem = String.raw`(?:(?:an?|your|the|eligible|valid|qualifying|old|instant|device|camera|phone|laptop) ){0,4}`;
 const tradeIn = new RegExp(String.raw`\b${notNegated}(?<!\boptional )(?:(?:with|after|requires?|includes?|assumes?|(?:contingent|conditional|dependent) on) ${tradeItem}trade(?: ?in|(?=\s*$))`
-  + String.raw`|(?:requires?|includes?|assumes?|must|(?:when|if)(?: you)?) trad(?:e|ing) in`
+  + String.raw`|(?:requires?(?: you to)?|includes?|assumes?|must|(?:when|if)(?: you)?) trad(?:e|ing) in`
   + String.raw`|trade in (?:[\p{L}\d]+ ){1,6}to ${buy}`
   + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`
   + String.raw`|trade(?: ?in)?s? (?:is |are )?(?:required|mandatory|necessary|needed|a requirement|must be (?:completed|made|provided)))\b`, 'iu');
@@ -100,7 +104,7 @@ const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
-    const context = withoutMemberShipping(detail);
+    const context = withoutUnrelatedTerms(detail);
     // Keep punctuation for amount labels. “Members: $99” is different
     // from a reference to staff or faculty members earlier in the sentence.
     if (/(?:^|[|;·•.\n])\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:\s*[$€£]\s*\d/i.test(context)) return true;

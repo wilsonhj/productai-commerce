@@ -25,7 +25,7 @@ const count = String.raw`(?:\d+(?:\.\d+)?|${units.source}|ten|eleven|twelve|(?:t
 const byOwner = String.raw`by (?:me|(?:the |its |${count} )?(?:(?:previous|prior|former|original|first|last) )?owners?)`;
 const extent = String.raw`for (?:(?:less than|more than|approximately|about|over|only|just|nearly|(?:the )?(?:past|last)) )?(?:a single|${count})`;
 const duration = String.raw`${extent} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
-const outings = String.raw`${extent} (?:shoots?|sessions?|events?|gigs?|shows?|jobs?|trips?)`;
+const outings = String.raw`${extent} (?:(?:(?:photo|video)[ -]?)?shoots?|photos?|weddings?|sessions?|events?|gigs?|shows?|jobs?|trips?)`;
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
 const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
 export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})`
