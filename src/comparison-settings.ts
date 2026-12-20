@@ -1,3 +1,4 @@
+import { createPerplexityOfferSource, createShoppingOfferSource } from './engine/offers.ts';
 import { withRetailerObservations } from './research-retailers.ts';
 import { retailerSnapshots, retailerSnapshotsForMarkets } from './retailer-snapshots.ts';
 import type { LocalComparison } from './app.ts';
@@ -24,6 +25,7 @@ export function comparisonSettings(env: NodeJS.ProcessEnv, mode: SourceMode, loc
   return {
     mode: research,
     provider,
+    offers: provider === 'perplexity' ? createPerplexityOfferSource(key) : createShoppingOfferSource(key),
     snapshots: retailerSnapshots,
     lookup: withRetailerObservations(createLiveComparison(key, { provider }), retailerSnapshotsForMarkets),
     ...(ai === 'claude' ? { recommend: createComparisonAdvisor() } : {}),

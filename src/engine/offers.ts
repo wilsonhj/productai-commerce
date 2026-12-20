@@ -1,3 +1,4 @@
+import { boundedJson } from '../comparison.ts';
 import { demoLabel } from '../condition-labels.ts';
 // Offer leads: one shopping search for the case item, with seller hints for supported markets.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
@@ -30,7 +31,6 @@ export class OfferError extends Error {
 export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
-const responseLimit = 512 * 1024;
 // The countries searched, each once: its currency, the symbol its prices carry and the name Tavily knows it by.
 // A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
 // published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
@@ -40,10 +40,13 @@ const euro = (tavilyName: string): Market => ({ currency: 'EUR', symbol: '€', 
 const markets: Record<string, Market> = {
   US: dollar('USD', 'united states'), CA: dollar('CAD', 'canada'), MX: dollar('MXN', 'mexico'),
   AU: dollar('AUD', 'australia'), NZ: dollar('NZD', 'new zealand'), SG: dollar('SGD', 'singapore'), HK: dollar('HKD', 'hong kong'),
+  JP: { currency: 'JPY', symbol: '¥', tavilyName: 'japan' },
   GB: { currency: 'GBP', symbol: '£', tavilyName: 'united kingdom' },
   AT: euro('austria'), BE: euro('belgium'), DE: euro('germany'), ES: euro('spain'), FI: euro('finland'), FR: euro('france'),
   GR: euro('greece'), IE: euro('ireland'), IT: euro('italy'), LU: euro('luxembourg'), NL: euro('netherlands'), PT: euro('portugal'),
 };
+export const offerMarkets = Object.entries(markets).map(([market, { currency }]) => ({ market, currency }));
+
 /** The symbol a price must carry to be kept for this country and case currency, or null when none can be. */
 function expectedSymbol(country: string, currency: string): string | null {
   const market = markets[country.toUpperCase()];
@@ -66,7 +69,7 @@ async function postJson(fetchProvider: typeof fetch, url: string, headers: Recor
   } catch {
     throw unavailable();
   }
-  if (!response.ok) {
+  if (!response.ok || response.redirected) {
     void response.body?.cancel().catch(() => {});
     if (response.status === 401 || response.status === 403) throw new OfferError('access');
     if (limitStatuses.includes(response.status)) throw new OfferError('limit_reached');
@@ -77,9 +80,7 @@ async function postJson(fetchProvider: typeof fetch, url: string, headers: Recor
     throw unavailable();
   }
   try {
-    const text = await response.text();
-    if (text.length > responseLimit) throw unavailable();
-    return JSON.parse(text);
+    return await boundedJson(response);
   } catch {
     throw unavailable();
   }
@@ -112,11 +113,11 @@ function namesPart(text: string, partNumber: string | undefined): boolean {
 }
 
 function publicLink(value: unknown): URL | null {
-  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\//i.test(value)
+  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\/[a-z\d.-]+(?:[/?#]|$)/i.test(value)
     || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
   const url = URL.parse(value);
   if (!url || url.port || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
-    || /(?:^|\.)(?:local|internal|localhost|invalid)$/i.test(url.hostname)) return null;
+    || /(?:^|\.)(?:local|internal|localhost|invalid|home|arpa|onion)$/i.test(url.hostname)) return null;
   return url;
 }
 
@@ -129,6 +130,12 @@ function plainCents(whole: string, fraction: string | undefined): number | null 
 /** A listing's price field, when the whole field is one amount with the expected symbol. */
 function priceIn(value: unknown, symbol: string | null): number | null {
   if (typeof value !== 'string' || !symbol) return null;
+  if (symbol === '¥') {
+    // The case contract counts hundredths even for whole-yen listings. Accept
+    // one isolated amount only, never monthly, member or before/after prices.
+    const yen = /^(?:価格|販売価格|Price)?\s*:?\s*(?:(?:¥|JPY)\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})|(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})\s*円)(?:\s*\(税込\))?$/i.exec(value.normalize('NFKC').trim());
+    return yen ? plainCents(yen[1] ?? yen[2], undefined) : null;
+  }
   const match = /^\s*([$£€])\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?\s*$/.exec(value);
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
@@ -161,6 +168,10 @@ function offerLeads(observations: LeadObservation[], perSellerLimit: number): Of
   return leads;
 }
 
+function shoppingFields(text: string, country: string) {
+  return { q: text, gl: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : 'us', hl: country === 'JP' ? 'ja' : 'en', num: 20 };
+}
+
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -171,7 +182,7 @@ export function createShoppingOfferSource(
       if (!credential) throw new OfferError('access');
       // The country localises listings and prices. No postal code is ever sent.
       const data = await postJson(fetchProvider, endpoint, { 'X-API-KEY': credential },
-        { q: text, gl: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : 'us', hl: 'en', num: 20 }, timeoutMs);
+        shoppingFields(text, country), timeoutMs);
       if (typeof data !== 'object' || data === null || (data as { error?: unknown }).error != null) throw unavailable();
       const rows = (data as { shopping?: unknown }).shopping;
       if (!Array.isArray(rows)) throw unavailable();
@@ -280,6 +291,11 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
   if (!symbol) return null;
+  if (symbol === '¥') {
+    const priceCents = priceIn(snippet, symbol);
+    return priceCents && !/[\p{Sc}円]|\b(?:JPY|CNY|USD|RMB)\b|\b(?:from|monthly|save|was|member)\b/iu.test(title)
+      ? { priceCents, labelledAsNew: false } : null;
+  }
   title = withoutUnrelatedTerms(title);
   snippet = withoutUnrelatedTerms(snippet);
   const text = title + '\n' + snippet;
@@ -336,6 +352,7 @@ function sellerDomains(model: string | undefined, country: string) {
 function searchTerms(text: string, country: string) {
   const market = markets[country];
   if (!market) return text + ' buy online price';
+  if (country === 'JP') return text + ' 日本 国内正規品 販売価格 JPY';
   return country === 'DE' ? text + ' Deutschland online kaufen Preis EUR'
     : text + ' buy online price ' + market.tavilyName + ' ' + market.currency;
 }
@@ -360,6 +377,19 @@ const perplexity: WebProvider = {
     ...(/^[A-Za-z]{2}$/.test(country) ? { country: country.toUpperCase() } : {}) }),
 };
 
+function webRequest(provider: WebProvider, text: string, partNumber: string | undefined, destination: string) {
+  const catalog = requestedKit(text, partNumber) ? undefined : catalogSearch(text);
+  const domains = sellerDomains(catalog?.model, destination);
+  return { domains, fields: provider.body(searchTerms(text, destination), destination, domains) };
+}
+
+/** Build the same credential-free request for local approval and dispatch. */
+export function offerRequest(provider: 'perplexity' | 'serper', { text, country, partNumber }: OfferQuery) {
+  return provider === 'serper'
+    ? { url: endpoint, fields: shoppingFields(text, country) }
+    : { url: perplexity.endpoint, fields: webRequest(perplexity, text, partNumber, country.toUpperCase()).fields };
+}
+
 /**
  * Leads from a general web search. It finds pages that name the part number on a seller's own domain.
  * A search snippet is not a product record: the price is kept only when the snippet shows exactly one,
@@ -372,13 +402,11 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
     async find({ text, partNumber, country, currency }) {
       if (!credential) throw new OfferError('access');
       const destination = country.toUpperCase();
-      const kit = requestedKit(text, partNumber);
-      const catalog = kit ? undefined : catalogSearch(text);
-      const domains = sellerDomains(catalog?.model, destination);
+      const { domains, fields } = webRequest(provider, text, partNumber, destination);
       const data = await postJson(fetchProvider, provider.endpoint, { Authorization: `Bearer ${credential}` },
-        provider.body(searchTerms(text, destination), destination, domains), timeoutMs, provider.limitStatuses);
+        fields, timeoutMs, provider.limitStatuses);
       const rows = typeof data === 'object' && data !== null ? (data as { results?: unknown }).results : undefined;
-      if (!Array.isArray(rows)) throw unavailable();
+      if (!Array.isArray(rows) || (data as { error?: unknown }).error != null) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
       const observations: LeadObservation[] = [];

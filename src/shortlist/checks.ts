@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createApprovals, fingerprint as requestFingerprint } from '../approvals.ts';
 import { cards } from '../cards.ts';
 import type { createClaimCheck } from '../claims.ts';
 import { boundedJson } from '../comparison.ts';
@@ -21,7 +21,6 @@ type Request =
   | { provider: 'claim'; scope: 'claim'; method: 'axioms_check'; url: string; fields: { claim: string } | { check_id: string } };
 type Failure = { error: 'invalid' | 'expired' | 'busy' | 'allowance_used' };
 type Preview = { approval: string | null; expiresAt: string | null; requests: Request[]; manual: string[] };
-type Approval = { token: string; expires: number; fingerprint: string };
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -79,9 +78,9 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
     }
   }
   // No raw ZIP, statement, or provider reference in the approval store.
-  const fingerprint = createHash('sha256').update(JSON.stringify({
+  const fingerprint = requestFingerprint({
     cardId, version, market, condition, intent, zip, providers, requests, pending,
-  })).digest('hex');
+  });
   return { cardId: card.id, version, hosts, pages, requests, statement, manual, fingerprint };
 }
 
@@ -115,16 +114,10 @@ export function createShortlistChecks({
   apiKey, checkClaim, fetch: send = globalThis.fetch, now = Date.now, timeoutMs = 16_000,
 }: Options) {
   const key = apiKey?.trim();
-  const approvals = new Map<string, Approval>();
+  const { invalidate, issue, consume } = createApprovals(now);
   const stock = createStockHistory();
   let remaining = 20;
   let active = false;
-
-  const readerKey = (session: string) => createHash('sha256').update(session).digest('hex');
-
-  function invalidate(session: string) {
-    approvals.delete(readerKey(session));
-  }
 
   function preview(session: string, body: unknown): Preview | Failure {
     invalidate(session);
@@ -133,13 +126,8 @@ export function createShortlistChecks({
     const { requests, manual, fingerprint } = selection;
     if (!requests.length) return { requests, manual, approval: null, expiresAt: null };
     if (!remaining) return { error: 'allowance_used' };
-    const time = now();
-    for (const [id, entry] of approvals) if (entry.expires <= time) approvals.delete(id);
-    if (approvals.size >= 128) return { error: 'busy' };
-    const token = randomBytes(32).toString('hex');
-    const expires = time + 120_000;
-    approvals.set(readerKey(session), { token, expires, fingerprint });
-    return { requests, manual, approval: token, expiresAt: new Date(expires).toISOString() };
+    const approval = issue(session, fingerprint);
+    return approval ? { requests, manual, ...approval } : { error: 'busy' };
   }
 
   async function dispatch(request: Request, selection: Plan, signal: AbortSignal) {
@@ -186,13 +174,10 @@ export function createShortlistChecks({
   }
 
   async function execute(session: string, body: unknown) {
-    const entry = approvals.get(readerKey(session));
-    const matches = entry && object(body) && entry.token === body.approval;
-    if (matches) invalidate(session); // consume synchronously, even on malformed approval
+    const scope = consume(session, object(body) && body.approval);
     const selection = plan(body, true, !!key, checkClaim);
     if (!selection) return { error: 'invalid' } as const;
-    if (!matches) return { error: 'expired' } as const;
-    if (entry.expires <= now() || entry.fingerprint !== selection.fingerprint) return { error: 'expired' } as const;
+    if (scope !== selection.fingerprint) return { error: 'expired' } as const;
     if (!remaining) return { error: 'allowance_used' } as const;
     if (active) return { error: 'busy' } as const;
     remaining--;
@@ -206,7 +191,7 @@ export function createShortlistChecks({
   }
 
   function cancel(session: string, token: unknown) {
-    if (typeof token === 'string' && approvals.get(readerKey(session))?.token === token) invalidate(session);
+    consume(session, token);
   }
 
   return { preview, execute, cancel, invalidate, stockForReader: stock.forReader };

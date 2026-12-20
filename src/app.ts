@@ -1,3 +1,6 @@
+import { createDiscovery } from './discovery.ts';
+import type { OfferSource } from './engine/offers.ts';
+import { renderDiscovery } from './reader/discovery.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -34,10 +37,16 @@ const shortlistAssets = new Map([
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),
 }]));
+const discoveryAssets = new Map(['/reader/discovery.js', '/reader/discovery.css'].map(path => [path, {
+  type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
+  data: readFileSync(new URL('.' + path, import.meta.url)),
+}]));
 const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicable']);
 const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
+  ['/api/discovery/preview', 'discovery_preview'], ['/api/discovery/search', 'discovery_search'],
+  ['/api/discovery/cancel', 'discovery_cancel'],
   ['/api/shortlist/quotes', 'shortlist_quotes'],
   ['/api/shortlist/preview', 'shortlist_preview'], ['/api/shortlist/check', 'shortlist_check'],
   ['/api/shortlist/cancel', 'shortlist_cancel'],
@@ -100,6 +109,7 @@ export type Hosted = { host: string; token: string };
 export type LocalComparison = {
   mode: SourceMode;
   lookup: ComparisonAdapter;
+  offers?: OfferSource;
   provider?: 'perplexity' | 'serper';
   snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
@@ -245,6 +255,8 @@ export function createApp(options: AppOptions) {
       (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
+  const discovery = mode === 'live' && comparison?.provider && comparison.offers
+    ? createDiscovery(comparison.provider, comparison.offers, now) : undefined;
   const { cases } = options;
   if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
   const caseFiles = cases && caseStore(cases.dir);
@@ -457,7 +469,7 @@ export function createApp(options: AppOptions) {
         const page = pageFor(path);
         if (page) {
           readerSession();
-          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist }));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist, discovery: Boolean(discovery) }));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
             retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
@@ -468,15 +480,20 @@ export function createApp(options: AppOptions) {
           const casePage = await renderCaseRequest(caseFiles, path);
           if (casePage) return html(res, casePage.status, casePage.html);
         }
+        if (discovery && path === '/discover') {
+          res.setHeader('Content-Security-Policy', "default-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+          readerSession();
+          return html(res, 200, renderDiscovery(discovery.provider));
+        }
         if (shortlist && path === '/shortlist') {
           res.setHeader('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'");
           if (checks) readerSession();
-          return html(res, 200, renderShortlist(Boolean(checks)));
+          return html(res, 200, renderShortlist(Boolean(checks), Boolean(discovery)));
         }
         const allowed = checks ? path !== '/shortlist/examples.js' : !path.startsWith('/reader/shortlist-live.');
-        const asset = assets.get(path) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
+        const asset = assets.get(path) ?? (discovery && discoveryAssets.get(path)) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
         if (asset) {
-          if (shortlistAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
+          if (shortlistAssets.has(path) || discoveryAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
           res.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8' });
           res.end(asset.data);
           return;
@@ -488,6 +505,24 @@ export function createApp(options: AppOptions) {
 
       const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
+      if (path.startsWith('/api/discovery/')) {
+        if (!discovery) throw new InputError(404);
+        if (!session) throw new InputError(403);
+        const input = await readInput(req);
+        if (path === '/api/discovery/cancel') {
+          if (Object.keys(input).length !== 1 || typeof input.approval !== 'string') throw new InputError(400);
+          discovery.cancel(session, input.approval);
+          return reply(204, null, 'cancelled');
+        }
+        const result = path === '/api/discovery/preview'
+          ? discovery.preview(session, input) : await discovery.search(session, input);
+        if ('error' in result) {
+          const code = result.error === 'invalid' ? 400 : result.error === 'expired' ? 409
+            : result.error === 'access' ? 403 : result.error === 'unavailable' ? 502 : 429;
+          return reply(code, { error: result.error });
+        }
+        return reply(200, result, 'ok');
+      }
       if (path === '/api/shortlist/quotes') {
         if (!shortlist) throw new InputError(404);
         if (checks && !session) throw new InputError(403);
