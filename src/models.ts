@@ -180,9 +180,14 @@ export function conflictingDetails(title: string, detail: string, kit?: Kit): bo
     // Another focal range before a kit or lens label contradicts the request, even without "mm".
     if (/\b\d{1,3}\s*[-–—]\s*\d{1,3}[-\s]+(?:lens|kit)\b/i.test(detail)) return true;
   }
-  let text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
   const expected = catalogSearch(title)?.model;
   if (!expected) return false;
+  // Keep currency amounts out of key counts before words() splits $3,699.61 into 3, 699 and 61.
+  // A separate 61-key label must still disqualify the listing.
+  if (expected === 'nord-electro-7-hp') {
+    detail = detail.replace(/(?:[$£€]|\b(?:USD|GBP|EUR))\s*\d+(?:[.,]\d{3})*[.,]\d{2}\b|\b\d+(?:\.\d{3})*,\d{2}\s*(?:€|EUR\b)/gi, ' ');
+  }
+  let text = words(detail).replace(/\binterchangeable lens cameras?\b/gi, ' ');
   if (/\bnot (?:in stock|available)\b/i.test(text)) return true;
   if (kit) {
     if (/\bbody only\b/i.test(text)) return true;

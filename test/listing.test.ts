@@ -7,12 +7,12 @@ import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferS
 // Feed a single listing through the public browser and case search interfaces.
 // Both contacts are local doubles, including the browser's follow-up policy query.
 async function search(cardId: string, title: string, provider: 'perplexity' | 'serper', path = 'item', snippet = 'Price: $2,499.00',
-  { prompt = '', text, partNumber }: { prompt?: string; text?: string; partNumber?: string } = {}) {
+  { prompt = '', text, partNumber, shoppingPrice }: { prompt?: string; text?: string; partNumber?: string; shoppingPrice?: string } = {}) {
   const card = cards.find(c => c.id === cardId)!;
   const link = 'https://shop.example/products/' + path;
   const fetch = async () => Response.json({
     results: [{ title, url: link, snippet, content: snippet }],
-    shopping: [{ title, source: 'Shop', link, price: '$2,499.00' }], organic: [],
+    shopping: [{ title, source: 'Shop', link, price: shoppingPrice ?? '$2,499.00', snippet: shoppingPrice ? snippet : undefined }], organic: [],
   });
   const browser = await createLiveComparison('example-only', { fetch, provider, retailers: new Map([['shop', 'shop.example']]) })(card, { prompt });
   const query = { text: text ?? card.productName, partNumber, country: 'US', currency: 'USD' };
@@ -31,6 +31,19 @@ async function search(cardId: string, title: string, provider: 'perplexity' | 's
 }
 
 const camera = 'Sony a7 V ILCE-7M5';
+
+test('Nord prices ending in 61 cents do not identify the 61-key model', async () => {
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const shoppingPrice = '$3,699.61';
+    const lookup = (suffix: string) => search('nord-electro-7-hp', 'Nord Electro 7 HP', provider, 'item',
+      'Price: ' + shoppingPrice + suffix, { shoppingPrice });
+    const priced = [['unspecified', 369961]];
+    assert.deepEqual(await lookup(''), { browser: priced, leads: priced });
+    for (const variant of ['61-key', 'Nord Electro 7 61']) {
+      assert.deepEqual(await lookup('. ' + variant), { browser: [], leads: [['unspecified', null]] });
+    }
+  }
+});
 
 for (const provider of ['perplexity', 'serper'] as const) {
   test(provider + ' checks Scarlett models and generations against the decoded seller path', async () => {
