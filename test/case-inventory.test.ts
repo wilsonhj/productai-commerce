@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkoutBrief } from '../src/engine/brief.ts';
-import { compareCase } from '../src/engine/case.ts';
+import { compareCase, recordPath } from '../src/engine/case.ts';
 import type { Path } from '../src/engine/case.ts';
 import { parseCase } from '../src/engine/load.ts';
 import { renderCase, renderCounter } from '../src/reader/case.ts';
@@ -259,4 +259,28 @@ test('a stale or future stock check keeps the requesting seller hold ahead of ma
     c.evidence.stock = { ...c.evidence['e-notes'], id: 'stock', observedAt };
     assert.deepEqual(compareCase(c).unranked[0].reasons, [issue, 'match_unavailable']);
   }
+});
+
+test('retired checks retain their own item and evidence without spreading through a shared model', () => {
+  const c = withSellout();
+  const [competitor, , update] = c.paths;
+  update.offered.gtin = '012345678905';
+  const other = structuredClone(competitor);
+  other.id = 'other';
+  other.offered.gtin = '018208018901';
+  c.paths.push(other);
+  const saved = parseCase(JSON.stringify(recordPath(c, { ...other, id: update.id })));
+  const result = compareCase(saved);
+  assert.deepEqual(result.ranked.map(a => a.path), ['other', 'update']);
+  assert.equal(result.unranked.find(a => a.path === competitor.id)?.reason, 'sold_out');
+
+  const prior = saved.priorStock![0];
+  saved.evidence.latest.source = 'search';
+  assert.throws(() => parseCase(JSON.stringify(saved)), /priorStock/);
+  saved.evidence.latest.source = 'shopper';
+  prior.fulfilment.evidence = 'missing';
+  assert.throws(() => parseCase(JSON.stringify(saved)), /unknown evidence/);
+  prior.fulfilment.evidence = 'latest';
+  prior.offered.evidence = 'missing';
+  assert.throws(() => parseCase(JSON.stringify(saved)), /unknown evidence/);
 });

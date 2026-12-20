@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { compareCase } from '../src/engine/case.ts';
 import { parseCase } from '../src/engine/load.ts';
 import { createCaseServer } from '../src/engine/server.ts';
-import { renderCase } from '../src/reader/case.ts';
-import { checkId, checkoutStub, codesFound, connect, context, gradedClaim, item, offer, opened, shelfAnswer, truthStub, withCheckout, withTruth } from './fixtures/case-server.ts';
+import { renderCase, renderCounter } from '../src/reader/case.ts';
+import { checkId, checkoutStub, codesFound, connect, context, evidence, gradedClaim, item, offer, opened, shelfAnswer, truthStub, withCheckout, withTruth } from './fixtures/case-server.ts';
 import { startApp } from './fixtures/http.ts';
 
 function casesDir(t: TestContext): string {
@@ -159,4 +160,52 @@ test('saving an offer cleans private URL parts in the evidence note and link tog
   await session.call('case_record_offer', { caseId, ...listing });
   await session.call('case_save', { caseId });
   assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence.e1.text, 'See https://seller.example/item');
+});
+
+test('replacing an inventory check cannot restore a different quote or its match sheet', async t => {
+  const dir = casesDir(t);
+  const { client, call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  t.after(() => client.close());
+  for (const stock of ['sold_out', 'orderable']) for (const status of ['confirmed', 'estimated']) {
+    const { data: { caseId } } = await call('case_open', { item, context });
+    const record = async (row: ReturnType<typeof offer>) => {
+      assert.equal((await call('case_record_offer', { caseId, ...row })).isError, false);
+    };
+    const check = async (id: string, state: string, time: string) => {
+      const source = state + '-' + time;
+      const row = offer('shop', id === 'shop' ? 20000 : 21000, 1000, {
+        id, fulfilment: { method: 'pickup', stock: state, evidence: source },
+      });
+      row.evidence = [{ ...evidence(source), observedAt: '2026-12-01T' + time + ':00Z' }];
+      await record(row);
+    };
+    await record(offer('shop', 20000, 1000));
+    const match = offer('match', 19000, 1000, { channel: 'price_match', matches: 'shop' });
+    match.path.lines[0].status = status;
+    await record(match);
+    const brief = () => call('case_checkout_brief', { caseId, pathId: 'match' });
+    assert.equal((await brief()).isError, false);
+    await check('inventory', stock, '18:00');
+    await check('inventory', stock, '17:50');
+    await check('inventory', 'ready', '19:00');
+    const { data } = await call('case_compare', { caseId });
+    assert.deepEqual(data.ranked.map((a: any) => a.path), stock === 'sold_out' ? ['inventory'] : ['shop', 'inventory']);
+    assert.deepEqual(data.provisional, []);
+    assert.equal(data.savingCents, stock === 'sold_out' ? null : 1000);
+    assert.equal((await brief()).data.error, 'not_available');
+    assert.equal((await call('case_save', { caseId })).isError, false);
+    const saved = parseCase(readFileSync(join(dir, caseId + '.json'), 'utf8'));
+    assert.equal(saved.priorStock?.length, 1);
+    const result = compareCase(saved);
+    assert.deepEqual(result, data);
+    const shop = [...result.ranked, ...result.unranked].find(a => a.path === 'shop');
+    assert.deepEqual(shop?.stockUpdate, { stock, evidence: stock + '-18:00' });
+    assert.equal(renderCounter(caseId, saved, 'match'), undefined);
+    assert.ok(!renderCase(caseId, saved).includes('/counter/match"'));
+
+    for (const time of ['17:50', '18:00', '18:01']) {
+      await check('shop', 'ready', time);
+      assert.equal((await brief()).isError, time !== '18:01');
+    }
+  }
 });

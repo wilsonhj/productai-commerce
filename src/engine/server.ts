@@ -12,7 +12,7 @@ import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
 import { BriefError, checkoutBrief, codeSummary, pathOf, storeScope } from './brief.ts';
-import { compareCase, listingRelation } from './case.ts';
+import { compareCase, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
@@ -301,7 +301,7 @@ export function createCaseServer(options: {
     case_record_offer(args) {
       const { caseId, path, evidence } = need(args, 'case_record_offer');
       const c = caseOf(caseId);
-      const next = { ...c, paths: [...c.paths.filter(p => p.id !== path.id), path], evidence: withEvidence(c, evidence) };
+      const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
       commit(next);
       return { caseId, pathId: path.id, relation: listingRelation(next, path) };
     },
