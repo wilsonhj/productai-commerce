@@ -32,7 +32,13 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
     return !product.mpn?.test(name.replace(/[-/ ]/g, ''));
   }
   const tokens = text.toLowerCase().split(' ');
-  if (products.some(other => other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))) return true;
+  if (products.some(other => other.id !== product.id && (
+    (other.brand !== product.brand && tokens.includes(other.brand.toLowerCase()))
+    || tokens.some(token => other.mpn?.test(token))))) return true;
+  if (product.profile.kind === 'audio') {
+    const remainder = text.replace(/\b(?:(?:4(?:th)?|fourth) ?gen(?:eration)?|gen(?:eration)? ?(?:4|iv|four))\b/gi, ' ');
+    if (/gen(?:eration)?(?:\d+|[ivx]+)?\b/i.test(remainder) || /\b(?:brackets?|skins?|stickers?)\b/i.test(text)) return true;
+  }
   if (germanCondition.test(name) || negatedNew.test(name)) return true;
   // Condition labels are normalized to words, including hyphens and ampersands.
   if (/\b(?:used|pre ?owned|second ?hand|refurb(?:ished)?|renewed|reconditioned|like new|as new|(?:one|single) owner)\b/i.test(text)
