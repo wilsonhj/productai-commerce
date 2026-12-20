@@ -156,17 +156,6 @@ const sourceNames: Record<string, string> = {
 const channelNames: Record<Path['channel'], string> = { direct: 'Direct', education: 'Education price', price_match: 'Price match', import: 'Import' };
 const conditionNames: Record<string, string> = { open_box: 'Open box', refurbished: 'Refurbished', used: 'Used', unspecified: 'Condition not stated' };
 
-function wayToBuy(c: PurchaseCase, p: Path, original: PurchaseCase): string {
-  const competitor = p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
-  const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
-  const condition = conditionNames[p.offered.variant.condition];
-  // A listing's own identifier is shown only where it differs from the item's. Compare the recorded
-  // values: withholding can turn two different part numbers into the same notice.
-  const recorded = original.paths.find(other => other.id === p.id)?.offered.mpn;
-  const partNumber = recorded && recorded !== original.item.mpn ? `part number ${p.offered.mpn}` : '';
-  return [way, condition, partNumber].filter(Boolean).join(', ');
-}
-
 function stockText(c: PurchaseCase, p: Path): string {
   const { stock, method, place } = p.fulfilment;
   const observed = day(p.fulfilment.evidence ? c.evidence[p.fulfilment.evidence]?.observedAt : null);
@@ -297,6 +286,17 @@ export function renderCaseError(file: { id: string; error: string }): string {
 
 export function renderCase(id: string, original: PurchaseCase): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
+  function wayToBuy(display: PurchaseCase, p: Path): string {
+    const competitor = p.matches ? display.paths.find(other => other.id === p.matches) : undefined;
+    const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
+    const condition = conditionNames[p.offered.variant.condition];
+    // A listing's own identifier is shown only where it differs from the item's. Compare the recorded
+    // values: withholding can turn two different part numbers into the same notice.
+    const recorded = original.paths.find(other => other.id === p.id)?.offered.mpn;
+    const partNumber = recorded && recorded !== original.item.mpn ? `part number ${p.offered.mpn}` : '';
+    return [way, condition, partNumber].filter(Boolean).join(', ');
+  }
+
   const result = compareCase(original);
   const c = withheldCase(original);
   const currency = c.context.currency;
@@ -314,7 +314,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
-          <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p, original))}</span></th>
+          <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
