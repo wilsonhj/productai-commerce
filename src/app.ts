@@ -1,3 +1,4 @@
+import type { SellerSettings } from './discovery-sellers.ts';
 import { createDiscovery } from './discovery.ts';
 import type { OfferSource } from './engine/offers.ts';
 import { renderDiscovery } from './reader/discovery.ts';
@@ -110,6 +111,7 @@ export type LocalComparison = {
   mode: SourceMode;
   lookup: ComparisonAdapter;
   offers?: OfferSource;
+  sellers?: SellerSettings;
   provider?: 'perplexity' | 'serper';
   snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
@@ -256,7 +258,7 @@ export function createApp(options: AppOptions) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
   const discovery = mode === 'live' && comparison?.provider && comparison.offers
-    ? createDiscovery(comparison.provider, comparison.offers, now) : undefined;
+    ? createDiscovery(comparison.provider, comparison.offers, now, comparison.sellers) : undefined;
   const { cases } = options;
   if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
   const caseFiles = cases && caseStore(cases.dir);

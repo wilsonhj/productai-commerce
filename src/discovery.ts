@@ -1,3 +1,4 @@
+import { sellerPlan, readSellers, type SellerSettings } from './discovery-sellers.ts';
 import { createApprovals, fingerprint } from './approvals.ts';
 import { offerMarkets, offerRequest, OfferError, type OfferSource, type OfferLead } from './engine/offers.ts';
 import { personalDetail } from './engine/privacy.ts';
@@ -33,15 +34,18 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
     condition: condition as DiscoveryItem['condition'], ...market };
 }
 
-function plan(provider: 'perplexity' | 'serper', body: Record<string, unknown>) {
-  const item = parseDiscoveryItem(body);
+function plan(provider: 'perplexity' | 'serper', body: Record<string, unknown>, settings: SellerSettings) {
+  const { checkSellers = false, ...fields } = body;
+  if (typeof checkSellers !== 'boolean') return;
+  const item = parseDiscoveryItem(fields);
   if (!item) return;
   const { name, partNumber, variant, market: country, condition, currency } = item;
   const text = [name, partNumber, variant, condition === 'any' ? '' : condition].filter(Boolean).join(' ');
   if (text.length > 200) return;
   const query = { text, partNumber, country, currency };
   const request = { provider, method: 'POST', ...offerRequest(provider, query) };
-  return { item, query, request, scope: fingerprint({ item, request }) };
+  const sellers = checkSellers ? sellerPlan(item, settings) : undefined;
+  return { item, query, request, sellers, scope: fingerprint({ item, request, sellers }) };
 }
 
 // A title can repeat the requested terms without establishing identity.
@@ -68,7 +72,7 @@ function displayLead(item: DiscoveryItem, lead: OfferLead) {
   return { ...lead, review, priceCents: review.length ? null : lead.priceCents };
 }
 
-export function createDiscovery(provider: 'perplexity' | 'serper', source: OfferSource, now = Date.now) {
+export function createDiscovery(provider: 'perplexity' | 'serper', source: OfferSource, now = Date.now, settings: SellerSettings = {}) {
   const approvals = createApprovals(now);
   let remaining = 10;
   let active = false;
@@ -76,18 +80,18 @@ export function createDiscovery(provider: 'perplexity' | 'serper', source: Offer
 
   function preview(session: string, body: Record<string, unknown>) {
     approvals.invalidate(session);
-    const selection = plan(provider, body);
+    const selection = plan(provider, body, settings);
     if (!session || !selection) return { error: 'invalid' } as const;
     if (!remaining) return { error: 'allowance_used' } as const;
     const approval = approvals.issue(session, selection.scope);
     if (!approval) return { error: 'busy' } as const;
-    return { ...approval, request: selection.request, item: selection.item, remaining };
+    return { ...approval, request: selection.request, sellers: selection.sellers, item: selection.item, remaining };
   }
 
   async function search(session: string, body: Record<string, unknown>) {
     const { approval, ...input } = body;
     const scope = approvals.consume(session, approval);
-    const selection = plan(provider, input);
+    const selection = plan(provider, input, settings);
     if (!selection || typeof approval !== 'string') return { error: 'invalid' } as const;
     if (selection.scope !== scope) return { error: 'expired' } as const;
     if (!remaining) return { error: 'allowance_used' } as const;
@@ -96,14 +100,17 @@ export function createDiscovery(provider: 'perplexity' | 'serper', source: Offer
     active = true;
     remaining--;
     try {
-      const leads = await source.find(selection.query);
+      const [search, sellers] = await Promise.all([
+        Promise.resolve().then(() => source.find(selection.query)).then(leads => ({ leads, failure: undefined }),
+          error => ({ leads: [], failure: error instanceof OfferError ? error : new OfferError('unavailable') })),
+        selection.sellers ? readSellers(selection.item, selection.sellers, settings, now) : undefined,
+      ]);
+      const { failure, leads } = search;
+      if (failure?.code === 'rate_limited') resumeAt = now() + (failure.retryAfterSeconds ?? 30) * 1000;
+      if (failure && !sellers?.listings.length && !sellers?.inventory) return { error: failure.code };
       return { item: selection.item, provider, retrievedAt: new Date(now()).toISOString(),
         leads: leads.filter(lead => selection.item.market !== 'JP' || lead.domain?.endsWith('.jp'))
-          .map(lead => displayLead(selection.item, lead)), remaining };
-    } catch (error) {
-      const failure = error instanceof OfferError ? error : new OfferError('unavailable');
-      if (failure.code === 'rate_limited') resumeAt = now() + (failure.retryAfterSeconds ?? 30) * 1000;
-      return { error: failure.code };
+          .map(lead => displayLead(selection.item, lead)), remaining, sellers, searchError: failure?.code };
     } finally {
       active = false;
     }

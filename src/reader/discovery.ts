@@ -47,13 +47,15 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
             <option value="used">Used</option>
           </select></label>
           <button class="action action-check" type="submit">Preview search</button>
+          <label class="check-sellers"><input type="checkbox" id="check-sellers" checked> Include seller price and stock checks when available</label>
         </fieldset>
         <p class="muted">Enter product terms only. Leave out addresses, personal details, URLs and quotes. The preview stays local.</p>
         <section id="plan" hidden aria-labelledby="plan-title">
           <h2 id="plan-title">Review one search</h2>
-          <p>Only the fields below go to ${label}. No retailer pages will be opened.</p>
+          <p>Only the fields below go to ${label}. Seller checks use fixed product links and receive no search text.</p>
           <p id="endpoint"></p>
           <pre id="fields"></pre>
+          <div id="seller-plan"></div>
           <p id="limits"></p>
           <div class="actions">
             <button type="button" id="send" class="action action-check">Approve and search</button>
@@ -63,7 +65,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
       </form>
       <p id="status" role="status"></p>
       <section id="results" hidden aria-labelledby="results-title">
-        <h2 id="results-title" tabindex="-1">Compare search leads</h2>
+        <h2 id="results-title" tabindex="-1">Compare configurations</h2>
         <p>Results stay in provider order. Listing prices can change. Check the model, configuration, condition, stock and full checkout total with the seller. Links open in a new tab.</p>
         <div id="candidates"></div>
       </section>

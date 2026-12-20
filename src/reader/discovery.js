@@ -22,7 +22,7 @@ const errors = {
   rate_limited: 'The provider has paused searches. Wait before previewing again.',
   limit_reached: 'The provider allowance is used up.',
   access: 'Search access was refused. Check the local provider setup.',
-  unavailable: 'Search unavailable. Your existing comparisons are unchanged.',
+  unavailable: 'Search unavailable. Check earlier results again.',
 };
 
 async function post(action, body) {
@@ -42,10 +42,13 @@ function clearPreview(cancel = true) {
   pending = undefined;
   plan.hidden = true;
   byId('fields').textContent = '';
+  byId('seller-plan').replaceChildren();
 }
 
 function values() {
-  return Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
+  const input = Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
+  if (byId('check-sellers').checked) input.checkSellers = true;
+  return input;
 }
 
 async function run(message, action) {
@@ -82,11 +85,86 @@ function leadRow(lead, currency) {
   return row;
 }
 
+function sellerPreview(sellers) {
+  const region = byId('seller-plan');
+  region.replaceChildren();
+  if (!sellers) {
+    region.append(node('p', 'Search only. No seller checks selected.'));
+    return;
+  }
+  if (!sellers.pages.length && !sellers.feed) {
+    region.append(node('p', 'No direct seller check for this selection. Only the search above will run.'));
+    return;
+  }
+  region.append(node('strong', 'Additional seller checks'));
+  for (const page of sellers.pages) {
+    region.append(node('p', page.productName + ' · SKU ' + page.sku), node('p', 'GET ' + page.url, 'muted'));
+  }
+  if (sellers.feed) region.append(node('p', 'Local inventory file for ' + sellers.feed + ' · No network request'));
+}
+
+function sellerRow(listing, source, stale) {
+  const row = node('li', '', 'seller');
+  const link = node('a', listing.merchant ?? new URL(listing.url).hostname);
+  link.href = listing.url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  row.append(link, node('p', [source, listing.sku, listing.unitId && 'Unit ' + listing.unitId].filter(Boolean).join(' · '), 'muted'));
+  if (listing.productName) row.append(node('p', listing.productName));
+  if (listing.reason) {
+    row.append(node('p', 'Check stock and price with the seller.'));
+    return row;
+  }
+  const observed = Date.parse(listing.checkedAt);
+  const end = Math.min(observed + 86400000, listing.expiresAt ? Date.parse(listing.expiresAt) : Infinity);
+  const stock = listing.stock === 'in_stock' ? 'In stock' : listing.stock === 'out_of_stock' ? 'Out of stock' : 'Stock unknown';
+  const facts = node('p');
+  if (stale || !(Date.now() < end)) {
+    facts.textContent = 'Earlier observation · Check again';
+  } else {
+    facts.dataset.expires = String(end);
+    if (listing.priceCents !== null) {
+      const price = new Intl.NumberFormat('en', { style: 'currency', currency: listing.currency, currencyDisplay: 'code' });
+      facts.append(node('strong', price.format(listing.priceCents / 100)), ' · ');
+    }
+    facts.append(stock + ' · ' + (listing.condition ?? 'Confirm condition'));
+    if (listing.priceCents === null && listing.stock === 'in_stock') facts.append(' · Check price at seller');
+  }
+  row.append(facts, node('p', 'Observed ' + new Date(observed).toLocaleString(), 'muted'));
+  return row;
+}
+
+function expireObservations() {
+  for (const facts of document.querySelectorAll('[data-expires]')) {
+    if (Date.now() >= Number(facts.dataset.expires)) {
+      delete facts.dataset.expires;
+      facts.textContent = 'Earlier observation · Check again';
+    }
+  }
+}
+setInterval(expireObservations, 15000);
+document.addEventListener('visibilitychange', expireObservations);
+
+function appendSellers(card, sellers, stale) {
+  if (!sellers) return;
+  const { listings, inventory } = sellers;
+  if (!listings.length && !inventory) return;
+  card.append(node('h4', 'Seller observations'));
+  const rows = node('ul');
+  for (const listing of listings) rows.append(sellerRow(listing, 'Seller page', stale));
+  for (const listing of inventory?.rows ?? []) rows.append(sellerRow(listing, 'Inventory file', stale));
+  card.append(rows);
+  if (inventory && inventory.status !== 'matched') {
+    card.append(node('p', inventory.status === 'unavailable' ? 'Local inventory unavailable.' : 'No current exact inventory match.'));
+  }
+  card.append(node('p', 'Local market only. Verify condition, shipping, taxes and warranty before comparing totals.', 'muted'));
+}
+
 function render() {
   const list = byId('candidates');
   list.replaceChildren();
   byId('results').hidden = !candidates.size;
-  for (const [key, { item, leads, retrievedAt, provider }] of candidates) {
+  for (const [key, { item, leads, retrievedAt, provider, sellers, stale, searchError }] of candidates) {
     const card = node('article');
     const details = [item.partNumber, item.variant, item.condition === 'any' ? 'Any condition' : item.condition];
     card.append(node('p', item.market + ' · ' + item.currency, 'category'), node('h3', item.name),
@@ -110,8 +188,11 @@ function render() {
     };
     actions.append(edit, remove);
     card.append(actions);
+    appendSellers(card, sellers, stale);
+    if (searchError) card.append(node('p', 'Search unavailable. Seller checks are shown separately.'));
+    if (leads.length) card.append(node('h4', stale ? 'Earlier search links' : 'Search leads'));
     const rows = node('ul');
-    for (const lead of leads) rows.append(leadRow(lead, item.currency));
+    for (const lead of leads) rows.append(leadRow(stale ? { ...lead, priceCents: null } : lead, item.currency));
     card.append(rows);
     list.append(card);
   }
@@ -126,7 +207,8 @@ form.addEventListener('submit', event => {
   if (busy) return;
   clearPreview();
   const input = values();
-  const key = JSON.stringify(input);
+  const { checkSellers, ...product } = input;
+  const key = JSON.stringify(product);
   if (candidates.size >= 3 && !candidates.has(key)) {
     statusLine.textContent = 'Remove a configuration before adding another.';
     return;
@@ -136,6 +218,7 @@ form.addEventListener('submit', event => {
     pending = { input, key, approval: preview.approval };
     byId('endpoint').textContent = preview.request.method + ' ' + preview.request.url;
     byId('fields').textContent = JSON.stringify(preview.request.fields, null, 2);
+    sellerPreview(preview.sellers);
     byId('limits').textContent = 'Expires at ' + new Date(preview.expiresAt).toLocaleTimeString() + ' · Searches left before this request: ' + preview.remaining;
     plan.hidden = false;
     statusLine.textContent = 'Review the request before sending.';
@@ -154,16 +237,20 @@ byId('cancel').onclick = () => {
 byId('send').onclick = () => {
   if (!pending || busy) return;
   const { key, input, approval } = pending;
-  if (JSON.stringify(values()) !== key) {
+  if (JSON.stringify(values()) !== JSON.stringify(input)) {
     clearPreview();
     statusLine.textContent = errors.expired;
     return;
   }
   clearPreview(false);
   void run('Searching for listings…', async () => {
+    if (candidates.has(key)) {
+      candidates.get(key).stale = true;
+      render();
+    }
     const result = await post('search', { ...input, approval });
-    if (!result.leads.length) {
-      statusLine.textContent = 'No usable leads for this search. Check the model or try fewer terms. Earlier results are unchanged.';
+    if (!result.leads.length && !result.sellers?.listings.length && !result.sellers?.inventory) {
+      statusLine.textContent = 'No usable leads for this search. Check the model or try fewer terms.';
       return;
     }
     candidates.set(key, result);

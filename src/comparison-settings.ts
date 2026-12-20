@@ -1,3 +1,4 @@
+import { inventorySettings } from './merchant-inventory.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource } from './engine/offers.ts';
 import { withRetailerObservations } from './research-retailers.ts';
 import { retailerSnapshots, retailerSnapshotsForMarkets } from './retailer-snapshots.ts';
@@ -26,6 +27,7 @@ export function comparisonSettings(env: NodeJS.ProcessEnv, mode: SourceMode, loc
     mode: research,
     provider,
     offers: provider === 'perplexity' ? createPerplexityOfferSource(key) : createShoppingOfferSource(key),
+    sellers: { inventory: inventorySettings(env, local) },
     snapshots: retailerSnapshots,
     lookup: withRetailerObservations(createLiveComparison(key, { provider }), retailerSnapshotsForMarkets),
     ...(ai === 'claude' ? { recommend: createComparisonAdvisor() } : {}),
