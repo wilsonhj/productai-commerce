@@ -112,11 +112,21 @@ const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.sou
 
 function shopperLocation(before: string, after: string, prefix: string) {
   if (/^\s+(?:shops?|sellers?|retailers?|stores?)\b/i.test(after)) return false;
+  if (/\b(?:i(?:['’]m| am)|we(?:['’]re| are))$/i.test(before) && /^-based\b/i.test(after)) return true;
+  // Collapse intermediate address fields before a country ("city, state,
+  // country" or "city, state (country)"). Stop at the last market so a
+  // following storefront request is never folded into the same address.
+  const earlier = prefix.slice(0, prefix.length - before.length);
+  before = before.replace(/\s*\($/, ',');
+  if (before.endsWith(',')) {
+    before = before.replace(/\b\p{Lu}\p{Ll}?\./gu, word => word.slice(0, -1))
+      .replace(/(?:,[\p{L}\p{N}'’\s-]+)+,$/u, ',');
+  }
   const residence = /\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:(?:based|located|living|live|reside)\s+in|(?:shopping )?from|in)(?:\s+the)?(?:\s+[\w -]+,)?$/i;
   const address = /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence|home)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?(?:\s+[\w -]+,)?$/i;
   // The prefix includes any origin in "ship from Germany to my US address".
   // A recipient or city can also intervene, as in "to customers in the US".
-  const destination = prefix.replace(/\s+(?:mainland|continental|contiguous)$/i, '')
+  const destination = (earlier + before).replace(/\s+(?:mainland|continental|contiguous)$/i, '')
     .replace(/\s+(?:the|a|an|my|our|your)$/i, '');
   const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+[\w -]+(?:,| and| or| in| at))?$/i;
   // Keep "in" attached to a recipient only up to the next market mention.
@@ -146,11 +156,14 @@ function marketSelection(prompt: string) {
   for (const match of prompt.matchAll(regions)) {
     const before = prompt.slice(end, match.index).trim();
     const after = prompt.slice(match.index + match[0].length);
-    if (/^georgia$/i.test(match[0]) && /^,\s*(?:usa?|united states)\b/i.test(after)) continue;
+    const location = shopperLocation(before, after, prompt.slice(0, match.index).trimEnd());
+    // Leave US state names in the address when matching the country that follows.
+    if ((/^georgia$/i.test(match[0]) || (location && /^de$/i.test(match[0])))
+      && /^(?:,|\s*\()\s*(?:usa?|united states)\b/i.test(after)) continue;
     if (/^(?:jersey|england)$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
     end = match.index + match[0].length;
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
-    if (shopperLocation(before, after, prompt.slice(0, match.index).trimEnd())) continue;
+    if (location) continue;
     const region = match[0];
     const values: MarketChoice[] = /^europe(?:an)?$/i.test(region) ? ['DE', 'GB']
       : /^(?:eu|european union|germany?|de|thomann\.de)$/i.test(region) ? ['DE']

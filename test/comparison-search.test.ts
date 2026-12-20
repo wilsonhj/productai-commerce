@@ -142,6 +142,7 @@ test('catalog aliases, local requests and exclusions keep the search narrow', ()
 
 test('Nord market requests accept dotted abbreviations and coordinated exclusions', () => {
   for (const [prompt, expected] of [
+    ['Compare UK, DE, US', ['US', 'DE', 'GB']],
     ['US only, excluding Europe', ['US']], ['Europe excluding the UK', ['DE']],
     ['Europe excl. UK', ['DE']], ['US and Europe excl UK', ['US', 'DE']],
     ['EU sellers only, shipped to the US', ['DE']], ['UK offers delivered to Germany', ['GB']],
@@ -194,6 +195,18 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['Check UK shops that ship to customers in the US.', ['GB']],
       ['Find British shops. Ship to a US address.', ['GB']],
       ['Show only listings from the UK. Shipping address is New York, US.', ['GB']],
+      ['Only list sellers in the UK who deliver to Portland, OR, USA.', ['GB']],
+      ['Only look at Canadian sellers who ship to Milwaukee, WI, USA.', []],
+      ['Check German shops. Shipping address is New York, NY, U.S.A.', ['DE']],
+      ['I am in New York, NY, USA. Find UK shops.', ['GB']],
+      ['Find UK shops that ship to my home in Portland, Oregon, US.', ['GB']],
+      ['Compare UK sellers for delivery to New York, NY (US).', ['GB']],
+      ['Check Canadian stores that deliver to Seattle (USA).', []],
+      ['Find UK shops that ship internationally (I am US-based).', ['GB']],
+      ['UK shops shipping to Dover, DE, USA.', ['GB']],
+      ['Check UK sellers shipping to St. Louis, MO, USA.', ['GB']],
+      ['Delivery to Portland, OR, USA, UK only.', ['GB']],
+      ['Shipping to Portland, OR, USA. Compare UK and German stores.', ['DE', 'GB']],
       ['US sellers? Only sellers shipping from the UK to my US address.', ['GB']],
       ['Only shops shipping from Canada to our US office.', []],
       ['Canadian sellers delivering to a customer in the U.S.', []],
