@@ -122,13 +122,22 @@ export function takenAtCheckout(line: CostLine, p: Path): boolean {
   return line.redeem === 'same_transaction' && (line.at == null || same(line.at, p.domain));
 }
 
+// Only standard GTIN widths are interchangeable through zero padding.
+// Keep any other identifier literal, including its leading zeros.
+function gtinKey(value: string): string {
+  return /^(?:\d{8}|\d{12,14})$/.test(value) ? value.padStart(14, '0') : value;
+}
+
 /** Whether a seller's listing is the item the shopper wants. */
 export function relationOf(item: Item, offered: Path['offered']): Relation {
   if (offered.variant.condition === 'unspecified') return 'unresolved';
   if (!offered.mpn && !offered.gtin) return 'unresolved';
   // An identifier both records state must agree; at least one must be shared.
-  const stated = ([[item.mpn, offered.mpn], [item.gtin, offered.gtin]] as const).filter(([wanted, listed]) => wanted && listed);
-  if (!stated.length || stated.some(([wanted, listed]) => !same(wanted, listed))) return 'alternative';
+  const mpn = item.mpn && offered.mpn;
+  if (mpn && !same(item.mpn, mpn)) return 'alternative';
+  if (item.gtin && offered.gtin) {
+    if (gtinKey(item.gtin) !== gtinKey(offered.gtin)) return 'alternative';
+  } else if (!mpn) return 'alternative';
   if (offered.variant.condition !== item.variant.condition) return 'alternative';
   for (const field of variantFields) {
     const wanted = item.variant[field];
@@ -262,7 +271,7 @@ function inventoryKey(c: PurchaseCase, p: Path): string | null {
   const { variant, evidence } = p.offered;
   const { method, place } = p.fulfilment;
   const listing = c.evidence[evidence].url;
-  const unit = variant.condition === 'new' ? null : listing ? { listing } : { evidence };
+  const unit = variant.condition === 'new' ? null : listing ? { listing: new URL(listing).href } : { evidence };
   return JSON.stringify([seller, unit, method, place?.trim().toLowerCase().replace(/\s+/g, ' ')]);
 }
 
