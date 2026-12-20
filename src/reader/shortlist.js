@@ -1,4 +1,5 @@
 import { addCandidate, clearCandidates, compareShortlist, createShortlist, pinBaseline, removeCandidate } from '../shortlist/model.js';
+import { initQuotes } from './shortlist-quotes.js';
 import { shortlistExamples } from '../shortlist/examples.js';
 
 const statusLabel = { met: 'Met', unmet: 'Unmet', unverified: 'Unverified' };
@@ -178,6 +179,7 @@ function initShortlist(root) {
   const dialogClose = root.querySelector('[data-action="close-dialog"]');
   const examples = root.querySelectorAll('[data-example]');
   const decisions = new Map();
+  const quotes = initQuotes(root.querySelector('#shortlist-quotes'));
 
   let view;
   let comparison;
@@ -237,6 +239,10 @@ function initShortlist(root) {
 
     add.disabled = availableConfigurations().length === 0;
     clear.disabled = !candidates.length;
+    root.querySelector('#shortlist-quote-link').hidden = !candidates.length;
+    const selected = new Set(candidates.map(candidate => candidate.id));
+    const quoteEntries = view.palette.filter(({ candidate }) => selected.has(candidate.id));
+    quotes.sync(view.example.id, quoteEntries);
     differences.disabled = !eligiblePeers.length;
     differences.checked = view.onlyDifferences && !differences.disabled;
   }

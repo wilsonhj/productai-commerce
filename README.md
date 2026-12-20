@@ -10,8 +10,6 @@ Compare listings, check store savings and decide which seller can deliver the ri
 
 Use **Node.js 24** and npm. A fresh checkout starts with labeled example data. You need no API key, database or build step.
 
-After starting the server, open the [local shortlist](http://127.0.0.1:3000/shortlist) to compare cinema cameras or MacBooks for AI development. Pin one configuration, choose **Only differences**, then select a fact to see its evidence. These examples stay in your tab. [How the comparison works](docs/shortlist.md)
-
 ```sh
 git clone https://github.com/wilsonhj/productai-commerce.git
 cd productai-commerce
@@ -24,6 +22,14 @@ npm start
 3. To see a buying decision, [try two checkout quotes](docs/tour.md#follow-the-demo). Change a seller’s availability and watch the result update.
 
 ![Example Sony a7 V search result with its source, price, condition and Compare this listing button.](docs/media/sony-listings.png)
+
+## Compare a shortlist
+
+Open the [local shortlist](http://127.0.0.1:3000/shortlist). Start with **Cinema camera rig** and check what the FX5 body needs to match the kit. Pin the Nikon ZR and choose **Only differences**. Select a fact to see its source and the next question to ask.
+
+![The shortlist compares an FX5 kit, the body alone and a Nikon ZR against the same audio and lens requirements.](docs/media/shortlist-cameras.png)
+
+Choose **MacBook for AI** to compare builds and open-box units. Add a written quote and check what you would pay today. The local server calculates the comparison on request. A trade-in paid later stays separate. [Try the quote walkthrough](docs/shortlist.md#compare-written-quotes) · [Phone screenshot](docs/media/shortlist-macbooks.png)
 
 ## Build with Commerce
 

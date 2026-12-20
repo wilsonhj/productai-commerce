@@ -176,7 +176,7 @@ test('B5 a catalog with a repeated card id refuses to start', () => {
 });
 
 const shortlistPaths = ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
-  '/shortlist/model.js', '/shortlist/examples.js'];
+  '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js'];
 
 test('the local fixture index opens a read-only shortlist without a provider or a new session', async t => {
   const calls = recordCalls();
@@ -192,7 +192,7 @@ test('the local fixture index opens a read-only shortlist without a provider or 
     assert.ok(body, path);
     if (path === '/shortlist') {
       assert.match(body, /Example data/);
-      assert.match(response.headers.get('content-security-policy') ?? '', /connect-src 'none'/);
+      assert.match(response.headers.get('content-security-policy') ?? '', /connect-src 'self'/);
     }
     const head = await request(path, { method: 'HEAD' });
     assert.equal(head.status, 200);

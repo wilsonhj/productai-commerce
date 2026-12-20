@@ -19,6 +19,10 @@ With Node.js 24, run `npm ci` and then `npm start` from the repository root. Ope
 
 Before making a change, read the [contributor guide](../AGENTS.md) and [product rules](product-rules.md). Use the [module map](architecture.md#module-map) to find the code and [run the offline checks](../README.md#verify-a-change) to verify your work.
 
+## Compare configurations and seller terms
+
+[Follow the shortlist walkthrough](shortlist.md#compare-written-quotes), [inspect the quote API](api.md#post-apishortlistquotes) or [run the ranking regressions](../test/shortlist-quotes.test.ts). The local shortlist submits written terms to the same engine the case pages use.
+
 ## Reference guides for the publisher card
 
 | Guide | Use it to |

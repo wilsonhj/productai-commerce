@@ -13,6 +13,7 @@ import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './c
 import type { ComparisonDecision } from './comparison-ai.ts';
 import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
+import { assessQuotes } from './shortlist/quotes.ts';
 import { renderShortlist } from './reader/shortlist.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
@@ -24,6 +25,7 @@ const assets = new Map([
 ]);
 // Use only these fixed paths. The browser loads the pure comparison model directly.
 const shortlistAssets = new Map([
+  '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css',
   '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js', '/shortlist/examples.js',
 ].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
@@ -33,6 +35,7 @@ const outcomes = new Set<Outcome>(['worked', 'failed', 'expired', 'not_applicabl
 const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
+  ['/api/shortlist/quotes', 'shortlist_quotes'],
   ['/api/offers/check', 'lookup'], ['/api/outcomes', 'feedback'], ['/api/events', 'event'],
   ['/api/comparison', 'comparison'], ['/api/retailers/check', 'retailers'], ['/api/claims/check', 'claim'],
 ]);
@@ -124,13 +127,13 @@ function html(res: ServerResponse, status: number, page: string) {
   res.end(page);
 }
 
-async function readBody(req: IncomingMessage, contentType: string) {
+async function readBody(req: IncomingMessage, contentType: string, limit = 4096) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== contentType) throw new InputError(415);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 4096) {
+    if (size > limit) {
       req.resume();
       throw new InputError(413);
     }
@@ -139,8 +142,8 @@ async function readBody(req: IncomingMessage, contentType: string) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function readInput(req: IncomingMessage): Promise<Input> {
-  const body = await readBody(req, 'application/json');
+async function readInput(req: IncomingMessage, limit?: number): Promise<Input> {
+  const body = await readBody(req, 'application/json', limit);
   try {
     const value = JSON.parse(body);
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
@@ -454,7 +457,7 @@ export function createApp(options: AppOptions) {
           if (casePage) return html(res, casePage.status, casePage.html);
         }
         if (shortlist && path === '/shortlist') {
-          res.setHeader('Content-Security-Policy', "connect-src 'none'; form-action 'none'; base-uri 'none'");
+          res.setHeader('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'");
           return html(res, 200, renderShortlist());
         }
         const asset = assets.get(path) ?? (shortlist ? shortlistAssets.get(path) : undefined);
@@ -471,6 +474,15 @@ export function createApp(options: AppOptions) {
 
       const expectedOrigin = gate?.origin ?? ('http://' + req.headers.host);
       if (req.headers.origin !== expectedOrigin) throw new InputError(403);
+      if (path === '/api/shortlist/quotes') {
+        if (!shortlist) throw new InputError(404);
+        const input = await readInput(req, 32 * 1024);
+        try {
+          return reply(200, assessQuotes(input, now()), 'assessed');
+        } catch {
+          throw new InputError(400);
+        }
+      }
       if (path === '/api/claims/check') {
         if (!checkClaim) throw new InputError(404);
         const result = await checkClaim(cardForCheck(await readInput(req)));
