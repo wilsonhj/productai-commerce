@@ -531,6 +531,19 @@ test('the card index links each recommendation with its claim and escapes card t
   assert.doesNotMatch(renderIndex(cards, 'live'), /Example data/);
 });
 
+test('catalog navigation targets the first matching card and uses only local illustrations', () => {
+  const html = renderIndex([card, { ...card, id: 'second' }, { ...card, id: 'sony-a7-v' }], 'fixture');
+  assert.match(html, /href="#pick-0">Recording gear/);
+  assert.match(html, /href="#pick-2">Full-frame camera/);
+  assert.doesNotMatch(html, /href="#pick-1"|href="\/discover"|<script/);
+  assert.match(html, /id="pick-2"/);
+  assert.deepEqual([...html.matchAll(/src="([^"]+)"/g)].map(match => match[1]), ['/studio.webp']);
+  assert.match(html, /href="#recommendations">Browse products/);
+  assert.doesNotMatch(html, /Claim checks by Axioms/);
+  assert.doesNotMatch(renderIndex([card], 'live'), /Claim checks by Axioms/);
+  assert.match(renderIndex([card], 'live', { claims: true }), /Claim checks by Axioms/);
+});
+
 test('the catalog shows a shortlist link only when the fixture server offers it', () => {
   assert.match(renderIndex([card], 'fixture', { shortlist: true }), /href="\/shortlist">Compare camera and MacBook configurations/);
   assert.doesNotMatch(renderIndex([card], 'fixture'), /href="\/shortlist"/);

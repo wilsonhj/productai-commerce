@@ -112,7 +112,8 @@ function showDifference(out, home, foreign, converted) {
   const format = cents => money(cents, home.currency);
   const difference = converted - home.cents;
   const heading = document.createElement('strong');
-  heading.textContent = difference === 0 ? 'Same item price after conversion' :
+  const equal = home.currency === foreign.currency ? 'Same item price' : 'Same item price after conversion';
+  heading.textContent = difference === 0 ? equal :
     'Second item price is ' + format(Math.abs(difference)) + (difference > 0 ? ' higher' : ' lower');
   const checks = [];
   if (!home.condition || !foreign.condition) checks.push('Condition is unconfirmed.');

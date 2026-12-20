@@ -4,6 +4,8 @@ Research a product, compare exact configurations and see what you would owe at c
 
 [Run live](#run-it) · [Product strategy](docs/growth.md) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Architecture and sequence diagrams](docs/architecture.md#request-lifecycle)
 
+![Commerce home with links to research a product, compare models and check sellers.](docs/media/commerce-home.png)
+
 ## Watch the app in action
 
 | Compare two sellers | Choose a configuration |
@@ -13,7 +15,7 @@ Research a product, compare exact configurations and see what you would owe at c
 | Check store savings and see why a cheaper offer can miss a delivery deadline. | Inspect the difference between a camera body and a kit. See what a $400 trade-in changes at checkout. |
 | [Download MP4](https://github.com/wilsonhj/productai-commerce/raw/3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Text walkthrough](docs/tour.md#follow-the-demo) | [Download MP4](https://github.com/wilsonhj/productai-commerce/raw/ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) · [Text walkthrough](docs/shortlist.md#try-the-two-examples) |
 
-Both videos use **Example data**. Each poster opens a captioned MP4 in your browser.
+Both videos show the earlier layout using **Example data**. Each poster opens a captioned MP4 in your browser.
 
 ## Run it
 
@@ -56,6 +58,15 @@ For a US and Japan comparison, enter yen per US dollar. The app divides the Japa
 ### Estimate the cost of importing
 
 After comparing two prices, fill in shipping, taxes, handling, duty and any card conversion fee. The [landed-cost worksheet](docs/merchant-inventory.md#estimate-landed-costs) flags every missing amount and shows how much extra cost would erase a lower item price. Only use zero for charges you know are free or already included.
+
+<details>
+<summary>See an example US and Japan cost comparison</summary>
+
+At an example rate of 150 yen per dollar, a ¥300,000 item costs $2,000. Adding $20 shipping and a 3% card fee brings the estimated cost to $2,080. All other charges in this example are explicitly zero.
+
+![Landed costs for two manual camera prices with an estimated difference of $420.](docs/media/landed-costs.png)
+
+</details>
 
 ## Research a live purchase
 

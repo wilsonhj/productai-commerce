@@ -282,3 +282,22 @@ test('an exact notebook part number cannot override conflicting features or unav
   assert.ok(!('error' in response));
   assert.deepEqual(response.leads.map(row => row.priceCents), [199900, null, null, null, null, null, null, null]);
 });
+
+test('discovery only links an enabled shortlist, and the catalog serves local branded assets', async t => {
+  const settings = local({ find: async () => assert.fail('unexpected lookup') });
+  const instance = await startApp(t, settings);
+  assert.doesNotMatch(await (await instance.request('/discover')).text(), /href="\/shortlist"/);
+  for (const [path, type] of [['/studio.webp', 'image/webp'], ['/jakarta.woff2', 'font/woff2']]) {
+    const file = await instance.request(path);
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get('content-type'), type);
+    assert.ok((await file.arrayBuffer()).byteLength > 1000);
+  }
+  const withShortlist = await startApp(t, { ...settings,
+    shortlistResearch: { apiKey: 'example-only', fetch: async () => assert.fail('unexpected lookup') } });
+  const page = await (await withShortlist.request('/discover')).text();
+  assert.match(page, /href="\/shortlist"/);
+  assert.match(page, /href="#cross-border"/);
+  assert.match(page, /id="cross-border"/);
+  assert.equal((await withShortlist.request('/shortlist')).status, 200);
+});

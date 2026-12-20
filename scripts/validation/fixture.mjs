@@ -686,6 +686,7 @@ async function compareAcrossMarkets(page) {
   await page.selectOption('#foreign-market', 'US');
   await page.fill('#foreign-price', '2500');
   assert.match(await gap.innerText(), /Same item price/);
+  assert.doesNotMatch(await gap.innerText(), /after conversion/);
   assert.match(await result.innerText(), /6 charges still unknown/);
   assert.equal(await landed.locator('[name=import-fx],[name=import-duty]').count(), 0);
   assert.equal(await page.locator('#rate-controls').isVisible(), false);

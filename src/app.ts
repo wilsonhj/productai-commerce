@@ -25,6 +25,8 @@ import { renderShortlist } from './reader/shortlist.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
+  ['/studio.webp', { type: 'image/webp', data: readFileSync(new URL('./reader/studio.webp', import.meta.url)) }],
+  ['/jakarta.woff2', { type: 'font/woff2', data: readFileSync(new URL('./reader/jakarta.woff2', import.meta.url)) }],
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
   ['/stock.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/stock.js', import.meta.url)) }],
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
@@ -478,7 +480,7 @@ export function createApp(options: AppOptions) {
         const page = pageFor(path);
         if (page) {
           readerSession();
-          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist, discovery: Boolean(discovery) }));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist, discovery: Boolean(discovery), claims: Boolean(checkClaim) }));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
             retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
@@ -492,7 +494,7 @@ export function createApp(options: AppOptions) {
         if (discovery && path === '/discover') {
           res.setHeader('Content-Security-Policy', "default-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
           readerSession();
-          return html(res, 200, renderDiscovery(discovery.provider));
+          return html(res, 200, renderDiscovery(discovery.provider, shortlist));
         }
         if (shortlist && path === '/shortlist') {
           res.setHeader('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'");
@@ -503,7 +505,7 @@ export function createApp(options: AppOptions) {
         const asset = assets.get(path) ?? (discovery && discoveryAssets.get(path)) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
         if (asset) {
           if (shortlistAssets.has(path) || discoveryAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
-          res.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8' });
+          res.writeHead(200, { 'Content-Type': asset.type.startsWith('text/') ? asset.type + '; charset=utf-8' : asset.type });
           res.end(asset.data);
           return;
         }

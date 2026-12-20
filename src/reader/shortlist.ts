@@ -30,8 +30,8 @@ export function renderShortlist(live = false, discovery = false): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shortlist | Product.ai</title>
   <meta name="description" content="Compare exact product configurations and review seller quotes.">
-  <meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/reader/shortlist.css">
   <link rel="stylesheet" href="/reader/shortlist-quotes.css">
@@ -42,14 +42,15 @@ export function renderShortlist(live = false, discovery = false): string {
   <div class="layout shortlist" data-shortlist>
     <header class="masthead">
       <a class="wordmark" href="/">Product<span>.ai</span></a>
-      ${live ? '<span class="shortlist-label">Local research</span>' : '<span class="fixture-label">Example data</span>'}
+      ${discovery ? '<a class="source" href="/discover">Research any product or model</a>' : ''}
+      ${live ? '' : '<span class="fixture-label">Example data</span>'}
     </header>
     <main>
       <section class="shortlist-intro" aria-labelledby="shortlist-title">
         <div>
-          <h1 id="shortlist-title">Product shortlist</h1>
-          <p class="shortlist-lead">Compare configurations and requirements, then review written seller quotes.</p>
-          ${discovery ? '<a class="source" href="/discover">Research any product or model</a>' : ''}
+          <p class="category">${live ? 'Local research' : 'Example comparison'}</p>
+          <h1 id="shortlist-title" tabindex="-1">Product shortlist</h1>
+          <p class="shortlist-lead">Select a feature to see its source. Pin a baseline to compare models, then review seller quotes.</p>
         </div>
         <div class="shortlist-examples">
           <p id="shortlist-example-label" class="shortlist-label">${live ? 'Choose a product group' : 'Choose an example'}</p>
@@ -67,7 +68,7 @@ export function renderShortlist(live = false, discovery = false): string {
       <div id="shortlist-workspace" class="shortlist-workspace" hidden>
         <section class="shortlist-panel shortlist-comparison" aria-labelledby="shortlist-compare-title">
           <div class="shortlist-panel-header">
-            <h2 id="shortlist-compare-title">Compare configurations</h2>
+            <h2 id="shortlist-compare-title" tabindex="-1">Compare configurations</h2>
             <div class="shortlist-toolbar">
               <div class="actions">
                 <button class="action action-check" type="button" data-action="open-add">Add configurations</button>
@@ -95,6 +96,7 @@ export function renderShortlist(live = false, discovery = false): string {
           <h2 id="shortlist-requirements-title" tabindex="-1">Your requirements</h2>
           <p>Choose which requirements to compare.</p>
           <div id="shortlist-requirements"></div>
+          <a class="source" href="#shortlist-compare-title">Back to comparison</a>
         </section>
         ${live ? `<script id="reviewed-catalog" type="application/json">${catalogData()}</script>
           <section class="shortlist-panel" id="shortlist-research" aria-labelledby="research-heading" tabindex="-1" hidden></section>` : ''}
@@ -105,6 +107,7 @@ export function renderShortlist(live = false, discovery = false): string {
           <p id="quote-status" role="status"></p>
           <div id="quote-editor"></div>
           <div id="quote-results"></div>
+          <a class="source" href="#shortlist-compare-title">Back to comparison</a>
         </section>
       </div>
       <p id="shortlist-status" class="shortlist-visually-hidden" role="status"></p>

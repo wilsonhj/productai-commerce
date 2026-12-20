@@ -23,7 +23,7 @@ function priceSlot(side: string, title: string, markets: string) {
   </div>`;
 }
 
-export function renderDiscovery(provider: 'perplexity' | 'serper') {
+export function renderDiscovery(provider: 'perplexity' | 'serper', shortlist = false) {
   const regions = new Intl.DisplayNames('en', { type: 'region' });
   const markets = offerMarkets.map(({ market, currency }) =>
     `<option value="${market}" data-currency="${currency}">${escapeHtml(regions.of(market)!)} · ${currency}</option>`).join('');
@@ -35,26 +35,30 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research any product | Product.ai</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/reader/discovery.css">
   <link rel="stylesheet" href="/reader/cross-border.css">
   <link rel="stylesheet" href="/reader/landed-costs.css">
+  <link rel="stylesheet" href="/reader/discovery.css">
   <script type="module" src="/reader/discovery.js"></script>
 </head>
 <body>
-  <div class="layout">
+  <div class="layout discovery">
     <header class="masthead">
       <a class="wordmark" href="/">Product<span>.ai</span></a>
-      <a href="/">Back to recommendations</a>
+      <a class="source" href="/">Back to recommendations</a>
+      ${shortlist ? '<a class="source" href="/shortlist">Shortlist</a>' : ''}
     </header>
     <main>
       <p class="category">Live research · ${label}</p>
       <h1>Research any product</h1>
-      <p>Search one configuration at a time. Keep up to three side by side in this tab.</p>
+      <div class="discovery-intro">
+        <p>Search one configuration at a time. Compare up to three in this tab.</p>
+        <a class="source" href="#cross-border">Compare prices across markets <span aria-hidden="true">↓</span></a>
+      </div>
       <noscript>Turn on JavaScript to preview a search.</noscript>
-      <form id="research" autocomplete="off">
+      <form id="research" tabindex="-1" autocomplete="off" aria-label="Product search" aria-describedby="search-help">
         <fieldset>
-          <label>Product or model
-            <input name="name" required maxlength="90" placeholder="e.g. Sony A7 V">
+          <label class="model">Product or model
+            <input aria-describedby="search-help" name="name" required maxlength="90" placeholder="e.g. Sony A7 V">
           </label>
           <label>Part number (optional)
             <input name="partNumber" maxlength="40" placeholder="Exact manufacturer code">
@@ -70,10 +74,12 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
             <option value="refurbished">Refurbished</option>
             <option value="used">Used</option>
           </select></label>
-          <button class="action action-check" type="submit">Preview search</button>
           <label class="check-sellers"><input type="checkbox" id="check-sellers" checked> Include seller price and stock checks when available</label>
+          <div class="preview-row">
+            <p id="search-help" class="muted">The preview stays local. Leave out addresses, personal details, URLs and quotes.</p>
+            <button class="action action-check" type="submit">Preview search</button>
+          </div>
         </fieldset>
-        <p class="muted">Enter product terms only. Leave out addresses, personal details, URLs and quotes. The preview stays local.</p>
         <section id="plan" hidden aria-labelledby="plan-title">
           <h2 id="plan-title">Review one search</h2>
           <p>Only the fields below go to ${label}. Seller checks use fixed product links and receive no search text.</p>
@@ -88,7 +94,15 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
         </section>
       </form>
       <p id="status" role="status"></p>
-      <section id="cross-border" hidden aria-labelledby="cross-title">
+      <section id="results" hidden aria-labelledby="results-title">
+        <div class="result-heading">
+          <h2 id="results-title" tabindex="-1">Compare configurations</h2>
+          <a class="source" href="#cross-border">Compare prices across markets <span aria-hidden="true">↓</span></a>
+        </div>
+        <p>Results stay in provider order. Listing prices can change. Check the model, configuration, condition, stock and full checkout total with the seller. Links open in a new tab.</p>
+        <div id="candidates"></div>
+      </section>
+      <section id="cross-border" tabindex="-1" hidden aria-labelledby="cross-title">
         <h2 id="cross-title">Compare prices across markets</h2>
         <p>Choose two current, in-stock seller observations or enter your own prices. Search leads stay separate. Your entries stay in this tab.</p>
         <div class="price-pair">
@@ -108,11 +122,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
         <div id="price-difference" role="status"></div>
         <div id="landed-costs"></div>
       </section>
-      <section id="results" hidden aria-labelledby="results-title">
-        <h2 id="results-title" tabindex="-1">Compare configurations</h2>
-        <p>Results stay in provider order. Listing prices can change. Check the model, configuration, condition, stock and full checkout total with the seller. Links open in a new tab.</p>
-        <div id="candidates"></div>
-      </section>
+      <a class="source back-to-search" href="#research"><span aria-hidden="true">↑</span> Back to search</a>
     </main>
   </div>
 </body>

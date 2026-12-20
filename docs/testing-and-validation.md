@@ -614,7 +614,7 @@ At 1440x900, JavaScript on:
 
 | # | Do | Expect | Result |
 |---|---|---|---|
-| 1 | Open `/`. | Title "Recommendations \| Product.ai". The **Example data** label in the masthead. Two cards: Focusrite Scarlett 2i2 (4th Generation) and Focusrite Scarlett Solo (4th Generation). | Pass |
+| 1 | Open `/`. | Title "Recommendations \| Product.ai". The **Example data** label in the masthead. **Browse products** jumps to six recommendations. The desktop category links jump to the first matching product. The two Focusrite interfaces come first. | Pass |
 | 2 | Choose the Scarlett 2i2 card. | Its page at `/cards/scarlett-2i2`: the product name as the heading, "Why we picked it" with the claim, a **Manufacturer specifications** link, **Visit retailer**, and an enabled **Check store savings** button. Under "Store savings": "Preview a store-level offer check." The status line is empty. The **Example data** label is still shown. | Pass |
 | 3 | Choose **Check store savings**. | While waiting: the button reads "Checking…" and cannot be used, the status reads "Checking store savings…", and three placeholder rows show. | Pass (response delayed by 600 ms to observe it) |
 | 4 | Read the result. | Status: "2 code offers and 1 code-free store offer found." Then "SimplyCodes demonstration with example data" and "Savings checks cover the store. Confirm whether this product qualifies at checkout." Then "1 of 2 offers passed their last checkout test." and "Offer links open in a new tab." | Pass |
