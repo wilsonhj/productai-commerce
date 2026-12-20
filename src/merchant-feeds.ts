@@ -25,6 +25,57 @@ function macbook(chip: 'M5 Pro' | 'M6', part: string, gtin12: string, cores: num
     ['Processor Core', cores], ['Processor Model', 'Apple ' + chip], ['System Memory (RAM)', '24GB'],
     ['Storage Size', '1TB'], ['Screen Size', 14.2], ['Color', 'Silver'],
   ]);
+  const optional = new Map<string, string>([
+    ['Processor Type', 'Apple ' + chip], ['Storage Type', 'SSD'], ['Processor Manufacturer', 'Apple'],
+    ['Graphics Card (GPU)', 'Apple ' + chip + (chip === 'M6' ? ' Chip' : '') + ' (' + gpu + '-Core)'],
+  ]);
+
+  function matchesText(value: unknown, product: boolean) {
+    if (value === undefined) return true;
+    if (typeof value !== 'string') return false;
+    let text = value.normalize('NFKC').toUpperCase().replace(/[\s–‑-]+/g, ' ');
+    // The product overview describes both chips in this family. That wording
+    // cannot establish the configuration or qualify an individual offer.
+    if (product && chip === 'M5 Pro') text = text.replace('M5 PRO OR M5 MAX', 'M5 PRO');
+    for (const [label] of text.matchAll(/\bM\d+(?: ?(?:PRO|MAX|ULTRA))?\b/g)) {
+      if (label.replace(' ', '') !== chip.toUpperCase().replace(' ', '')) return false;
+    }
+    for (const [label] of text.matchAll(/\b[A-Z0-9]{5}LL\/?A\b/g)) {
+      if (!mpn.test(label.replace('/', ''))) return false;
+    }
+    for (const [, count, component] of text.matchAll(/\b(\d+) CORE (CPU|GPU)\b/g)) {
+      if (Number(count) !== (component === 'CPU' ? cores : gpu)) return false;
+    }
+    for (const [, count, unit] of text.matchAll(/(\d+(?:\.\d+)?) ?(MB|GB|TB|INCH(?:ES)?\b|["″])/g)) {
+      if (unit === 'GB' && count === '24') continue;
+      if (unit === 'TB' && count === '1') continue;
+      if (!unit.endsWith('B') && (count === '14' || count === '14.2')) continue;
+      return false;
+    }
+    return !/\b(?:BLACK|GR[EA]Y|BLUE|GOLD|MIDNIGHT|STARLIGHT|AIR)\b/.test(text);
+  }
+
+  function matchesConfiguration(row: Record<string, unknown>, product = false) {
+    if ((row.color !== undefined && row.color !== 'Silver') || (row.model !== undefined && row.model !== part)
+      || !matchesText(row.description, product) || !matchesText(row.title, false)
+      || ['size', 'memory', 'ram', 'storage', 'processor', 'chip', 'configuration', 'variant'].some(key => key in row)) return false;
+    const props = row.additionalProperty;
+    if (props === undefined) return !product;
+    if (!Array.isArray(props)) return false;
+    const seen = new Set<string>();
+    for (const prop of props) {
+      if (!prop || typeof prop.name !== 'string' || seen.has(prop.name)) return false;
+      seen.add(prop.name);
+      const expected = specs.get(prop.name) ?? optional.get(prop.name);
+      if (expected !== undefined) {
+        if (prop.value !== expected) return false;
+      } else if (!product || /^(?:color|colour|chip|ram|memory|storage|sku|mpn|model|processor|cpu|gpu|size)$/i.test(prop.name.trim())) {
+        return false;
+      }
+    }
+    return !product || [...specs.keys()].every(key => seen.has(key));
+  }
+
   return {
     id: 'abt-' + code.toLowerCase(), brand: 'Apple', mpn, gtin12,
     productName: `Apple MacBook Pro 14.2-inch ${chip}, 24GB, 1TB, Silver (${part})`,
@@ -43,17 +94,13 @@ function macbook(chip: 'M5 Pro' | 'M6', part: string, gtin12: string, cores: num
       if (!seller || typeof seller !== 'object' || !('@id' in seller) || seller['@id'] !== 'https://www.abt.com/#organization'
         || offer.itemCondition !== 'https://schema.org/NewCondition' || offer.url !== url
         || offer.priceSpecification !== undefined || offer.priceComponent !== undefined) return false;
-      const props = fields.additionalProperty;
+      const item = offer.itemOffered;
+      if (item !== undefined && (!item || typeof item !== 'object' || Array.isArray(item)
+        || !matchesConfiguration(item as Record<string, unknown>))) return false;
       if (!fields.brand || typeof fields.brand !== 'object' || !('name' in fields.brand) || fields.brand.name !== 'Apple'
         || fields.name !== name + ' - ' + part || fields.mpn !== part || fields.model !== part
-        || fields.gtin13 !== '0' + gtin12 || fields.color !== 'Silver' || fields.url !== url
-        || !Array.isArray(props)) return false;
-      const required = new Map(specs);
-      for (const prop of props) {
-        if (!prop || typeof prop.name !== 'string') return false;
-        if (specs.has(prop.name) && (!required.delete(prop.name) || specs.get(prop.name) !== prop.value)) return false;
-      }
-      return required.size === 0;
+        || fields.gtin13 !== '0' + gtin12 || fields.color !== 'Silver' || fields.url !== url) return false;
+      return matchesConfiguration(fields, true) && matchesConfiguration(offer);
     },
   };
 }
@@ -63,7 +110,9 @@ const catalog: MerchantProduct[] = [...products,
   macbook('M5 Pro', 'MGDN4LL/A', '195950717266', 15, 16, 240247),
 ];
 
-const normalize = (name: string) => name.replace(/[^a-z0-9α]+/gi, ' ').trim().toLowerCase();
+// Preserve unfamiliar words and symbols. Dropping them could turn a kit,
+// foreign edition or used condition into an exact domestic match.
+const normalize = (name: string) => name.normalize('NFKC').replace(/[\s\p{P}]+/gu, ' ').trim().toLowerCase();
 
 export function merchantProduct(item: FeedItem, gtin?: string) {
   if (!['new', 'any'].includes(item.condition)) return;
