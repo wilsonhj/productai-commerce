@@ -50,6 +50,57 @@ test('all matching representations must describe the same unrestricted delivery 
   }
 });
 
+test('descriptions distinguish restricted sales from ordinary product and shipping copy', async () => {
+  for (const description of [
+    'Used camera only', 'Condition: Used', 'Condition: Refurbished', 'Open box unit', 'Rental only',
+    'Imported unit', 'Kit with 24-70 mm lens', 'Lens kit', 'Body bundled with a tripod',
+    'Shipping unavailable', 'Not available for shipping', 'In-store purchase only', 'No home delivery',
+  ]) {
+    await both(ld(sold({ description })), false);
+    await both(ld({ ...sold(), description }), false);
+    await both(ld(sold({ itemOffered: { sku, description } })), false);
+  }
+  for (const description of [
+    'Can be used with tripods', 'Demo video: how to attach a lens', 'Body only. No lens included.',
+    'No shipping charges. Store pickup also available.', 'New in box. Never used.',
+  ]) await both(ld(sold({ description })), true);
+});
+
+test('a second definition anywhere in the page cannot change the seller or attached offer', async () => {
+  const seller = new URL(procam.url).origin + '/';
+  const listing = ld(sold({ seller, '@id': '#stock' }));
+  const shop = { '@id': seller, '@type': 'Organization', name: 'PROCAM', url: seller };
+  await both(listing, true);
+  await both(listing + ld(shop), true);
+  await both(listing + ld({ ...shop, name: 'Another seller' }), false);
+  await both(listing + ld([shop, { ...shop, url: 'https://other.example/' }]), false);
+  const about = (fields: object) => ld({ '@type': 'WebPage', about: { '@id': procam.url + '#stock', ...fields } });
+  await both(listing + about({}), true);
+  await both(listing + about({ '@id': '#other', seller: 'Another seller' }), true);
+  for (const conflict of [
+    { availableDeliveryMethod: 'OnSitePickup' }, { seller: 'https://other.example/' },
+    { shippingDetails: { doesNotShip: true } },
+  ]) await both(listing + about(conflict), false);
+});
+
+test('model identifiers must agree even when the model name matches', async () => {
+  const model = { name: 'Sony a7 V', mpn: sku, brand: 'Sony', gtin12: '027242934061' };
+  await both(ld(sold({ model })), true);
+  for (const conflict of [{ mpn: 'ILCE7M4/B' }, { brand: 'Canon' }, { gtin12: '013803385540' }, { sku: 'other' }]) {
+    await both(ld(sold({ model: { ...model, ...conflict } })), false);
+  }
+});
+
+test('expired or invalid price dates withhold the amount without changing independent stock', async () => {
+  for (const priceValidUntil of ['2000-01-01', '2099-02-31', '2099-01-01']) {
+    const page = ld(sold({ priceValidUntil }));
+    const rows = await retailerSnapshots(sony, async () => html(page));
+    const row = rows.find(row => row.url === procam.url)!;
+    assert.equal(row.stock, 'out_of_stock');
+    assert.equal(row.priceCents, priceValidUntil === '2099-01-01' ? 17995 : null);
+  }
+});
+
 test('terms can reference one local definition across scripts, without inheriting unrelated restrictions', async () => {
   const ref = { '@id': '#shipping' };
   const offer = ld(sold({ shippingDetails: ref }));
@@ -78,6 +129,8 @@ test('the same reviewed aliases and exact identifiers qualify a single delivery 
 
 test('microdata restrictions belong to the active offer, never to a breadcrumb or template', async () => {
   for (const term of ['<meta itemprop="description" content="Broken">',
+    '<meta itemprop="description" content="Condition: Used">',
+    '<meta itemprop="description" content="Not available for shipping">',
     '<meta itemprop="validForMemberTier" content="Club">',
     '<link itemprop="availableDeliveryMethod" href="https://schema.org/OnSitePickup">',
     '<time itemprop="validThrough" datetime="2001-01-01T00:00:00Z"></time>']) {
