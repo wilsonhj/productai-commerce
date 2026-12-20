@@ -17,7 +17,7 @@ import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
-import { hasPostalCode } from './postal.ts';
+import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
@@ -64,8 +64,8 @@ function personalDetail(text: string, postalCode: string | undefined): string | 
 
 function checkProductLink(parsed: URL, postalCode?: string): void {
   let retained = parsed.host + parsed.pathname;
-  // Inspect every postal spelling before decoding can consume a literal percent separator.
-  if (hasPostalCode(retained, postalCode)) throw invalid('Use a public product link without personal details.');
+  // Recheck dot segments after decoding, just as the case pages do. Queries and fragments stay local.
+  if (inspectSource(publicAddress(parsed), postalCode) !== 'public') throw invalid('Use a public product link without personal details.');
   // Reject ambiguous or deeply nested encodings before checking other private details.
   try {
     for (let n = 0; n < 3 && retained.includes('%'); n++) retained = decodeURIComponent(retained);
@@ -101,7 +101,7 @@ function publicClaimText(claim: string, postalCode?: string): { text: string; in
     try { parsed = new URL(core); } catch { insecure = true; return found; }
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) insecure = true;
     checkProductLink(parsed, postalCode);
-    return parsed.origin + parsed.pathname + trailing;
+    return publicAddress(parsed) + trailing;
   });
   return { text, insecure };
 }

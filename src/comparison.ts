@@ -3,7 +3,7 @@ import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } 
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card } from './contract.ts';
-import { hasQualifiedPurchaseTerms } from './price-context.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms } from './price-context.ts';
 import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type ComparisonRequest = { prompt: string; zip?: string };
@@ -226,7 +226,7 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const path = new URL(url).pathname;
     if (rentalOrGreyMarket(title, path, snippet) || hasQualifiedPurchaseTerms(title, snippet)
-      || (model && conflictingDetails(title, path))) continue;
+      || conflictingCurrencyField('USD', title, snippet) || (model && conflictingDetails(title, path))) continue;
     const snippetCondition = statedCondition(snippet, false);
     if (conditionsConflict(condition, snippetCondition)) continue;
     const name = titleKey(title);
