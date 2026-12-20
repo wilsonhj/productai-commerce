@@ -187,6 +187,46 @@ test('a sold-out path is never the first choice or the fallback', () => {
   assert.equal(result.fallback, 'apple-education');
 });
 
+test('a search lead can support a provisional price, while store and category evidence cannot', () => {
+  const offer = path('example-seller', 100, 24000);
+  offer.lines[0] = { ...offer.lines[0], status: 'estimated', evidence: 'e-lead' };
+  const c = macbook([microCenter(), offer]);
+  c.evidence['e-lead'] = {
+    id: 'e-lead', source: 'search', url: 'https://search.example/models', observedAt: c.evidence['e-page'].observedAt,
+    text: 'Example lead',
+  };
+  const search = compareCase(c);
+  assert.deepEqual(search.provisional.map(row => [row.path, row.totalCents]), [[offer.id, 24100]]);
+  assert.deepEqual(search.ranked.map(row => row.path), ['micro-center']);
+  for (const source of ['truth_graph', 'simplycodes'] as const) {
+    c.evidence['e-lead'].source = source;
+    const result = compareCase(c);
+    assert.deepEqual(result.provisional, []);
+    assert.deepEqual(result.ranked, search.ranked);
+    const held = find(result, offer.id);
+    assert.equal(held.reason, 'unconfirmed_amount');
+    assert.equal(held.totalCents, null);
+    assert.deepEqual(held.unconfirmed, ['item']);
+    assert.deepEqual(held.estimated, []);
+  }
+});
+
+test('a seller page must belong to the quoted seller to support a provisional price', () => {
+  const offer = path('example-seller', 100, 0);
+  offer.lines[0] = { ...offer.lines[0], status: 'estimated', evidence: 'e-price' };
+  const c = macbook([microCenter(), offer]);
+  c.evidence['e-price'] = { ...c.evidence['e-page'], id: 'e-price', url: 'https://checkout.example-seller.example/offer' };
+  assert.deepEqual(compareCase(c).provisional.map(row => [row.path, row.totalCents]), [[offer.id, 100]]);
+  c.evidence['e-price'].url = 'https://another-seller.example/offer';
+  const result = compareCase(c);
+  assert.deepEqual(result.provisional, []);
+  assert.equal(result.first, 'micro-center');
+  const held = find(result, offer.id);
+  assert.equal(held.reason, 'unconfirmed_amount');
+  assert.equal(held.totalCents, null);
+  assert.deepEqual(held.unconfirmed, ['item']);
+});
+
 test('an estimated line gives a total but keeps the path out of the ranking', () => {
   const estimatedTax = path('best-buy', 270000, 21600);
   estimatedTax.lines[1].status = 'estimated';
@@ -208,9 +248,13 @@ test('import paths and lines seen in another currency are not supported in the f
   const imported = path('thomann', 280000, 25200, { channel: 'import' });
   const euros = path('euro-seller', 280000, 25200);
   euros.lines[0].observed = { cents: 259000, currency: 'EUR', rate: 1.081, rateEvidence: 'e-page' };
-  const result = compareCase(macbook([microCenter(), imported, euros]));
+  const c = macbook([microCenter(), imported, euros]);
+  c.evidence.older = { ...c.evidence['e-page'], id: 'older', observedAt: '2026-11-20T00:00:00Z' };
+  imported.fulfilment.evidence = euros.fulfilment.evidence = 'older';
+  const result = compareCase(c);
   for (const id of ['thomann', 'euro-seller']) {
     assert.equal(find(result, id).reason, 'unsupported');
+    assert.equal(find(result, id).stockIssue, 'stale_stock');
     assert.equal(find(result, id).totalCents, null);
   }
 });
@@ -256,8 +300,12 @@ test('a rule that takes effect after the purchase date does not make a path elig
   assert.equal(find(result, 'best-buy-match').ranked, false);
   assert.equal(result.first, 'micro-center');
 
-  const onTheDay = compareCase(macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' }));
-  assert.equal(onTheDay.first, 'best-buy-match');
+  const onTheDay = macbook([microCenter(), nextYear], { purchaseOn: '2027-01-01' });
+  assert.equal(compareCase(onTheDay).first, null);
+  // One set of shopper notes records both sellers, including their new stock observations.
+  for (const entry of Object.values(onTheDay.evidence)) entry.source = 'shopper';
+  onTheDay.evidence['e-page'].observedAt = '2027-01-01T13:00:00Z';
+  assert.equal(compareCase(onTheDay).first, 'best-buy-match');
 });
 
 test('an unknown eligibility needs no fabricated rule, while a stated eligibility requires rule, evidence and effectiveOn', () => {
@@ -319,4 +367,13 @@ test('a quote recorded net of an instant discount totals the same as the offline
   assert.equal(out.status, 0, out.stderr);
   const [{ baseCents }] = JSON.parse(out.stdout);
   assert.equal(find(compareCase(macbook([microCenter()])), 'micro-center').totalCents, baseCents);
+});
+
+test('the comparison records the case instant and rejects an ambiguous or mismatched decision time', () => {
+  const c = macbook([microCenter()]);
+  assert.equal(compareCase(c).asOf, '2026-12-01T23:59:59.999Z');
+  for (const asOf of ['2026-12-01T18:00:00', '2026-12-01T18:00:00+25:00', '2026-12-02T18:00:00Z']) {
+    c.context.asOf = asOf;
+    assert.throws(() => compareCase(c), /asOf/);
+  }
 });

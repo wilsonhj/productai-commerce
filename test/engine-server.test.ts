@@ -201,6 +201,7 @@ test('a price-match brief cites the competitor listing and never invents its pri
   const competitor = offer('micro-center', 280000, 25200);
   competitor.path.offered.evidence = 'mc-page';
   competitor.path.fulfilment.evidence = 'mc-page';
+  competitor.path.domain = 'microcenter.example';
   competitor.evidence = [evidence('e1'), evidence('mc-page', 'https://microcenter.example/product/1?store=101')];
   await call('case_record_offer', { caseId, ...competitor });
   await call('case_record_offer', { caseId, ...offer('best-buy-match', 280000, 22400, { channel: 'price_match', matches: 'micro-center' }) });
@@ -534,6 +535,7 @@ test('a price-match brief gives the competitor price net of its recorded discoun
   const { call, caseId } = await opened();
   const competitor = offer('micro-center', 100000, 7000);
   (competitor.path.lines as Record<string, unknown>[]).push({ kind: 'discount', cents: 10000, status: 'confirmed', evidence: 'mc-ad' });
+  competitor.path.domain = 'microcenter.example';
   competitor.evidence = [evidence('e1'), evidence('mc-ad', 'https://microcenter.example/ad')];
   await call('case_record_offer', { caseId, ...competitor });
   await call('case_record_offer', { caseId, ...offer('best-buy-match', 90000, 7000, { channel: 'price_match', matches: 'micro-center' }) });
@@ -835,5 +837,61 @@ test('a partial list of channels cannot establish a scoped negative', async () =
     assert.deepEqual(result.channels, []);
     assert.equal(result.summary, 'SimplyCodes has no claim either way for this store.');
     assert.equal((await call('case_checkout_brief', args)).data.codeCheck.summary, result.summary);
+  }
+});
+
+test('case tools check stock against the shopper’s explicit instant and keep the dated quote for review', async () => {
+  const { call } = await connect();
+  const open = (asOf: string) => call('case_open', { item, context: { ...context, asOf } });
+  for (const at of ['2026-12-02T10:30:00Z', '2026-12-01T10:30:00', '2026-12-01T10:30:00+25:00']) {
+    assert.equal((await open(at)).isError, true);
+  }
+  const { caseId } = (await open('2026-12-01T09:30:00-08:00')).data;
+  const row = offer('shop', 18000, 1000);
+  await call('case_record_offer', { caseId, ...row });
+  // The original seller page is in the future for every fact.
+  const initial = (await call('case_checkout_brief', { caseId, pathId: 'shop' })).data;
+  assert.deepEqual(initial.reasons, ['unresolved', 'unknown_eligibility', 'future_stock', 'unconfirmed_amount']);
+  row.path.eligibility.evidence = 'rule';
+  await call('case_check_eligibility', {
+    caseId, pathId: 'shop', eligibility: row.path.eligibility,
+    evidence: [{ ...evidence('rule'), source: 'policy', observedAt: '2026-12-01T17:30:00Z' }],
+  });
+  const review = (await call('case_checkout_brief', { caseId, pathId: 'shop' })).data;
+  assert.deepEqual([review.ranked, review.reason, review.totalCents], [false, 'unresolved', 19000]);
+  assert.equal(review.asOf, '2026-12-01T09:30:00-08:00');
+  assert.match(review.nextCheck, /later than/);
+  assert.deepEqual(review.reasons, ['unresolved', 'future_stock', 'unconfirmed_amount']);
+  assert.equal(review.stockIssue, 'future_stock');
+  assert.equal(review.stockObservedAt, row.evidence[0].observedAt);
+  row.path.offered.evidence = 'earlier';
+  for (const line of row.path.lines) line.evidence = 'earlier';
+  row.path.fulfilment.evidence = 'earlier';
+  row.evidence = [{ ...evidence('earlier'), observedAt: '2026-12-01T17:30:00Z' }];
+  await call('case_record_offer', { caseId, ...row });
+  assert.equal((await call('case_compare', { caseId })).data.first, 'shop');
+});
+
+test('a store verdict, a claim or a search lead cannot establish eligibility, but the seller policy can', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('shop', 18000, 1000) });
+  for (const source of ['simplycodes', 'truth_graph', 'search', 'policy']) {
+    const { data } = await call('case_check_eligibility', { caseId, pathId: 'shop',
+      eligibility: { state: 'eligible', rule: 'Public price', evidence: source, effectiveOn: '2026-12-01' },
+      evidence: [{ ...evidence(source), source }] });
+    assert.equal(data.ranked, source === 'policy', source);
+    assert.equal(data.reason, source === 'policy' ? null : 'unknown_eligibility');
+  }
+});
+
+test('a seller page for another host cannot confirm the item even if the product code matches', async () => {
+  const { call, caseId } = await opened();
+  for (const [host, expected] of [['shop.example.other.example', false], ['other.example', false], ['www.shop.example', true]] as const) {
+    const row = offer('shop', 18000, 1000);
+    row.path.offered.evidence = host;
+    row.evidence.push(evidence(host, 'https://' + host + '/product'));
+    const recorded = (await call('case_record_offer', { caseId, ...row })).data;
+    assert.equal(recorded.relation, expected ? 'match' : 'unresolved');
+    assert.equal((await call('case_checkout_brief', { caseId, pathId: 'shop' })).data.ranked, expected);
   }
 });

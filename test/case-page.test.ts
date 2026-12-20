@@ -253,6 +253,7 @@ test('a price-match path links to a counter page with the competitor, part numbe
   assert.equal(counter.status, 200);
   const shown = text(counter.html);
   assert.match(shown, /Price match request/);
+  assert.match(shown, /Stock assessed at the end of Dec 12, 2026 \(UTC\)/);
   assert.match(shown, /Match Micro Center at \$3,049\.99/);
   assert.match(shown, /Part number MJ2W4LL\/A/);
   assert.match(shown, /Ready for pickup at Tustin, observed Dec 12, 2026/);
@@ -280,6 +281,22 @@ test('price-match links and direct visits require matching items, dated stock an
     'order-only': c => { c.paths[0].fulfilment.stock = 'orderable'; },
     'unchecked': c => { c.paths[1].fulfilment.stock = 'unknown'; },
     'same-seller': c => { c.paths[0].domain = 'www.' + c.paths[1].domain; },
+    'spaced-name': c => { c.paths[1].seller = 'Micro  Center'; },
+    'one-region': c => { c.paths[0].offered.variant.region = 'Japan'; },
+    'one-page': c => {
+      // The private suffix makes each S3 tenant its own registrable domain.
+      c.paths[0].domain = 'spec-example.s3.amazonaws.com';
+      c.paths[1].domain = 'amazonaws.com';
+      Object.assign(c.evidence['e-notes'], { source: 'page', url: 'https://spec-example.s3.amazonaws.com/offer' });
+    },
+    'later-stock': c => {
+      c.context.asOf = '2026-12-12T12:00:00Z';
+      c.evidence['e-notes'].observedAt = '2026-12-12T12:00:00.000500Z';
+    },
+    'sibling-stores': c => {
+      c.paths[0].domain = 'pickup.seller.example';
+      c.paths[1].domain = 'shop.seller.example';
+    },
     'blackout-start': c => { c.context.purchaseOn = '2026-11-19'; },
     'blackout-end': c => { c.context.purchaseOn = '2026-11-30'; },
     'future-rule': c => { c.paths[0].eligibility.effectiveOn = '2026-12-13'; },
@@ -319,6 +336,8 @@ test('the price-match sheet marks the competitor price as an estimate until it i
   const line = macbook.paths.find((p: { id: string }) => p.id === 'mc-tustin').lines.find((l: { kind: string }) => l.kind === 'item');
   line.status = 'estimated';
   const app = await casesApp(t, { 'macbook.json': macbook });
+  const decision = text((await page(app, '/cases/macbook')).html);
+  assert.match(decision, /Confirm the competitor’s item price and discounts/);
   const shown = text((await page(app, '/cases/macbook/counter/bb-match')).html);
   assert.match(shown, /Match Micro Center at \$3,049\.99, an estimate: confirm the competitor's price before asking/);
   assert.doesNotMatch(shown, /Match Micro Center at \$3,049\.99 /);
@@ -835,4 +854,123 @@ test('case pages run only on a local server with an existing directory', t => {
 test('case pages refuse to start in the hosted or pilot profile', t => {
   const dir = caseDir(t, {});
   assert.throws(() => createApp({ mode: 'fixture', deals: noProvider, cases: { dir }, hosted: { host: 'cards.example', token: 'x'.repeat(32) } }), /local server only/);
+});
+
+test('an unverified quote stays visible without a recommendation or a claim of ready stock', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.asOf = '2026-12-15T10:00:00-08:00';
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].fulfilment.evidence = 'weak';
+  c.paths[1].lines[0].evidence = 'weak';
+  const app = await casesApp(t, { 'quote.json': c });
+  const { html } = await page(app, '/cases/quote');
+  const shown = text(html);
+  assert.match(shown, /Stock assessed as of Dec 15, 2026 at 18:00 UTC/);
+  assert.match(html, /<time datetime="2026-12-15T10:00:00-08:00">/);
+  assert.match(shown, /Kitchen A Direct \$1,616\.95 Confirm stock with the seller\. Stock unconfirmed/);
+  assert.match(shown, /Verify the quoted amounts and discounts with the seller/);
+  assert.doesNotMatch(shown, /Buy from |leads at |First choice|Fallback/);
+});
+
+test('a sellout or order-only update on another path replaces the old ready label and withdraws a bookmarked match sheet', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.asOf = '2026-12-12T12:00:00Z';
+  c.evidence['e-notes'].observedAt = '2026-12-11T22:00:00Z';
+  c.evidence.update = { ...c.evidence['e-notes'], id: 'update', observedAt: '2026-12-12T10:00:00Z' };
+  const latest = structuredClone(c.paths[0]);
+  latest.id = 'sold';
+  latest.fulfilment = { ...latest.fulfilment, stock: 'sold_out', evidence: 'update' };
+  c.paths.push(latest);
+  const order = structuredClone(c);
+  order.paths.at(-1).fulfilment.stock = 'orderable';
+  const app = await casesApp(t, { 'update.json': c, 'order.json': order });
+  const { html, status } = await page(app, '/cases/update');
+  assert.equal(status, 200);
+  assert.equal(text(html).match(/Sold out, observed Dec 12, 2026/g)?.length, 2);
+  assert.doesNotMatch(html, /Ready for pickup at Tustin|\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/update/counter/bb-match')).status, 404);
+  const orderPage = await page(app, '/cases/order');
+  assert.equal(orderPage.status, 200);
+  assert.equal(text(orderPage.html).match(/Can be ordered for pickup at Tustin, observed Dec 12, 2026/g)?.length, 2);
+  assert.doesNotMatch(orderPage.html, /Ready for pickup at Tustin|\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/order/counter/bb-match')).status, 404);
+});
+
+test('a stale competitor with a valid quote needs a new stock check before a price match', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.evidence.older = { ...c.evidence['e-notes'], id: 'older', observedAt: '2024-01-01T12:00:00Z' };
+  c.paths[0].fulfilment.evidence = 'older';
+  const imported = structuredClone(c);
+  imported.paths[0].channel = 'import';
+  imported.evidence.older.source = 'simplycodes';
+  const app = await casesApp(t, { 'hold.json': c, 'import.json': imported });
+  const { html } = await page(app, '/cases/hold');
+  const importPage = text((await page(app, '/cases/import')).html);
+  assert.match(importPage, /Stock unconfirmed, observed Jan 1, 2024/);
+  assert.doesNotMatch(importPage, /Ready for pickup at Tustin/);
+  assert.match(text(html), /Stock assessed at the end of Dec 12, 2026 \(UTC\)/);
+  assert.match(text(html), /Recheck stock with the seller/);
+  assert.match(text(html), /Stock unconfirmed, observed Jan 1, 2024/);
+  assert.doesNotMatch(html, /\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/hold/counter/bb-match')).status, 404);
+});
+
+test('the page flags unsupported discounts and withholds unsupported credits even when stock is unknown', async t => {
+  const c = fixture('espresso-example.json');
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].fulfilment = { method: 'delivery', stock: 'unknown' };
+  c.paths[0].lines.push({ kind: 'credit', cents: 49900, status: 'confirmed', redeem: 'same_transaction', evidence: 'weak' });
+  c.paths[0].lines.find((l: { kind: string }) => l.kind === 'discount').evidence = 'weak';
+  const app = await casesApp(t, { 'unconfirmed.json': c });
+  const shown = text((await page(app, '/cases/unconfirmed')).html);
+  assert.match(shown, /\$1,616\.95 \(unconfirmed\) Credit unconfirmed/);
+  assert.match(shown, /Confirm stock with the seller/);
+  assert.doesNotMatch(shown, /\$499\.00|\$1,117\.95/);
+});
+
+test('a pending seller decision still shows the stock recheck on the direct offer', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.evidence['e-notes'].observedAt = '2024-01-01T12:00:00Z';
+  const app = await casesApp(t, { 'pending.json': c });
+  const shown = text((await page(app, '/cases/pending')).html);
+  assert.match(shown, /Waiting for the seller to approve it/);
+  assert.match(shown, /Recheck stock with the seller/);
+});
+
+test('a later credit estimate stays separate from the amounts to confirm at checkout', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].lines.push({ kind: 'credit', status: 'estimated', cents: 1000, redeem: 'later', evidence: 'e-notes' });
+  const app = await casesApp(t, { 'later.json': c });
+  const shown = text((await page(app, '/cases/later')).html);
+  assert.match(shown, /paid later, an estimate/);
+  assert.doesNotMatch(shown, /checkout confirms the credit/);
+});
+
+test('a pending offer shows both missing charges and estimates in its status', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths = c.paths.slice(0, 1);
+  c.paths[0].eligibility.state = 'pending';
+  c.paths[0].lines = c.paths[0].lines.filter((line: { kind: string }) => line.kind !== 'fee');
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">.*?<\/td>/)![0]);
+  assert.match(status, /Waiting for the seller to approve it/);
+  assert.match(status, /missing amounts for fee/);
+  assert.match(status, /estimates for tax/);
+});
+
+test('the pending match row explains why the competitor needs a stock recheck', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.paths[1].eligibility.state = 'pending';
+  c.evidence.old = { ...c.evidence['e-notes'], id: 'old', observedAt: '2024-01-02T00:00:00Z' };
+  c.paths[0].fulfilment.evidence = 'old';
+  const app = await casesApp(t, { 'pending.json': c });
+  const { html } = await page(app, '/cases/pending');
+  const status = text(html.match(/<td data-label="Status">Waiting.*?<\/td>/)![0]);
+  assert.match(status, /competitor.*recheck stock.*24 hours/i);
+  assert.doesNotMatch(html, /\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/pending/counter/bb-match')).status, 404);
 });

@@ -80,9 +80,11 @@ export const itemSchema = obj({
   name: str(), 'mpn?': str('Manufacturer part number'), 'gtin?': str(), variant,
   shelf: obj({ slug: str('Truth Graph category slug, such as "laptops"'), status: choice('matched', 'unresolved') }),
 }, 'The item the shopper wants.');
+export const stockTime = instant('Stock decision time on purchaseOn with time zone. Defaults to the end of that UTC day.');
 export const contextSchema = obj({
   currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
   purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
+  'asOf?': stockTime,
   // Searches are localized by this code and prices are kept only in its currency, so a name such as "Canada" is refused.
   destination: obj({
     country: { type: 'string', pattern: '^[A-Z]{2}$', description: 'ISO 3166-1 alpha-2 country code in capitals, such as US, CA or GB' },
@@ -105,13 +107,14 @@ export const lineSchema = obj({
   'redeem?': choice('same_transaction', 'later'),
   'at?': str('Credit lines only: the domain of the seller that takes the credit'),
 });
+const offered = obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.');
+const location = { method: choice('pickup', 'delivery'), 'place?': str() };
 export const pathSchema = obj({
-  id: str(), seller: str(), domain: str(),
-  offered: obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.'),
+  id: str(), seller: str(), domain: str(), offered,
   channel: choice('direct', 'education', 'price_match', 'import'), 'matches?': str('For a price match: the id of the path being matched'),
   eligibility: eligibilitySchema,
   fulfilment: obj({
-    method: choice('pickup', 'delivery'), 'place?': str(), 'window?': str(),
+    ...location, 'window?': str(),
     stock: choice('ready', 'orderable', 'sold_out', 'unknown'), 'evidence?': str('Required unless stock is "unknown"'),
   }),
   lines: list(lineSchema, 40),
@@ -138,7 +141,12 @@ const lookupRecordSchema = obj({
 });
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;
+const priorStock = obj({
+  domain: str(), offered,
+  fulfilment: obj({ ...location, stock: choice('sold_out', 'orderable'), evidence: str() }),
+});
 const caseSchema = obj({
+  'priorStock?': { type: 'array', items: priorStock },
   id: str(), 'example?': { type: 'boolean', description: 'true for illustrative example data, never for a shopper\'s own case' },
   item: itemSchema, context: contextSchema, paths: list(pathSchema, maxPaths),
 });

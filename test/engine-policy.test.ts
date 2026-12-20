@@ -125,3 +125,11 @@ test('rows that are all malformed are a provider failure, and a retry delay is b
   const huge = stub(() => json({}, 429, { 'Retry-After': '9007199254740991' }));
   await assert.rejects(createTavilyPolicySource('example-only', { fetch: huge.fetch }).find('retailer.example', 'returns'), failed('rate_limited', 3600));
 });
+
+test('a tenant policy page belongs to the tenant and cannot stand in for its platform', async () => {
+  // The private suffix makes each S3 tenant its own registrable domain.
+  const delegated = stub(() => json({ results: [page('https://spec-example.s3.amazonaws.com/returns')] }));
+  const source = createTavilyPolicySource('example-only', { fetch: delegated.fetch });
+  assert.deepEqual(await source.find('amazonaws.com', 'returns'), []);
+  assert.equal((await source.find('spec-example.s3.amazonaws.com', 'returns')).length, 1);
+});
