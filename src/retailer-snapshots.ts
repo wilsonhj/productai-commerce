@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { products, type Product, type SellerTarget } from './cards.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
-import { coversDelivery, deliveryKeys, type ObservationWindow } from './retailer-terms.ts';
+import { coversDelivery, currentPrice, deliveryKeys, type ObservationWindow } from './retailer-terms.ts';
 import type { RetailerSnapshot } from './contract.ts';
 export type { RetailerSnapshot } from './contract.ts';
 
@@ -249,9 +249,10 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source, 
   const storefront = new URL(source.url);
   if (brand === 'pending' || gtinIdentity(expectedProduct.gtin12, identityFields) === null
     || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock)
-      || !coversDelivery(fields, window) || (fields.seller !== undefined && !sellerName(fields.seller, storefront)))) return;
+      || !coversDelivery(fields, window, source.country) || (fields.seller !== undefined && !sellerName(fields.seller, storefront)))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
-    return { price: meta.get('price'), priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
+    return { price: currentPrice(identityFields, window) ? meta.get('price') : null,
+      priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
       isNew: isNew || (!product && flatIdentities.some(fields => Object.hasOwn(fields, 'itemCondition'))) };
   }
 }
@@ -380,7 +381,8 @@ function conflictingSeller(seller: unknown, storefront: URL, resolve: Resolve): 
   if (typeof seller === 'string') {
     if (sellerName(seller, storefront)) return false;
     if (!sellerLinkPrefix.test(seller) && !bareSellerHost.test(seller)) return true;
-    if (/^https?:\/\//i.test(seller) && !seller.includes('#')) return !storefrontLink(seller, storefront);
+    // A storefront URL can stand alone, but a linked organization must agree.
+    if (/^https?:\/\//i.test(seller) && !seller.includes('#') && !resolve(seller)) return !storefrontLink(seller, storefront);
     seller = { '@id': seller };
   }
   if (!record(seller)) return true;
@@ -422,12 +424,14 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   }
   const resolve = (reference: unknown) => {
     const id = localIdentifier(reference, storefront);
-    const definitions = id && identities.get(id);
-    return definitions && definitions.length === 1 ? definitions[0] : undefined;
+    const definitions = id ? identities.get(id) : undefined;
+    if (definitions && definitions.length > 1) throw new Error('Ambiguous linked identity');
+    return definitions?.[0];
   };
   // PROCAM emits two representations of the same offer. A different field
   // in either copy or an array of variants makes the observation ambiguous.
   let result: Fields | undefined;
+  const checked = new Set<Fields>();
   let observedGtin = gtin;
   let isNew = false;
   for (const product of matches) {
@@ -440,14 +444,22 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
       || item.offers !== undefined || item.itemOffered !== undefined
       || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
-    if ([product['@id'], offer['@id'], item?.['@id']].some(id => typeof id === 'string' && conflictingIds.has(identityKey(id)))) return;
-    const records = [product, offer, item];
-    if (records.some(fields => fields && (conflictingLinks(fields, expected, storefront, resolve)
-      || !coversDelivery(fields, window, resolve)))) return;
+    const stock = stockStatus(offer.availability);
+    const records = item ? [product, offer, item] : [product, offer];
+    const models = records.map(fields => fields.model).filter(record);
+    for (const model of models) {
+      if (model.model !== undefined || (model.sku !== undefined && !matchesSku(model.sku, sku))
+        || contradicts(expected, source, model, stock)) return;
+    }
+    records.push(...models);
+    for (const fields of records) {
+      if (conflictingLinks(fields, expected, storefront, resolve)
+        || !coversDelivery(fields, window, source.country, resolve)) return;
+      checked.add(fields);
+    }
     const identity = gtinIdentity(observedGtin, records);
     if (identity === null) return;
     observedGtin = identity;
-    const stock = stockStatus(offer.availability);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
     const alias = mpnAlias && product.mpn === mpnAlias && typeof product.name === 'string';
@@ -463,7 +475,16 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
       || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
     result = offer;
   }
-  return result && { price: result.price, priceCurrency: result.priceCurrency, availability: result.availability, isNew };
+  // JSON-LD merges all definitions of an ID, even under an unrelated key.
+  // Only the representations checked above may define this listing.
+  for (const fields of checked) {
+    const id = fields['@id'];
+    if (typeof id !== 'string') continue;
+    const key = identityKey(id);
+    if (conflictingIds.has(key) || identities.get(key)?.some(node => !checked.has(node))) return;
+  }
+  return result && { price: currentPrice(checked, window) ? result.price : null,
+    priceCurrency: result.priceCurrency, availability: result.availability, isNew };
 }
 
 function cents(price: unknown): number | null {
