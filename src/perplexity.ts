@@ -1,3 +1,4 @@
+import { mixedModels } from './models.ts';
 import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutMemberShipping } from './price-context.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
@@ -17,14 +18,6 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
 }
 
 const packageWords = /\b(?:bundles?|packages?|kits?|variants?|(?:multi[- ]?)?packs?|sets?|combo|pair)\b/i;
-
-// True when the text names more than one Scarlett model or generation.
-export function mixedModels(value: string): boolean {
-  const words = value.toLowerCase().replace(/[-_]/g, ' ');
-  const models = words.match(/\b(?:solo|2i2|4i4|8i6|16i16|18i20)\b/g);
-  const generations = words.matchAll(/\b(?:(\d)(?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? (\d))\b/g);
-  return new Set(models).size > 1 || new Set([...generations].map(match => match[1] ?? match[2])).size > 1;
-}
 
 export function standalone(title: string, path: string): boolean {
   const item = `${title.replace(/\bcan be used with\b/gi, ' ')} ${path.replace(/[-_]/g, ' ')}`;

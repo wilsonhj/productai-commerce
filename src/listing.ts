@@ -1,5 +1,5 @@
 import { demoLabel, openBox, germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
-import { catalogSearch, conflictingDetails, conflictingSnippet, modelRelation, requestedKit, saleIssue } from './models.ts';
+import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
 import { hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -73,9 +73,14 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const title = retailerPageTitle(raw, url.hostname);
   const catalog = catalogSearch(product);
   const kit = catalog?.kind === 'camera' ? requestedKit(product, partNumber) : undefined;
-  const relation = catalog ? modelRelation(title, catalog.model, kit) : 'unresolved';
   const condition = productCondition(title);
   const path = pathLabels(url);
+  // An internally consistent alternative can appear in browser comparisons
+  // but cannot supply a case lead for the requested Scarlett.
+  const scarlett = /\bscarlett\b/i.test(product) || /\bscarlett\b/i.test(title);
+  const labels = title + ' ' + (path ?? '');
+  const relation = catalog ? modelRelation(title, catalog.model, kit)
+    : scarlett && mixedModels(product + ' ' + labels) ? 'alternative' : 'unresolved';
   const slug = path?.replace(/\.html?$/i, '').replace(/[+−–—-]+/g, ' ') ?? '';
   const pathCondition = /(?<!video )\bdemo\b(?! video\b)/i.test(slug)
     ? 'open_box' : productCondition(slug);
@@ -84,14 +89,17 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
     || (pathCondition !== 'unspecified' && pathCondition !== condition
       && !(pathCondition === 'new' && condition === 'unspecified'));
   const excluded = saleIssue(country, title, path ?? '')
-    ?? (!relation || !path || (catalog && conflictingDetails(title, path, kit)) ? 'variant'
+    ?? (!relation || !path || (scarlett && mixedModels(labels)) || (catalog && conflictingDetails(title, path, kit)) ? 'variant'
       : pathConflict ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
     ? priorUse.test(snippet) || (condition !== 'unspecified' && condition !== 'new')
     : snippetCondition !== 'unspecified' && snippetCondition !== condition;
   const saleWarning = saleIssue(country, snippet);
-  const conflict = conditionConflict || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
+  const expected = relation === 'alternative' ? labels : product + ' ' + labels;
+  const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
+  const conflict = conditionConflict || modelConflict
+    || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet));
   return {

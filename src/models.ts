@@ -22,6 +22,18 @@ export function catalogSearch(name: string) {
   if (product) return { ...product.profile, model: product.id };
 }
 
+// Compare explicit Scarlett labels only. A seller's opaque code need not
+// repeat the title, but a catalog part number identifies a specific model.
+const ordinals = ['first', 'second', 'third', 'fourth', 'fifth'];
+export function mixedModels(value: string): boolean {
+  const text = words(value.replace(/\bmosc\d+\b/gi, code =>
+    products.find(p => p.profile.kind === 'audio' && p.mpn?.test(code))?.productName ?? code)).toLowerCase();
+  const models = text.replace(/\bscarlett(?=solo|\d+i\d+)/g, 'scarlett ').match(/\b(?:solo|\d+i\d+)\b/g);
+  if (new Set(models).size > 1) return true;
+  const generations = text.matchAll(/\b(?:(\d)(?:st|nd|rd|th) ?gen(?:eration)?|gen(?:eration)? ?(\d)|(first|second|third|fourth|fifth) gen(?:eration)?)\b/g);
+  return new Set([...generations].map(match => match[1] ?? match[2] ?? String(ordinals.indexOf(match[3]) + 1))).size > 1;
+}
+
 // A page SKU establishes identity only if its own product and offer names do not contradict it.
 export function conflictingVariant(product: Product, name: unknown, stock: 'in_stock' | 'out_of_stock' | 'unknown', country = 'US') {
   if (name === undefined) return false;

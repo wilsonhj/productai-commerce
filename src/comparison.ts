@@ -1,10 +1,10 @@
 import { groupListingsByPage, interpretListing, listingTextLimit, productCondition, retailerPageTitle } from './listing.ts';
 import { cameraMentions, comparisonTargets, markets, regionalPrice, regionalProduct, type Country, type Target } from './comparison-search.ts';
-import { catalogSearch } from './models.ts';
+import { catalogSearch, mixedModels } from './models.ts';
 import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card, ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
-import { directProduct, mixedModels, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
+import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
 
 export type { ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
 export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promise<ComparisonResult>;
@@ -220,7 +220,7 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
     const relation = listing.relation === 'unresolved'
       ? name === anchor && name ? 'matching_title' : 'alternative'
       : listing.relation;
-    if (!relation || (listing.relation === 'unresolved' && relation === 'alternative' && !related(title, card.productName))) continue;
+    if (!relation || (relation === 'alternative' && !catalogSearch(card.productName) && !related(title, card.productName))) continue;
     const fingerprint = JSON.stringify([name, normalized(merchant), country, priceCents]);
     const existing = offers.get(fingerprint);
     if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
@@ -448,7 +448,7 @@ function productObservations(rows: unknown[], card: Card, intent: ReturnType<typ
     const { title } = listing;
     const matches = standalone(title, url.pathname) && !listing.excluded
       && (!focused || catalogSearch(title)?.model === target.id)
-      && (listing.relation !== 'unresolved' || related(title, card.productName));
+      && (catalogSearch(card.productName) || related(title, card.productName));
     const { condition, snippetCondition } = listing;
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);

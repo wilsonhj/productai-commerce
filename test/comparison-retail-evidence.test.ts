@@ -57,15 +57,16 @@ test('the catalog product page cannot supply item evidence without a qualifying 
 
 test('a retailer item page can supply evidence for its own matching configuration and condition', async t => {
   const title = 'Focusrite Scarlett Solo (4th Generation) - Brand New';
-  for (const link of [listingUrl, 'https://www.google.com/shopping/product/123']) {
+  const soloUrl = listingUrl.replace('2i2', 'solo');
+  for (const link of [soloUrl, 'https://www.google.com/shopping/product/123']) {
     await t.test(link, async () => {
       const result = await compare([{ title, link }], [{
-        title: 'Brand New Focusrite Scarlett Solo USB-C Audio Interface Gen 4 | Example', link: listingUrl,
+        title: 'Brand New Focusrite Scarlett Solo USB-C Audio Interface Gen 4 | Example', link: soloUrl,
         snippet: 'In stock. Use a promo code for a discount. Store pickup is available. Free shipping.',
       }]);
       assert.deepEqual(result.evidence.filter(fact => fact.status === 'published').map(fact => [fact.field, fact.url]), [
-        ['online_availability', listingUrl], ['pickup', listingUrl], ['delivery', listingUrl],
-        ['condition', listingUrl], ['deals', listingUrl],
+        ['online_availability', soloUrl], ['pickup', soloUrl], ['delivery', soloUrl],
+        ['condition', soloUrl], ['deals', soloUrl],
       ]);
     });
   }

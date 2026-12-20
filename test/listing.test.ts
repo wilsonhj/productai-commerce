@@ -33,6 +33,37 @@ async function search(cardId: string, title: string, provider: 'perplexity' | 's
 const camera = 'Sony a7 V ILCE-7M5';
 
 for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' checks Scarlett models and generations against the decoded seller path', async () => {
+    const two = 'Focusrite Scarlett 2i2 (4th Generation)';
+    const solo = 'Focusrite Scarlett Solo (4th Generation)';
+    for (const [id, title, path] of [
+      ['scarlett-2i2', two, 'scarlett-solo'],
+      ['scarlett-2i2', two, 'scarlettSolo'],
+      ['scarlett-solo', solo, 'scarlett_2i2'],
+      ['scarlett-2i2', solo, '2i2'],
+      ['scarlett-2i2', two, 'scarlett-2i2-gen-3'],
+      ['scarlett-2i2', two, 'scarlett-2i2-gen3'],
+      ['scarlett-2i2', two, 'scarlett-2i2-third-generation'],
+      ['scarlett-2i2', two, 'scarlett%2Dsolo'],
+      ['scarlett-2i2', two + ' MOSC0033', 'scarlett-solo'],
+      ['scarlett-2i2', two, 'MOSC0032'],
+    ]) {
+      assert.deepEqual(await search(id, title, provider, path), { browser: [], leads: [] }, path);
+    }
+    if (provider === 'perplexity') {
+      const note = 'Price: $2,499.00. Third generation.';
+      assert.deepEqual(await search('scarlett-2i2', 'Scarlett 2i2', provider, 'scarlett-2i2', note),
+        { browser: [], leads: [['unspecified', null]] });
+    }
+    const priced = [['unspecified', 249900]];
+    for (const path of ['scarlett-2i2', 'scarlett-2i2-gen-4', 'scarlett_2i2_fourth_generation', 'MOSC0033', '12345']) {
+      assert.deepEqual(await search('scarlett-2i2', two, provider, path), { browser: priced, leads: priced }, path);
+    }
+    for (const [title, path] of [[solo, 'scarlett-solo'], ['Scarlett 2i2 3rd Gen', 'scarlett-2i2-gen-3']]) {
+      assert.deepEqual(await search('scarlett-2i2', title, provider, path), { browser: priced, leads: [] }, path);
+    }
+  });
+
   test(provider + ' reads title condition consistently in catalog research and case search', async () => {
     for (const [label, condition] of [
       ['- Demo', 'open_box'], ['Demo', 'open_box'], ['[Demo]', 'open_box'], ['OpenBox', 'open_box'], ['B-Stock', 'open_box'], ['Ex-display', 'open_box'],
