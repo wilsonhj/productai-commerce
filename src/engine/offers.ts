@@ -5,7 +5,7 @@ import { demoLabel } from '../condition-labels.ts';
 import { products } from '../cards.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
-import { isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
@@ -280,8 +280,8 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
   if (!symbol) return null;
-  title = withoutMemberShipping(title);
-  snippet = withoutMemberShipping(snippet);
+  title = withoutUnrelatedTerms(title);
+  snippet = withoutUnrelatedTerms(snippet);
   const text = title + '\n' + snippet;
   const found = new Set<number>();
   // A title can label the entire listing as used. A separate "Price: $…" field then
