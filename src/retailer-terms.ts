@@ -1,6 +1,6 @@
 import { germanCondition, negatedNew, statedCondition } from './condition-labels.ts';
 import { day, mismatch } from './engine/schema.ts';
-import { saleIssue } from './models.ts';
+import { conflictingDetails, saleIssue } from './models.ts';
 import { hasQualifiedPurchaseTerms } from './price-context.ts';
 
 type Fields = Record<string, unknown>;
@@ -15,7 +15,7 @@ const starts = ['availabilityStarts', 'validFrom'];
 const ends = ['availabilityEnds', 'validThrough'];
 const details = ['shippingDetails', 'shippingConditions', 'shippingRate', 'priceSpecification', 'priceComponent'];
 export const deliveryKeys = [...restrictions, ...starts, ...ends, ...details,
-  'doesNotShip', 'availableDeliveryMethod', 'description', 'priceValidUntil'];
+  'doesNotShip', 'availableDeliveryMethod', 'businessFunction', 'description', 'priceValidUntil'];
 
 // A price deadline alone says nothing about stock. Treat a bare date as
 // inclusive through that UTC day, and an explicit time as an instant.
@@ -31,7 +31,15 @@ export function currentPrice(fields: Iterable<Fields>, { retrieved }: Observatio
   return true;
 }
 
-function restrictedLabel(text: string, description: boolean, country: string) {
+function restrictedDelivery(words: string) {
+  return /\b(?:(?:pick ?up|collection|in store(?: purchase| use)?) only|must (?:pick ?up|collect))\b/i.test(words)
+    || /(?<!\bno (?:in store |local |store )?)\b(?:pick ?up|collection) (?:is )?required\b/i.test(words)
+    || /\b(?:no (?:shipping|(?:home )?delivery)(?! (?:costs?|charges?|fees?))|(?:do|does|will) not ship)\b/i.test(words)
+    || /\b(?:(?:shipping|delivery) (?:is )?(?:unavailable|not available)|(?:unavailable|not available|not eligible) for (?:shipping|(?:home )?delivery))\b/i.test(words)
+    || /\b(?:can ?not (?:be (?:shipped|delivered)|ship)|ships? only to|ships? to (?:[a-z]+ ){1,4}only)\b/i.test(words);
+}
+
+function restrictedLabel(text: string, description: boolean, country: string, productName: string) {
   const words = text.replace(/[^a-z0-9]+/gi, ' ');
   if (!description && /\b(?:parts?|spares?|repairs?|for|vs|reviews?|comparison|packages?|multi ?packs?|combo|pair)\b/i.test(words)) return true;
   // Prose can describe compatibility ("can be used with a tripod") without
@@ -40,18 +48,27 @@ function restrictedLabel(text: string, description: boolean, country: string) {
     const condition = statedCondition(text, false);
     if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
       || negatedNew.test(text) || saleIssue(country, text)) return true;
-    if (/\b(?:bundles?|bundled with|lens kit|kit (?:with|includes?|containing)|(?:includes?|comes with) (?:a )?(?:(?:\d+ )?\d+ ?mm )?lens)\b/i.test(words)) return true;
+    if (/\b(?:bundles?|bundled with|lens kit|kit (?:with|includes?|containing))\b/i.test(words)) return true;
+    if (/\b(?:includes?|comes with|body with) (?:a )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?lens\b/i.test(words)
+      || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
+    // A body label can contradict the SKU. Compatibility prose need not name the requested model.
+    const body = /^([^.!?]{1,80})\bbody(?: only)?(?:[.!?]|$)/i.exec(text);
+    if (body && conflictingDetails(productName, body[1])) return true;
   }
   return hasQualifiedPurchaseTerms(text)
     || /\bmembers? (?:pays|(?:get|receive) this (?:offer|deal))\b/i.test(words)
-    || /\b(?:(?:pick ?up|collection|in store(?: purchase)?) only|no (?:shipping|(?:home )?delivery)(?! (?:costs?|charges?|fees?))|does not ship)\b/i.test(words)
-    || /\b(?:(?:shipping|delivery) (?:is )?(?:unavailable|not available)|(?:unavailable|not available) for (?:shipping|(?:home )?delivery)|cannot be shipped)\b/i.test(words)
+    || restrictedDelivery(words)
     || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|broken|defective|damaged|faulty|as is|(?:non ?|not )(?:working|functional)|does not (?:work|turn on))\b/i.test(words);
 }
 
-function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, country: string) {
+function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, country: string, productName: string) {
   if (Object.keys(fields).some(key => restrictions.has(key))) return true;
   if (fields.doesNotShip !== undefined && fields.doesNotShip !== false) return true;
+  const action = fields.businessFunction;
+  if (action !== undefined) {
+    const value = typeof action === 'object' && action !== null && '@id' in action ? action['@id'] : action;
+    if (typeof value !== 'string' || !/^(?:https?:\/\/purl\.org\/goodrelations\/v1#)?Sell$/.test(value)) return true;
+  }
   const method = fields.availableDeliveryMethod;
   if (method !== undefined) {
     const value = typeof method === 'object' && method !== null && '@id' in method ? method['@id'] : method;
@@ -68,34 +85,35 @@ function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, 
   for (const key of ['name', 'description', 'model']) {
     const label = fields[key];
     const text = label && typeof label === 'object' && 'name' in label ? label.name : label;
-    if (typeof text === 'string' && restrictedLabel(text, key === 'description', country)) return true;
+    if (typeof text === 'string' && restrictedLabel(text, key === 'description', country, productName)) return true;
   }
   return false;
 }
 
 // Check only terms attached to this listing. Follow local references once,
 // never request an identity URL, and leave unresolved or cyclic terms manual.
-export function coversDelivery(fields: Fields, window: ObservationWindow, country = 'US',
+// Return the checked terms so price deadlines apply to attached specifications too.
+export function deliveryTerms(fields: Fields, window: ObservationWindow, productName: string, country = 'US',
   resolve?: (id: unknown) => Fields | undefined) {
   const pending: Fields[] = [fields];
   const seen = new Set<Fields>();
   while (pending.length) {
     const current = pending.pop()!;
-    if (seen.has(current) || restricted(current, window, country)) return false;
+    if (seen.has(current) || restricted(current, window, country, productName)) return;
     seen.add(current);
     for (const key of details) {
       const value = current[key];
       if (value === undefined) continue;
       const items = Array.isArray(value) ? value : [value];
-      if (!items.length) return false;
+      if (!items.length) return;
       for (const item of items) {
-        if (!item || typeof item !== 'object' || Array.isArray(item) || '@list' in item || '@set' in item) return false;
+        if (!item || typeof item !== 'object' || Array.isArray(item) || '@list' in item || '@set' in item) return;
         const detail = '@id' in item ? resolve?.(item['@id']) : item;
-        if (!detail) return false;
-        if (key === 'shippingDetails' && detail['@type'] !== undefined && detail['@type'] !== 'OfferShippingDetails') return false;
+        if (!detail) return;
+        if (key === 'shippingDetails' && detail['@type'] !== undefined && detail['@type'] !== 'OfferShippingDetails') return;
         pending.push(detail);
       }
     }
   }
-  return true;
+  return seen;
 }
