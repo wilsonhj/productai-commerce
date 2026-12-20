@@ -9,7 +9,7 @@ export const germanCondition = new RegExp([germanUsed, germanOpenBox, germanRefu
   .map(label => label.source).join('|'), 'i');
 
 // A demo label identifies stock. A video demo describes the product page.
-export const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
+export const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?|items?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 
 export function demoLabel(title: string) {
   return /^demo\b(?![- ]video\b)|(?<!video[- ])\bdemo$|[([]demo[)\]]/i.test(title.trim());
@@ -23,10 +23,11 @@ const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
 const tens = /(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/;
 const count = String.raw`(?:\d+(?:\.\d+)?|${units.source}|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${tens.source}(?:[- ]${units.source})?|an?|several|a few|a couple of|only)`;
 const byOwner = String.raw`by (?:me|(?:the |its |${count} )?(?:(?:previous|prior|former|original|first|last) )?owners?)`;
+const outings = String.raw`for (?:a single|${count}) (?:shoots?|sessions?|events?|gigs?|shows?|jobs?|trips?)`;
 const duration = String.raw`for (?:(?:less than|more than|approximately|about|over|only|just|nearly|(?:the )?(?:past|last)) )?${count} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
 const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
-export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${duration})|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
+export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})|(?<!\b(?:never|not) )\bpreviously (?:used|owned)|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
 export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|(?:like|as)[- ]+[(\["“]?\s*new)\b`, 'i');
 export const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;

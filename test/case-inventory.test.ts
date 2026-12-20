@@ -5,7 +5,7 @@ import { checkoutBrief } from '../src/engine/brief.ts';
 import { compareCase } from '../src/engine/case.ts';
 import type { Path } from '../src/engine/case.ts';
 import { parseCase } from '../src/engine/load.ts';
-import { renderCounter } from '../src/reader/case.ts';
+import { renderCase, renderCounter } from '../src/reader/case.ts';
 
 const fixture = readFileSync(new URL('./fixtures/cases/macbook-2026-12-12.json', import.meta.url), 'utf8');
 
@@ -51,6 +51,56 @@ test('a later sellout on either side withdraws confirmed and provisional matches
       assert.equal(renderCounter('book', c, match.id), undefined);
     }
   }
+});
+
+function checkCompetitorSellout(c: ReturnType<typeof offers>, sameUnit: boolean) {
+  const [competitor, match] = c.paths;
+  for (const status of ['confirmed', 'estimated'] as const) {
+    match.lines[0].status = status;
+    const saved = parseCase(JSON.stringify(c));
+    const result = compareCase(saved);
+    assert.equal(result.first, sameUnit ? null : status === 'confirmed' ? match.id : competitor.id);
+    assert.deepEqual(result.provisional.map(a => a.path), !sameUnit && status === 'estimated' ? [match.id] : []);
+    if (sameUnit) assert.throws(() => checkoutBrief(saved, match.id), { code: 'not_available' });
+    else assert.equal(checkoutBrief(saved, match.id).ranked, status === 'confirmed');
+    assert.equal(!!renderCounter('book', saved, match.id), !sameUnit);
+    assert.equal(renderCase('book', saved).includes('/counter/bb-match"'), !sameUnit);
+  }
+}
+
+test('GTIN padding agrees across the requested item, both offers and a later sellout', () => {
+  const c = withSellout();
+  const [competitor, match, update] = c.paths;
+  c.item.gtin = '00012345678905';
+  competitor.offered.gtin = '012345678905';
+  match.offered.gtin = '0012345678905';
+  update.offered.gtin = '018208018901';
+  checkCompetitorSellout(c, false);
+  delete c.item.gtin;
+  update.offered.gtin = match.offered.gtin;
+  checkCompetitorSellout(c, true);
+  competitor.offered.gtin = '96385074';
+  update.offered.gtin = match.offered.gtin = '00000096385074';
+  checkCompetitorSellout(c, true);
+  update.offered.gtin = '096385074';
+  checkCompetitorSellout(c, false);
+});
+
+test('a used unit follows its listing across host case and default port changes, preserving distinct paths', () => {
+  const c = withSellout();
+  const [competitor, , update] = c.paths;
+  c.item.variant.condition = 'used';
+  for (const path of c.paths) path.offered.variant.condition = 'used';
+  competitor.offered.evidence = 'original';
+  update.offered.evidence = 'latest';
+  c.evidence.original = { ...c.evidence['e-notes'], id: 'original', source: 'page', url: 'https://microcenter.example/unit/A' };
+  c.evidence.latest.source = 'page';
+  for (const url of ['https://MICROCENTER.EXAMPLE/unit/A', 'https://microcenter.example:443/unit/A']) {
+    c.evidence.latest.url = url;
+    checkCompetitorSellout(c, true);
+  }
+  c.evidence.latest.url = 'https://microcenter.example/unit/a';
+  checkCompetitorSellout(c, false);
 });
 
 test('a sellout wins a time tie in either order and only a newly checked quote can recover', () => {
