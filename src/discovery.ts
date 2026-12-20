@@ -31,8 +31,10 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   // Restrict post town prefixes and skip the Apple /A regional suffix. A
   // loose UK postcode pattern would reject laptop codes such as MJ2W4LL/A.
   const ukPostcode = /\b(?:gir ?0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? ?\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
+  // A split ZIP can span fields. Keep measurements such as 24-105 mm and 16/512 GB.
+  const splitZip = /\b(?:\d[ ./_-]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
   if (personalDetail(text, undefined) || ukPostcode.test(text)
-      || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
+      || splitZip.test(text) || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };
 }

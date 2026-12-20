@@ -55,22 +55,27 @@ function notebookConflict(product: string, title: string, path: string, snippet:
     .map(match => match[0].toLowerCase().replace(/[ -]/g, ''));
   const sizes = (text: string) => [...text.matchAll(/\b(1[2-7])(?:[ -]*(?:in(?:ch(?:es)?)?\b|["″])|\b(?![ -]*(?:core|gb|tb|cpu|gpu)\b))/gi)]
     .map(match => match[1]);
-  const storage = (text: string) => [...text.matchAll(/\b(\d+(?:\.\d+)?)\s*(gb|tb)\b/gi)]
-    .filter(match => match[2].toLowerCase() === 'tb' || Number(match[1]) >= 256)
+  // Compare notebook memory independently from the SSD, even when both use GB.
+  const capacities = (storage: boolean) => (text: string) => [...text.matchAll(/\b(\d+(?:\.\d+)?)[ -]*(gb|tb)\b/gi)]
+    .filter(match => (match[2].toLowerCase() === 'tb' || Number(match[1]) >= 256) === storage)
     .map(match => match[1] + match[2].toLowerCase());
-  for (const values of [chips, sizes, storage]) {
+  for (const values of [chips, sizes, capacities(false), capacities(true)]) {
     const requested = values(product);
     const listed = values(title);
     if (requested.length && (!listed.length || !requested.every(value => listed.includes(value)))) return true;
-    if (new Set([...listed, ...values(snippet)]).size > 1) return true;
+    if (new Set([...listed, ...values(path), ...values(snippet)]).size > 1) return true;
   }
   return false;
 }
 
-const japaneseNonNew = /中古|整備済|展示品|開封|訳あり|新品同様/;
-const japaneseSaleTerms = /月額|会員|分割|下取|割引|クーポン|から|最安|ポイント利用後|店頭受取限定|法人限定/;
+const unavailable = /\b(?:out[ -]+of[ -]+stock|not[ -]+in[ -]+stock|sold[ -]+out|currently[ -]+unavailable)\b/i;
+// A separate new price can survive a sellout explicitly scoped to non-new units.
+const nonNewSellout = /\b(?:used|refurbished|open[ -]box)\s+(?:units?|models?)\s+(?:sold out|out of stock)\b/gi;
+
+const japaneseNonNew = /中古|整備済|整備品|展示品|開封|訳あり|新品同様/;
+const japaneseSaleTerms = /月額|会員|分割|下取|割引|クーポン|から|最安|ポイント利用後|店頭受取限定|法人限定|現金限定/;
 const japaneseUnavailable = /売り?切|在庫なし|品切れ|予約商品|予約受付中|販売停止|入荷未定/;
-const japaneseVariant = /レンズキット|専用|対応|用ケース|保護(?:フィルム|ガラス)|海外仕様|海外向けモデル/;
+const japaneseVariant = /レンズキット|専用|対応|用ケース|保護(?:フィルム|ガラス)|海外仕様|海外向けモデル|日本国外モデル/;
 
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
@@ -109,7 +114,8 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
   const yenConflict = currency === 'JPY' && [japaneseNonNew, japaneseSaleTerms, japaneseUnavailable, japaneseVariant]
     .some(pattern => pattern.test(labels + ' ' + snippet));
-  const conflict = mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
+  const soldOut = unavailable.test(labels) || unavailable.test(priceIsNew ? snippet.replace(nonNewSellout, '') : snippet);
+  const conflict = soldOut || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
     || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
