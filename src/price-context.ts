@@ -17,6 +17,18 @@ export function hasUnexpectedCurrencyCode(text: string, allowed?: string): boole
   return false;
 }
 
+// A separate currency field can disambiguate a shared dollar symbol even when the
+// listing supplies its amount in a different field. A matching declaration is harmless.
+export function conflictingCurrencyField(currency: string, ...details: string[]): boolean {
+  return details.some(detail => {
+    for (const match of detail.matchAll(/\bcurrency\s*[:=]\s*([a-z]{3})\b/gi)) {
+      const code = match[1].toUpperCase();
+      if (currencies.has(code) && code !== currency) return true;
+    }
+    return false;
+  });
+}
+
 // Inspect raw fields before HTML or line breaks are stripped. A breadcrumb
 // with text on both sides of its pipes is not by itself a Markdown table.
 export function isTablePrice(text: unknown): boolean {
@@ -83,11 +95,22 @@ const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|e
   + String.raw`|(?:pay|payments?|charg(?:e|ed|es)) (?:every|each|per) (?:\d+ )?${paymentPeriod}`
   + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
+// Keep the symbol and slash until we have checked labels attached to an amount.
+// A period alone ("12 month warranty") or a reference to members is not a rate.
+const currencyCode = [...currencies].join('|');
+const money = String.raw`\p{Sc}\s*\d+(?:[.,]\d+)*(?:\s+(?:${currencyCode})\b)?`;
+const memberAmount = new RegExp(String.raw`\bmembers?\s*:?\s*(?:(?:${currencyCode})\s*|[A-Z]{1,2})?${money}`
+  + String.raw`|${money}\s+with\s+(?:an?\s+)?${membershipPlan}\b`, 'iu');
+const interval = String.raw`(?:\/\s*|(?:per|each|a)\s+)(?:${paymentPeriod}|wks?|mos?|yrs?)`;
+const periodicAmount = new RegExp(String.raw`${money}\s*\(?(?:${interval}|daily|weekly|monthly|yearly|annually)\b`
+  + String.raw`|^\s*(?:price\s*:?\s*)?${interval}\s*$`, 'iu');
+
 // Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
 const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => withoutMemberShipping(detail).split(clauses).some(clause => {
+    if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
     const text = clause.replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
     return membership.test(text) || tradeIn.test(text) || financing.test(text);
   }));
