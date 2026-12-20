@@ -38,7 +38,7 @@ flowchart LR
 | Check savings using the fixture adapter or the live adapter, with answer reuse when enabled | [Server wiring](../src/server.ts), [cache](../src/deals/cache.ts), [live MCP adapter](../src/deals/live.ts) |
 | Rank confirmed checkout quotes for the selected coverage | [Worksheet script](../src/reader/compare.js), [comparison tests](../test/compare.test.ts) |
 
-The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS_MODE=live` to use SimplyCodes. The [access profile](#access-profiles) controls who can open the pages and call their routes.
+The [local npm launcher](configuration.md#local-credentials) enables live features from the configured keys. Use `npm run demo` for offline **Example data**. Direct launches of `node src/server.ts` default to `DEALS_MODE=fixture`. The [access profile](#access-profiles) controls who can open the pages and call their routes.
 
 ## Module map
 
@@ -46,6 +46,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 
 | File | Responsibility | Depends on |
 |---|---|---|
+| [`../src/local.ts`](../src/local.ts) | Selects live features for local npm commands or starts the explicit offline demo. | [`local-settings.ts`](../src/local-settings.ts), `server.ts` |
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
 | [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`, `reader/shortlist.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |

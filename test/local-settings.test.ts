@@ -68,3 +68,15 @@ test('demo never reads credential files or enables live, hosted or model service
   assert.deepEqual([env.DEALS_MODE, env.COMPARISON_MODE, env.COMPARISON_AI], ['fixture', 'fixture', 'off']);
   assert.deepEqual([env.PUBLIC_HOST, env.PILOT_MODE, env.FIXTURE_LISTEN_ALL, env.PORT], ['', '0', '0', '3090']);
 });
+
+test('a developer credential file cannot move the listener off loopback or select a deployment', () => {
+  for (const profile of [
+    { PUBLIC_HOST: 'cards.example', ACCESS_TOKEN: 'example-only', DEALS_MODE: 'live' },
+    { ACCESS_TOKEN: 'example-only' }, { FIXTURE_LISTEN_ALL: '1' }, { PILOT_MODE: '1' }, { VERCEL: '1' },
+  ]) {
+    const env: NodeJS.ProcessEnv = {};
+    assert.throws(() => localSettings(env, false, file => file === '.env' ? {} : { ...configured, ...profile }),
+      /deployment settings.*\.local\.env/);
+    assert.deepEqual(env, {});
+  }
+});

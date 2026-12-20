@@ -4,7 +4,7 @@ Run these checks against the exact pull request commit from a clean checkout. Us
 
 ## Run the offline suite
 
-From the repository root, with Node 24 and no copied `.env` file:
+From the repository root, with Node 24 and no copied `.env` or `.local.env` files:
 
 ```sh
 git rev-parse HEAD
@@ -21,7 +21,7 @@ Record the exit status and test totals. Dependency installation may use the npm 
 ## Exercise the fixture in a browser
 
 ```sh
-PORT=3017 DEALS_MODE=fixture COMPARISON_MODE=fixture npm start
+PORT=3017 npm run demo
 ```
 
 1. Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3017/cards/scarlett-2i2) in a fresh tab. Start recording requests in browser developer tools. Confirm **Example data** is visible and the existing retailer and source links work.
@@ -89,7 +89,7 @@ With the local fixture running, use `bash scripts/validate-fixture.sh http://127
 
 ## Optional operator-only live check
 
-Only an authorized operator should run this section by hand using their own keys. Load `PERPLEXITY_API_KEY` through the local secret environment for default search. To use Serper instead, set `COMPARISON_PROVIDER=serper` and load `SERPER_API_KEY`. Store savings and claim checks use `AXIOMS_API_KEY` separately. Keep the server on loopback. Set `COMPARISON_AI=claude` only if testing AI with the operator's signed-in local CLI. [Provider access and allowance](provider-access.md)
+Only an authorized operator should run this section by hand using their own keys. Set `PERPLEXITY_API_KEY` in the [local environment](configuration.md#local-credentials) for default search. To use Serper instead, set `COMPARISON_PROVIDER=serper` and load `SERPER_API_KEY`. Store savings and claim checks use `AXIOMS_API_KEY` separately. Keep the server on loopback. Set `COMPARISON_AI=claude` only if testing AI with the operator's signed-in local CLI. [Provider access and allowance](provider-access.md)
 
 ```sh
 PORT=3017 DEALS_MODE=live COMPARISON_MODE=live npm start

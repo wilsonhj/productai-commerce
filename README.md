@@ -1,8 +1,8 @@
 # Product.ai Commerce
 
-Compare exact products, check seller offers and decide what you would pay at checkout. Commerce shows which requirements a configuration meets, which costs are missing and whether a quote can meet your deadline. **You complete any purchase yourself.**
+Research a product, compare exact configurations and see what you would owe at checkout. Commerce separates seller listings from confirmed quotes, flags missing costs and checks whether delivery meets your deadline. **You complete any purchase yourself.**
 
-[Run locally](#run-it) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Architecture and sequence diagrams](docs/architecture.md#request-lifecycle)
+[Run live](#run-it) · [Product strategy](docs/growth.md) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Architecture and sequence diagrams](docs/architecture.md#request-lifecycle)
 
 ## Watch the app in action
 
@@ -17,23 +17,52 @@ Both videos use **Example data**. Each poster opens a captioned MP4 in your brow
 
 ## Run it
 
-Use **Node.js 24** and npm. The examples run locally without credentials, a database or a build step.
+Use Node.js 24 and npm. For the full experience, get [provider access](docs/provider-access.md) for Perplexity Search and Axioms.ai.
 
 ```sh
 git clone https://github.com/wilsonhj/productai-commerce.git
 cd productai-commerce
 ```
 
-For the shortlist preview, check out [PR #30](https://github.com/wilsonhj/productai-commerce/pull/30) with `gh pr checkout 30` before installing. Skip this step if your checkout already includes `src/shortlist/`.
+If your checkout lacks `src/local.ts`, run `gh pr checkout 30` for the [live shortlist preview](https://github.com/wilsonhj/productai-commerce/pull/30).
 
 ```sh
 npm ci
-npm start
+git check-ignore .local.env
 ```
 
-Open the [local catalog](http://127.0.0.1:3000/) and look for **Example data**. The local links below work while the server is running.
+Confirm Git prints `.local.env`. In that file, set `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` locally. Keep real keys out of source files, screenshots and issue reports. Then run `npm start` and open the [catalog](http://127.0.0.1:3000/).
+
+| What you want to do | How to start |
+| --- | --- |
+| Check an exact product with live data | `npm start` uses your [configured providers](docs/configuration.md#local-credentials). A missing key limits the features available. |
+| Try the video examples without keys | `npm run demo` starts a local **Example data** session and skips both environment files. |
+| Research an item outside the six live cards | Use the [purchase-case tools](#purchase-case-server-local-only) to search by model and part number. |
+
+Opening the app makes no provider requests. A failed lookup stays unavailable. Without keys or explicit modes, startup explains how to configure live data or run the demo.
+
+## Research a live purchase
+
+Local live mode uses Perplexity Search for discovery. Axioms checks product claims through Truth Graph and store savings through SimplyCodes. Provider checks use your account allowances. [Check provider access](docs/provider-access.md) before enabling them.
+
+Open the [live shortlist](http://127.0.0.1:3000/shortlist) and choose **Sony a7 V**, **United States** and **Shipping**. Select **Preview requests** to inspect the seller pages, searches and optional claim before approving them. [Follow the live walkthrough](docs/shortlist.md#preview-a-live-check).
+
+<details>
+<summary>See the request preview before approval</summary>
+
+![Sony a7 V preview with one Perplexity search, two retailer pages and an optional Axioms claim.](docs/media/shortlist-preview.png)
+
+</details>
+
+A matching inventory check pauses the delivery recommendation. If the response is lost, compare again to see the latest decision. Verify the model, stock and final cost with the seller before paying.
+
+[Other provider settings](docs/configuration.md#comparison_mode) · [Data and privacy rules](docs/product-rules.md#what-is-kept-private)
+
+Hosted and pilot profiles keep the manual worksheet and disable automatic research and claim checks. The server keeps state in memory and refuses Vercel startup.
 
 ## Compare a shortlist
+
+The following camera rig and MacBook exercises use `npm run demo`. The live catalog covers three camera bodies, two audio interfaces and one stage piano.
 
 1. Open the [shortlist](http://127.0.0.1:3000/shortlist) and select **Cinema camera rig**. Select **XLR handle missing** to see why the FX5 body falls short of the audio requirement.
 2. Pin the body as your baseline and choose **Only differences**. Compare the kit and the Nikon ZR against the same requirements.
@@ -64,46 +93,23 @@ The [developer task table](docs/README.md#start-with-a-task) links each change t
 
 The worksheet keeps quotes in the browser tab. The shortlist sends a snapshot to the local server when you select **Compare quotes**. Neither flow places orders. Reloading clears edits.
 
-## Research a live purchase
-
-Local live mode uses Perplexity Search for discovery. Axioms checks product claims through Truth Graph and store savings through SimplyCodes. Provider checks use your account allowances. [Check provider access](docs/provider-access.md) before enabling them.
-
-Stop the example server. Put `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` in the ignored `.local.env` file, then run
-
-```sh
-DEALS_MODE=live COMPARISON_MODE=live node --env-file=.local.env src/server.ts
-```
-
-Open the [live shortlist](http://127.0.0.1:3000/shortlist) and choose **Sony a7 V**, **United States** and **Shipping**. Select **Preview requests** to inspect the seller pages, searches and optional claim before approving them. [Follow the live walkthrough](docs/shortlist.md#preview-a-live-check).
-
-<details>
-<summary>See the request preview before approval</summary>
-
-![Sony a7 V preview with one Perplexity search, two retailer pages and an optional Axioms claim.](docs/media/shortlist-preview.png)
-
-</details>
-
-A matching inventory check pauses the delivery recommendation. If the response is lost, compare again to see the latest decision. Verify the model, stock and final cost with the seller before paying.
-
-[Other provider settings](docs/configuration.md#comparison_mode) · [Data and privacy rules](docs/product-rules.md#what-is-kept-private)
-
-Hosted and pilot profiles keep the manual worksheet and disable automatic research and claim checks. The server keeps state in memory and refuses Vercel startup.
-
 ## Purchase-case server (local only)
 
 Want an assistant to compare offers? [Connect the local MCP server](docs/purchase-decisions.md#connect-the-purchase-case-tools) to Codex or Claude Code. Use the Node command directly so your client receives only protocol messages.
 
 ```sh
-node --env-file-if-exists=.env src/engine/stdio.ts
+node --env-file-if-exists=.env --env-file-if-exists=.local.env src/engine/stdio.ts
 ```
 
 The [purchase-case tools](docs/architecture.md#purchase-cases) can record offers, check eligibility, rank confirmed costs and prepare a checkout brief offline. Searches, claim checks and store lookups require separate credentials and explicit requests. The server places no orders.
 
-To inspect a saved example, stop the web server and run `CASES_DIR=test/fixtures/cases npm start`. Open [the case list](http://127.0.0.1:3000/cases). Use a separate directory such as `CASES_DIR=cases` for your own saved cases.
+For example, ask the connected assistant to research two 14-inch MacBook Pro configurations with 24 GB of memory and 1 TB of storage. Supply the exact part number for each, keep open-box units separate and request an offer search for each case. Ask it to show the evidence before you enter a quote. A search result alone cannot establish stock or a final price. See [how to extend this workflow across categories](docs/growth.md#one-workflow-for-many-categories).
+
+To inspect a saved example, stop the web server and run `CASES_DIR=test/fixtures/cases npm run demo`. Open [the case list](http://127.0.0.1:3000/cases). Use a separate directory such as `CASES_DIR=cases` for your own saved cases.
 
 ## Verify a change
 
-From another terminal in the repo, with the default example server running, use these offline checks.
+From another terminal in the repo, with `npm run demo` running, use these offline checks.
 
 ```sh
 npm run check

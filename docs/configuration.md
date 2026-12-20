@@ -24,7 +24,7 @@ With local modes unset, the available keys select the features.
 
 Explicit modes take precedence. The selected search provider must have its own key. Setting `COMPARISON_PROVIDER=serper` uses `SERPER_API_KEY` for comparison and disables the Perplexity-only shortlist. No call runs at startup or on page load. Failed checks never switch to example results.
 
-The demo skips both files and runs fixtures on loopback, even when the shell selects live services. Hosted, pilot and container profiles configured in the shell or `.env` skip `.local.env` and keep the server defaults below. Running `node src/server.ts` directly reads neither file and leaves mode selection explicit.
+The demo skips both files and runs fixtures on loopback, even when the shell selects live services. Hosted, pilot and container profiles configured in the shell or `.env` skip `.local.env` and keep the server defaults below. Deployment settings in `.local.env` cause local startup to stop before loading credentials. Running `node src/server.ts` directly reads neither file and leaves mode selection explicit.
 
 ## Profiles
 
@@ -434,7 +434,7 @@ What the code cannot do:
 - The access link carries `ACCESS_TOKEN` in the URL. The server never logs it, but a proxy in front may. See [what the proxy must do](deployment.md#what-the-proxy-must-do).
 - A secret typed on a command line can stay in shell history. Prefer `.env` or the host's secret store.
 
-`.env.example` holds commented placeholders only. Copy it to `.env`, then uncomment and fill in what you need.
+`.env.example` holds commented placeholders only. For local web use, copy it to `.local.env`, then uncomment and fill in the settings you need. Keep all real credentials in the ignored copy.
 
 To rotate a secret, change the value and restart. A restart also ends every admission, whatever changed.
 

@@ -6,7 +6,7 @@ The shortlist compares exact configurations for one buying decision. The compari
 
 [Watch the 40-second shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) · [Download the video](https://github.com/wilsonhj/productai-commerce/raw/ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4)
 
-Start the local fixture server with `npm ci` and `npm start`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
+Start the local demo with `npm ci` and `npm run demo`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
 
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
 2. Choose **MacBook for AI**. Compare the two memory capacities, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile example](media/shortlist-macbooks.png).
@@ -35,7 +35,7 @@ Try the following exercise with **Example data**. In **MacBook for AI**, go to *
 
 ## Preview a live check
 
-Start the [local server in live mode](../README.md#research-a-live-purchase) with the default Perplexity provider. Return to [the shortlist](http://127.0.0.1:3000/shortlist). **Local research** replaces the examples with six catalog products. Each belongs to a decision about camera bodies, audio interfaces or a stage piano.
+Stop the demo. Set `PERPLEXITY_API_KEY` in the [ignored local settings file](configuration.md#local-credentials) and add `AXIOMS_API_KEY` for product claims. Run `npm start` with the default Perplexity provider. Return to [the shortlist](http://127.0.0.1:3000/shortlist). **Local research** replaces the examples with six catalog products. Each belongs to a decision about camera bodies, audio interfaces or a stage piano.
 
 1. Under **Check sellers**, choose **Sony a7 V · New**, **United States** and **Shipping**. Select Perplexity Search, retailer stock and the optional Axioms product claim. Choose **Preview requests**. No provider has been contacted.
 2. Inspect the search terms, seller URLs, SKUs and statement with its manufacturer link. **Cancel** ends the preview. **Approve and check once** authorizes only the displayed work. Changes require another preview. An unused approval expires after two minutes.

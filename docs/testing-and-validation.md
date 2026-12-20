@@ -1501,7 +1501,7 @@ Complete this before a demo or a pilot. Record the commit, the Node version and 
 Every release:
 
 - [ ] `node --version` prints `v24.x`.
-- [ ] `git status` shows no uncommitted change, and `git check-ignore .env` prints `.env`.
+- [ ] `git status` shows no uncommitted change. Run `git check-ignore --no-index .env .local.env .local.env.bak .local.env~ .env.example` and verify that Git lists all four private filenames and omits the template.
 - [ ] `npm ci` succeeds.
 - [ ] `npm run check` prints no error.
 - [ ] `npm test` exits successfully. All tests pass with zero skips.

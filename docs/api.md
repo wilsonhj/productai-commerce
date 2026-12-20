@@ -35,7 +35,7 @@ Any other path answers `404` with the text `Not found`. In the hosted and pilot 
 
 ### Base address and the `Host` header
 
-The examples use a local fixture server started with `npm start`, which listens on `http://127.0.0.1:3000`.
+The offline examples use a local fixture server started with `npm run demo`, which listens on `http://127.0.0.1:3000`.
 
 The server checks the `Host` header before anything else. A request with any other host gets:
 

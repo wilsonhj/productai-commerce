@@ -15,6 +15,9 @@ export function localSettings(env: NodeJS.ProcessEnv, demo: boolean, read: (file
   const base = read('.env');
   // Hosted servers must never inherit the developer's local keys.
   const local = deployment({ ...base, ...env }) ? {} : read('.local.env');
+  if (deployment(local)) {
+    throw new Error('Use the shell or .env for deployment settings. Keep .local.env for loopback use only.');
+  }
   for (const [name, value] of Object.entries({ ...base, ...local })) {
     if (value !== undefined) env[name] ??= value;
   }
