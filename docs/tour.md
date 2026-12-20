@@ -1,22 +1,17 @@
 # From a recommendation to a checkout decision
 
-[All guides](README.md#start-with-a-task) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
+[All guides](README.md#start-with-a-task) · [Watch the app in action](../README.md#watch-the-app-in-action) · [Architecture](architecture.md)
 
-With Node.js 24, run `npm ci` and `npm run demo` at the repository root. Open the [local catalog](http://127.0.0.1:3000/) and look for **Example data**. You can follow the captioned 40-second video and try the listing exercise without API keys.
+With Node.js 24, run `npm ci` and `npm run demo` at the repository root. Open the [local catalog](http://127.0.0.1:3000/) and look for **Example data**. The two exercises below run offline without API keys.
 
 ## Follow the demo
 
 Which offer would you choose if the cheaper one arrived too late? Use these invented checkout totals, including all required charges.
 
-| Time | Try it locally | What to look for |
-|---|---|---|
-| 0:04 | Open the [Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2). | The card explains why two mic preamps matter and links to the manufacturer’s specs. |
-| 0:09 | Choose **Check store savings**. | One of two example offers passed its last test. The check covers the store. Your cart may have different terms. |
-| 0:15 | Choose **Compare buying options** and scroll to **Compare your checkout quotes**. | Enter `Example Seller A` and `219` in the first row, then `Example Seller B` and `229` in the second. Set both to **Exact item, available at this price**. Leave extra protection off. |
-| 0:24 | Choose **Compare quotes**. | Seller A’s $219 total beats Seller B’s $229 by $10. |
-| 0:29 | Change A’s status to **Unavailable by my deadline**. | The result updates automatically. Seller B now has the only confirmed total at $229. |
-
-The video hides the research form. To reproduce that layout, restart with `DEALS_MODE=fixture COMPARISON_MODE=off node src/server.ts`. Return to `npm run demo` for the next exercise.
+1. Open the [Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2). Choose **Check store savings**. One of two example offers passed its last test. The check covers the store. Your cart may have different terms.
+2. Choose **Compare buying options** and scroll to **Compare your checkout quotes**. Enter `Example Seller A` and `219` in the first row, then `Example Seller B` and `229` in the second.
+3. Set both to **Exact item, available at this price**. Leave extra protection off and choose **Compare quotes**. Seller A’s $219 total beats Seller B’s $229 by $10.
+4. Change Seller A’s status to **Unavailable by my deadline**. The result updates automatically. Seller B now has the only confirmed total at $229.
 
 ## Compare this listing
 
