@@ -93,6 +93,11 @@ for (const profile of ['hosted', 'pilot']) {
     const cookie = access.split(';')[0];
     const admitted = { ...json, cookie };
     assert.match((await request(card, 200, { cookie })).text, /data-mode="fixture"/);
+    assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
+    for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
+      '/shortlist/model.js', '/shortlist/examples.js']) {
+      await request(path, 404, { cookie });
+    }
     await request(offers, 403, { ...admitted, origin: 'http://' + host }, check);
     await request('/api/comparison', 404, admitted, check);
     await request('/api/claims/check', 404, admitted, check);
@@ -140,6 +145,112 @@ async function audit(page, fixture = true) {
       .map(v => ({ rule: v.id, targets: v.nodes.map(n => n.target) }));
   });
   assert.deepEqual(failures, []);
+}
+
+async function checkEvidenceResize(page) {
+  const desktop = page.viewportSize();
+  const audio = page.locator('[data-id="nikon-zr"][data-requirement="audio"]');
+  for (const size of [{ width: 390, height: 844 }, desktop]) {
+    await audio.focus();
+    await page.keyboard.press('Enter');
+    const close = page.getByRole('button', { name: 'Close evidence' });
+    await close.waitFor();
+    await page.setViewportSize(size);
+    await close.waitFor({ state: 'hidden' });
+    assert.ok(await audio.evaluate(node => document.activeElement === node), 'keep focus on the same fact after resize');
+  }
+}
+
+async function checkWideComparison(page) {
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: 800 });
+  // Reopen before the previous close event is delivered.
+  await page.evaluate(async () => {
+    const dialog = document.querySelector('#shortlist-dialog');
+    const add = document.querySelector('[data-action="open-add"]');
+    add.click();
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.close();
+    add.click();
+    await closed;
+  });
+  const options = page.getByRole('dialog').getByRole('checkbox');
+  assert.equal(await options.count(), 4, 'a previous close must not erase the new choices');
+  for (const option of await options.all()) await option.check();
+  await page.getByRole('button', { name: 'Add selected' }).click();
+  const scroller = page.getByRole('region', { name: 'Scrollable comparison' });
+  const baseline = scroller.locator('.shortlist-baseline, tbody:first-of-type td:first-of-type');
+  const positions = () => baseline.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
+  const before = await positions();
+  assert.equal(before.length, 2);
+  assert.ok(await scroller.evaluate(node => {
+    node.scrollLeft = node.scrollWidth;
+    return node.scrollLeft > 0;
+  }));
+  assert.deepEqual(await positions(), before, 'the baseline heading and its facts stay pinned together');
+  await audit(page);
+  await page.setViewportSize(desktop);
+}
+
+async function compareConfigurations(page, mobile) {
+  await tabTo(page, 'a[href="/shortlist"]');
+  await page.keyboard.press('Enter');
+  await page.waitForURL(preview + '/shortlist');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const peer = page.getByLabel('Compare with baseline');
+  const baseline = page.locator('thead th.shortlist-baseline');
+  const fact = page.locator('td button[data-action="evidence"]').first();
+  await fact.waitFor();
+  await audit(page);
+  const requests = [];
+  const track = request => requests.push(request.method() + ' ' + request.resourceType());
+  page.on('request', track);
+  if (!mobile) await checkEvidenceResize(page);
+  for (const [example, extra] of [['Cinema camera rig', /PYXIS 12K/i], ['MacBook for AI', /A42/]]) {
+    await button(example).click();
+    assert.equal(await peer.isVisible(), mobile);
+    if (mobile) await peer.selectOption({ index: 1 });
+
+    // Open and close evidence without a mouse. Inline on mobile, modal on desktop.
+    await fact.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'Evidence', exact: true }).waitFor();
+    assert.equal(await page.getByRole('dialog').isVisible(), !mobile);
+    if (mobile) await button('Close evidence').click();
+    else await page.keyboard.press('Escape');
+    assert.ok(await fact.evaluate(node => document.activeElement === node));
+
+    const facts = page.locator('td button[data-action="evidence"]');
+    const count = await facts.count();
+    const requirement = page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first();
+    await requirement.uncheck();
+    assert.ok(await facts.count() < count);
+    await requirement.check();
+    assert.equal(await facts.count(), count);
+    const differences = page.getByLabel('Only differences');
+    await differences.check();
+    if (example === 'MacBook for AI') assert.ok(await facts.count() < count, 'shared SSD row should be hidden');
+    await differences.uncheck();
+    const pin = page.getByRole('button', { name: /^Pin .* as baseline$/ }).first();
+    const chosen = await pin.getAttribute('data-id');
+    await pin.click();
+    const remove = baseline.getByRole('button', { name: /^Remove / });
+    assert.equal(await remove.getAttribute('data-id'), chosen);
+    await remove.click();
+    assert.notEqual(await remove.getAttribute('data-id'), chosen);
+    await button('Clear shortlist').click();
+    await page.getByRole('heading', { name: 'Your shortlist is empty' }).waitFor();
+    await button('Add configurations').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('checkbox', { name: extra }).check();
+    await button('Add selected').click();
+    assert.match(await baseline.innerText(), extra);
+    assert.equal(await peer.isVisible(), false);
+    await audit(page);
+  }
+  if (!mobile) await checkWideComparison(page);
+  page.off('request', track);
+  assert.deepEqual(requests, [], 'shortlist actions stay in the tab');
 }
 
 async function tabTo(page, selector) {
@@ -344,6 +455,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
+    await page.goto(preview);
+    await compareConfigurations(page, viewport.width === 390);
     await page.goto(preview);
     await audit(page);
     await tabTo(page, 'a[href="' + card + '"]');

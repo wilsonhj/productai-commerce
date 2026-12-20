@@ -10,6 +10,8 @@ Compare listings, check store savings and decide which seller can deliver the ri
 
 Use **Node.js 24** and npm. A fresh checkout starts with labeled example data. You need no API key, database or build step.
 
+After starting the server, open the [local shortlist](http://127.0.0.1:3000/shortlist) to compare cinema cameras or MacBooks for AI development. Pin one configuration, choose **Only differences**, then select a fact to see its evidence. These examples stay in your tab. [How the comparison works](docs/shortlist.md)
+
 ```sh
 git clone https://github.com/wilsonhj/productai-commerce.git
 cd productai-commerce

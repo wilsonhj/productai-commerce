@@ -44,7 +44,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
-| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`. Reads the browser assets once at load. |
+| [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`, `reader/shortlist.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
 | [`../src/cards.ts`](../src/cards.ts) | Owns product IDs, claims, model aliases, variants, search domains and seller targets. Projects the six public cards from that catalog. | `model-families.ts`, `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
@@ -57,6 +57,8 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/deals/result.ts`](../src/deals/result.ts) | Decodes and validates provider results. Maps the checkout envelope to a lookup, maps refusals to errors, validates link destinations, projects links per card, verifies report receipts. | `contract.ts`, SDK types only |
 | [`../src/deals/cache.ts`](../src/deals/cache.ts) | `cachedDeals`: wraps an adapter. Reuses the last answer per store, shares in-flight calls, stamps `checkedAt`, marks `reused`. | `deals/result.ts`, `contract.ts` (types) |
 | [`../src/deals/budget.ts`](../src/deals/budget.ts) | `PilotBudget`: counts outbound provider requests and feedback reports against fixed limits. | `contract.ts` |
+| [`../src/reader/shortlist.ts`](../src/reader/shortlist.ts) | Renders the local fixture comparison page served by `app.ts`. | [Shortlist styles](../src/reader/shortlist.css), `reader/style.css`, `reader/shortlist.js` |
+| [`../src/reader/shortlist.js`](../src/reader/shortlist.js) | Keeps the selections in tab memory. Shows evidence and a baseline comparison for the visible configurations. | `shortlist/model.js`, `shortlist/examples.js`, browser APIs |
 | [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
@@ -165,7 +167,11 @@ Notes on the order:
 - The method check runs before the gate. A `GET` to a POST route answers `405` even without a grant.
 - In a pilot, step 6 runs before the gate. The operator reads metrics with the bearer alone and needs no cookie.
 - The write limit runs before body parsing. A request with a bad body still uses one of the 30 slots. A request refused with `429` does not.
-- `HEAD` follows the same path as `GET`. Node sends the headers without the body. A `HEAD` to a page still sets the reader cookie.
+- `HEAD` follows the same path as `GET`. Node sends the headers without the body. A `HEAD` to the card index or a card still sets the reader cookie.
+
+### Local configuration comparison
+
+The [shortlist](shortlist.md) runs at `/shortlist` in the local fixture profile, including the loopback Docker preview. The catalog links to it in that profile only. The page reads two example sets from local modules and keeps selections in the tab. It has no server session of its own. No provider, case file or purchase tool is involved.
 
 ### A page view
 

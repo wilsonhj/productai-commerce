@@ -1,0 +1,422 @@
+import { addCandidate, clearCandidates, compareShortlist, createShortlist, pinBaseline, removeCandidate } from '../shortlist/model.js';
+import { shortlistExamples } from '../shortlist/examples.js';
+
+const statusLabel = { met: 'Met', unmet: 'Unmet', unverified: 'Unverified' };
+const fitLabel = {
+  met: 'Meets must-haves',
+  unmet: 'Has an unmet must-have',
+  unverified: 'Fit unverified',
+};
+const priorityLabel = { required: 'Must-have', optional: 'Preference' };
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+function conditionLabel(candidate) {
+  if (candidate.condition === 'new') return 'New';
+  return candidate.seller?.unitId ? `Open box · Unit ${candidate.seller.unitId}` : 'Open box';
+}
+
+function candidateName({ candidate, hardware }) {
+  return candidate.condition === 'open-box' ? `${hardware.name} (${conditionLabel(candidate)})` : hardware.name;
+}
+
+function renderCandidate(entry, isBaseline) {
+  const { candidate, hardware, fit } = entry;
+  const name = escapeHtml(candidateName(entry));
+  const id = escapeHtml(candidate.id);
+  const condition = escapeHtml(conditionLabel(candidate));
+  return `<th scope="col"${isBaseline ? ' class="shortlist-baseline"' : ''}>
+    <span class="shortlist-column-role">${isBaseline ? 'Baseline' : 'Candidate'}</span>
+    <strong class="shortlist-candidate-name" tabindex="-1" data-candidate-label="${id}">${escapeHtml(hardware.name)}</strong>
+    <span class="shortlist-part-number">${escapeHtml(hardware.partNumber)}</span>
+    <span class="shortlist-condition">${condition}</span>
+    <span class="shortlist-fit" data-fit="${fit}">${fitLabel[fit]}</span>
+    <div class="shortlist-candidate-actions">
+      ${isBaseline ? '' : `<button type="button" class="shortlist-text-button" data-action="pin" data-id="${id}" aria-label="Pin ${name} as baseline">Pin baseline</button>`}
+      <button type="button" class="shortlist-text-button" data-action="remove" data-id="${id}" aria-label="Remove ${name}">Remove</button>
+    </div>
+  </th>`;
+}
+
+function renderCell(cell, name, requirement, compact) {
+  const status = statusLabel[cell.status];
+  const label = `${requirement.label} for ${name} — ${status}: ${cell.value}`;
+  const evidenceAttributes = compact
+    ? ' aria-expanded="false"'
+    : ' aria-haspopup="dialog"';
+  return `<td><button type="button" class="shortlist-fact" data-action="evidence" data-id="${escapeHtml(cell.candidateId)}"
+      data-requirement="${escapeHtml(requirement.id)}" aria-label="${escapeHtml(label)}"${evidenceAttributes}>
+    <span class="shortlist-status-tag" data-status="${cell.status}">${status}</span>
+    <span class="shortlist-fact-value">${escapeHtml(cell.value)}</span>
+    ${cell.status === 'unmet' && cell.reason !== cell.value ? `<span class="shortlist-fact-reason">${escapeHtml(cell.reason)}</span>` : ''}
+  </button></td>`;
+}
+
+function renderRow(label, cells, compact, width) {
+  if (compact) {
+    return `<tbody><tr class="shortlist-row-label"><th scope="rowgroup" colspan="${width}">${label}</th></tr>
+      <tr>${cells}</tr></tbody>`;
+  }
+  return `<tbody><tr><th scope="row">${label}</th>${cells}</tr></tbody>`;
+}
+
+function renderList(items) {
+  if (!items.length) return 'None listed';
+  return `<ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+}
+
+function renderIdentityRows(candidates, compact, onlyDifferences) {
+  const rows = [
+    ['Configuration', ({ hardware }) => escapeHtml(hardware.configuration)],
+    ['Included items', ({ hardware }) => renderList(hardware.includedItems)],
+    ['Required accessories', ({ candidate }) => renderList(candidate.requiredAccessories.map(({ name, note }) => note ? `${name} — ${note}` : name))],
+  ];
+  if (candidates.some(({ candidate }) => candidate.seller)) {
+    rows.push(['Example seller', ({ candidate }) => candidate.seller
+      ? escapeHtml(`${candidate.seller.name} · Store ${candidate.seller.storeId}`)
+      : 'Unspecified']);
+  }
+  return rows.map(([label, value]) => {
+    const values = candidates.map(value);
+    if (onlyDifferences && values.length > 1 && values.every(item => item === values[0])) return '';
+    return renderRow(label, values.map(item => `<td class="shortlist-spec">${item}</td>`).join(''), compact, candidates.length);
+  }).join('');
+}
+
+export function renderComparison(comparison, { compact = false, onlyDifferences = false } = {}) {
+  if (comparison.state === 'empty') {
+    return `<div class="shortlist-empty">
+      <h3>Your shortlist is empty</h3>
+      <p>Add configurations from this example to start a comparison.</p>
+    </div>`;
+  }
+  const { candidates, rows } = comparison;
+  const names = new Map(candidates.map(entry => [entry.candidate.id, candidateName(entry)]));
+  const headers = candidates.map(entry => renderCandidate(entry, entry.candidate.id === comparison.baselineCandidateId));
+  const requirementRows = rows.map(({ requirement, cells }) => {
+    const label = `${escapeHtml(requirement.label)} <span class="shortlist-priority">${priorityLabel[requirement.priority]}</span>`;
+    const cellsHtml = cells.map(cell => renderCell(cell, names.get(cell.candidateId), requirement, compact)).join('');
+    return renderRow(label, cellsHtml, compact, candidates.length);
+  }).join('');
+  const noRequirements = rows.length ? '' : `<p class="shortlist-no-rows">${onlyDifferences
+    ? 'No differences in the selected requirements.'
+    : 'Choose requirements to compare their evidence.'}</p>`;
+  const isFullWidth = candidates.length > 3 && !compact;
+
+  return `${noRequirements}<div class="shortlist-scroll"${isFullWidth ? ' role="region" aria-label="Scrollable comparison" tabindex="0"' : ''}>
+    <table class="shortlist-table${compact ? ' shortlist-table-compact' : ''}${isFullWidth ? ' shortlist-table-wide' : ''}">
+      <caption class="shortlist-visually-hidden">Shortlisted configurations and requirements</caption>
+      <thead><tr>${compact ? '' : '<th scope="col" class="shortlist-legend">Feature<span>Select a fact to view its evidence.</span></th>'}${headers.join('')}</tr></thead>
+      ${requirementRows}
+      ${renderIdentityRows(candidates, compact, onlyDifferences)}
+    </table>
+  </div>`;
+}
+
+const formatEvidenceDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+export function renderEvidence({ requirement, cell, name }) {
+  const { evidence } = cell;
+  return `<p class="shortlist-evidence-candidate">${escapeHtml(name)}</p>
+    <h3>${escapeHtml(requirement.label)}</h3>
+    <span class="shortlist-status-tag" data-status="${cell.status}">${statusLabel[cell.status]}</span>
+    <p class="shortlist-evidence-value">${escapeHtml(cell.value)}</p>
+    ${cell.reason && cell.reason !== cell.value ? `<p>${escapeHtml(cell.reason)}</p>` : ''}
+    <dl class="shortlist-source">
+      <div><dt>Source</dt><dd>${evidence ? escapeHtml(evidence.label) : 'No source on record'}</dd></div>
+      ${evidence ? `<div><dt>Observed (UTC)</dt><dd><time datetime="${escapeHtml(evidence.observedAt)}">${formatEvidenceDate.format(new Date(evidence.observedAt))}</time></dd></div>` : ''}
+    </dl>
+    ${evidence?.note ? `<p>${escapeHtml(evidence.note)}</p>` : ''}
+    ${evidence?.url ? `<p class="shortlist-source-address">${escapeHtml(evidence.url)}</p>` : ''}
+    ${cell.question ? `<p class="shortlist-evidence-question"><strong>What to check</strong><br>${escapeHtml(cell.question)}</p>` : ''}`;
+}
+
+function renderRequirements(requirements, selected) {
+  return requirements.map(({ id, label, priority }) => `<label class="shortlist-choice">
+    <input type="checkbox" data-required-row value="${escapeHtml(id)}"${selected.has(id) ? ' checked' : ''}>
+    <span>${escapeHtml(label)}<small>${priorityLabel[priority]}</small></span>
+  </label>`).join('');
+}
+
+function renderAddList(entries) {
+  return `<form id="shortlist-add-form">
+    <fieldset>
+      <legend>Choose from this example</legend>
+      ${entries.map(entry => {
+        const { candidate, hardware } = entry;
+        return `<label class="shortlist-choice shortlist-add-choice">
+          <input type="checkbox" name="candidate" value="${escapeHtml(candidate.id)}">
+          <span><strong>${escapeHtml(hardware.name)}</strong>
+            <small>${escapeHtml(`${hardware.partNumber} · ${hardware.configuration} · ${conditionLabel(candidate)}`)}</small>
+          </span>
+        </label>`;
+      }).join('')}
+    </fieldset>
+    <button class="action action-check" type="submit" disabled>Add selected</button>
+  </form>`;
+}
+
+function initShortlist(root) {
+  const compact = window.matchMedia('(max-width: 47.99rem)');
+  const workspace = root.querySelector('#shortlist-workspace');
+  const heading = root.querySelector('#shortlist-compare-title');
+  const content = root.querySelector('#shortlist-comparison-content');
+  const requirements = root.querySelector('#shortlist-requirements');
+  const differences = root.querySelector('#shortlist-differences');
+  const add = root.querySelector('[data-action="open-add"]');
+  const clear = root.querySelector('[data-action="clear"]');
+  const peer = root.querySelector('#shortlist-peer');
+  const peerWrap = root.querySelector('#shortlist-peer-wrap');
+  const status = root.querySelector('#shortlist-status');
+  const dialog = root.querySelector('#shortlist-dialog');
+  const dialogTitle = root.querySelector('#shortlist-dialog-title');
+  const dialogContent = root.querySelector('#shortlist-dialog-content');
+  const dialogClose = root.querySelector('[data-action="close-dialog"]');
+  const examples = root.querySelectorAll('[data-example]');
+  const decisions = new Map();
+
+  let view;
+  let comparison;
+  let dialogTrigger;
+  let inlineTrigger;
+
+  function selectExample(id) {
+    if (!decisions.has(id)) {
+      const example = shortlistExamples.find(example => example.id === id);
+      const catalog = example.create();
+      const selected = new Set(example.defaultCandidateIds);
+      const decision = createShortlist({
+        ...catalog, candidates: catalog.candidates.filter(candidate => selected.has(candidate.id)),
+      });
+      const hardware = new Map(catalog.hardwareGroups.map(group => [group.id, group]));
+      const palette = catalog.candidates.map(candidate => ({ candidate, hardware: hardware.get(candidate.hardwareGroupId) }));
+      decisions.set(id, {
+        example, decision, palette, peerId: null, onlyDifferences: false,
+        requirementIds: new Set(decision.requirements.map(requirement => requirement.id)),
+      });
+    }
+    view = decisions.get(id);
+    for (const example of examples) example.setAttribute('aria-pressed', String(example.dataset.example === id));
+    heading.textContent = view.example.title;
+    requirements.innerHTML = renderRequirements(view.decision.requirements, view.requirementIds);
+    render();
+  }
+
+  function availableConfigurations() {
+    const shown = new Set(view.decision.candidates.map(candidate => candidate.id));
+    return view.palette.filter(({ candidate }) => !shown.has(candidate.id));
+  }
+
+  function render() {
+    closeInline(false);
+    const { candidates, baselineCandidateId } = view.decision;
+    const eligiblePeers = view.palette.filter(({ candidate }) => candidate.id !== baselineCandidateId &&
+      candidates.some(item => item.id === candidate.id));
+    const currentPeer = eligiblePeers.find(({ candidate }) => candidate.id === view.peerId) ?? eligiblePeers[0];
+    view.peerId = currentPeer?.candidate.id ?? null;
+    peerWrap.hidden = !compact.matches || !currentPeer;
+    if (!peerWrap.hidden) {
+      peer.innerHTML = eligiblePeers.map(entry => `<option value="${escapeHtml(entry.candidate.id)}">
+        ${escapeHtml(candidateName(entry))}
+      </option>`).join('');
+      peer.value = view.peerId;
+    }
+
+    const scrollLeft = content.querySelector('.shortlist-scroll')?.scrollLeft ?? 0;
+    const candidateIds = compact.matches && currentPeer ? [view.peerId] : undefined;
+    comparison = compareShortlist(view.decision, {
+      candidateIds, onlyDifferences: view.onlyDifferences, requirementIds: [...view.requirementIds],
+    });
+    content.innerHTML = renderComparison(comparison, { compact: compact.matches, onlyDifferences: view.onlyDifferences });
+    const scroller = content.querySelector('.shortlist-scroll');
+    if (scroller) scroller.scrollLeft = scrollLeft;
+
+    add.disabled = availableConfigurations().length === 0;
+    clear.disabled = !candidates.length;
+    differences.disabled = !eligiblePeers.length;
+    differences.checked = view.onlyDifferences && !differences.disabled;
+  }
+
+  function showDialog(title, html, trigger) {
+    dialogTrigger = trigger;
+    dialogTitle.textContent = title;
+    dialogClose.textContent = title === 'Evidence' ? 'Close evidence' : 'Close';
+    dialogContent.innerHTML = html;
+    dialog.showModal();
+  }
+
+  function closeInline(restoreFocus = true) {
+    if (!inlineTrigger) return;
+    root.querySelector('#shortlist-inline-evidence').remove();
+    inlineTrigger.setAttribute('aria-expanded', 'false');
+    inlineTrigger.removeAttribute('aria-controls');
+    if (restoreFocus) inlineTrigger.focus();
+    inlineTrigger = null;
+  }
+
+  function openEvidence(trigger) {
+    if (trigger === inlineTrigger) {
+      closeInline();
+      return;
+    }
+    const row = comparison.rows.find(({ requirement }) => requirement.id === trigger.dataset.requirement);
+    const cell = row.cells.find(cell => cell.candidateId === trigger.dataset.id);
+    const entry = comparison.candidates.find(({ candidate }) => candidate.id === cell.candidateId);
+    const evidence = renderEvidence({ requirement: row.requirement, cell, name: candidateName(entry) });
+    if (!compact.matches) {
+      showDialog('Evidence', evidence, trigger);
+      return;
+    }
+    closeInline(false);
+    trigger.closest('tr').insertAdjacentHTML('afterend', `<tr id="shortlist-inline-evidence">
+      <td colspan="${comparison.candidates.length}">
+        <section class="shortlist-evidence-inline" aria-labelledby="shortlist-inline-heading">
+          <div class="shortlist-dialog-head">
+            <h3 id="shortlist-inline-heading">Evidence</h3>
+            <button class="action action-retailer" type="button" data-action="close-inline">Close evidence</button>
+          </div>
+          ${evidence}
+        </section>
+      </td>
+    </tr>`);
+    inlineTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-controls', 'shortlist-inline-evidence');
+    root.querySelector('[data-action="close-inline"]').focus();
+  }
+
+  function focusCandidate(id, attribute, fallback) {
+    const target = [...content.querySelectorAll(attribute)].find(element =>
+      (element.dataset.candidateLabel ?? element.dataset.id) === id);
+    (target ?? fallback).focus();
+  }
+
+  for (const example of examples) {
+    example.disabled = false;
+    example.addEventListener('click', () => {
+      if (view.example.id === example.dataset.example) return;
+      selectExample(example.dataset.example);
+      status.textContent = `${example.textContent} example loaded.`;
+    });
+  }
+
+  root.addEventListener('click', event => {
+    const trigger = event.target.closest('button[data-action]');
+    if (!trigger) return;
+    const { action, id } = trigger.dataset;
+    if (action === 'open-add') showDialog('Add configurations', renderAddList(availableConfigurations()), trigger);
+    if (action === 'close-dialog') dialog.close();
+    if (action === 'clear') {
+      view.decision = clearCandidates(view.decision);
+      view.onlyDifferences = false;
+      render();
+      add.focus();
+      status.textContent = 'Your shortlist is empty.';
+    }
+    if (action === 'pin') {
+      const oldBaseline = view.decision.baselineCandidateId;
+      const entry = comparison.candidates.find(({ candidate }) => candidate.id === id);
+      view.decision = pinBaseline(view.decision, id);
+      view.peerId = oldBaseline;
+      render();
+      focusCandidate(id, '[data-candidate-label]', add);
+      status.textContent = `${candidateName(entry)} pinned as baseline.`;
+    }
+    if (action === 'remove') {
+      const wasBaseline = id === view.decision.baselineCandidateId;
+      const entry = comparison.candidates.find(({ candidate }) => candidate.id === id);
+      view.decision = removeCandidate(view.decision, id);
+      if (!view.decision.candidates.length) view.onlyDifferences = false;
+      render();
+      const baseline = comparison.candidates[0];
+      const nextFocus = wasBaseline ? baseline : (comparison.candidates[1] ?? baseline);
+      focusCandidate(nextFocus?.candidate.id, '[data-action="remove"]', add);
+      status.textContent = !baseline ? 'Your shortlist is empty.' :
+        `${candidateName(entry)} removed.${wasBaseline ? ` ${candidateName(baseline)} is the new baseline.` : ''}`;
+    }
+    if (action === 'evidence') openEvidence(trigger);
+    if (action === 'close-inline') closeInline();
+  });
+
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !inlineTrigger || dialog.open) return;
+    event.preventDefault();
+    closeInline();
+  });
+
+  root.addEventListener('change', event => {
+    const input = event.target;
+    if (input === differences) {
+      view.onlyDifferences = input.checked;
+      render();
+      status.textContent = input.checked ? 'Showing differences.' : 'Showing all selected requirements.';
+    } else if (input === peer) {
+      view.peerId = peer.value;
+      render();
+    } else if (input.matches('[data-required-row]')) {
+      if (input.checked) view.requirementIds.add(input.value);
+      else view.requirementIds.delete(input.value);
+      render();
+    } else if (input.name === 'candidate' && input.form?.id === 'shortlist-add-form') {
+      input.form.querySelector('button[type="submit"]').disabled = !input.form.querySelector('input:checked');
+    }
+  });
+
+  dialogContent.addEventListener('submit', event => {
+    const form = event.target;
+    if (form.id !== 'shortlist-add-form') return;
+    event.preventDefault();
+    const ids = new Set(new FormData(form).getAll('candidate'));
+    const items = availableConfigurations().filter(({ candidate }) => ids.has(candidate.id));
+    if (!items.length) return;
+    for (const { candidate } of items) view.decision = addCandidate(view.decision, candidate);
+    view.peerId = items[0].candidate.id;
+    render();
+    dialog.close();
+    status.textContent = `${items.length} ${items.length === 1 ? 'configuration' : 'configurations'} added.`;
+  });
+
+  dialog.addEventListener('close', () => {
+    // A queued close can arrive after the shopper has reopened the dialog.
+    if (dialog.open) return;
+    if (dialogTrigger === add && add.disabled) {
+      focusCandidate(comparison.candidates[0]?.candidate.id, '[data-candidate-label]', clear);
+    } else {
+      dialogTrigger?.focus();
+    }
+    dialogTrigger = null;
+    dialogContent.replaceChildren();
+  });
+
+  compact.addEventListener('change', () => {
+    const active = root.ownerDocument.activeElement;
+    let trigger = active;
+    if (dialog.open) trigger = dialogTrigger;
+    else if (active.dataset.action === 'close-inline') trigger = inlineTrigger;
+    const { id, candidateLabel, requirement } = trigger.dataset;
+    const activeId = id ?? candidateLabel;
+    if (dialog.open && requirement) {
+      dialogTrigger = null;
+      dialog.close();
+    }
+    // Keep the focused configuration visible when only one peer fits.
+    if (compact.matches && activeId && activeId !== view.decision.baselineCandidateId) view.peerId = activeId;
+    render();
+    if (requirement) {
+      const fact = [...content.querySelectorAll('[data-requirement]')].find(button =>
+        button.dataset.id === activeId && button.dataset.requirement === requirement);
+      if (fact) return fact.focus();
+    }
+    if (activeId) focusCandidate(activeId, '[data-candidate-label]', add);
+  });
+
+  selectExample(shortlistExamples[0].id);
+  workspace.hidden = false;
+}
+
+const shortlist = typeof document !== 'undefined' ? document.querySelector('[data-shortlist]') : null;
+if (shortlist) initShortlist(shortlist);

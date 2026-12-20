@@ -32,6 +32,7 @@ This file is for anyone changing the code, including coding agents. The [README]
 - A new setting: `src/server.ts` or `src/pilot.ts`, a startup test, and a row in [configuration](docs/configuration.md).
 - A new route or response field: `src/app.ts` or `src/contract.ts`, a test, and [the API reference](docs/api.md).
 - A new reader state or wording: `src/reader/client.js` (or `src/reader/compare.js` for worksheet and research states), a test in `test/reader.test.ts`, and the state table in the [validation guide](docs/testing-and-validation.md).
+- The local shortlist uses `src/shortlist/` for comparison logic, `src/reader/shortlist.js` for interactions, `test/shortlist-*.test.ts` for regressions and `scripts/validation/fixture.mjs` for [browser journeys](docs/testing-and-validation.md#compare-configurations).
 - A new case page state or wording: `src/reader/case.ts`, a test in `test/case-page.test.ts`, and the case page table in the [validation guide](docs/testing-and-validation.md#47-case-pages).
 - A new card: `src/cards.ts`. IDs must be unique, and the merchant must be an exact store domain.
 

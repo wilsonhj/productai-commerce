@@ -531,6 +531,12 @@ test('the card index links each recommendation with its claim and escapes card t
   assert.doesNotMatch(renderIndex(cards, 'live'), /Example data/);
 });
 
+test('the catalog shows a shortlist link only when the fixture server offers it', () => {
+  assert.match(renderIndex([card], 'fixture', { shortlist: true }), /href="\/shortlist">Compare camera and MacBook configurations/);
+  assert.doesNotMatch(renderIndex([card], 'fixture'), /href="\/shortlist"/);
+  assert.doesNotMatch(renderIndex([card], 'live'), /href="\/shortlist"/);
+});
+
 test('a card links back to the index only when there are several cards', () => {
   assert.doesNotMatch(renderReader(card, 'fixture'), /All recommendations/);
   assert.doesNotMatch(renderReader(card, 'fixture', {}), /All recommendations/);
