@@ -4,12 +4,12 @@ The shortlist compares exact configurations for one buying decision. The compari
 
 ## Try the two examples
 
-[Watch the 40-second shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) · [Download the video](https://github.com/wilsonhj/productai-commerce/raw/ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4)
+[Watch the app in action](../README.md#watch-the-app-in-action) · [Compare written quotes](#compare-written-quotes)
 
-Start the local demo with `npm ci` and `npm run demo`, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
+With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
 
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
-2. Choose **MacBook for AI**. Compare the two memory capacities, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile example](media/shortlist-macbooks.png).
+2. Choose **MacBook for AI**. Compare the 24 GB and 48 GB configurations, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile comparison](media/shortlist-macbooks.png).
 3. Change the requirements to match the decision. Removing the baseline selects the first remaining configuration. **Clear shortlist** empties just the current example. Choose **Add configurations** to rebuild the list.
 
 ![Example shortlist showing the Sony FX5 kit, FX5 body and Nikon ZR, with evidence for audio inputs and lens compatibility.](media/shortlist-cameras.png)
@@ -23,9 +23,9 @@ Try the following exercise with **Example data**. In **MacBook for AI**, go to *
 1. Choose **Store A**, part `EX-M5P-24-1TB`, **Delivery** and **Ready for this method**. Use an observation time within the last hour for the quote and the stock check. Use local time.
 2. Enter $1,950 for the item, $151.25 tax and $400 for a trade-in appraisal applied **At checkout**. Enter zero for the remaining amounts. Leave the expiry blank for this example without a promotion. In a real quote, a blank charge remains unknown.
 3. Confirm the terms of this example, then select **Save quote** and **Compare quotes**. The cash total is **$2,101.25**. Trading in the old computer leaves **$1,701.25 due today**. Expand **Checkout brief** to see the evidence and print the checklist.
-4. Edit the quote and change the appraisal to **Paid later**. Verify the terms again and compare. Today’s payment returns to $2,101.25 and the $400 appears under **Credit later**. Replacing the stock status with **Online listing only** puts the quote on hold.
+4. Choose **Add quote** again. Use **Store B** with the same part, delivery, stock, dates and amounts. Set the appraisal timing to **Paid later**. Confirm the terms, save and compare again. Both stores have the same cash total. At Store B, you pay **$2,101.25 today** and see $400 under **Credit later**.
 
-[View the full checkout brief](media/shortlist-checkout.png). These numbers illustrate the calculation. They are unrelated to any current seller offer.
+[View the two example quotes](media/shortlist-checkout.png). To see what happens when stock is uncertain, edit Store A’s quote, change the stock status to **Online listing only**, save and compare again. The app puts that quote on hold.
 
 **Why a quote can be held.** Check identity, unit, stock and all charges, including required accessories. A pickup quote needs confirmation at that store. A discount or bonus needs a future expiry. A bonus needs a positive appraisal and stacking confirmation. A discount combined with a trade also needs stacking confirmation. For a different currency, supply the rate, its source and date. A cash comparison only ranks quotes for the same configuration. It cannot tell you whether that configuration fits your work.
 
