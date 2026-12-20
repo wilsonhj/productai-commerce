@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../../src/app.ts';
+import { createPerplexityOfferSource } from '../../src/engine/offers.ts';
 import { fixtureDeals } from '../../src/deals/fixture.ts';
 
 const cardId = 'scarlett-2i2';
@@ -640,6 +641,39 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await decision.innerText(), /G: confirm/);
 }
 
+async function compareProductSearches(page, local, searches) {
+  await page.goto(local);
+  await page.getByRole('link', { name: 'Research any product or model' }).click();
+  const name = page.getByLabel('Product or model');
+  await name.fill('Orbit headphones');
+  await page.getByLabel('Part number').fill('OM-42');
+  const preview = page.getByRole('button', { name: 'Preview search' });
+  const send = page.getByRole('button', { name: 'Approve and search' });
+  await preview.click();
+  await send.waitFor();
+  assert.equal(searches.length, 0);
+  await page.getByLabel('Configuration').fill('Black');
+  assert.equal(await send.isVisible(), false);
+  await preview.click();
+  await send.click();
+  await page.locator('article').waitFor();
+  assert.equal(searches.length, 1);
+  assert.match(await page.locator('article').innerText(), /USD\s215\.00/);
+  await page.getByRole('button', { name: 'Use as starting point' }).click();
+  await name.fill('Sony A7 V');
+  await page.getByLabel('Part number').fill('ILCE-7M5');
+  await page.getByLabel('Configuration').fill('');
+  await page.getByLabel('Market').selectOption('JP');
+  await preview.click();
+  await send.click();
+  await page.locator('article').nth(1).waitFor();
+  assert.match(await page.locator('article').nth(1).innerText(), /JPY\s389,000/);
+  assert.equal(searches.length, 2);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByRole('button', { name: 'Remove' }).first().click();
+  assert.equal(await page.locator('article').count(), 1);
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test('Chromium keyboard and accessibility at ' + viewport.width, async t => {
     const { chromium } = require('playwright');
@@ -649,6 +683,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     // Use the live profile with entirely local doubles. No API keys, external requests or carts.
     let reads = 0;
     const dispatched = [];
+    const searches = [];
     const demo = createApp({
       shortlistResearch: {
         apiKey: 'example-only',
@@ -670,6 +705,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       },
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
+        offers: createPerplexityOfferSource('example-only', { fetch: async (_, init) => {
+          const body = JSON.parse(init.body);
+          searches.push(body);
+          // Invented .jp address tests country detection in the local double. No seller request is made.
+          return Response.json({ results: [body.country === 'JP'
+            ? { url: 'https://example-camera-store.jp/p', title: 'Sony A7 V ILCE-7M5', snippet: '389,000円' }
+            : { url: 'https://shop.example/p', title: 'Orbit headphones OM-42 Black', snippet: 'Price: $215' }] });
+        } }),
         lookup: async card => card.id === 'nord-electro-7-hp' ? {
           mode: 'live', options: [{
             id: 'nord', title: card.productName, relation: 'matching_title', condition: 'new',
@@ -711,6 +754,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
+    await compareProductSearches(page, local, searches);
     await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
     await compareWrittenQuotes(page);

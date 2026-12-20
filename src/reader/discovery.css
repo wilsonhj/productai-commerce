@@ -1,0 +1,46 @@
+h1 { max-width: none; margin-bottom: .6rem; }
+h2, h3 { margin: 0; line-height: 1.25; }
+p { margin-block: .5rem; }
+form, article {
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: var(--paper);
+  padding: clamp(1rem, 3vw, 1.65rem);
+}
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 1rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+label { font-weight: 650; }
+input, select {
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  min-height: 3rem;
+  margin-top: .3rem;
+  border: 1px solid var(--control-line);
+  border-radius: .35rem;
+  padding: .5rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+.muted, #limits, #endpoint { font-size: .9rem; color: var(--muted); }
+form > .muted { margin: 1rem 0 0; }
+#plan, li { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+pre { white-space: pre-wrap; background: var(--canvas); border-radius: .45rem; padding: 1rem; }
+#status { font-weight: 650; margin-block: 1rem; }
+#candidates { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+article { min-width: 0; }
+ul { list-style: none; padding: 0; margin: 0; }
+li a { font-weight: 650; }
+li strong { font-variant-numeric: tabular-nums; }
+article .action { padding-inline: .65rem; font-size: .9rem; }
+@media (max-width: 53rem) { fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 36rem) { fieldset { grid-template-columns: minmax(0, 1fr); } }

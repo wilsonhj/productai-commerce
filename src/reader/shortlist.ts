@@ -22,7 +22,7 @@ function catalogData() {
   }).replaceAll('<', '\\u003c');
 }
 
-export function renderShortlist(live = false): string {
+export function renderShortlist(live = false, discovery = false): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -49,6 +49,7 @@ export function renderShortlist(live = false): string {
         <div>
           <h1 id="shortlist-title">Product shortlist</h1>
           <p class="shortlist-lead">Compare configurations and requirements, then review written seller quotes.</p>
+          ${discovery ? '<a class="source" href="/discover">Research any product or model</a>' : ''}
         </div>
         <div class="shortlist-examples">
           <p id="shortlist-example-label" class="shortlist-label">${live ? 'Choose a product group' : 'Choose an example'}</p>

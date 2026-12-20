@@ -1,3 +1,4 @@
+import { personalDetail } from './privacy.ts';
 import { catalogObservations, type ReadCatalog } from './catalog-observations.ts';
 // The local MCP server over the purchase case. The five core case tools make no outside call.
 // The explicit-action tools do, only when called: store checks, policy search, offer search, category
@@ -44,26 +45,6 @@ function storedUrl(url: string | null): string | null {
   // The path is stored percent-encoded, which can grow a link past what a case file holds; refuse it as input.
   if (stored.length > 2000) throw invalid('evidence url is longer than 2000 characters once encoded');
   return stored;
-}
-
-/**
- * The kind of personal detail a text seems to carry, or null. Text sent to the Truth Graph may be
- * stored by the provider, so it carries product terms only. This catches common patterns; it cannot
- * recognise a bare name, which is why the shopper also sees the exact text before it is sent.
- */
-function personalDetail(text: string, postalCode: string | undefined): string | null {
-  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(text)) return 'an email address';
-  // A link starts at http: or https: and a slash or backslash, even glued to a word, as a URL parser reads it.
-  if (/https?:[/\\]|\bwww\./i.test(text)) return 'a link';
-  // Normalize phone separators only for detection. Keep the exact preview text for approval.
-  const phone = text.normalize('NFKC').replace(/[\s.\p{Pd}]+/gu, ' ');
-  if (/(?:\(\d{3}\) ?|\b\d{3} )\d{3,4} \d{4}\b/.test(phone)
-    || /\+(?:[ ()]*\d){8,15}\b/.test(phone)) return 'a phone number';
-  if (/\d{7,}/.test(phone)) return 'an account, order or other long number';
-  if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|apt|suite)\b/i.test(text)) return 'a street address';
-  if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
-  if (hasPostalCode(text, postalCode)) return 'the postal code';
-  return null;
 }
 
 function checkProductLink(parsed: URL, postalCode?: string): void {

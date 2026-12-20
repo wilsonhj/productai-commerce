@@ -114,6 +114,8 @@ const usEdition = /\bu ?s(?: ?a)? (?:models?|versions?|editions?|units?|imports?
 const usDisclaimer = new RegExp(String.raw`\b(?:${warrantyGap}|non u ?s)\b`, 'gi');
 
 export function saleIssue(country: string, ...details: string[]) {
+  if (details.some(detail => /レンタル|リース/.test(detail))) return 'rental';
+  if (details.some(detail => /並行輸入|海外版|海外モデル|輸入品/.test(detail))) return 'import';
   if (details.some(detail => rental.test(words(detail)))) return 'rental';
   const destination = country.toUpperCase();
   const local = domesticRegions.get(destination);

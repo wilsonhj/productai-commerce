@@ -53,6 +53,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/cards.ts`](../src/cards.ts) | Owns product IDs, claims, model aliases, variants, search domains and seller targets. Projects the six public cards from that catalog. | `model-families.ts`, `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
+| [Product discovery](../src/discovery.ts) | Validates one product, previews the exact search and returns unranked leads for [tab comparison](../src/reader/discovery.js). | [Approvals](../src/approvals.ts), [case offer sources](../src/engine/offers.ts), [personal detail checks](../src/engine/privacy.ts) |
 | [Live catalog](../src/shortlist/catalog.ts) | Defines the six models, their conditions and comparison groups. | [Product cards](../src/cards.ts) |
 | [Check sellers](../src/reader/shortlist-live.js) | Previews one selection, cancels obsolete approvals and ages each source independently. | [Research API](api.md#shortlist-research) |
 | [Request planner](../src/shortlist/checks.ts) | Binds the approved fields to one reader, enforces budgets and times out each operation. | [Reviewed targets](../src/shortlist/check-targets.ts), [product checks](../src/claims.ts) |
@@ -677,6 +678,7 @@ The server writes nothing to disk. This table lists everything it holds and what
 | Hold after a provider rate limit | `createLiveDeals` | Until the longest delay the provider asked for has passed, 30 seconds for a rate limit without one | Gone. The next check calls the provider. |
 | Pilot budget counters | `PilotBudget` | Until the process ends | Zero spent. The full `PILOT_REQUEST_LIMIT` and `PILOT_FEEDBACK_LIMIT` apply again, whatever was spent before. |
 | Claim session, pending IDs, retry times and allowance | `createLiveTruth`, `createClaimCheck` | Pending IDs until a result, session until close or failure, allowance until restart | Cleared |
+| [Product discovery](api.md#product-discovery) | Separate reader-bound approvals and ten searches per local process | Two minutes per approval, allowance lasts until restart | Reset |
 | Live research allowance | `createApp` | Until restart | Reset to 20 |
 | The deals MCP session | `createLiveDeals` | Until closed or lost | Closed with a `DELETE` on a clean shutdown. The next call opens a new one, which costs the session setup requests again. |
 

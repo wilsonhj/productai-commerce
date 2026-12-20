@@ -966,3 +966,17 @@ test('the example store check is labelled as an example', () => {
   assert.match(html, /<strong>Example store check:<\/strong> 2 codes listed as working/);
   assert.doesNotMatch(html, /Store check by SimplyCodes/);
 });
+
+test('live discovery links are explicit and the search form separates model, configuration and market', async () => {
+  const { renderDiscovery } = await import('../src/reader/discovery.ts');
+  const { renderShortlist } = await import('../src/reader/shortlist.ts');
+  assert.match(renderIndex([card], 'live', { discovery: true }), /href="\/discover"/);
+  assert.match(renderShortlist(true, true), /href="\/discover"/);
+  assert.doesNotMatch(renderShortlist(), /href="\/discover"/);
+  const page = renderDiscovery('perplexity');
+  assert.match(page, /Perplexity Search/);
+  assert.match(page, /Japan · JPY/);
+  assert.match(page, /Preview search[\s\S]+Approve and search/);
+  for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
+  assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
+});
