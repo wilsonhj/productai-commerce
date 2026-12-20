@@ -63,3 +63,19 @@ test('a local feed can cover any SKU and survive search failure without sharing 
   assert.equal(sent.length, 1);
   assert.doesNotMatch(JSON.stringify(sent), /private-feed|example\.com|operator\.json|79\.50/);
 });
+
+test('an updated seller page retires older file prices and stock across cards without mixing units', async () => {
+  const { reconcileSellers } = await import('../src/reader/discovery-stock.js');
+  const older = { url: 'https://www.shop.example/42', sku: 'aa42', currency: 'USD',
+    stock: 'in_stock', checkedAt: '2026-02-01T08:00:00Z', priceCents: 12345 };
+  const sold = { ...older, url: 'https://shop.example/42/', sku: 'AA42',
+    stock: 'out_of_stock', checkedAt: '2026-02-01T08:01:00Z', priceCents: null };
+  const alternate = { ...older, unitId: 'UNIT-32' };
+  const tied = { ...older, checkedAt: sold.checkedAt, url: 'https://shop.example/other' };
+  const otherSeller = { ...older, url: 'https://other.example/42' };
+  const file = { inventory: { rows: [older, alternate, tied, otherSeller] } };
+  reconcileSellers([file, { listings: [sold] }]);
+  assert.deepEqual([older.priceCents, tied.priceCents, alternate.priceCents, otherSeller.priceCents], [null, null, 12345, 12345]);
+  reconcileSellers([file]);
+  assert.equal(older.priceCents, null);
+});

@@ -40,7 +40,7 @@ function gigaOffer(html: string) {
 
   if (!text.includes('商品は日本国内向けモデルです。') || !text.includes('「日本語のみ」で、他言語への変更は非対応')
     || /中古|未使用品|展示品|訳あり|アウトレット|並行輸入|海外仕様|レンズキット|レンタル|整備済|開封品/.test(text)
-    || /会員価格|会員限定|条件付|下取り|予約販売|売り切れ|売切|完売|取り寄せ|入荷待ち|販売終了|欠品|税別/.test(text)
+    || /品切れ|販売停止|入荷未定|予約商品|開封済|海外向けモデル|ポイント利用後|店頭受取限定|店舗受取限定|法人限定|会員価格|会員様?限定|予約受付中|条件付|下取り|予約販売|売り切れ|売切|完売|取り寄せ|入荷待ち|販売終了|欠品|税別/.test(text)
     || text.match(/在庫/g)?.length !== 2 || text.match(/特価/g)?.length !== 1 || text.match(/税込/g)?.length !== 1) return;
 
   const parts = page.split('<table class="formdetail_ goodsspec_">');

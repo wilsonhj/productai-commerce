@@ -26,6 +26,7 @@ test('preview and read agree on the approved domestic targets and never send sho
   }
   let calls = 0;
   for (const request of [
+    { ...sony, variant: 'レンズキット' }, { ...sony, variant: '日本仕様' }, { ...nord, variant: '中古' },
     { ...sony, name: 'Sony A7 IV' }, { ...sony, variant: 'kit' }, { ...sony, market: 'CA' },
     { ...nord, name: 'Nord Electro 7 73' }, { ...nord, currency: 'EUR' }, { ...nord, condition: 'used' },
     { ...m6, partNumber: undefined }, { ...m6, partNumber: m5.partNumber }, { ...m6, currency: 'GBP' },
@@ -101,7 +102,8 @@ test('Thomann checks the complete nested description and retains sold-out stock'
       + '</li></ul></div><meta itemprop="sku"'))))[0];
   const row = await read('<span>73&nbsp;keys</span> (<a href="/stand">stand</a - nicht im Lieferumfang enthalten)');
   assert.deepEqual([row.currency, row.priceCents, row.stock], ['EUR', 224900, 'out_of_stock']);
-  for (const reason of ['<span>Gebraucht</span>', '<span>Pick</span>up only', 'Use&#100;', '<p>Broken</p>',
+  for (const reason of ['Nur Abholung', 'Nur Selbstabholung', 'Nur für Mitglieder', 'Kein Versand',
+    'Ausschließlich Abholung', 'Mitgliederpreis', '<span>Gebraucht</span>', '<span>Pick</span>up only', 'Use&#100;', '<p>Broken</p>',
     '<span itemprop="price">22</span>', '<span>Missing close', '<span>Used</span>']) {
     assert.equal((await read(reason)).reason, 'ambiguous');
   }
@@ -132,4 +134,19 @@ test('a case can opt in to the same MacBook feed without creating a ranked path'
   assert.equal(result.data.retailerStatus, 'checked');
   assert.deepEqual(reads, ['abt-mhwx4lla']);
   assert.deepEqual((await call('case_compare', { caseId })).data.ranked, []);
+});
+
+test('the first applicable deadline follows a live offer into browser discovery', async () => {
+  const [{ sku }] = merchantFeedTargets(nord);
+  const sooner = new Date(Date.now() + 90_000).toISOString();
+  const later = new Date(Date.now() + 180_000).toISOString();
+  for (const terms of [
+    { availabilityEnds: sooner, validThrough: later },
+    { validThrough: sooner, priceValidUntil: later },
+    { priceSpecification: { priceValidUntil: sooner }, availabilityEnds: later },
+  ]) {
+    const [listing] = await merchantFeedSnapshots(nord, async () => html(ld(product(sku, terms))));
+    assert.equal(listing.stock, 'in_stock');
+    assert.equal(listing.expiresAt, sooner);
+  }
 });

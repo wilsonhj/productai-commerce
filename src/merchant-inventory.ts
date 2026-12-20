@@ -1,3 +1,4 @@
+import { readUniqueJson } from './unique-json.ts';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -33,7 +34,7 @@ async function load(file: string) {
     const data = Buffer.alloc(stat.size + 1);
     const { bytesRead } = await handle.read(data);
     if (bytesRead !== stat.size) return;
-    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, bytesRead)));
+    const body: unknown = readUniqueJson(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, bytesRead)));
     if (record(body) && body.version === 1 && Array.isArray(body.offers) && body.offers.length <= 5000
         && Object.keys(body).length === 2) return body.offers as unknown[];
   } finally {

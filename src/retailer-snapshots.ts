@@ -1,15 +1,16 @@
+import { readUniqueJson } from './unique-json.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { products, type SellerTarget } from './cards.ts';
 import type { MerchantProduct } from './merchant-feeds.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
-import { currentPrice, deliveryKeys, deliveryTerms, type ObservationWindow } from './retailer-terms.ts';
+import { offerExpiry, deliveryKeys, deliveryTerms, type ObservationWindow } from './retailer-terms.ts';
 import type { RetailerSnapshot } from './contract.ts';
 export type { RetailerSnapshot } from './contract.ts';
 
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
 type LinkedIdentities = Map<string, Fields[]>;
-type ParsedOffer = { price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
+type ParsedOffer = { expiry: number; price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
 const gtinLengths = { gtin: [8, 12, 13, 14], gtin8: [8], gtin12: [12], gtin13: [13], gtin14: [14] };
 const byteLimit = 4 * 1024 * 1024;
 
@@ -285,7 +286,8 @@ function microdataOffer(html: string, expectedProduct: MerchantProduct, source: 
       || (fields.seller !== undefined && !sellerName(fields.seller, storefront))
       || (fields.offeredBy !== undefined && !sellerName(fields.offeredBy, storefront)))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
-    return { price: currentPrice(identityFields, window) ? meta.get('price') : null,
+    const { priceCurrent, expiry } = offerExpiry(identityFields, window);
+    return { expiry, price: priceCurrent ? meta.get('price') : null,
       priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
       isNew: isNew || (!product && flatIdentities.some(fields => Object.hasOwn(fields, 'itemCondition'))) };
   }
@@ -347,35 +349,14 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
   }
 }
 
-// JSON.parse silently keeps the last duplicate key. A valid JSON object has one
-// unquoted colon per surviving property, even if a key uses a Unicode escape.
 function readJsonLd(body: string, identityKey: (id: string) => string, identities: LinkedIdentities): unknown {
-  let properties = 0;
-  let data: unknown;
-  try {
-    data = JSON.parse(body, (_, value) => {
-      if (record(value)) {
-        const size = Object.keys(value).length;
-        properties += size;
-        if (size > 1 && typeof value['@id'] === 'string') {
-          const id = identityKey(value['@id']);
-          const definitions = identities.get(id);
-          if (definitions) definitions.push(value);
-          else identities.set(id, [value]);
-        }
-      }
-      return value;
-    });
-  } catch {
-    return undefined; // Ignore malformed, unrelated scripts.
-  }
-  let quoted = false;
-  for (let i = 0; i < body.length; i++) {
-    if (quoted && body[i] === '\\') i++;
-    else if (body[i] === '"') quoted = !quoted;
-    else if (!quoted && body[i] === ':' && --properties < 0) throw new Error('Ambiguous JSON-LD');
-  }
-  return data;
+  return readUniqueJson(body, value => {
+    if (typeof value['@id'] !== 'string') return;
+    const id = identityKey(value['@id']);
+    const definitions = identities.get(id);
+    if (definitions) definitions.push(value);
+    else identities.set(id, [value]);
+  });
 }
 
 const bareSellerHost = /^(?:[a-z0-9-]+\.)+[a-z]{2,}\.?(?=[:/?#]|$)/i;
@@ -481,6 +462,7 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
   let result: Fields | undefined;
   const checked = new Set<Fields>();
   let priceCurrent = true;
+  let expiry = Infinity;
   let observedGtin = gtin;
   let isNew = false;
   for (const product of matches) {
@@ -505,7 +487,9 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
     for (const fields of records) {
       const terms = deliveryTerms(fields, window, expected.productName, source.country, resolve);
       if (!terms || conflictingLinks(fields, expected, storefront, resolve)) return;
-      if (!currentPrice(terms, window)) priceCurrent = false;
+      const bounds = offerExpiry(terms, window);
+      expiry = Math.min(expiry, bounds.expiry);
+      if (!bounds.priceCurrent) priceCurrent = false;
       checked.add(fields);
       if (record(fields.brand)) checked.add(fields.brand);
     }
@@ -537,7 +521,7 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
     const key = identityKey(id);
     if (conflictingIds.has(key) || identities.get(key)?.some(node => !checked.has(node))) return;
   }
-  return result && { price: priceCurrent ? result.price : null,
+  return result && { expiry, price: priceCurrent ? result.price : null,
     priceCurrency: result.priceCurrency, availability: result.availability, isNew };
 }
 
@@ -557,14 +541,15 @@ function stockStatus(availability: unknown): RetailerSnapshot['stock'] {
 // Both formats must prove a single matching offer in the configured currency.
 // No provider text or parsing error crosses this interface.
 function observation(html: string, product: MerchantProduct, source: Source, window: ObservationWindow)
-  : Pick<RetailerSnapshot, 'priceCents' | 'stock' | 'condition'> | undefined {
+  : Pick<RetailerSnapshot, 'priceCents' | 'stock' | 'condition' | 'expiresAt'> | undefined {
   try {
     const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window)
       : jsonLdOffer(html, product, source, window);
     if (offer?.priceCurrency !== source.currency) return;
     const priceCents = cents(offer.price);
     const stock = stockStatus(offer.availability);
-    if (priceCents || stock !== 'unknown') return { priceCents, stock, ...(offer.isNew === true && { condition: 'new' }) };
+    if (priceCents || stock !== 'unknown') return { priceCents, stock, ...(offer.isNew === true && { condition: 'new' }),
+      ...(Number.isFinite(offer.expiry) && { expiresAt: new Date(offer.expiry).toISOString() }) };
   } catch {
     return;
   }

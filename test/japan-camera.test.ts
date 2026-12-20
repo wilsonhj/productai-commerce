@@ -81,7 +81,9 @@ test('mismatched identities, editions, price terms and conflicting stock stay un
     fixture.replace('4548736173774', '4548736173775'), fixture.replace('value="67145"', 'value="67146"'),
     fixture.replace('日本国内向け', '海外仕様'), fixture.replace('日本語のみ', 'test'),
     fixture.replace('234,567', '23,45'), fixture.replace('税込', '税別'), fixture.replace('特価', '会員限定'),
-    fixture.replace('○在庫あり', 'test'), fixture + '中古', fixture + '×在庫なし', fixture + fixture,
+    fixture.replace('○在庫あり', 'test'), fixture + '中古', fixture + '店頭受取限定', fixture + '法人限定', fixture + '品切れ', fixture + '販売停止',
+    fixture + '入荷未定', fixture + '予約商品', fixture + '開封済み', fixture + '海外向けモデル',
+    fixture + '会員様限定', fixture + '予約受付中', fixture + '×在庫なし', fixture + fixture,
     fixture + '販売終了', fixture + '￥345,678(税込)', fixture.replace(' ブラック </td>', ' ブラック kit </td>'),
     '<!--' + fixture + '-->', '<template>' + fixture + '</template>', '<script>' + fixture + '</script>',
   ]) {

@@ -20,16 +20,21 @@ export const deliveryKeys = [...restrictions, ...starts, ...ends, ...details,
 
 // A price deadline alone says nothing about stock. Treat a bare date as
 // inclusive through that UTC day, and an explicit time as an instant.
-export function currentPrice(fields: Iterable<Fields>, { retrieved }: ObservationWindow) {
-  for (const { priceValidUntil: value } of fields) {
+export function offerExpiry(fields: Iterable<Fields>, { retrieved }: ObservationWindow) {
+  let priceCurrent = true;
+  let expiry = Infinity;
+  for (const row of fields) {
+    // deliveryTerms already requires each availability deadline to be a valid future instant.
+    for (const key of ends) if (typeof row[key] === 'string') expiry = Math.min(expiry, Date.parse(row[key]));
+    const value = row.priceValidUntil;
     if (value === undefined) continue;
-    if (typeof value !== 'string') return false;
-    if (!mismatch(value, day('Price deadline'), 'priceValidUntil')) {
-      if (value < new Date(retrieved).toISOString().slice(0, 10)) return false;
-    } else if (mismatch(value, { type: 'string', format: 'date-time' }, 'priceValidUntil')
-      || Date.parse(value) <= retrieved) return false;
+    const until = typeof value !== 'string' ? NaN
+      : !mismatch(value, day('Price deadline'), 'priceValidUntil') ? Date.parse(value) + 86_400_000
+      : !mismatch(value, { type: 'string', format: 'date-time' }, 'priceValidUntil') ? Date.parse(value) : NaN;
+    if (until > retrieved) expiry = Math.min(expiry, until);
+    else priceCurrent = false;
   }
-  return true;
+  return { priceCurrent, expiry };
 }
 
 function restrictedDelivery(words: string) {
@@ -45,6 +50,8 @@ function restrictedDelivery(words: string) {
 }
 
 function restrictedLabel(text: string, description: boolean, country: string, productName: string) {
+  const german = text.normalize('NFKC').replace(/[^\p{L}]+/gu, ' ');
+  if (/\b(?:(?:nur|ausschließlich) (?:zur |für |bei )?(?:selbstabholung|abholung|mitglieder)|kein versand|versand (?:ist )?nicht möglich|mitgliederpreis|nur im (?:laden|markt|geschäft))\b/iu.test(german)) return true;
   // Expand refusals before punctuation removal splits "don't" into "don t".
   const words = text.replace(/\b(do|does|is)n['’]t\b/gi, '$1 not')
     .replace(/\bcan['’]t\b/gi, 'cannot').replace(/\bwon['’]t\b/gi, 'will not')

@@ -1,3 +1,5 @@
+import { reconcileSellers } from './discovery-stock.js';
+
 const byId = id => document.getElementById(id);
 const form = byId('research');
 const plan = byId('plan');
@@ -119,10 +121,11 @@ function sellerRow(listing, source, stale) {
   const end = Math.min(observed + 86400000, listing.expiresAt ? Date.parse(listing.expiresAt) : Infinity);
   const stock = listing.stock === 'in_stock' ? 'In stock' : listing.stock === 'out_of_stock' ? 'Out of stock' : 'Stock unknown';
   const facts = node('p');
-  if (stale || !(Date.now() < end)) {
+  if (stale || listing.superseded || !(Date.now() < end)) {
     facts.textContent = 'Earlier observation · Check again';
   } else {
     facts.dataset.expires = String(end);
+    setTimeout(expireObservations, Math.max(1, end - Date.now() + 1));
     if (listing.priceCents !== null) {
       const price = new Intl.NumberFormat('en', { style: 'currency', currency: listing.currency, currencyDisplay: 'code' });
       facts.append(node('strong', price.format(listing.priceCents / 100)), ' · ');
@@ -142,7 +145,6 @@ function expireObservations() {
     }
   }
 }
-setInterval(expireObservations, 15000);
 document.addEventListener('visibilitychange', expireObservations);
 
 function appendSellers(card, sellers, stale) {
@@ -254,6 +256,7 @@ byId('send').onclick = () => {
       return;
     }
     candidates.set(key, result);
+    reconcileSellers([...candidates.values()].map(candidate => candidate.sellers));
     render();
     statusLine.textContent = 'Search complete. Searches left: ' + result.remaining;
     byId('results-title').focus();

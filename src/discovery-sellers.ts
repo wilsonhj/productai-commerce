@@ -1,3 +1,4 @@
+import { reconcileSellers } from './reader/discovery-stock.js';
 import { japanCameraTargets, japanCameraSnapshots } from './japan-camera.ts';
 import { merchantFeedTargets, merchantFeedSnapshots, type FeedItem } from './merchant-feeds.ts';
 import { readInventory, type Inventory } from './merchant-inventory.ts';
@@ -28,5 +29,6 @@ export async function readSellers(item: FeedItem, plan: ReturnType<typeof seller
     if (!found || found.reason) return { ...page, reason: found?.reason ?? 'unavailable' };
     return { ...page, ...found, priceCents: found.stock === 'in_stock' ? found.priceCents : null };
   });
+  reconcileSellers([{ listings, inventory }]);
   return { listings, inventory };
 }

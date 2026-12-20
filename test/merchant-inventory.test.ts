@@ -90,3 +90,12 @@ test('inventory configuration stays local and reading errors never disclose path
   await symlink(join(dir, 'missing'), file);
   await check();
 });
+
+test('duplicate JSON keys cannot replace a sellout or hide a qualified price', async t => {
+  const { file, config } = await fixture(t);
+  const json = JSON.stringify({ version: 1, offers: [offer] });
+  for (const fragment of ['"stock":"out_of_stock",', '"price":"10/mo",', '"pr\\u0069ce":"-10",']) {
+    await writeFile(file, json.replace('"name":', fragment + '"name":'));
+    assert.equal((await readInventory(config, item, now)).status, 'unavailable');
+  }
+});
