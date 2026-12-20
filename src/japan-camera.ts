@@ -21,6 +21,18 @@ type Snapshot = {
   condition?: 'new'; reason?: 'unavailable' | 'ambiguous';
 };
 
+function conflictingTerms(text: string) {
+  // Inline tags can split a Japanese label. Retain word boundaries for English stock notices.
+  const labels = text.normalize('NFKC').replace(/&nbsp;/gi, ' ');
+  const compact = labels.replace(/\s+/g, '');
+  return /\b(?:out[ -]+of[ -]+stock|sold[ -]+out)\b/i.test(labels)
+    || /品切(?!替|り替)|販売(?:停止|休止|中止|終了)|(?:入荷|納期)未定|予約商品|予約受付中|予約販売|売り切れ|売切|完売|取り寄せ|入荷待ち|欠品/.test(compact)
+    || /中古|未使用品|展示品|訳あり|アウトレット|並行輸入|海外仕様|海外向けモデル|レンズキット|レンタル|整備済|開封品|開封済|新品同様/.test(compact)
+    || /(?:新品|国内正規品)では(?:ありません|ない)/.test(compact)
+    || /(?:(?:店頭|店舗)(?:販売|受け?取り?)|銀行振り?込み?)(?:限定|のみ)/.test(compact)
+    || /ポイント利用後|法人限定|会員価格|会員様?限定|条件付|下取り|税別/.test(compact);
+}
+
 // This storefront has no structured offer. Match the one reviewed table, never
 // an optional warranty, related accessory, or a price elsewhere in the page.
 function gigaOffer(html: string) {
@@ -39,8 +51,7 @@ function gigaOffer(html: string) {
     || !/<meta name="keywords" content="[^"]*,4548736173774,67145,/.test(page)) return;
 
   if (!text.includes('商品は日本国内向けモデルです。') || !text.includes('「日本語のみ」で、他言語への変更は非対応')
-    || /中古|未使用品|展示品|訳あり|アウトレット|並行輸入|海外仕様|レンズキット|レンタル|整備済|開封品/.test(text)
-    || /品切れ|販売停止|入荷未定|予約商品|開封済|海外向けモデル|ポイント利用後|店頭受取限定|店舗受取限定|法人限定|会員価格|会員様?限定|予約受付中|条件付|下取り|予約販売|売り切れ|売切|完売|取り寄せ|入荷待ち|販売終了|欠品|税別/.test(text)
+    || conflictingTerms(text)
     || text.match(/在庫/g)?.length !== 2 || text.match(/特価/g)?.length !== 1 || text.match(/税込/g)?.length !== 1) return;
 
   const parts = page.split('<table class="formdetail_ goodsspec_">');

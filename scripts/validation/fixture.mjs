@@ -664,12 +664,12 @@ async function compareProductSearches(page, local, searches) {
   await page.getByLabel('Part number').fill('ILCE-7M5');
   await page.getByRole('textbox', { name: 'Configuration' }).fill('');
   await page.getByLabel('Market').selectOption('JP');
-  await page.getByLabel('Condition', { exact: true }).selectOption('new');
+  await page.locator('select[name=condition]').selectOption('new');
   await preview.click();
   await page.locator('#seller-plan').getByText(/GET https:\/\/www.giga-web.com/).waitFor();
   await page.locator('#check-sellers').uncheck();
   assert.equal(await send.isVisible(), false);
-  await page.getByLabel('Condition', { exact: true }).selectOption('any');
+  await page.locator('select[name=condition]').selectOption('any');
   await preview.click();
   await send.click();
   await page.locator('article').nth(1).waitFor();

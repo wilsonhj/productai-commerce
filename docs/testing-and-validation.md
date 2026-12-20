@@ -1291,15 +1291,15 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 
 ### Research any product
 
-Run `node --test test/discovery.test.ts test/reader.test.ts` offline. The browser journey in `scripts/validation/fixture.mjs` uses a local provider double at both desktop and mobile widths. The live comparison page is deliberately absent from the example server.
+Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-camera.test.ts test/reader.test.ts` offline. The browser journey in `scripts/validation/fixture.mjs` uses a local provider double at both desktop and mobile widths. The live comparison page is deliberately absent from the example server.
 
 | Shopper action | Expected state |
 |---|---|
 | Open **Research any product or model** from the local live index or shortlist | Empty form and no provider request |
-| Enter one model, optional part number and configuration, market and condition. Select **Preview search** | Exact request and expiry, with no outbound call |
+| Enter one model, optional part number and configuration, market and condition. Select **Preview search** | Exact request, any seller destinations, optional local inventory host and expiry, with no outbound call |
 | Edit any field or choose **Cancel** | The approval disappears. Another preview is needed. |
-| Choose **Approve and search** | Exactly one search. Results show source links, observation time and original currency in provider order. Unresolved terms require review. |
-| Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A failed or empty search preserves the previous results. |
+| Choose **Approve and search** | One search and only the previewed seller checks. Results show source links, observation time and original currency in provider order. Unresolved terms require review. |
+| Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A repeat check marks the earlier observations stale, even if it fails. A partial response identifies search failures separately. |
 | Choose **Remove** or reload | The selected comparison or the whole tab comparison clears without contacting the provider. |
 
 ### Buying-options research

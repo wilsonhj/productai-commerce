@@ -13,6 +13,8 @@ For step-by-step instructions, see the [deployment guide](deployment.md). For wh
 
 `npm start` and `npm run dev` use shell settings first, then `.local.env`, then `.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`. See [provider access](provider-access.md) before enabling live calls.
 
+For an optional [merchant inventory snapshot](merchant-inventory.md), set both `MERCHANT_FEED_FILE` and `MERCHANT_FEED_HOST` in local live mode. Leave both unset for page checks alone. Restart after changing these settings. A new snapshot at the same path is picked up at the next approved check.
+
 With local modes unset, the available keys select the features.
 
 | Keys | Result |

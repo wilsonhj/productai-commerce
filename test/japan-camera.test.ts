@@ -93,6 +93,23 @@ test('mismatched identities, editions, price terms and conflicting stock stay un
   }
 });
 
+test('GIGA stock, condition and purchase restrictions override the standard price table', async () => {
+  for (const label of [
+    '品切', '販売休止中', '販売中止', '納期未定', 'OUT OF STOCK', 'sold out', 'Sold-Out',
+    '新品同様', '新品ではありません', '国内正規品ではありません',
+    '店頭販売のみ', '店頭受取のみ', '店舗受け取りのみ', '銀行振込限定', '銀行振込<span>のみ</span>',
+  ]) {
+    const [row] = await japanCameraSnapshots(item, async () => page(fixture + `<p>${label}</p>`));
+    assert.deepEqual([row.reason, row.priceCents, row.stock], ['ambiguous', null, 'unknown'], label);
+  }
+});
+
+test('optional pickup and payment methods leave the regular GIGA price intact', async () => {
+  const options = '<p>国内正規品 新品 店頭販売・店頭受取も可能 銀行振込可</p>';
+  const [row] = await japanCameraSnapshots(item, async () => page(fixture + options));
+  assert.deepEqual([row.stock, row.priceCents], ['in_stock', 23_456_700]);
+});
+
 test('stale, wrong charset, oversized, redirected and failed reads expose no price or raw error', async () => {
   for (const response of [
     page(fixture, { Age: '86400' }), page(fixture, { Date: 'invalid' }),
