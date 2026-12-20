@@ -94,16 +94,26 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | File | Tests, with subtests | ID prefixes | Behavior it guards |
 |---|---|---|---|
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
-| `test/catalog.test.ts` | 8 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
+| `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 9 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
-| `test/engine-case.test.ts` | 28 | none | Offline case comparisons. |
+| `test/engine-case.test.ts` | 29 | none | Offline case comparisons. |
+| `test/engine-server.test.ts` | 92 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: tools, validation, refusals before any outside call, store and code checks, previews and approvals, offer search and saving. |
+| `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
+| `test/engine-postal.test.ts` | 4 | none | Case pages and outbound calls with mixed scripts and nested encodings. |
+| `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
+| `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
+| `test/engine-policy.test.ts` | 10 | none | The seller policy search (`src/engine/policy.ts`). |
+| `test/engine-truth.test.ts` | 11 | none | The Axioms.ai Truth Graph client (`src/engine/truth.ts`). |
+| `test/engine-macbook.test.ts` | 21 | none | A worked MacBook case: ranking, price matches, credits and the checkout brief. |
+| `test/engine-espresso.test.ts` | 6 | none | A worked espresso-machine case with estimated lines. |
 | `test/claims.test.ts` | 6 | none | Local access, explicit claim checks, pending IDs, allowance, failures and the Axioms transport stub. |
-| `test/comparison-perplexity.test.ts` | 7 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
-| `test/deals.test.ts` | 70 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
+| `test/comparison-perplexity.test.ts` | 10 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
+| `test/deals.test.ts` | 79 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
 | `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
@@ -113,7 +123,7 @@ The separate [fixture workflow](../.github/workflows/fixture-validation.yml) che
 | `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
-| `test/case-page.test.ts` | 39 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
+| `test/case-page.test.ts` | 46 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
 | `test/reader-interaction.test.ts` | 1 | none | The browser script in a pilot, run in Node with a mocked clock: the waiting announcement, the button lock during a retry delay, and the passphrase prompt for a guest whose grant has expired. |
 | `test/session.test.ts` | 12 | none | Shared discovery, ten-page cap, checkout before optional pages, lost sessions without replay, per-call deadlines and bounded cleanup. |
@@ -257,7 +267,7 @@ The browser script is tested without a browser. `src/reader/client.js` exports i
 1. **Stay offline.** Pass a `deals` object to `createApp`, or pass `fetch` to `createLiveDeals`. Never construct the live client without an injected `fetch`.
 2. **Never use a real provider answer or key.** Build on `test/fixtures/checkout.ts`. The transport stub expects the placeholder key `example-only`.
 3. **Keep secrets out of fixtures.** No real key, passphrase, coupon code, code reference or attributed link. Use values that are plainly synthetic, such as `synthetic-offer-a`.
-4. **Use reserved example domains.** `example.com`, `example.net` and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them.
+4. **Use reserved example domains.** `example.com`, `example.net`, `example.org` (all reserved by RFC 2606) and names under `.example`. The shipped catalog in `src/cards.ts` names a real product and retailer; a test may assert those strings but must never fetch them.
 5. **Guard one behavior that can regress.** Name the test after the behavior. Where the behavior is "no call was made", assert the recorded calls.
 6. **Start servers with `startApp`.** It picks a free loopback port and closes the server for you. Never listen on a fixed port.
 7. **Move the clock, do not wait.** Inject `now` and step it across the boundary.
@@ -666,11 +676,14 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | `/cases/macbook-2026-12-12` (estimates only) | Decision: "No total is confirmed yet." and "Best Buy leads at $3,291.36 until checkout confirms the fee.", then the credit taken at checkout. No difference is stated. |
 | `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
+| Postal code in a name, note, seller rule, pickup place or source URL | The matching field reads “Withheld: this may contain your postal code”. A withheld address has no link. An unrelated source link still opens. |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
 
 In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
 
-The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name. Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
+For current whole-field privacy coverage, run `node --test test/engine-postal.test.ts test/case-page.test.ts test/listing-reading.test.ts`. Check both rendered text and outbound search refusal.
+
+The case and sheet return `422` for imported evidence URLs containing credentials, a query or a fragment. Validation errors omit the supplied identifier. Check compact and spaced postal forms in notes, the seller’s rule and the case name, a long code after a state code (`CA92780`, withheld) and inside a model name (`Model A10001`, whole name withheld), and a short code inside a part number (`MX2026LL/A`, which stays whole). Links carrying the postal code are withheld. The index lists every file in purchase-date order, including directories with more than 200 files.
 
 Row status wording, in row order: "First choice", "Fallback", "Ranked N", then provisional rows "Until checkout confirms the …", then held rows: "Excluded on <date> by its rule", "Sold out", "A different item or condition", "Not yet shown to be the same item", "Waiting for the seller to approve it", "Eligibility not confirmed", "Missing: <lines>", "Imports and other currencies are not compared yet". The espresso case shows "First choice", "Fallback", "Excluded on Dec 15, 2026 by its rule", "A different item or condition", "Sold out" and "Missing: plan".
 
