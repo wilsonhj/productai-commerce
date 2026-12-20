@@ -1302,6 +1302,17 @@ Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-came
 | Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A repeat check marks the earlier observations stale, even if it fails. A partial response identifies search failures separately. |
 | Choose **Remove** or reload | The selected comparison or the whole tab comparison clears without contacting the provider. |
 
+### Comparing markets
+
+Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The two Chromium journeys also exercise manual conversion and reference-rate failure offline.
+
+| Action | Expected behavior |
+|---|---|
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. Original currencies are visible. Matching currencies skip the rate field. |
+| Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | The second item costs USD 500 less before additional charges. |
+| Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
+| Request a rate when the feed is unavailable | No example conversion appears. A manual rate is still possible. |
+
 ### Buying-options research
 
 Use the [research walkthrough](comparison-validation.md) to verify the default Perplexity Search path and explicit Serper selection. With Perplexity, a relevant product page can remain available without a price. Check that an ambiguous amount never becomes a listing or enters the worksheet.

@@ -47,6 +47,12 @@ Try **Sony a7 V** with **Body only** and **New** in the US and Japan. Check the 
 
 Select **Use as starting point** to compare a second model or another market. Up to three configurations stay in this tab. Review the linked seller, condition and price before acting. Search results alone cannot confirm inventory or the cost of checkout. [See the discovery API](docs/api.md#product-discovery).
 
+### Compare prices across markets
+
+On [Research any product](http://127.0.0.1:3000/discover), choose a home price and a second price. Use current in-stock seller observations or enter prices yourself. Choose **Get reference rate** for a dated European Central Bank rate or enter your card issuer’s rate. The comparison keeps each original currency visible and flags possible differences in model, condition and regional edition.
+
+For a US and Japan comparison, enter yen per US dollar. The app divides the Japanese price by that number. Check language, warranty and import eligibility before relying on the price difference. [See how the exchange rate works](docs/api.md#reference-rates).
+
 ## Research a live purchase
 
 Local live mode uses Perplexity Search for discovery. Axioms checks product claims through Truth Graph and store savings through SimplyCodes. Provider checks use your account allowances. [Check provider access](docs/provider-access.md) before enabling them.

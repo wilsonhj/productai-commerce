@@ -641,6 +641,37 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await decision.innerText(), /G: confirm/);
 }
 
+async function compareAcrossMarkets(page) {
+  // Search snippets cannot become in-stock quotes. Manual prices stay in this tab.
+  assert.equal(await page.locator('#home-offer option').count(), 2);
+  for (const [side, market, price] of [['home', 'US', '2500'], ['foreign', 'JP', '300000']]) {
+    await page.selectOption('#' + side + '-offer', 'manual');
+    await page.selectOption('#' + side + '-market', market);
+    await page.fill('#' + side + '-price', price);
+  }
+  const gap = page.locator('#price-difference');
+  assert.equal(await gap.innerText(), '');
+  assert.equal(await page.locator('#rate-direction').innerText(), 'JPY per 1 USD');
+  await page.fill('#exchange-rate', '150');
+  assert.match(await gap.innerText(), /USD\s500.00 lower/);
+  const request = page.waitForRequest('**/api/discovery/rates');
+  await page.click('#get-rate');
+  assert.deepEqual((await request).postDataJSON(), {});
+  await page.locator('#rate-source').getByText(/unavailable/).waitFor();
+  assert.equal(await gap.innerText(), '');
+  await page.fill('#exchange-rate', '150');
+  assert.match(await gap.innerText(), /Regional editions/);
+  await page.selectOption('#foreign-market', 'GB');
+  assert.equal(await page.inputValue('#foreign-price'), '');
+  assert.equal(await gap.innerText(), '');
+  assert.equal(await page.inputValue('#exchange-rate'), '');
+  await page.selectOption('#foreign-market', 'US');
+  await page.fill('#foreign-price', '2500');
+  assert.match(await gap.innerText(), /Same item price/);
+  assert.equal(await page.locator('#rate-controls').isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+}
+
 async function compareProductSearches(page, local, searches) {
   await page.goto(local);
   await page.getByRole('link', { name: 'Research any product or model' }).click();
@@ -663,7 +694,7 @@ async function compareProductSearches(page, local, searches) {
   await name.fill('Sony A7 V');
   await page.getByLabel('Part number').fill('ILCE-7M5');
   await page.getByRole('textbox', { name: 'Configuration' }).fill('');
-  await page.getByLabel('Market').selectOption('JP');
+  await page.locator('#research select[name=market]').selectOption('JP');
   await page.locator('select[name=condition]').selectOption('new');
   await preview.click();
   await page.locator('#seller-plan').getByText(/GET https:\/\/www.giga-web.com/).waitFor();
@@ -678,6 +709,7 @@ async function compareProductSearches(page, local, searches) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'Remove' }).first().click();
   assert.equal(await page.locator('article').count(), 1);
+  await compareAcrossMarkets(page);
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -711,6 +743,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       },
       mode: 'live', deals: fixtureDeals, comparison: {
         mode: 'live', provider: 'perplexity',
+        rateFetch: async () => new Response(null, { status: 503 }),
         offers: createPerplexityOfferSource('example-only', { fetch: async (_, init) => {
           const body = JSON.parse(init.body);
           searches.push(body);

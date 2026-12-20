@@ -1,3 +1,4 @@
+import { mountCrossBorder } from './cross-border.js';
 import { reconcileSellers } from './discovery-stock.js';
 
 const byId = id => document.getElementById(id);
@@ -5,6 +6,7 @@ const form = byId('research');
 const plan = byId('plan');
 const statusLine = byId('status');
 const candidates = new Map();
+const refreshComparison = mountCrossBorder(candidates, post);
 let pending;
 let expiry;
 let busy = false;
@@ -138,6 +140,7 @@ function sellerRow(listing, source, stale) {
 }
 
 function expireObservations() {
+  refreshComparison();
   for (const facts of document.querySelectorAll('[data-expires]')) {
     if (Date.now() >= Number(facts.dataset.expires)) {
       delete facts.dataset.expires;
@@ -163,6 +166,7 @@ function appendSellers(card, sellers, stale) {
 }
 
 function render() {
+  refreshComparison();
   const list = byId('candidates');
   list.replaceChildren();
   byId('results').hidden = !candidates.size;
