@@ -2,7 +2,7 @@
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
 import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
-import { conflictingCurrencyField, hasQualifiedPurchaseTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
 
@@ -195,12 +195,17 @@ function pageCountry(domain: string): string {
   return code in markets ? code : 'US';
 }
 
-// Words that make an amount something other than the price to pay for a new item: a starting, old or reference
-// price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
-// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
-// member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
-// from the whole text instead, by `otherCondition`.
-const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+// Match member-rate labels directly beside an amount that snippet-wide purchase terms do not catch
+// (singular "Member pays", a closed "(members)" tag or "(with membership)"),
+// without mistaking unrelated shipping perks, staff or optional membership notes for restricted prices.
+function memberPrice(before: string, after: string): boolean {
+  const left = before.replace(/[\s\p{Pd}]+/gu, ' ').replace(/[’']/g, '').trimEnd().replace(/[:(]\s*$/, '');
+  return /\bmembers?(?:hip)? (?:(?:only|exclusive|sale|special|discounted|club|deals?|pays?|pric(?:e|ing)|rates?) )*(?:only|exclusive|sale|special|discounted|deals?|pays?|pric(?:e|ing)|rates?)(?: (?:just|of|is))?$/i.test(left)
+    || /^\s*\(\s*(?:(?:for|with)\s+)?(?:members?|membership)\s*\)/i.test(after);
+}
+
+// Other qualifiers describe the amount immediately following them.
+const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 const otherCondition = new RegExp(nonNew, 'i');
 // Directly after an amount, even “used with care” qualifies the price.
@@ -223,6 +228,15 @@ function markedCurrency(before: string, after: string): string | null {
   const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
   if (prefix && suffix && prefix !== suffix) return '?';
   return prefix ?? suffix ?? null;
+}
+
+function hasQualifierAfter(after: string): boolean {
+  // Staff assistance is a service, not a membership requirement.
+  const terms = after.replace(/\b(?:help|support|assistance) from (?:a )?(?:staff|team) members?\b/gi, '');
+  const label = qualifiedAfter.exec(terms)?.[0];
+  if (!label) return false;
+  // The qualifier matches the stem "member". Require a complete word.
+  return !/members?$/i.test(label) || /\b(?:members?|membership)\b/i.test(terms);
 }
 
 // Check the words immediately beside an amount after removing its currency code.
@@ -250,7 +264,7 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol || hasQualifiedPurchaseTerms(text) || conflictingCurrencyField(currency, text)) return null;
-  text = withoutMemberShipping(text);
+  text = withoutUnrelatedTerms(text);
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
@@ -267,7 +281,8 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     // A fee or discount label can span title and snippet. Only a new-condition
     // label must stay on the same line as its amount.
     const left = unmarked.replaceAll('\n', ' ');
-    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    if (memberPrice(unmarked, unmarkedAfter)) return null;
+    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || hasQualifierAfter(after) || hasQualifierAfter(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
     if (conditionRightAfter.test(unmarkedAfter)) return null;
     // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never

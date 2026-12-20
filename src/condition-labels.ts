@@ -1,5 +1,5 @@
 // A demo label identifies stock. A video demo describes the product page.
-export const openBox = /\b(?:open(?:ed)?[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?)|floor models?|(?:store|floor)[- ]demo)\b/i;
+export const openBox = /\b(?:open(?:ed)?[- ]?box|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?|items?)|floor models?|(?:store|floor)[- ]demo)\b/i;
 
 export function demoLabel(title: string) {
   return /^demo\b(?![- ]video\b)|(?<!video[- ])\bdemo$|[([]demo[)\]]/i.test(title.trim());
@@ -9,14 +9,22 @@ export type StatedCondition = 'new' | 'open_box' | 'used' | 'refurbished' | 'uns
 
 export const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
-const count = /(?:\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|several|a few|a couple of)/;
-const owner = /(?:previous|prior|former|original|first|last)/;
-const byOwner = String.raw`by (?:me|(?:the |its |${count.source} )?(?:${owner.source} )?owners?)`;
-const duration = String.raw`for (?:(?:less than|more than|about|over|only|just|nearly|(?:the )?(?:past|last)) )?${count.source} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
-const priorUse = String.raw`(?:${byOwner}|on ${count.source} \w+|${duration})`;
-const label = /(?! (?:by|to|with(?! (?:original )?box\b)|as(?! is\b)|on|for)\b)/;
+const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
+const tens = /(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/;
+const count = String.raw`(?:\d+(?:\.\d+)?|${units.source}|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${tens.source}(?:[- ]${units.source})?|an?|several|a few|a couple of|only)`;
+const byOwner = String.raw`by (?:me|(?:the |its |${count} )?(?:(?:previous|prior|former|original|first|last|single)[ -])?owners?)`;
+const extent = String.raw`for (?:(?:less than|more than|approximately|about|over|only|just|nearly|(?:the )?(?:past|last)) )?(?:a single|${count})`;
+const duration = String.raw`${extent} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
+const outings = String.raw`${extent} (?:(?:(?:photo|video)[ -]?)?shoots?|photos?|weddings?|sessions?|events?|gigs?|shows?|jobs?|trips?)`;
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
-export const used = new RegExp(String.raw`\b(?:(?<!\b(?:be|when|never|not)\s+)used(?: ${priorUse}|${label.source})|(?:one|single)[- ]owner|pre[- ]?owned|second[- ]?hand|like[- ]new)\b`, 'i');
+const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
+export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})`
+  + String.raw`|(?<!\b(?:never|not) )\b(?:previously (?:used|owned)|(?<!\bmodel )(?:was|has been) used (?:by|on|for))`
+  + String.raw`|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
+const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
+// "As new" can label a unit or introduce a clause about a future update.
+const asNew = /as[- ]+[(\["“]?\s*new(?=\s*(?:$|[.,;:!?|·•"”\])–—-]|condition\b))/;
+export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
 export const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const statedNew = /\b(?:brand[- ]new|new in box|new condition)\b/i;
 const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;
