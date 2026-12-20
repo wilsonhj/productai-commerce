@@ -63,8 +63,8 @@ const notNegated = String.raw`(?<!\b(?:no|not|never|doesnt|dont|didnt|isnt|arent
 // the amount ("$2,499.00. For rewards members."); "Great for band members" describes the product.
 const priceWord = String.raw`(?:\d+|prices?|pricing|rates?|deals?|offers?|discounts?|specials?|savings?)`;
 
-const membership = new RegExp(String.raw`\b(?:${notNegated}(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
-  + String.raw`|${notNegated}(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
+const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
+  + String.raw`|(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
   + String.raw`|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?|deals?|specials?|offers?|savings?|(?:get|receive) (?:this|the|a) (?:price|rate))`
   + String.raw`|(?:(?<=^\s*)|${priceWord} (?:only )?)for ${memberGroup}|(?:exclusive(?:ly)?|only) (?:available )?(?:to|for) ${memberGroup}|available (?:only )?to ${memberGroup})\b`, 'iu');
 

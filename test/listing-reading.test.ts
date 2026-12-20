@@ -21,7 +21,8 @@ test('ordinary words that share a currency code never withhold a price', () => {
 
 test('retail copy that only mentions members, deposits or an optional trade-in keeps its price', () => {
   for (const text of ['Prevents mineral deposits.', 'Great for band members.', 'Free 2-day shipping for members.',
-    "Doesn't require a membership", 'No Prime membership required', 'Requires no membership.', 'Optional trade-in credit.']) {
+    "Doesn't require a membership", 'No Prime membership required', 'Requires no membership.', 'Optional trade-in credit.',
+    'No members-only pricing.', 'Not exclusive to members.', 'No member discount needed.']) {
     assert.equal(hasQualifiedPurchaseTerms(text), false, text);
   }
   for (const text of ['Member deal.', 'Member special.', 'Price for members.', '$149.99 for Gold members', 'Exclusive to members.',
