@@ -55,6 +55,10 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
     'Used camera only', 'Condition: Used', 'Condition: Refurbished', 'Open box unit', 'Rental only',
     'Imported unit', 'Kit with 24-70 mm lens', 'Lens kit', 'Body bundled with a tripod',
     'Shipping unavailable', 'Not available for shipping', 'In-store purchase only', 'No home delivery',
+    'In-store pickup required', 'Local pickup required', 'Must pick up at store', 'Must collect in person',
+    'For in-store use only', 'We do not ship this item', 'Not eligible for shipping',
+    'This item cannot be delivered', 'Ships to Canada only', 'Sony a7 IV body only',
+    'Includes FE 28-70mm lens', 'Sony a7 V with lens', 'Body + lens',
   ]) {
     await both(ld(sold({ description })), false);
     await both(ld({ ...sold(), description }), false);
@@ -63,6 +67,8 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
   for (const description of [
     'Can be used with tripods', 'Demo video: how to attach a lens', 'Body only. No lens included.',
     'No shipping charges. Store pickup also available.', 'New in box. Never used.',
+    'Body only. Lens sold separately.', 'Can be used with a lens adapter.', 'Sony a7 V body only',
+    'Pickup not required. Ships to Canada and the US.', 'No in-store pickup required.', 'Can be used with lens',
   ]) await both(ld(sold({ description })), true);
 });
 
@@ -83,6 +89,29 @@ test('a second definition anywhere in the page cannot change the seller or attac
   ]) await both(listing + about(conflict), false);
 });
 
+test('an explicit transaction and either seller field must describe a sale by this store', async () => {
+  const prefix = 'http://purl.org/goodrelations/v1#';
+  const offeredBy = { '@id': '#shop' };
+  const shop = { ...offeredBy, name: 'PROCAM' };
+  await both(ld([sold({ offeredBy, businessFunction: prefix + 'Sell' }), shop]), true);
+  await both(ld(sold({ businessFunction: { '@id': prefix + 'Sell' } })), true);
+  for (const businessFunction of [prefix + 'LeaseOut', { '@id': prefix + 'Repair' }, ['Sell', 'LeaseOut']]) {
+    await both(ld(sold({ businessFunction })), false);
+  }
+  await both(ld(sold({ seller: 'PROCAM', offeredBy: { name: 'Another seller' } })), false);
+  await both(ld([sold({ offeredBy }), { ...shop, url: 'https://other.example/' }]), false);
+  await both(ld(sold({ url: procam.url + '?condition=used' })), false);
+});
+
+test('linked brand and opaque offer identifiers cannot hide conflicting definitions', async () => {
+  const brand = { '@id': '#brand', name: 'Sony' };
+  const id = 'https://other.example/#stock';
+  const page = ld(sold({ brand, '@id': id }));
+  await both(page, true);
+  await both(page + ld({ about: { ...brand, name: 'Canon' } }), false);
+  await both(page + ld({ about: { '@id': id, doesNotShip: true } }), false);
+});
+
 test('model identifiers must agree even when the model name matches', async () => {
   const model = { name: 'Sony a7 V', mpn: sku, brand: 'Sony', gtin12: '027242934061' };
   await both(ld(sold({ model })), true);
@@ -93,11 +122,16 @@ test('model identifiers must agree even when the model name matches', async () =
 
 test('expired or invalid price dates withhold the amount without changing independent stock', async () => {
   for (const priceValidUntil of ['2000-01-01', '2099-02-31', '2099-01-01']) {
-    const page = ld(sold({ priceValidUntil }));
-    const rows = await retailerSnapshots(sony, async () => html(page));
-    const row = rows.find(row => row.url === procam.url)!;
-    assert.equal(row.stock, 'out_of_stock');
-    assert.equal(row.priceCents, priceValidUntil === '2099-01-01' ? 17995 : null);
+    const ref = { '@id': '#price' };
+    for (const page of [
+      ld(sold({ priceValidUntil })), ld(sold({ priceSpecification: { priceValidUntil } })),
+      ld([sold({ priceSpecification: ref }), { ...ref, priceComponent: { priceValidUntil } }]),
+    ]) {
+      const rows = await retailerSnapshots(sony, async () => html(page));
+      const row = rows.find(row => row.url === procam.url)!;
+      assert.equal(row.stock, 'out_of_stock');
+      assert.equal(row.priceCents, priceValidUntil === '2099-01-01' ? 17995 : null);
+    }
   }
 });
 
@@ -128,8 +162,11 @@ test('the same reviewed aliases and exact identifiers qualify a single delivery 
 });
 
 test('microdata restrictions belong to the active offer, never to a breadcrumb or template', async () => {
+  await both(thomann('EUR') + '<link itemprop="businessFunction" href="http://purl.org/goodrelations/v1#Sell">', true, nord, 'www.thomann.de');
   for (const term of ['<meta itemprop="description" content="Broken">',
     '<meta itemprop="description" content="Condition: Used">',
+    '<meta itemprop="offeredBy" content="Other shop">',
+    '<link itemprop="businessFunction" href="http://purl.org/goodrelations/v1#LeaseOut">',
     '<meta itemprop="description" content="Not available for shipping">',
     '<meta itemprop="validForMemberTier" content="Club">',
     '<link itemprop="availableDeliveryMethod" href="https://schema.org/OnSitePickup">',
