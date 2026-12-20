@@ -1,3 +1,5 @@
+import { supersedesStock } from './stock.js';
+
 const providers = { search: 'Perplexity Search', claim: 'Axioms Truth Graph', retailers: 'Retailer page' };
 const scopes = { policy: 'Pickup policy', product: 'Product discovery', claim: 'Manufacturer claim', online: 'Online inventory' };
 const errors = {
@@ -84,8 +86,8 @@ export function updateEvidence(previous, rows) {
   for (const row of rows) {
     const id = row.scope + ':' + row.url;
     const prior = sources.get(id)?.last;
-    const newer = row.listing && (!prior || observation(row) > observation(prior) ||
-      (observation(row) === observation(prior) && prior.listing.stock !== 'out_of_stock'));
+    const newer = row.listing && supersedesStock(observation(row), row.listing.stock,
+      prior && { time: observation(prior), stock: prior.listing.stock });
     const last = newer ? row : prior;
     sources.set(id, { id, row, last });
   }

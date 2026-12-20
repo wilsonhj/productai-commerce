@@ -27,7 +27,7 @@ const assets = new Map([
 ]);
 // Use only these fixed paths. The browser loads the pure comparison model directly.
 const shortlistAssets = new Map([
-  '/reader/shortlist-live.js', '/reader/shortlist-live.css',
+  '/reader/shortlist-live.js', '/reader/shortlist-live.css', '/reader/stock.js',
   '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css',
   '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js', '/shortlist/examples.js',
 ].map(path => [path, {

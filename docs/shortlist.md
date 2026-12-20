@@ -38,7 +38,8 @@ Start the [local server in live mode](../README.md#research-a-live-purchase) wit
 1. Under **Check sellers**, choose **Sony a7 V · New**, **United States** and **Shipping**. Select Perplexity Search, retailer stock and the optional Axioms product claim. Choose **Preview requests**. No provider has been contacted.
 2. Inspect the search terms, seller URLs, SKUs and statement with its manufacturer link. **Cancel** ends the preview. **Approve and check once** authorizes only the displayed work. Changes require another preview. An unused approval expires after two minutes.
 3. Compare the dated results with a written quote. Perplexity supplies leads. Axioms checks the product statement. The seller pages supply online stock for matching new items. Enter price, delivery terms, discounts and trade-in terms yourself. The shortlist never reserves stock, submits a cart or pays.
-4. Select the corresponding seller when entering a delivery quote. A newer sellout at that seller puts the quote on hold. Verify stock and reconfirm the terms before comparing again. A failed refresh cannot renew an old observation. Keep working with manual quotes if a source fails.
+4. Select the corresponding seller when entering a delivery quote. An approved inventory check pauses the matching recommendation and removes its printable brief. If the response is lost, prior observations stay visible as stale. Select **Compare quotes** again to read the server’s decision.
+5. A sellout holds a matching quote even if the in-stock observation has the same timestamp. Confirm fresh stock and terms with the seller before ranking the quote again. A failed check never renews old stock evidence.
 
 ![The local Sony request preview shows each destination, the exact claim and the choice to approve or cancel.](media/shortlist-preview.png)
 
@@ -93,7 +94,9 @@ The [DeepWiki-Open](https://github.com/wilsonhj/deepwiki-open) repository scanne
 - [src/app.ts](../src/app.ts)
 - [src/shortlist/checks.ts](../src/shortlist/checks.ts)
 - [src/shortlist/check-targets.ts](../src/shortlist/check-targets.ts)
-- [src/shortlist/check-identity.ts](../src/shortlist/check-identity.ts)
+- [src/retailer-snapshots.ts](../src/retailer-snapshots.ts)
+- [src/retailer-terms.ts](../src/retailer-terms.ts)
+- [src/reader/stock.js](../src/reader/stock.js)
 - [src/shortlist/stock.ts](../src/shortlist/stock.ts)
 - [test/shortlist-checks.test.ts](../test/shortlist-checks.test.ts)
 - [test/shortlist-live.test.ts](../test/shortlist-live.test.ts)

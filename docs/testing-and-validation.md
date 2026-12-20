@@ -675,6 +675,8 @@ Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests]
 |---|---|
 | Preview, cancel, change the market or replay an approval | Preview and cancel send nothing upstream. An obsolete approval cannot start a check. |
 | Choose US pickup with a ZIP | Only the pickup policy query receives the ZIP. No seller inventory request runs. |
+| Lose a seller response after approving an inventory check | The printable ranking clears immediately. Prior observations remain dated and stale. Comparing again observes any server-side hold. |
+| Return different stock states at the same instant | Sold out wins in either arrival order, including after an unavailable refresh. |
 | Let one provider time out while another answers | Successful evidence survives. A failed read cannot refresh old stock. A delayed connection cannot start a claim after timeout. |
 | Switch products during a seller check | A delayed sellout withdraws the affected delivery brief. The new product never inherits the old result. |
 | Return a cached or contradictory offer | A stale page or mismatched listing cannot overrule newer confirmed terms. |

@@ -242,3 +242,47 @@ test('an older cached sellout cannot override newer written stock', async () => 
   const request = { exampleId: 'camera-bodies', currency: 'USD', quotes: [quote] };
   assert.equal(assessQuotes(request, now, liveCatalog, history.forReader('reader')).cases[0].first, 'q1');
 });
+
+test('only an unrestricted seller observation can hold the corresponding delivery quote', async () => {
+  const offers = { '@type': 'Offer', priceCurrency: 'USD', price: 180, availability: 'https://schema.org/OutOfStock' };
+  const sony = { '@type': 'Product', sku: 'ILCE7M5/B', name: 'Sony a7 V', mpn: '027242934061', offers };
+  const pickup = { ...sony, offers: { ...offers, availableDeliveryMethod: 'https://schema.org/OnSitePickup' } };
+  const glazers = { ...sony, sku: '32317', name: 'Sony Alpha a7 V', mpn: '27242934061' };
+  const canon = {
+    '@type': 'Product', sku: '7084C002', name: 'Canon EOS R6 Mark III Body',
+    offers: { ...offers, sku: '7084C002', name: 'Default Title', gtin12: '013803385540' },
+  };
+  for (const [host, product, sellout] of [
+    ['www.glazerscamera.com', glazers, true],
+    ['www.pictureline.com', canon, true],
+    ['procam.com', [sony, { '@type': 'WebPage', mainEntity: pickup }], false],
+    ['procam.com', { '@included': [sony, pickup] }, false],
+    ['procam.com', { '@graph': [
+      { ...sony, offers: { ...offers, shippingDetails: { '@id': '#terms' } } },
+      { '@id': '#terms', '@type': 'OfferShippingDetails', doesNotShip: true },
+    ] }, false],
+  ] as const) {
+    const cardId = product === canon ? 'canon-r6-iii' : quote.candidateId;
+    const input = { ...scope, cardId };
+    const checks = createShortlistChecks({
+      now: () => now,
+      fetch: async url => new URL(String(url)).hostname === host
+        ? new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
+          { headers: { 'Content-Type': 'text/html' } })
+        : new Response('', { status: 503 }),
+    });
+    const preview = checks.preview('reader', input);
+    assert.ok(!('error' in preview) && preview.approval);
+    const answer = await checks.execute('reader', { ...input, approval: preview.approval });
+    assert.ok(!('error' in answer));
+    const history = createStockHistory();
+    history.record('reader', cardId, answer.results);
+    const item = { ...quote, candidateId: cardId, partNumber: product === canon ? canon.sku : quote.partNumber,
+      storeId: host.replace(/^www\./, '').replaceAll('.', '-') };
+    const decision = assessQuotes({ exampleId: 'camera-bodies', currency: 'USD', quotes: [item] },
+      now, liveCatalog, history.forReader('reader'));
+    const result = decision.cases[0].quotes[0];
+    assert.equal(result.ranked, !sellout, host);
+    if (sellout) assert.match(result.holds.join(' '), /sold out/i);
+  }
+});

@@ -170,7 +170,7 @@ Both serve `/shortlist/model.js` and the JS and CSS files for `/reader/shortlist
 
 ### `POST /api/shortlist/quotes`
 
-**Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). Fixture requests omit cookies. Live requests require the reader cookie and a [live decision and candidate](../src/shortlist/catalog.ts). A later sellout from a matching seller can hold a delivery quote until stock and terms are freshly confirmed. The response is uncached. No provider, file, cart or payment operation runs.
+**Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). Fixture requests omit cookies. Live requests require the reader cookie and a [live decision and candidate](../src/shortlist/catalog.ts). An approved inventory request in progress holds matching delivery quotes for that reader, item and seller. Retry the comparison after the check ends, including after a lost response. A matching sellout holds the quote until newer ready stock and terms are confirmed. The shortlist reports request start as `checkedAt` and the conservative page timestamp as `observedAt`. The response is uncached. No provider, file, cart or payment operation runs.
 
 | Field | Meaning |
 |---|---|
