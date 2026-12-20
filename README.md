@@ -24,8 +24,6 @@ git clone https://github.com/wilsonhj/productai-commerce.git
 cd productai-commerce
 ```
 
-If your checkout lacks `src/local.ts`, run `gh pr checkout 30` for the [live shortlist preview](https://github.com/wilsonhj/productai-commerce/pull/30).
-
 ```sh
 npm ci
 git check-ignore .local.env
@@ -37,9 +35,15 @@ Confirm Git prints `.local.env`. In that file, set `PERPLEXITY_API_KEY` and `AXI
 | --- | --- |
 | Check an exact product with live data | `npm start` uses your [configured providers](docs/configuration.md#local-credentials). A missing key limits the features available. |
 | Try the video examples without keys | `npm run demo` starts a local **Example data** session and skips both environment files. |
-| Research an item outside the six live cards | Use the [purchase-case tools](#purchase-case-server-local-only) to search by model and part number. |
+| Research an item outside the six live cards | Open [Research any product](http://127.0.0.1:3000/discover) or use the [purchase-case tools](#purchase-case-server-local-only). |
 
 Opening the app makes no provider requests. A failed lookup stays unavailable. Without keys or explicit modes, startup explains how to configure live data or run the demo.
+
+## Compare products beyond the catalog
+
+Open [Research any product](http://127.0.0.1:3000/discover) with live research configured. Enter a product such as **MacBook Pro M6**, add part number **MHWX4LL/A** and configuration **24GB 1TB**, then choose the market and condition. Preview the exact search before sending it.
+
+Select **Use as starting point** to compare a second model or another market. Up to three configurations stay in this tab. Review the linked seller, condition and price before acting. Search results alone cannot confirm inventory or the cost of checkout. [See the discovery API](docs/api.md#product-discovery).
 
 ## Research a live purchase
 
