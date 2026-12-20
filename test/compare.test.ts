@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers } from '../src/reader/compare.js';
+import { bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, summarizeEstimate } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
 import { researchForm, ResearchNode } from './fixtures/research-form.ts';
@@ -279,4 +279,47 @@ test('retailer results keep currency and stock separate, replace stale rows and 
   renderRetailers(list, [{ ...entry, priceCents: null, stock: 'unknown' }]);
   assert.match(text(), /Check price at seller · Stock unconfirmed/);
   assert.doesNotMatch(text(), /EUR|Checked/);
+});
+
+test('a lower import never wins on a sticker price or an incomplete estimate', () => {
+  const estimate = { currency: 'EUR', origin: 'import', item: '2400', shipping: '78', tax: '0', fees: '5', duty: '' };
+  const imported = { ...delivery, seller: 'Importer', base: '2700', estimate };
+  const compare = (changes: object) => compareQuotes([delivery, { ...imported, estimate: { ...estimate, ...changes } }], false);
+  assert.match(compare({}), /^Delivery is the only confirmed.*\nImporter: .*duty/);
+  assert.match(compare({ importConfirmed: true }), /^Delivery is the only confirmed/);
+  assert.match(compare({ duty: '0' }), /^Delivery is the only confirmed.*\nImporter: .*import/);
+  assert.match(compare({ duty: '0', importConfirmed: true }), /^Importer has the lowest confirmed total at \$2,700.00/);
+  assert.match(compare({ currency: 'GBP', origin: 'us' }), /^Delivery is the only confirmed/);
+  assert.match(compare({ currency: 'USD', origin: '' }), /^Delivery is the only confirmed/);
+  assert.match(compare({ currency: 'USD' }), /^Delivery is the only confirmed/);
+  assert.match(compare({ currency: 'USD', origin: 'us' }), /^Importer has the lowest confirmed total at \$2,700.00/);
+});
+
+test('known subtotals keep one currency and distinguish explicit zero, unknown and malformed costs', () => {
+  const entry = { currency: 'EUR', item: '2400.99', shipping: '70.02', tax: '0', fees: '$12.50', duty: '' };
+  assert.deepEqual(summarizeEstimate(entry), { subtotal: 'EUR\u00a02,471.01', missing: ['fees', 'duty'] });
+  assert.deepEqual(summarizeEstimate({ currency: 'GBP', item: '0' }), {
+    subtotal: 'unknown', missing: ['item price', 'shipping', 'destination tax', 'fees', 'duty'],
+  });
+  assert.deepEqual(summarizeEstimate({ ...entry, currency: 'USD', origin: 'us' }), {
+    subtotal: 'USD\u00a02,483.51', missing: [],
+  });
+});
+
+test('a US match needs separate approval and cannot be assumed for a foreign offer', () => {
+  const proposed = { ...pickup, match: true };
+  assert.match(compareQuotes([delivery, proposed], false), /^Delivery is the only confirmed.*\nPickup: .*US seller/);
+  const approved = { ...proposed, approved: true };
+  assert.match(compareQuotes([delivery, approved], false), /^Pickup has the lowest confirmed/);
+  const estimate = { currency: 'EUR', item: '2000', shipping: '31', tax: '0', fees: '20', duty: '10', importConfirmed: true };
+  assert.match(compareQuotes([delivery, { ...approved, estimate }], false), /^Delivery is the only confirmed/);
+});
+
+test('examples and alternatives stay out of confirmed same-item quotes', () => {
+  for (const reason of ['example listing', 'alternative model']) {
+    const estimate = { currency: 'USD', origin: 'us', estimateOnly: reason };
+    const result = compareQuotes([delivery, { ...pickup, estimate }], false);
+    assert.match(result, /^Delivery is the only confirmed/);
+    assert.ok(result.includes(reason));
+  }
 });

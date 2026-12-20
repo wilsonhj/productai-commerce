@@ -1,20 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { retailerSnapshots } from '../src/retailer-snapshots.ts';
-
-const html = (text: string) => new Response(text, { headers: { 'content-type': 'text/html; charset=utf-8' } });
-const product = (sku: unknown, extra = {}) => ({
-  '@type': 'Product', sku, offers: {
-    '@type': 'Offer', price: '179.95', priceCurrency: 'USD', availability: 'https://schema.org/InStock', ...extra,
-  },
-});
-const ld = (data: unknown) => `<script nonce="one" type='application/ld+json'>${JSON.stringify(data)}</script>`;
-const nord = 'nord-electro-7-hp';
-const thomann = (currency: string) => `
-  <meta content="634971" itemprop="sku" />
-  <meta itemprop="priceCurrency" content="${currency}">
-  <meta itemprop='price' content='2488.5'>
-  <link href="https://schema.org/OutOfStock" itemprop="availability">`;
+import { html, ld, nord, product, thomann } from './fixtures/retailer-metadata.ts';
 
 test('only fetch reviewed URLs, keeping manual camera links and unknown cards offline', async () => {
   const urls: string[] = [];
@@ -65,6 +52,7 @@ test('Nord sources start in parallel with anonymous GETs and preserve each local
   assert.ok(signals.every(signal => signal instanceof AbortSignal));
   const rows = await pending;
   assert.deepEqual(calls.map(req => req.url), rows.map(row => row.url));
+  assert.deepEqual(rows.map(row => row.exportFrom), [undefined, undefined, undefined, 'DE']);
   for (const req of calls) {
     assert.equal(req.method, 'GET');
     assert.equal(req.credentials, 'omit');

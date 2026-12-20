@@ -17,9 +17,11 @@ npm ci
 npm start
 ```
 
-Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2) or [browse the catalog](http://127.0.0.1:3000/). Look for **Example data**. Page loads make zero provider calls.
+1. Open the [Sony a7 V comparison](http://127.0.0.1:3000/cards/sony-a7-v/compare). Check for **Example data**, then choose **Find buying options**.
+2. Select **Compare this listing**. Add shipping or tax to see the subtotal change. Example listings stay out of the ranking.
+3. To see a buying decision, [try two checkout quotes](docs/tour.md#follow-the-demo). Change a seller’s availability and watch the result update.
 
-Try the [Sony a7 V](http://127.0.0.1:3000/cards/sony-a7-v) to compare camera bodies, or open the [Nord Electro 7 HP](http://127.0.0.1:3000/cards/nord-electro-7-hp) to see which costs to include when buying overseas.
+![Example Sony a7 V search result with its source, price, condition and Compare this listing button.](docs/media/sony-listings.png)
 
 ## Compare a shortlist
 
@@ -43,7 +45,18 @@ Put `PERPLEXITY_API_KEY` and `AXIOMS_API_KEY` in the ignored `.local.env` file. 
 DEALS_MODE=live COMPARISON_MODE=live node --env-file=.local.env src/server.ts
 ```
 
-Open a recommendation, choose **Compare buying options** and select **Find buying options**. For supported products, **Check retailer pages** reads public prices and stock in the seller’s currency. When a seller omits a price or stock status, follow the link for a manual check. Confirm the model, seller, availability and delivered cost at the retailer. Only totals you confirm in the worksheet count toward a decision. You complete any purchase yourself.
+Open a recommendation, choose **Compare buying options** and select **Find buying options**. For supported products, **Check retailer pages** reads public prices and stock in the seller’s currency. When a seller omits a price or stock status, follow the link for a manual check.
+
+On the [Nord Electro 7 HP worksheet](http://127.0.0.1:3000/cards/nord-electro-7-hp/compare), compare two listings side by side. The example below shows why the lower sticker price can still leave the buyer with unanswered questions.
+
+<details>
+<summary>See the US and European estimates side by side (example data)</summary>
+
+![Example Nord comparison. The US subtotal includes tax. The EUR subtotal still needs destination tax, fees and duty. Neither final USD quote is confirmed.](docs/media/nord-estimates.png)
+
+</details>
+
+Enter estimates in each seller’s currency. For imports, verify US shipping, tax, duty, fees, the dated exchange rate, warranty and regional compatibility. Enter the final USD charge separately and confirm the item and availability. A proposed price match also needs the US seller’s approval.
 
 To compare models, open the [live shortlist](http://127.0.0.1:3000/shortlist). Choose **Sony a7 V**, **United States** and **Shipping**. Select **Preview requests** to see which sellers and providers would receive a request. You can cancel without contacting them. [Follow the live walkthrough](docs/shortlist.md#preview-a-live-check).
 

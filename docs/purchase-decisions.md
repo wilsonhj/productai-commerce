@@ -46,6 +46,12 @@ With no key in `.env`, the five case tools work offline and every outside tool a
 
 Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
 
+Select **Compare this listing** to start from a search result or retailer observation. Keep the original seller, model, link and currency visible while you edit costs. The worksheet adds known amounts and lists the charges still missing. Example listings, unpriced search pages, alternatives and unavailable items remain estimates. If a new check shows that listing sold out, the worksheet keeps your amounts and withdraws the quote. Confirm it again when stock returns. The browser worksheet works independently of the case server.
+
+For an import, verify shipping to the US, destination tax treatment, duty, fees, warranty and regional compatibility. Check the exchange rate and its timestamp for a foreign currency. Confirm the import terms and enter the final USD amount separately. If a US seller offers to match a Nord price, record that as a separate US quote and confirm the seller’s approval. Editing the amount clears that approval.
+
+[Try the worksheet](tour.md#try-a-different-purchase) · [Check the expected behavior](testing-and-validation.md)
+
 Further improvements could expand this manual comparison:
 
 1. **Confirm the configuration once.** Show the matched manufacturer part number, display, chip, memory, storage and condition above the comparison. Ask about pickup area, deadline and required protection only when those affect the decision.

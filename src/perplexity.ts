@@ -1,9 +1,10 @@
-import { notForSale } from './models.ts';
+import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, splitAmount, withoutMemberShipping } from './price-context.ts';
+import { rentalOrGreyMarket } from './models.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
 export const perplexitySearch = 'https://api.perplexity.ai/search';
-export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
+export { productSites } from './cards.ts';
 
 export function directProduct(url: URL, catalogUrl: string): boolean {
   if (url.search || url.hash || /%|\b(?:redirect|search|reviews?|category|compare|blog|forum)\b/i.test(url.pathname)) return false;
@@ -18,7 +19,8 @@ export function directProduct(url: URL, catalogUrl: string): boolean {
 
 const packageWords = /\b(?:bundles?|packages?|kits?|variants?|(?:multi[- ]?)?packs?|sets?|combo|pair)\b/i;
 
-function mixedModels(value: string): boolean {
+// True when the text names more than one Scarlett model or generation.
+export function mixedModels(value: string): boolean {
   const words = value.toLowerCase().replace(/[-_]/g, ' ');
   const models = words.match(/\b(?:solo|2i2|4i4|8i6|16i16|18i20)\b/g);
   const generations = words.matchAll(/\b(?:(\d)(?:st|nd|rd|th) gen(?:eration)?|gen(?:eration)? (\d))\b/g);
@@ -27,23 +29,34 @@ function mixedModels(value: string): boolean {
 
 export function standalone(title: string, path: string): boolean {
   const item = `${title} ${path.replace(/[-_]/g, ' ')}`;
-  return !packageWords.test(item) && !mixedModels(item) && !notForSale(title, path)
+  return !packageWords.test(item) && !mixedModels(item) && !rentalOrGreyMarket(title, path)
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
+  if (hasQualifiedPurchaseTerms(title, snippet)) return undefined;
+  snippet = withoutMemberShipping(snippet);
   if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)
     || /\b(?:shipping (?:fee|cost)|delivery (?:fee|cost)|deposit|protection plan|rental|minimum order|surcharge|taxes?)\b/i.test(snippet)
-    || /[€£¥%]|\b(?:monthly|per month|financing|installments?|payments?|members?|trade[- ]?in|options?|expired|previously)\b/i.test(snippet)
-    || /\b(?:CAD|AUD|NZD|EUR|GBP|was|MSRP|list price|regular price|original|save|off|discount|coupon|rebate|gift card|cash back|starting|from|as low as)\b/i.test(snippet)) {
+    || /%|\b(?:monthly|per month|financing|installments?|payments?|options?|expired|previously)\b/i.test(snippet)
+    || /\b(?:was|MSRP|list price|regular price|original|save|off|discount|coupon|rebate|gift card|cash back|starting|from|as low as)\b/i.test(snippet)) {
     return undefined;
   }
   // A price separated from its label could be an accessory, fee or free-shipping threshold.
   const field = snippet.split(/[|·•;\n]|\.\s/).find(part => part.includes('$'))?.trim();
   if (!field || (!snippet.trimStart().startsWith(field) && !/^(?:(?:our|your|sale|current) )?price\b/i.test(field))) return undefined;
   if (/\b(?:warranty|cables?|accessor(?:y|ies)|shipping|delivery|fees?)\b/i.test(snippet.slice(0, snippet.indexOf('$')))) return undefined;
-  return /^(?:(?:(?:our|your|sale|current) )?price\s*:?\s*)?((?:US\s*)?\$\s*[\d,]+(?:\.\d{2})?(?:\s*USD)?)(?:\s+(?:in stock|add to cart|free shipping))?\.?$/i.exec(field)?.[1];
+  const price = /^(?:(?:(?:our|your|sale|current) )?price\s*:?\s*)?((?:US\s*)?\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s*USD)?)(?:\s+(?:in stock|add to cart|free shipping))?(?:\s*\.)?$/i.exec(field)?.[1];
+  if (!price) return undefined;
+  // A field boundary may itself be a misplaced thousands separator.
+  const after = snippet.slice(snippet.indexOf(price) + price.length);
+  if (splitAmount(after, /\.\d{2}(?:\s*USD)?$/i.test(price))) return undefined;
+  // Allow USD attached to this price only. A second currency mark anywhere
+  // in the listing can indicate another price or a different dollar market.
+  const remaining = title + ' ' + snippet.replace(price, '');
+  if (/\p{Sc}/u.test(remaining) || hasUnexpectedCurrencyCode(remaining)) return undefined;
+  return price;
 }

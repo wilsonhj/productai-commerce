@@ -1,6 +1,9 @@
 // Offer leads: one shopping search for the case item, across whatever sellers the search returns.
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
+import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
+import { hasQualifiedPurchaseTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
@@ -24,6 +27,7 @@ export type OfferSource = { find(query: OfferQuery): Promise<OfferLead[]> };
 
 const endpoint = 'https://google.serper.dev/shopping';
 const responseLimit = 512 * 1024;
+const listingTextLimit = 8192;
 // The countries searched, each once: its currency, the symbol its prices carry and the name Tavily knows it by.
 // A "$" says dollars, not whose. The currency of a listing is taken from the country it was searched or
 // published in, and a price is kept only when that is the case currency. Any other pairing keeps no price.
@@ -125,15 +129,6 @@ function priceIn(value: unknown, symbol: string | null): number | null {
   return match && match[1] === symbol ? plainCents(match[2], match[3]) : null;
 }
 
-// A condition is read only from words that state it. A title that says nothing is unspecified, never new.
-function conditionIn(title: string): Condition {
-  if (/\bopen[- ]box\b/i.test(title)) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(title)) return 'refurbished';
-  if (/\b(?:pre[- ]?owned|second[- ]?hand|like[- ]new)\b|(?:[-–—|:(]\s*used\b)|^used\b/i.test(title)) return 'used';
-  if (/\b(?:brand[- ]new|new in box)\b/i.test(title)) return 'new';
-  return 'unspecified';
-}
-
 export function createShoppingOfferSource(
   apiKey: string | undefined,
   { fetch: fetchProvider = globalThis.fetch, timeoutMs = 8000 }: { fetch?: typeof fetch; timeoutMs?: number } = {},
@@ -154,10 +149,13 @@ export function createShoppingOfferSource(
       const leads: OfferLead[] = [];
       for (const row of rows.slice(0, 40)) {
         if (typeof row !== 'object' || row === null) continue;
-        const { title: rawTitle, source, price, link } = row as Record<string, unknown>;
-        const title = clean(rawTitle, 180), seller = clean(source, 85);
+        const { title: rawTitle, source, price, link, snippet: rawSnippet } = row as Record<string, unknown>;
+        if (typeof rawTitle !== 'string' || rawTitle.length > listingTextLimit) continue;
+        const title = clean(rawTitle, listingTextLimit), seller = clean(source, 85);
+        const snippet = clean(rawSnippet, listingTextLimit);
         const url = publicLink(link);
         if (!title || !seller || !url) continue;
+        if (saleIssue(country, title, url.pathname)) continue;
         // A shopping search matches loosely: with a part number to go on, a listing that never names it is something else.
         const names = namesPart(title, partNumber);
         if (wanted && !names) continue;
@@ -166,10 +164,15 @@ export function createShoppingOfferSource(
         if (kept >= 2) continue;
         perSeller.set(key, kept + 1);
         const host = url.hostname.toLowerCase();
+        // A condition is read only from words that state it. A title that says nothing is unspecified, never new.
+        const condition = statedCondition(title);
+        const holdPrice = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit)
+          || saleIssue(country, snippet) || hasQualifiedPurchaseTerms(title, snippet)
+          || conditionsConflict(condition, statedCondition(snippet, false));
         leads.push({
-          seller, title, url: link as string,
+          seller, title: title.slice(0, 180), url: link as string,
           domain: /(?:^|\.)google\.[a-z.]+$/.test(host) ? null : host.replace(/^www\./, ''),
-          priceCents: priceIn(price, expectedSymbol(country, currency)), condition: conditionIn(title),
+          priceCents: holdPrice ? null : priceIn(price, expectedSymbol(country, currency)), condition,
           namesPartNumber: names,
         });
         if (leads.length === 8) break;
@@ -194,10 +197,18 @@ function pageCountry(domain: string): string {
 
 // Words that make an amount something other than the price to pay for a new item: a starting, old or reference
 // price (RRP, compare at, retail), a saving, an instalment (including "4 payments of", "24 months at", an amount
-// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, member, student, rental or bundle rate,
-// or a used, refurbished, open-box or graded-condition price.
-const qualifiedBefore = /\b(?:from|saves?|savings?|starting at|start(?:s|ing)? at|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|member|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|pre[- ]?owned|used|refurbished|renewed|reconditioned|open[- ]box|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|(?:excellent|very good|good|fair|acceptable)\s+condition|\(?(?:refurbished|renewed|reconditioned|used|pre[- ]?owned|open[- ]box)\b|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// "for 24 months", "x 24" or "mo."), a threshold, a credit or reward, a trade-in, student, rental or bundle rate, a
+// member rate however the member is named ("Member pays", "Price for members", "Members only"). A condition is read
+// from the whole text instead, by `otherCondition`.
+const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|members?(?: (?:pays?|pric(?:e|ing)|rates?|only))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
+const otherCondition = new RegExp(nonNew, 'i');
+// Directly after an amount, even “used with care” qualifies the price.
+const conditionRightAfter = new RegExp(String.raw`^[\s(\[·:,–—-]*(?:used\b|${nonNew})`, 'i');
+
+// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
+const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 // Explicit currency marks around an amount: letters joined to the symbol (US$, C$) or an ISO code beside it.
 const prefixCurrency: Record<string, string> = {
@@ -217,29 +228,33 @@ function markedCurrency(before: string, after: string): string | null {
 // Check the words immediately beside an amount after removing its currency code.
 // Free or included delivery describes the item, whereas a delivery charge prices a service.
 function serviceCharge(before: string, after: string): boolean {
-  const left = before.trimEnd().replace(/\s*[:–—-]$/, '');
-  const right = after.trimStart();
-  const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: (?:of|for|is|costs?))?(?: (?:only|just))?$/i;
+  const left = before.trimEnd().replace(/:\s+(?=only\b|just\b)/i, ' ').replace(/\s*[:–—-]$/, '');
+  const right = after.trimStart().replace(/^[(\[]\s*/, '');
+  const charge = /\b(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)(?: costs?)?(?: (?:of|for|is|are))?(?: (?:only|just))?$/i;
   const free = /\bfree (?:standard )?(?:shipping|delivery|postage|handling)$/i;
   if (charge.test(left) && !free.test(left)) return true;
   if (/^(?:for )?(?:shipping|delivery|postage|handling|fees?|charges?|payments?|instal{1,2}ments?)\b/i.test(right)
     && !/^(?:shipping|delivery|postage|handling) (?:is )?(?:included|free)\b/i.test(right)) return true;
   const recurring = /^(?:daily|(?:bi-?)?(?:weekly|monthly)|yearly|annually)$/i;
-  if (recurring.test(left.split(' ').at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
+  if (recurring.test(left.split(/\s/).at(-1) ?? '') || recurring.test(right.split(/[^\w-]/, 1)[0])) return true;
   return /^(?:\/\s*|per |a |every (?:(?:\d+|two|other) )?)(?:days?|wks?|weeks?|mos?|months?|yrs?|years?)\b/i.test(right);
 }
 
 /**
  * The one plain price a page's text shows with the expected symbol. Null when it shows none or several,
- * or when any amount in the text is qualified, since a snippet with a saving or an instalment in it
- * cannot be read for the price to pay. An amount marked with another currency (US$ on a Canadian page,
- * or "USD") also leaves the text with no price, since the symbol alone would relabel it.
+ * or when any amount in the text is qualified or sits in a table, since a snippet with a saving, an
+ * instalment or a table of plans in it cannot be read for the price to pay. A text that states a used,
+ * refurbished or other non-new condition keeps a price only for an amount labelled new. An amount marked
+ * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
+ * symbol alone would relabel it.
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
-  if (!symbol) return null;
+  if (!symbol || hasQualifiedPurchaseTerms(text)) return null;
+  text = withoutMemberShipping(text);
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
+  const statesOtherCondition = otherCondition.test(text) || demoLabel(text.split('\n', 1)[0]);
   // The amount must end where its digits end: a further digit group after a comma, dot or space
   // (1.499,00 or 1 499,00) is a format this does not read, so that text gives no price rather than 1.
   for (const match of text.matchAll(/([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{2}))?(?![\d,.]*\d)(?!\s\d{3}(?!\d))/g)) {
@@ -249,8 +264,17 @@ function singlePrice(text: string, symbol: string | null, currency: string): num
     const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
-    if (qualifiedBefore.test(before) || qualifiedBefore.test(unmarked) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
-    if (serviceCharge(unmarked, unmarkedAfter)) return null;
+    // A fee or discount label can span title and snippet. Only a new-condition
+    // label must stay on the same line as its amount.
+    const left = unmarked.replaceAll('\n', ' ');
+    if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || qualifiedAfter.test(after) || qualifiedAfter.test(unmarkedAfter)) return null;
+    // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
+    if (conditionRightAfter.test(unmarkedAfter)) return null;
+    // A new label counts only on the amount's own side of the title and snippet: a title ending "Brand New" never
+    // labels an amount in the snippet.
+    const ownLine = (value: string) => value.slice(value.lastIndexOf('\n') + 1);
+    if (statesOtherCondition && !labelledNew.test(ownLine(before)) && !labelledNew.test(ownLine(unmarked))) return null;
+    if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
     const cents = plainCents(match[2], match[3]);
@@ -302,16 +326,23 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         if (typeof row !== 'object' || row === null) continue;
         const fields = row as Record<string, unknown>;
         const url = publicLink(fields.url);
-        const title = clean(fields.title, 180), snippet = clean(fields[provider.snippetField], 2000);
+        if (typeof fields.title !== 'string' || fields.title.length > listingTextLimit) continue;
+        const rawSnippet = fields[provider.snippetField];
+        const title = clean(fields.title, listingTextLimit), snippet = clean(rawSnippet, listingTextLimit);
         if (!url || !title || articlePath.test(url.pathname)) continue;
+        if (saleIssue(country, title, url.pathname)) continue;
         const names = namesPart(title, partNumber);
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.
         if (wanted && !names && !namesPart(snippet, partNumber)) continue;
         const domain = url.hostname.toLowerCase().replace(/^www\./, '');
         if (seen.has(domain)) continue;
         seen.add(domain);
-        const symbol = pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
-        leads.push({ seller: domain, domain, title, url: fields.url as string, priceCents: singlePrice(`${title} ${snippet}`, symbol, currency), condition: conditionIn(title), namesPartNumber: names });
+        // Inspect the raw fields before clean() removes table markup and truncates long cells.
+        const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
+        const symbol = !table && pageCountry(domain) === country.toUpperCase() ? expectedSymbol(country, currency) : null;
+        const priceCents = (typeof rawSnippet === 'string' && rawSnippet.length > listingTextLimit) || saleIssue(country, snippet)
+          ? null : singlePrice(`${title}\n${snippet}`, symbol, currency);
+        leads.push({ seller: domain, domain, title: title.slice(0, 180), url: fields.url as string, priceCents, condition: statedCondition(title), namesPartNumber: names });
         if (leads.length === 8) break;
       }
       return leads;

@@ -42,12 +42,14 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 
 ## Module map
 
+The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/models.ts) and search domains for [comparison](../src/comparison.ts). The [snapshot reader](../src/retailer-snapshots.ts) checks both metadata formats against the same model rules before reporting a seller’s price or stock.
+
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
 | [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`, `reader/shortlist.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
-| [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
+| [`../src/cards.ts`](../src/cards.ts) | Owns product IDs, claims, model aliases, variants, search domains and seller targets. Projects the six public cards from that catalog. | `model-families.ts`, `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [Live catalog](../src/shortlist/catalog.ts) | Defines the six models, their conditions and comparison groups. | [Product cards](../src/cards.ts) |
@@ -68,21 +70,26 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/shortlist.js`](../src/reader/shortlist.js) | Keeps the selections in tab memory. Shows evidence and a baseline comparison for the visible configurations. | `shortlist/model.js`, `shortlist/examples.js`, browser APIs |
 | [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
-| [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
+| [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
+| [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`), `reader/stock.js` |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
-| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. | None |
-| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
-| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | None |
+| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`rentalOrGreyMarket`) and grey-market notes in a snippet (`greyMarketSnippet`). | `cards.ts`, `condition-labels.ts` |
+| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Selects storefronts by country and export eligibility before reading exact-SKU offers. | `node:util`, `cards.ts`, `models.ts`, types from `contract.ts` |
+| [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes written beside an amount, purchase requirements read clause by clause, and numbers that could be the rest of a split price. | None |
+| [`../src/condition-labels.ts`](../src/condition-labels.ts) | The one reading of a listing's condition for titles, URL paths and snippets, and when a snippet's condition contradicts its listing. Distinguishes demo and open-box stock from a video demonstration. | None |
+| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Reads structured shopping leads and prices from search snippets for purchase cases. | `condition-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
+| [`../src/perplexity.ts`](../src/perplexity.ts) | Identifies standalone product pages and unambiguous price fields in Perplexity snippets. | `models.ts`, `price-context.ts` |
 | [`../src/comparison-settings.ts`](../src/comparison-settings.ts) | Enables research on a local listener and checks that its data mode matches the deals mode. | `comparison.ts`, `comparison-ai.ts`, `retailer-snapshots.ts`, types from `app.ts` and `contract.ts` |
-| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
+| [`../src/comparison.ts`](../src/comparison.ts) | The search adapter. Filters listings and maps retailer evidence. | `node:crypto`, `condition-labels.ts`, `models.ts`, `perplexity.ts`, `contract.ts` (types) |
 | [`../src/comparison-ai.ts`](../src/comparison-ai.ts) | The advisor. Asks the local Claude CLI to shortlist listings, then validates the IDs and reason labels. | `node:child_process`, `node:fs/promises`, `node:os`, `node:path`, types from `comparison.ts` and `contract.ts` |
 | [`../src/engine/case.ts`](../src/engine/case.ts) | The purchase-case library. Validates and ranks structured cases; the local case pages use it, the browser worksheet does not. See [Purchase cases](#purchase-cases). | `contract.ts` (types), `sellerHost` from `policy.ts` |
 | [`../src/case-settings.ts`](../src/case-settings.ts) | `caseSettings`: reads `CASES_DIR` and refuses it outside the local profile. | `node:fs`, `node:path` |
 | [`../src/cases.ts`](../src/cases.ts) | `caseStore`: lists, reads and writes purchase-case files in that directory, by plain file name only (`isCaseId`). A write publishes one whole file by renaming its own temporary file, and writes of one case run in order. `case_save` writes through it. | `node:fs`, `engine/load.ts` |
-| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `reader/client.js` (`escapeHtml`) |
+| [`../src/reader/case.ts`](../src/reader/case.ts) | Server-side HTML for the case list, a case page and the printable price-match sheet. `renderCaseRequest` maps a `/cases` path to its page, so `app.ts` only hands the path over. It makes no outside call. | `cases.ts`, `engine/case.ts`, `engine/brief.ts`, `engine/postal.ts`, `reader/client.js` (`escapeHtml`) |
 | [`../src/engine/brief.ts`](../src/engine/brief.ts) | The price-match facts and sources that the purchase-case server's checkout brief and the case page both show. | `engine/case.ts` (types) |
+| [`../src/engine/postal.ts`](../src/engine/postal.ts) | How a postal code is found in text: its letters and digits, the three-character minimum, and which neighbouring characters make a match part of a longer token. The case server refuses text holding it; the case pages withhold it. | None |
 
 The only runtime dependency in `package.json` is `@modelcontextprotocol/sdk`.
 
@@ -145,7 +152,7 @@ Every request passes the same checks in the same order. The order below is the o
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
 | 7 | **Gate.** First the access link exchange (hosted only), then the grant cookie check. | Hosted and pilot | `303` with a new grant, or `401`. See [Access profiles](#access-profiles). |
 | 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. |
-| 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
+| 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js`, `/stock.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
 | 10.1 | **Shortlist.** Check profile and the live reader cookie before parsing. Quote snapshots allow 32 KiB. Preview, check and cancel allow 4096 bytes each. | `POST /api/shortlist/*` | [Quote response](api.md#post-apishortlistquotes) or [research response](api.md#shortlist-research) |
 | 10a | **Claim.** Check availability, read the card ID and call `checkClaim`. | `POST /api/claims/check` | `404` if disabled, otherwise the [claim response](api.md#post-apiclaimscheck). |
@@ -224,7 +231,15 @@ No provider call is made. The page shows the recommendation, the source link and
 
 ### Retailer prices and stock
 
-All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on seller, price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+
+To add a seller, append a target in [the catalog](../src/cards.ts) and add a synthetic response in [the catalog tests](../test/retailer-catalog.test.ts). Keep the first target as the recommendation’s ordinary retailer. Use a reviewed HTTPS product URL without a query, fragment, credentials or port. Set the seller’s exact SKU, currency and `json-ld` or `microdata` format. Select `manual` and omit the SKU for a link that the server should never request. The search domain list controls which links [comparison](../src/comparison.ts) accepts separately.
+
+The [reader](../src/retailer-snapshots.ts) checks the target’s configured format only. It ignores HTML comments, templates and text areas. It requires a single matching offer. Any URL used as an offer link or seller identifier in JSON-LD must stay on the reviewed storefront or its www alias. Seller references are checked against their linked definitions in the page. These links are checked as metadata and are never requested. When a camera name or model is present, it must include a catalog alias or equal the manufacturer part number. A conflicting name, brand, model, known manufacturer part number, GTIN or condition on the product, offer or item offered prevents both price and stock claims. Supplied GTINs must have a valid width and check digit and agree after zero padding. This applies even when the catalog has no GTIN. When the catalog has a GTIN, all supplied values must match it. When the catalog lacks a part number, a supplied part number must match the seller’s SKU. Descriptions may specify a body without a lens, a frame rate or an excluded stand. A kit, rental, import or used item needs a manual check.
+
+The catalog records exceptions per target. PROCAM places the body UPC in `Product.mpn` and Glazer’s omits its leading zero. Each alias needs a matching product name and the original SKU. An offer’s own part number still has to match the manufacturer’s. Pictureline’s exact offer title `Default Title` requires a matching product name and both the expected offer SKU and UPC. Andertons and Thomann may call Nord “Clavia Nord”. A nested Thomann `Brand` must belong to the product and have exactly one plain name. Its contents cannot supply offer details.
+
+The JSON-LD reader checks arrays, `@set`, `@list`, `@graph`, `@included`, `mainEntity`, `hasVariant` and `isVariantOf` for conflicting products or offers. A SKU in a list or structured value can contradict a matching offer. Only a single string or number can establish a match. It resolves local product and offer IDs against the reviewed page before checking for duplicate definitions. It ignores unrelated products with distinct identities. A reference by ID alone supplies no facts. Microdata supports flat metadata and a product with one nested offer. A name that needs HTML decoding or contains nested markup requires a manual check. [Response fields](api.md#post-apiretailerscheck)
 
 ```mermaid
 sequenceDiagram
@@ -250,7 +265,8 @@ sequenceDiagram
 
 1. **Compare buying options** opens `/cards/<id>/compare`. The app resolves the same catalog entry and renders the worksheet with the product name and retailer link. [Routing](../src/app.ts), [worksheet template](../src/reader/page.ts)
 2. The browser starts with two quote rows. The shopper enters the seller, checkout total in USD and their assessment of the offer. **Include extra protection** reveals a plan-quote field and makes that amount part of the comparison. [Worksheet script](../src/reader/compare.js)
-3. **Compare quotes** runs locally and ranks confirmed, complete entries in integer cents. It reports the lowest total, a tie or a single confirmed total, and explains why other entries could not be ranked. Quotes stay on the current page. Following the retailer link sends only the card ID and `retailer_click` event. [Worksheet script](../src/reader/compare.js), [click handling](../src/reader/client.js)
+3. **Compare this listing** places a research result or retailer observation in the first unused option or adds one. The browser keeps the source and original listing separate from the editable estimate. `summarizeEstimate` adds only known amounts in the listing currency. A final USD charge, availability and any import or match confirmation come from the shopper. No server call or MCP setup is needed for this step.
+4. **Compare quotes** runs locally and ranks confirmed, complete entries in integer cents. It reports the lowest total, a tie or a single confirmed total, and explains why other entries could not be ranked. Quotes stay on the current page. Following the retailer link sends only the card ID and `retailer_click` event. [Worksheet script](../src/reader/compare.js), [click handling](../src/reader/client.js)
 
 The worksheet and the Codex skill have separate calculators. Use the browser walkthrough for the worksheet and the purchase-decision guide for the skill's research and quote workflow. [Browser walkthrough](testing-and-validation.md#46-buying-options-worksheet), [purchase-decision guide](purchase-decisions.md)
 

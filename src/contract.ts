@@ -3,6 +3,17 @@ export type Outcome = 'worked' | 'failed' | 'expired' | 'not_applicable';
 export type Card = {
   id: string; productName: string; claim: string; sourceUrl: string; retailerUrl: string; merchant: string;
 };
+export type RetailerSnapshot = {
+  exportFrom?: string;
+  merchant: string;
+  url: string;
+  currency: 'USD' | 'EUR' | 'GBP';
+  checkedAt: string;
+} & (
+  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never }
+  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous' }
+);
+
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';
   testedAt: string | null; destination: string | null; feedbackToken: string | null;
@@ -57,3 +68,11 @@ export class DealsError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+export type ComparisonEvidence = {
+  merchant: string;
+  field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
+  status: 'published' | 'needs_confirmation';
+  text: string; url: string | null;
+  observedAt?: string; // Search time for an unpriced product page.
+};
