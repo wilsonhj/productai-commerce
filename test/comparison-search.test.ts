@@ -189,6 +189,23 @@ for (const provider of ['perplexity', 'serper'] as const) {
       ['Only UK pickup', ['GB']],
       ['I live in the US, UK pickup only.', ['GB']],
       ['Only stores in Germany shipping to the US.', ['DE']],
+      ['UK shops shipping to a US address.', ['GB']],
+      ['Only sellers shipping from the UK to my US address.', ['GB']],
+      ['Check UK shops that ship to customers in the US.', ['GB']],
+      ['Find British shops. Ship to a US address.', ['GB']],
+      ['Show only listings from the UK. Shipping address is New York, US.', ['GB']],
+      ['US sellers? Only sellers shipping from the UK to my US address.', ['GB']],
+      ['Only shops shipping from Canada to our US office.', []],
+      ['Canadian sellers delivering to a customer in the U.S.', []],
+      ['US sellers? Only sellers that offer pickup in England.', []],
+      ['US sellers? Only listings from Canada.', []],
+      ['US sellers? Only sellers based in the UK with US shipping.', ['GB']],
+      ['Only US stores in New England.', ['US']],
+      ['UK shops. My US address is for delivery.', ['GB']],
+      ['Canadian sellers shipping to mainland USA.', []],
+      ['Only sellers that ship to the US located in the UK.', ['GB']],
+      ['Only shops in Scotland.', []],
+      ['Only sellers shipping from the US to a UK address.', ['US']],
       ['Check German sellers with US delivery to California.', ['DE']],
       ['Search only UK pickup locations.', ['GB']],
       ['US sellers or UK sellers? UK pickup only.', ['GB']],
@@ -292,7 +309,8 @@ for (const provider of ['perplexity', 'serper'] as const) {
     }
     assert.deepEqual(ids, cameraPrompts.map(() => sony.id));
     const count = calls.length;
-    for (const prompt of ['Germany only. Do not check any US sellers.', 'UK pickup only', 'Only Canadian sellers']) {
+    for (const prompt of ['Germany only. Do not check any US sellers.', 'UK pickup only', 'Only Canadian sellers',
+      'UK shops shipping to a US address.', 'Only sellers shipping from Canada to my US address.']) {
       await lookup(sony, { prompt, zip: '01234' });
     }
     assert.equal(calls.length, count);
@@ -306,6 +324,9 @@ test('a requested market limits actual outbound seller hosts and keeps postal da
   const { retailerSnapshots } = await import('../src/retailer-snapshots.ts');
   for (const [prompt, wanted] of [
     ['Search only UK pickup locations.', ['www.andertons.co.uk']],
+    ['UK shops shipping to a US address.', ['www.andertons.co.uk']],
+    ['Only sellers shipping from the UK to my US address.', ['www.andertons.co.uk']],
+    ['Only sellers shipping from Canada to my US address.', []],
     ['Only Canadian sellers', []],
     ['Only shops in Bangladesh', []],
     ['Germany only (US shipping required)', ['www.thomann.de']],

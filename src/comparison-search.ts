@@ -97,6 +97,8 @@ const marketNames = new Set([
   'danish', 'swedish', 'polish', 'czech', 'hungarian', 'romanian', 'icelandic', 'ukrainian', 'russian', 'turkey', 'turkish',
   'indian', 'taiwanese', 'thai', 'malaysian', 'indonesian', 'vietnamese', 'filipino', 'uae', 'israeli', 'south african',
   'brazilian', 'argentinian', 'chilean', 'colombian', 'peruvian', 'non-us', 'non us',
+  // A GB storefront cannot establish a more specific pickup or seller location.
+  'england', 'scotland', 'scottish', 'wales', 'welsh', 'northern ireland',
   'asia', 'asian', 'africa', 'african', 'south america', 'latin america', 'middle east', 'oceania',
 ]);
 for (const first of alphabet) for (const second of alphabet) {
@@ -111,10 +113,17 @@ const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.sou
 function shopperLocation(before: string, after: string, prefix: string) {
   if (/^\s+(?:shops?|sellers?|retailers?|stores?)\b/i.test(after)) return false;
   const residence = /\b(?:i(?:['’]m| am)?|we(?:['’]re| are)?)\s+(?:(?:currently|now)\s+)?(?:(?:based|located|living|live|reside)\s+in|(?:shopping )?from|in)(?:\s+the)?(?:\s+[\w -]+,)?$/i;
-  const address = /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence|home)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?$/i;
-  // Keep origin and destination together in "ship from Germany to the US".
-  const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+[\w -]+(?:,| and| or))?(?:\s+the)?$/i;
-  if (residence.test(before) || address.test(before) || delivery.test(prefix) || /^\s+residents?\b/i.test(after)) return true;
+  const address = /\b(?:(?:shipping|delivery|home|billing) (?:address|destination)|(?:my|our) (?:address|location|residence|home)|destination)\b(?:\s*(?:is|in|at|to|:|=|-))*(?:\s+the)?(?:\s+[\w -]+,)?$/i;
+  // The prefix includes any origin in "ship from Germany to my US address".
+  // A recipient or city can also intervene, as in "to customers in the US".
+  const destination = prefix.replace(/\s+(?:mainland|continental|contiguous)$/i, '')
+    .replace(/\s+(?:the|a|an|my|our|your)$/i, '');
+  const delivery = /\b(?:ship(?:ped|ping|s|ments?)?|deliver(?:y|ed|ing|s|ies)?)\b[^,;.!?]*\b(?:to|into|within)(?:\s+[\w -]+(?:,| and| or| in| at))?$/i;
+  // Keep "in" attached to a recipient only up to the next market mention.
+  // Otherwise "ship to the US based in the UK" loses its UK origin.
+  const separateLocation = /\b(?:in|at)$/i.test(destination) && !/\b(?:to|into|within)\b/i.test(before);
+  if (residence.test(before) || address.test(before) || (delivery.test(destination) && !separateLocation)
+    || /^\s+(?:residents?|address(?:es)?)\b/i.test(after)) return true;
   // "Stores in Germany shipping to ..." names a seller. "With US shipping"
   // describes a delivery requirement, even when the destination follows.
   const origin = /\b(?:from|(?:sellers?|shops?|stores?|retailers?) in)(?:\s+the)?$/i;
@@ -128,7 +137,8 @@ function marketSelection(prompt: string) {
   prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only')
     .replace(/-based(?=\s+(?:shops?|stores?|retailers?|sellers?)\b)/gi, '')
     .replace(/\boutside(?: of)?(?= (?:the )?(?:us|u\.s|united states)\b)/gi, 'excluding')
-    .replace(/\bpick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
+    .replace(/\b(?:listings?|vendors?|suppliers?)\b/gi, 'sellers')
+    .replace(/\b(?:(?:that offer|with) (?:in-store )?)?pick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
     .replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
   const mentions: Mention<MarketChoice>[] = [];
   let end = 0;
@@ -137,7 +147,7 @@ function marketSelection(prompt: string) {
     const before = prompt.slice(end, match.index).trim();
     const after = prompt.slice(match.index + match[0].length);
     if (/^georgia$/i.test(match[0]) && /^,\s*(?:usa?|united states)\b/i.test(after)) continue;
-    if (/^jersey$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
+    if (/^(?:jersey|england)$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
     end = match.index + match[0].length;
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
     if (shopperLocation(before, after, prompt.slice(0, match.index).trimEnd())) continue;
@@ -147,7 +157,9 @@ function marketSelection(prompt: string) {
       : /^(?:uk|gb|british|britain|united kingdom|andertons)$/i.test(region) ? ['GB']
       : /^(?:usa?|united states|american|guitar center)$/i.test(region) ? ['US'] : ['unsupported'];
     // Preserve the negation in "no US shipping or American retailers".
-    const sellerPrefix = prompt.slice(lastSeller, match.index).trim().replace(/\b(?:shipping|that ship) from$/i, 'from');
+    const sellerPrefix = prompt.slice(lastSeller, match.index).trim()
+      .replace(/\b(?:(?:that )?ships?|shipping) from(?: the)?$/i, 'from')
+      .replace(/\b(?:based|located) in(?: the)?$/i, 'in');
     mentions.push({ before: sellerPrefix, after, values });
     lastSeller = end;
   }
