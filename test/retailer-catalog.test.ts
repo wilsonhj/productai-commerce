@@ -39,10 +39,18 @@ test('offer and seller links must agree with the reviewed storefront', async () 
   const accepted = [
     {},
     { url: target.url, seller: { url: 'https://photo.example/' } },
-    { url: '/products/1890?utm_source=example', seller: { url: { '@id': '/about' } } },
+    { url: '/products/z6iii?utm_source=example', seller: { url: { '@id': '/about' } } },
     { url: { '@id': '//PHOTO.EXAMPLE/products/z6iii' } },
     { seller: 'Photo Store' },
     { seller: { name: 'Photo Store' } },
+    { seller: { '@type': 'Organization', '@id': '#org', name: 'Photo' } },
+    { seller: { '@id': '_:localSeller', url: '/' } },
+  ];
+  for (const offer of accepted) {
+    const row = await read(offer);
+    assert.deepEqual([row.priceCents, row.stock, row.url], [17995, 'in_stock', target.url]);
+  }
+  const rejected = [
     { seller: { '@type': 'Organization', '@id': '#org' } },
     { seller: { '@type': 'Organization', '@id': 'https://photo.example/#org' } },
     { seller: { '@id': '_:localSeller' } },
@@ -50,12 +58,7 @@ test('offer and seller links must agree with the reviewed storefront', async () 
     { seller: '//www.photo.example/#org' },
     { seller: '#org' },
     { seller: 'photo.example/#org' },
-  ];
-  for (const offer of accepted) {
-    const row = await read(offer);
-    assert.deepEqual([row.priceCents, row.stock, row.url], [17995, 'in_stock', target.url]);
-  }
-  const rejected = [
+    { url: '/products/other' },
     { url: 'https://another-seller.example/products/canon-r6-mark-iii' },
     { url: '/products/canon-r6-mark-iii' },
     { url: 'https://www.photo.example.other.example/products/z6iii' },
@@ -92,12 +95,14 @@ test('local seller references are checked against linked JSON-LD identities only
     assert.equal(url, target.url);
     return html(page);
   }, catalog))[0];
-  for (const graph of [[offer], [offer, own, unrelated], [offer, unrelated],
-    [offer, cycle, { '@id': '#next', '@set': [{ '@id': '#seller' }] }]]) {
+  for (const graph of [[offer, own, unrelated], [offer, { '@id': '#seller', name: 'Photo Store' }]]) {
     const row = await read(ld({ '@graph': graph }));
     assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
   }
   for (const page of [
+    ld({ '@graph': [offer] }),
+    ld({ '@graph': [offer, unrelated] }),
+    ld({ '@graph': [offer, cycle, { '@id': '#next', '@set': [{ '@id': '#seller' }] }] }),
     ld({ '@graph': [foreign, offer] }),
     ld(offer) + ld({ '@graph': [foreign] }),
     ld({ '@graph': [offer, own, foreign] }),
@@ -311,7 +316,8 @@ test('a related JSON-LD node may contradict the SKU without being a top-level pr
     assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, node])), [null, 'unknown', 'ambiguous']);
   }
   assert.deepEqual(await procam(ld([seller('Store A'), seller('Store B')])), [null, 'unknown', 'ambiguous']);
-  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store A')])), [17995, 'in_stock', undefined]);
+  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store A')])), [null, 'unknown', 'ambiguous']);
+  assert.deepEqual(await procam(ld([seller('PROCAM'), seller('PROCAM')])), [17995, 'in_stock', undefined]);
   assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, { mainEntity: { '@id': '#camera' } }])),
     [17995, 'in_stock', undefined]);
   assert.deepEqual(await procam(ld([sonyBody, { hasVariant: [other] }])), [17995, 'in_stock', undefined]);
