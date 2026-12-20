@@ -65,10 +65,11 @@ const priceWord = String.raw`(?:\d+|prices?|pricing|rates?|deals?|offers?|discou
 
 // A purchase gate can be expressed as a requirement on the buyer or as
 // an action reserved for members. Free shipping by itself is a separate perk.
-const buy = String.raw`(?:buy|purchase|order|shop|check ?out|place (?:an?|the) order|(?:see|get|receive|pay|access|claim) (?:this|the) (?:price|rate|deal|discount|offer))`;
-const memberGate = new RegExp(String.raw`\b${notNegated}(?:(?:only|exclusively) ${memberGroup} (?:can|may|are able to) ${buy}`
-  + String.raw`|(?:(?:must|have to|need to) be|(?:sign|log) in as) (?:an? )?${memberGroup}(?: of (?:[\p{L}\d]+ ){0,2}club)?(?=\s*$| to ${buy}\b)`
-  + String.raw`|(?:must|have to|need to) have (?:an? )?${membershipPlan}(?=\s*$| to ${buy}\b))\b`, 'iu');
+const buy = String.raw`(?:buy|purchase|order|shop|check ?out|place (?:an?|the) order|make a purchase|(?:see|get|receive|pay|access|claim) (?:(?:this|the) )?(?:prices?|rates?|deals?|discounts?|offers?))`;
+const toBuy = String.raw`(?=\s*$| (?:(?:in order )?to|before(?: you(?: can)?)?) ${buy}\b)`;
+const memberGate = new RegExp(String.raw`\b${notNegated}(?:(?:only|exclusively) ${memberGroup} (?:can|may|are (?:eligible|able|allowed) to) ${buy}`
+  + String.raw`|(?:(?:must|have to|need to) be|(?:sign|log) in as) (?:an? )?${memberGroup}(?: of (?:[\p{L}\d]+ ){0,2}club)?${toBuy}`
+  + String.raw`|(?:must|have to|need to) (?:have|hold) (?:an? )?${membershipPlan}${toBuy})\b`, 'iu');
 
 const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members? account) (?:is )?(?:required|mandatory|necessary|needed)`
   + String.raw`|(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
@@ -80,11 +81,11 @@ const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members
 
 // An optional or absent trade-in does not qualify the price ("Optional trade-in credit", "No trade-in required").
 const tradeItem = String.raw`(?:(?:an?|your|the|eligible|valid|qualifying|old|instant|device|camera|phone|laptop) ){0,4}`;
-const tradeIn = new RegExp(String.raw`\b${notNegated}(?<!\boptional )(?:(?:with|after|requires?|includes?|assumes?) ${tradeItem}trade(?: ?in|(?=\s*$))`
+const tradeIn = new RegExp(String.raw`\b${notNegated}(?<!\boptional )(?:(?:with|after|requires?|includes?|assumes?|(?:contingent|conditional|dependent) on) ${tradeItem}trade(?: ?in|(?=\s*$))`
   + String.raw`|(?:requires?|includes?|assumes?|must|(?:when|if)(?: you)?) trad(?:e|ing) in`
   + String.raw`|trade in (?:[\p{L}\d]+ ){1,6}to ${buy}`
   + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`
-  + String.raw`|trade(?: ?in)?s? (?:is |are )?(?:required|mandatory|necessary|needed))\b`, 'iu');
+  + String.raw`|trade(?: ?in)?s? (?:is |are )?(?:required|mandatory|necessary|needed|a requirement|must be (?:completed|made|provided)))\b`, 'iu');
 
 const paymentPeriod = String.raw`(?:days?|weeks?|months?|years?)`;
 // A deposit qualifies a price only as a payment ("$50 deposit", "deposit required"), never as residue ("mineral deposits").

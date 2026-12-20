@@ -45,6 +45,8 @@ export type Path = {
   fulfilment: Fulfilment;
   lines: CostLine[];
 };
+type StockListing = Pick<Path, 'domain' | 'offered' | 'fulfilment'>;
+type PriorStock = StockListing & { fulfilment: NonNullable<Assessment['stockUpdate']> };
 export type Evidence = {
   id: EvidenceId; source: 'shopper' | 'page' | 'search' | 'truth_graph' | 'simplycodes' | 'policy';
   url: string | null; observedAt: string; text: string;
@@ -70,6 +72,8 @@ export type PurchaseCase = {
     withProtection: boolean;
   };
   paths: Path[];
+  // Stock restrictions from replaced paths, never additional offers.
+  priorStock?: PriorStock[];
   evidence: Record<EvidenceId, Evidence>;
   // What the case keeps from Axioms.ai calls: store checks by path domain, code checks by seller host.
   platform?: { stores?: Record<string, StoreRecord>; lookups?: Record<string, CodeCheckRecord> };
@@ -216,13 +220,13 @@ function decisionTime(context: PurchaseCase['context']): string {
   return context.asOf ?? context.purchaseOn + 'T23:59:59.999Z';
 }
 
-function listingHost(p: Path): string | null {
+function listingHost(p: StockListing): string | null {
   return sellerHost(p.domain.trim().replace(/^www\./i, ''));
 }
 
 // A shopper may record a direct observation without a link. When a page or policy
 // has a URL, it needs to belong to this seller, even if another seller has the same item.
-function supports(c: PurchaseCase, p: Path, id: EvidenceId, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
+function supports(c: PurchaseCase, p: StockListing, id: EvidenceId, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
   const evidence = c.evidence[id];
   // Stock has a distinct future_stock hold so the shopper knows to recheck it.
   if (fact !== 'stock' && compareInstant(evidence.observedAt, decisionTime(c.context)) > 0) return false;
@@ -248,7 +252,7 @@ function compareInstant(a: string, b: string, offsetMs = 0): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
-function stockReason(c: PurchaseCase, p: Path, asOf: string): StockIssue | 'sold_out' | null {
+function stockReason(c: PurchaseCase, p: StockListing, asOf: string): StockIssue | 'sold_out' | null {
   const { stock, evidence } = p.fulfilment;
   if (stock === 'unknown' || !supports(c, p, evidence, 'stock')) return 'unknown_stock';
   const observedAt = c.evidence[evidence].observedAt;
@@ -258,14 +262,14 @@ function stockReason(c: PurchaseCase, p: Path, asOf: string): StockIssue | 'sold
   return stock === 'sold_out' ? 'sold_out' : null;
 }
 
-export function listingRelation(c: PurchaseCase, p: Path): Relation {
+export function listingRelation(c: PurchaseCase, p: StockListing): Relation {
   return supports(c, p, p.offered.evidence, 'identity') ? relationOf(c.item, p.offered) : 'unresolved';
 }
 
 // A channel, path id or promised window doesn't identify separate stock. A pickup
 // store or delivery location does. For individual non-new units the model alone
 // isn't enough: require the same listing URL or the same identity observation.
-function inventoryKey(c: PurchaseCase, p: Path): string | null {
+function inventoryKey(c: PurchaseCase, p: StockListing): string | null {
   const seller = sellerDomain(listingHost(p));
   if (!seller || listingRelation(c, p) !== 'match') return null;
   const { variant, evidence } = p.offered;
@@ -277,19 +281,48 @@ function inventoryKey(c: PurchaseCase, p: Path): string | null {
 
 // Compare each pair directly. An extra identifier can refine a model, but a
 // missing GTIN must never join two conflicting GTINs through a third quote.
-function sameItem(c: PurchaseCase, a: Path, b: Path): boolean {
+function sameItem(c: PurchaseCase, a: StockListing, b: StockListing): boolean {
   return relationOf({ ...c.item, ...a.offered }, b.offered) === 'match'
     && relationOf({ ...c.item, ...b.offered }, a.offered) === 'match';
+}
+
+// Use the same time and evidence-id tie break for live and saved observations.
+function supersedes(c: PurchaseCase, evidence: EvidenceId, previous: EvidenceId): boolean {
+  const difference = compareInstant(c.evidence[evidence].observedAt, c.evidence[previous].observedAt);
+  return difference > 0 || (difference === 0 && evidence < previous);
+}
+
+/** Replacing an offer retires its price. Its stock check can still restrict other quotes.
+ * Keep only the latest check per restriction and exact inventory, with the original
+ * identifiers so a quote missing a GTIN cannot pass the restriction to a different unit. */
+export function recordPath(c: PurchaseCase, path: Path): PurchaseCase {
+  const old = c.paths.find(p => p.id === path.id);
+  const next = { ...c, paths: [...c.paths.filter(p => p !== old), path] };
+  if (!old) return next;
+  const { method, place, stock, evidence } = old.fulfilment;
+  if (stock !== 'sold_out' && stock !== 'orderable') return next;
+  const key = inventoryKey(c, old);
+  const issue = stockReason(c, old, decisionTime(c.context));
+  if (!key || (issue && issue !== 'sold_out')) return next;
+
+  const history = c.priorStock ?? [];
+  const previous = history.find(p => p.fulfilment.stock === stock && inventoryKey(c, p) === key
+    && !!p.offered.gtin === !!old.offered.gtin && !!p.offered.mpn === !!old.offered.mpn && sameItem(c, p, old));
+  if (previous && !supersedes(c, evidence, previous.fulfilment.evidence)) return next;
+  const check: PriorStock = { domain: old.domain, offered: old.offered, fulfilment: { method, place, stock, evidence } };
+  return { ...next, priorStock: [...history.filter(p => p !== previous), check] };
 }
 
 // Stock can be downgraded by another observation, never upgraded. After a
 // sellout the quote itself must be rechecked, even if another path restocks.
 function stockUpdates(c: PurchaseCase, asOf: string) {
   const updates = new Map<Path, NonNullable<Assessment['stockUpdate']>>();
-  const quotes = c.paths.map(path => ({
+  const inspect = <T extends StockListing>(path: T) => ({
     path, key: inventoryKey(c, path), issue: stockReason(c, path, asOf),
-  }));
-  for (const { path, key, issue } of quotes) {
+  });
+  const quotes = c.paths.map(inspect);
+  const prior = (c.priorStock ?? []).map(inspect);
+  for (const { path, key, issue } of [...quotes, ...prior]) {
     const { stock, evidence } = path.fulfilment;
     if (!key || stock === 'unknown' || stock === 'ready') continue;
     if (issue && issue !== 'sold_out') continue;
@@ -301,10 +334,7 @@ function stockUpdates(c: PurchaseCase, asOf: string) {
       if (compareInstant(observedAt, c.evidence[original.evidence].observedAt) < 0) continue;
       const previous = updates.get(quote.path);
       if (previous?.stock === 'sold_out' && stock === 'orderable') continue;
-      if (previous?.stock === stock) {
-        const difference = compareInstant(observedAt, c.evidence[previous.evidence].observedAt);
-        if (difference < 0 || (difference === 0 && previous.evidence <= evidence)) continue;
-      }
+      if (previous?.stock === stock && !supersedes(c, evidence, previous.evidence)) continue;
       updates.set(quote.path, { stock, evidence });
     }
   }
@@ -385,6 +415,12 @@ export function checkCase(c: PurchaseCase): string[] {
     if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password
       || url.search || url.hash || /[?#@]/.test(e.url.slice(e.url.indexOf('//') + 2).split('/')[0]) || e.url.includes('?') || e.url.includes('#')) {
       errors.push(`${id}: evidence url must be http or https with no credentials, query or fragment`);
+    }
+  }
+  for (const p of c.priorStock ?? []) {
+    for (const id of [p.offered.evidence, p.fulfilment.evidence]) {
+      if (!Object.hasOwn(c.evidence, id)) errors.push(`priorStock: unknown evidence "${id}"`);
+      else if (!['page', 'shopper'].includes(c.evidence[id].source)) errors.push('priorStock needs direct evidence');
     }
   }
   const ids = new Set<string>();

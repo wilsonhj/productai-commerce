@@ -58,6 +58,10 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
     'In-store pickup required', 'Local pickup required', 'Must pick up at store', 'Must collect in person',
     'For in-store use only', 'We do not ship this item', 'Not eligible for shipping',
     'This item cannot be delivered', 'Ships to Canada only', 'Sony a7 IV body only',
+    'Only available for pickup', 'Available only for in-store pickup', 'Pickup is mandatory',
+    'Available only in store', 'Only available in-store', 'In store purchases only',
+    'Shipping is not offered', 'Shipping not supported', 'Not shippable', 'We do not deliver this item',
+    'Includes a 28-70mm kit lens', 'Includes the FE 28-70mm lens',
     'Includes FE 28-70mm lens', 'Sony a7 V with lens', 'Body + lens',
   ]) {
     await both(ld(sold({ description })), false);
@@ -66,6 +70,9 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
   }
   for (const description of [
     'Can be used with tripods', 'Demo video: how to attach a lens', 'Body only. No lens included.',
+    'No shipping restrictions', 'No shipping delays', 'Pickup preferred. Shipping also available.',
+    'Free shipping. No pickup required.', 'No delivery charge', 'Includes the lens cap',
+    'Does not include a 28-70mm kit lens',
     'No shipping charges. Store pickup also available.', 'New in box. Never used.',
     'Body only. Lens sold separately.', 'Can be used with a lens adapter.', 'Sony a7 V body only',
     'Pickup not required. Ships to Canada and the US.', 'No in-store pickup required.', 'Can be used with lens',
@@ -141,6 +148,7 @@ test('terms can reference one local definition across scripts, without inheritin
   const local = { '@id': procam.url + '#shipping', '@type': 'OfferShippingDetails', doesNotShip: false };
   await both(offer + ld({ '@graph': [local, { '@id': '#excluded', doesNotShip: true }] }), true);
   for (const extra of [
+    ld({ about: { ...local, description: 'Available only for in-store pickup' } }),
     '', ld({ ...local, doesNotShip: true }), ld({ ...local, shippingDestination: 'CA' }),
     ld({ ...local, shippingConditions: { doesNotShip: true } }), ld({ ...local, shippingRate: ref }),
     ld([local, { ...ref, doesNotShip: true }]),
