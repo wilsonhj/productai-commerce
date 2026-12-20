@@ -100,7 +100,7 @@ const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members
 
 // An optional or absent trade-in does not qualify the price ("Optional trade-in credit", "No trade-in required").
 const tradeItem = String.raw`(?:(?:an?|your|the|eligible|valid|qualifying|old|instant|device|camera|phone|laptop) ){0,4}`;
-const tradeIn = new RegExp(String.raw`\b${notNegated}(?<!\boptional )(?:(?:with|after|requires?|includes?|assumes?|(?:contingent|conditional|dependent) on) ${tradeItem}trade(?: ?in|(?=\s*$))`
+const tradeIn = new RegExp(String.raw`\b${notNegated}(?<!\boptional )(?:(?:with|after|requires?|includes?|assumes?|(?:contingent|conditional|dependent) on) ${tradeItem}trade(?: ?in| of|(?=\s*$))`
   + String.raw`|(?:requires?(?: you to)?|includes?|assumes?|must|(?:when|if)(?: you)?) trad(?:e|ing) in`
   + String.raw`|trade in (?:[\p{L}\d]+ ){1,6}to ${buy}`
   + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`

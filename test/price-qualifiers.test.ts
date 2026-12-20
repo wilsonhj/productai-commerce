@@ -25,6 +25,8 @@ const cases = [
   ['For rewards members.', null],
   ['Members get this rate.', null],
   ['Requires a qualifying trade-in.', null],
+  ['With an eligible trade of your old device.', null],
+  ['Trade of an older camera is optional.', 249900],
   ['Available exclusively to members.', null],
   ['Pay over 36 months.', null],
   ['With financing.', null],
@@ -66,6 +68,9 @@ const cases = [
   ['Condition: as new.', null],
   ['This model has been used by professional photographers worldwide.', 249900],
   ['This unit has been used by the prior owner.', null],
+  ['Used by single owner.', null],
+  ['Used by a single owner.', null],
+  ['Can be used by single owner.', 249900],
   ['', 249900],
 ] as const;
 
@@ -93,5 +98,19 @@ test('search and shopping adapters withhold prices with purchase requirements', 
         assert.deepEqual(results.map(result => result.priceCents), [cents], provider);
       }
     });
+  }
+});
+
+test('a prior owner in a snippet overrides a new title for new-only searches', async () => {
+  const title = camera.productName + ' (New)';
+  const snippet = 'Price: $1,499.00. Used by single owner.';
+  const fetch = async () => Response.json({
+    results: [{ title, url, snippet }],
+    shopping: [{ title, link: url, source: 'Shop', price: '$1,499.00', snippet }],
+    organic: [],
+  });
+  for (const provider of ['perplexity', 'serper'] as const) {
+    const result = await createLiveComparison('example-only', { fetch, provider, retailers })(camera, { prompt: 'New only' });
+    assert.ok(result.options.every(option => option.priceCents === null), provider);
   }
 });
