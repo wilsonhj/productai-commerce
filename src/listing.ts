@@ -51,7 +51,8 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const title = retailerPageTitle(raw, url.hostname);
   const catalog = catalogSearch(product);
   const kit = catalog?.kind === 'camera' ? requestedKit(product, partNumber) : undefined;
-  const condition = productCondition(title);
+  const condition = country === 'JP' && /中古/.test(title) ? 'used'
+    : country === 'JP' && /【新品】|\[新品\]/.test(title) ? 'new' : productCondition(title);
   const path = pathLabels(url);
   // An internally consistent alternative can appear in browser comparisons
   // but cannot supply a case lead for the requested Scarlett.
@@ -76,7 +77,8 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const saleWarning = saleIssue(country, snippet);
   const expected = relation === 'alternative' ? labels : product + ' ' + labels;
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
-  const conflict = conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
+  const yenConflict = currency === 'JPY' && /中古|整備済|展示品|開封|訳あり|月額|会員|分割|下取|割引|クーポン|売り切れ|在庫なし|レンズキット|専用|対応|用ケース|から|最安/.test(labels + ' ' + snippet);
+  const conflict = yenConflict || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
     || grade.test(title) || (!priceIsNew && grade.test(snippet) && condition !== 'refurbished');

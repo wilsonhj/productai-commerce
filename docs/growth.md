@@ -19,7 +19,7 @@ A useful comparison has at least two distinct matching offers with current evide
 
 ## One workflow for many categories
 
-The current [live catalog](../src/shortlist/catalog.ts) is curated. The [purchase-case engine](purchase-decisions.md) already accepts items outside it. The following design would bring that flexibility into the browser.
+The [live catalog](../src/shortlist/catalog.ts) is curated. Both [browser discovery](api.md#product-discovery) and the [purchase-case engine](purchase-decisions.md) accept products outside it. Connecting those results to a verified, shareable decision is the next step.
 
 | Step | Shared behavior | Implementation starting point |
 | --- | --- | --- |
