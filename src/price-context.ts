@@ -52,10 +52,13 @@ const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shippin
   + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively|restricted)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
   + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
 
+// A store can reserve a service for members without restricting the item.
+const memberService = new RegExp(String.raw`\b(?:support|returns?)\s+(?:(?:is|are)\s+)?(?:restricted|limited)\s+to\s+${memberGroup}\b`, 'giu');
+
 export function withoutUnrelatedTerms(text: string): string {
   // Negated financing requirements do not qualify the price. Zero down
   // payment, by contrast, can still describe an instalment offer.
-  return text.replace(memberShipping, ' ').replace(
+  return text.replace(memberShipping, ' ').replace(memberService, ' ').replace(
     /\b(?:no financing (?:is )?|financing (?:is )?not )(?:required|necessary|needed|mandatory)\b/gi, ' ');
 }
 
@@ -100,7 +103,7 @@ const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|e
   + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
 // Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
-const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
+const clauses = /\b(?:but|yet|however)\b|[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/i;
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
