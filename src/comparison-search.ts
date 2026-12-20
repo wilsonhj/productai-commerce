@@ -113,8 +113,22 @@ const regionPattern = [...marketNames].sort((a, b) => b.length - a.length)
 const foreignSellers = /(?:international|foreign|overseas)(?=\s+(?:markets?|sellers?|shops?|retailers?|stores?|only)\b)/;
 const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.source}|europe(?:an)?|eu|german|de|thomann\.de|uk|gb|british|britain|andertons|usa?|american|guitar center)\b`, 'gi');
 
+const sellerLabel = /^\s+(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?)\b/i;
+// A trailing seller label can qualify several markets after an address,
+// as in "I live in the US, UK and German retailers only".
+function sellerList(after: string) {
+  if (sellerLabel.test(after)) return true;
+  let end = 0;
+  for (const match of after.matchAll(regions)) {
+    if (!listJoin.test(after.slice(end, match.index).trim())) break;
+    end = match.index + match[0].length;
+    if (sellerLabel.test(after.slice(end))) return true;
+  }
+  return false;
+}
+
 function shopperLocation(before: string, after: string, prefix: string) {
-  if (/^\s+(?:shops?|sellers?|retailers?|stores?)\b/i.test(after)) return false;
+  if (sellerLabel.test(after)) return false;
   if (/\b(?:i(?:['’]m| am)|we(?:['’]re| are))$/i.test(before) && /^-based\b/i.test(after)) return true;
   // Collapse intermediate address fields before a country ("city, state,
   // country" or "city, state (country)"). Stop at the last market so a
@@ -149,7 +163,7 @@ function shopperLocation(before: string, after: string, prefix: string) {
 // named sellers and coordinated markets in either order.
 function usStorefront({ before, after }: Mention<MarketChoice>, next?: Mention<MarketChoice>) {
   return listJoin.test(before) || (next && listJoin.test(next.before))
-    || /^\s+(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?|only|exclusively)\b/i.test(after)
+    || sellerLabel.test(after) || onlyAfter.test(after)
     || /\b(?:(?:shops?|sellers?|retailers?|stores?|prices?|offers?) (?:in|from)|ship(?:s|ping)? from|compare|include|search|check|show|only)(?: the)?$/i.test(before)
     || negative.test(currentClause(before)) || negativeAfter(after);
 }
@@ -166,6 +180,7 @@ function marketSelection(prompt: string) {
   const mentions: (Mention<MarketChoice> & { region: string })[] = [];
   let end = 0;
   let lastSeller = 0;
+  let inLocationList = false;
   for (const match of prompt.matchAll(regions)) {
     const before = prompt.slice(end, match.index).trim();
     const after = prompt.slice(match.index + match[0].length);
@@ -176,7 +191,12 @@ function marketSelection(prompt: string) {
     if (/^(?:jersey|england)$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
     end = match.index + match[0].length;
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
-    if (location) continue;
+    // A single shipping direction covers all the destinations in a list.
+    // An explicit seller label starts a new request, as does a trailing
+    // market restriction after an address ("Delivery to Boston, US, UK only").
+    inLocationList = location || (inLocationList && listJoin.test(before)
+      && !sellerList(after) && !(lastSeller === 0 && onlyAfter.test(after)));
+    if (inLocationList) continue;
     const region = match[0];
     const values: MarketChoice[] = /^europe(?:an)?$/i.test(region) ? ['DE', 'GB']
       : /^(?:eu|european union|germany?|de|thomann\.de)$/i.test(region) ? ['DE']
