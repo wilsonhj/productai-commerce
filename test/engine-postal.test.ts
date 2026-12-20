@@ -7,6 +7,7 @@ import { connect, context, item, truthStub, withTruth } from './fixtures/case-se
 
 const spellings = [
   // A saved destination can be encoded even when an item or link is plain.
+  ['SW1A%252525201AA', 'SW1A 1AA'], ['92780%2525252D1234', '92780-1234'],
   ['SW1A%201AA', 'SW1A 1AA'], ['92780%2D1234', '92780-1234'], ['SW1A%25201AA', 'sw1a-1aa'],
   ['%D9%A9%D9%A2%D9%A7%D9%A8%D9%A0', '92780'], ['92%25780', '92%780'],
   ['٩٢٧٨٠', '٩٢٧٨٠'], ['۹۲۷۸۰', '۹۲۷۸۰'], ['٩٢٧٨٠', '92780'], ['92780', '۹۲۷۸۰'],
@@ -27,6 +28,8 @@ test('text nested past three encoding layers counts as a match and is checked qu
   const nested = 'https://shop.example/%' + '25'.repeat(888) + '41';
   const start = performance.now();
   assert.ok(hasPostalCode(nested, '92780'));
+  assert.ok(hasPostalCode('Unrelated text', 'SW1A%252525201AA'), 'the destination itself exceeds the safe depth');
+  assert.ok(!hasPostalCode('Unrelated text', 'SW1A%2525201AA'), 'a fully decoded destination still permits unrelated fields');
   assert.ok(!hasPostalCode('Deals at 50%25off and 100%25', '92780'));
   const c = JSON.parse(readFileSync(new URL('./fixtures/cases/macbook-2026-12-12.json', import.meta.url), 'utf8'));
   c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';

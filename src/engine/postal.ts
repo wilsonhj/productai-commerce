@@ -57,7 +57,8 @@ export function hasPostalCode(value: string, postalCode?: string, kind: 'text' |
   // Keep intermediate spellings too, since a literal percent can resemble an escape.
   const codes = new Set<string>();
   for (const spelling of spellings(postalCode)) {
-    if (spelling === null) break;
+    // If the destination cannot be decoded within the limit, no field can be cleared.
+    if (spelling === null) return true;
     const code = spelling.replace(/[^a-z0-9]/g, '');
     if (code.length >= minPostalCharacters) codes.add(code);
   }
