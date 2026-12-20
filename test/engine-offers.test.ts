@@ -541,3 +541,15 @@ test('membership disclaimers and shipping benefits beside a public price do not 
     'Price: $1,499.00 with help from a staff member.',
   ], [null, null, null, 149900, 149900]);
 });
+
+test('explicit purchase restrictions withhold member prices across both web sources', async () => {
+  await assertWebPrices([
+    'Price: $2,499.00. Must be a member to purchase at this price.',
+    'Price: $2,499.00. You must be a paid member to get this price.',
+    'Price: $2,499.00. Restricted to members.',
+    'Price: $2,499.00. Not sold to non-members.',
+    'Club members: $2,499.00', '$2,499.00 (loyalty members)',
+    '$2,499.00. Free shipping restricted to members.',
+    '$2,499.00. Not restricted to members.',
+  ], [null, null, null, null, null, null, 249900, 249900]);
+});

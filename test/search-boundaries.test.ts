@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { cards } from '../src/cards.ts';
 import { createLiveComparison } from '../src/comparison.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
@@ -100,6 +101,10 @@ test('member and trade-in terms withhold a price across shopping and web searche
     [sony.productName, "Member's price. Price: $2,499.00.", null],
     [sony.productName + ' - Member’s rate', 'Price: $2,499.00.', null],
     [sony.productName, 'Price: $2,499.00. Exclusive to members.', null],
+    [sony.productName, 'Price: $2,499.00. Restricted to members.', null],
+    [sony.productName, 'Price: $2,499.00. Must be a member to purchase at this price.', null],
+    [sony.productName, 'Price: $2,499.00. Free shipping restricted to members.', 249900],
+    [sony.productName, 'Price: $2,499.00. Not restricted to members.', 249900],
     [sony.productName, 'Price: $2,499.00. Membership only.', null],
     [sony.productName, 'Price: $2,499.00. Exclusive member deal.', null],
     [sony.productName, 'Price: $2,499.00. Members get this deal.', null],
@@ -199,4 +204,15 @@ test('US listings reject foreign editions, missing manufacturer warranty, and un
       assert.deepEqual(result.options.map(row => row.priceCents), [...expected], `${provider}: ${title} (${url})`);
     }
   }
+});
+
+test('a purchase can require membership even without an explicit member price label', () => {
+  for (const text of [
+    'Must be a member to buy.', 'You must be a paid member to get this price.', 'Restricted to members.',
+    'Not sold to non-members.', 'Members: $149.99', '$149.99 (loyalty members)', '$149.99 (requires a paid subscription)',
+  ]) assert.ok(hasQualifiedPurchaseTerms(text), text);
+  for (const text of [
+    'Free delivery restricted to members.', 'You must be a member to get free shipping.', 'Not restricted to members.',
+    'Trusted by faculty members: $149.99', 'No paid subscription required.', 'A band member must be present.',
+  ]) assert.equal(hasQualifiedPurchaseTerms(text), false, text);
 });
