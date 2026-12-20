@@ -111,10 +111,11 @@ function wayToBuy(c: PurchaseCase, p: Path): string {
   return [way, condition, partNumber].filter(Boolean).join(', ');
 }
 
-function stockText(c: PurchaseCase, p: Path, issue?: Assessment['stockIssue']): string {
-  const { stock, method, place } = p.fulfilment;
-  const observed = day(p.fulfilment.evidence ? c.evidence[p.fulfilment.evidence]?.observedAt : null);
-  const what = issue ? 'Stock unconfirmed'
+function stockText(c: PurchaseCase, p: Path, assessment?: Assessment): string {
+  const { method, place, evidence } = p.fulfilment;
+  const stock = assessment?.reasons.includes('sold_out') ? 'sold_out' : p.fulfilment.stock;
+  const observed = day(assessment?.stockObservedAt ?? (evidence ? c.evidence[evidence]?.observedAt : null));
+  const what = assessment?.stockIssue ? 'Stock unconfirmed'
     : stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')
     : stock === 'orderable' ? (method === 'pickup' ? `Can be ordered for pickup${place ? ` at ${place}` : ''}` : 'Can be ordered for delivery')
     : stock === 'sold_out' ? 'Sold out' : 'Stock not checked';
@@ -277,7 +278,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, p, a, rank))}${counter}</td>
-          <td data-label="Stock">${escapeHtml(stockText(c, p, a.stockIssue))}</td>
+          <td data-label="Stock">${escapeHtml(stockText(c, p, a))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
