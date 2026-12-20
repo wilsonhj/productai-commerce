@@ -10,6 +10,7 @@ export type ObservationWindow = { observed: number; retrieved: number };
 const restrictions = new Set([
   'availableAtOrFrom', 'eligibleRegion', 'ineligibleRegion', 'areaServed', 'eligibleCustomerType',
   'eligibleQuantity', 'eligibleTransactionVolume', 'validForMemberTier', 'shippingDestination',
+  'billingDuration', 'billingIncrement', 'billingStart', 'referenceQuantity', 'unitCode', 'unitText',
 ]);
 const starts = ['availabilityStarts', 'validFrom'];
 const ends = ['availabilityEnds', 'validThrough'];
@@ -52,7 +53,7 @@ function restrictedLabel(text: string, description: boolean, country: string, pr
   // Prose can describe compatibility ("can be used with a tripod") without
   // labeling the unit used or including an accessory in the sale.
   if (description) {
-    const condition = statedCondition(text, false);
+    const condition = statedCondition(text.replace(/\bis best used when\b/gi, 'is useful when'), false);
     if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
       || negatedNew.test(text) || saleIssue(country, text)) return true;
     if (/\b(?:bundles?|bundled with|lens kit|kit (?:with|includes?|containing))\b/i.test(words)) return true;
@@ -68,8 +69,18 @@ function restrictedLabel(text: string, description: boolean, country: string, pr
     || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|broken|defective|damaged|faulty|as is|(?:non ?|not )(?:working|functional)|does not (?:work|turn on))\b/i.test(words);
 }
 
+// A policy covering the entire reviewed market corroborates a listing.
+// A subset (state, postal code, exclusions) needs a destination-specific check.
+function domesticShipping(fields: Fields, country: string) {
+  const region = fields.shippingDestination;
+  return fields['@type'] === 'OfferShippingDetails' && region !== null && typeof region === 'object'
+    && Object.keys(region).length === 2 && '@type' in region && region['@type'] === 'DefinedRegion'
+    && 'addressCountry' in region && region.addressCountry === country;
+}
+
 function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, country: string, productName: string) {
-  if (Object.keys(fields).some(key => restrictions.has(key))) return true;
+  if (Object.keys(fields).some(key => restrictions.has(key)
+    && !(key === 'shippingDestination' && domesticShipping(fields, country)))) return true;
   if (fields.doesNotShip !== undefined && fields.doesNotShip !== false) return true;
   const action = fields.businessFunction;
   if (action !== undefined) {
