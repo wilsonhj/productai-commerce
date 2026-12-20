@@ -1,4 +1,4 @@
-import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
+import { conflictingCurrencyField, hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
 import { rentalOrGreyMarket } from './models.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
@@ -36,7 +36,7 @@ export function standalone(title: string, path: string): boolean {
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
-  if (hasQualifiedPurchaseTerms(title, snippet)) return undefined;
+  if (hasQualifiedPurchaseTerms(title, snippet) || conflictingCurrencyField('USD', title, snippet)) return undefined;
   snippet = withoutUnrelatedTerms(snippet);
   if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)

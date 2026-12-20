@@ -4,7 +4,7 @@
 import { priceMatchFacts } from '../engine/brief.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
-import { redactPostal as redact } from '../engine/postal.ts';
+import { hasPostalCode, inspectSource, publicAddress } from '../engine/postal.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
@@ -13,18 +13,37 @@ const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'url', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
 // Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
 const identifiers = new Set(['mpn', 'gtin']);
+const withheld = 'Withheld: this may contain your postal code';
+
+const inlineAddress = /https?:[/\\][^\s<>"']*/gi;
+
+function displayField(value: string, postalCode?: string, key = ''): string {
+  if (hasPostalCode(value, postalCode, identifiers.has(key) ? 'identifier' : 'text')) return withheld;
+  // A field can repeat a private URL even when it has no source link of its own.
+  if (postalCode) {
+    for (const [address] of value.matchAll(inlineAddress)) {
+      if (inspectSource(address, postalCode) === 'private') return withheld;
+    }
+  }
+  return value;
+}
+
 function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? redact(entry, postalCode, identifiers.has(key)) : withheldFrom(entry, postalCode)]));
+    [key, typeof entry === 'string' && freeText.has(key) ? displayField(entry, postalCode, key) : withheldFrom(entry, postalCode)]));
 }
 /** The case as the pages show it: the postal code withheld from every free-text field. */
-function withheldCase(c: PurchaseCase): PurchaseCase {
-  return withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
+function withheldCase(c: PurchaseCase) {
+  // Two different part numbers can turn into the same notice. Record only
+  // which paths need the label, before applying the display policy.
+  const distinctParts = new Set(c.paths.filter(p => p.offered.mpn && p.offered.mpn !== c.item.mpn).map(p => p.id));
+  const display = withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
+  return { ...display, distinctParts };
 }
 
 const exampleLabel = '<span class="fixture-label">Example data</span>';
@@ -68,25 +87,48 @@ function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
+/** Compare browser-normalized addresses, including percent spellings of unreserved path characters. */
+function sourceAddressKey(parsed: URL | null): string | undefined {
+  return parsed ? publicAddress(parsed).replace(/%(?:25)*[0-9a-f]{2}/gi, escape => {
+    // Nested escapes keep their depth. The hex digits of %250a and %250A are equivalent.
+    if (escape.length > 3) return escape.toUpperCase();
+    const character = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+    return /[a-z0-9._~-]/i.test(character) ? character : escape.toUpperCase();
+  }) : undefined;
+}
+
 /** A file may have been written outside the MCP server. Never print or link its private URL parts. */
-function sourceLink(c: PurchaseCase, url: string | null, label?: string): string {
-  // A source note may repeat the same address. Clean both copies.
-  const note = (replacement: string) => {
-    const text = url ? label?.replaceAll(url, () => replacement) : label;
-    return escapeHtml(text ?? '');
-  };
-  const fallback = note('[link withheld]');
-  if (!url || url.includes('[postal code]') || !/^https?:\/\//i.test(url)) return fallback;
-  try {
-    const parsed = new URL(url);
-    const address = parsed.origin + parsed.pathname;
-    const decoded = decodeURIComponent(address);
-    // A replacement inside a path could point to a different destination. Omit that link instead.
-    if (/%[0-9a-f]{2}/i.test(decoded) || redact(decoded, c.context.destination.postalCode) !== decoded) return fallback;
-    return `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${label ? note(address) : escapeHtml(address)}</a>`;
-  } catch {
-    return fallback;
-  }
+function sourceLink(c: PurchaseCase, url: string | null, label = ''): string {
+  if (!url) return escapeHtml(label);
+  const { postalCode } = c.context.destination;
+  const parsed = URL.parse(url);
+  const key = sourceAddressKey(parsed);
+  const status = inspectSource(url, postalCode);
+  const address = status === 'public' && parsed && /^https?:\/\/[^/?#@]+(?:\/|$)/i.test(url)
+    && !parsed.username && !parsed.password && !/[?#]/.test(url) ? publicAddress(parsed) : null;
+
+  // A note may quote the source with a differently spelled host, path or trailing punctuation.
+  let hideNote = label === withheld;
+  const replacement = address ?? '[link withheld]';
+  // Exact copies first: the rewrite below maps an inserted address to itself, so nothing is replaced twice.
+  const note = label.replaceAll(url, () => replacement).replace(inlineAddress, candidate => {
+    if (inspectSource(candidate, postalCode) === 'private') hideNote = true;
+    if (key && sourceAddressKey(URL.parse(candidate)) === key) return replacement;
+    const core = candidate.replace(/[.,;:!?)}\]]+$/, '');
+    return key && core !== candidate && sourceAddressKey(URL.parse(core)) === key
+      ? replacement + candidate.slice(core.length) : candidate;
+  });
+  // Rewriting can join digits into the code (a dropped dot segment, an added escape): check the result too.
+  if (hasPostalCode(note, postalCode)) hideNote = true;
+
+  // A private source's note is printed only when nothing in it could be a copy of the address.
+  const addressLike = /[/\\]|https?:|%[0-9a-f]{2}/i.test(label) || (parsed !== null && label.toLowerCase().includes(parsed.hostname));
+  if (status === 'private') return !hideNote && label && note === label && !addressLike ? escapeHtml(label) + ' · ' + withheld : withheld;
+  const shown = hideNote ? withheld : note;
+  if (!address) return escapeHtml(shown);
+  const linkText = hideNote || !shown ? address : shown;
+  const link = `<a href="${escapeHtml(address)}" rel="noopener noreferrer">${escapeHtml(linkText)}</a>`;
+  return hideNote ? withheld + ' · ' + link : link;
 }
 
 const sourceNames: Record<string, string> = {
@@ -95,12 +137,12 @@ const sourceNames: Record<string, string> = {
 const channelNames: Record<Path['channel'], string> = { direct: 'Direct', education: 'Education price', price_match: 'Price match', import: 'Import' };
 const conditionNames: Record<string, string> = { open_box: 'Open box', refurbished: 'Refurbished', used: 'Used', unspecified: 'Condition not stated' };
 
-function wayToBuy(c: PurchaseCase, p: Path): string {
+function wayToBuy(c: ReturnType<typeof withheldCase>, p: Path): string {
   const competitor = p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
   const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
   const condition = conditionNames[p.offered.variant.condition];
   // A listing's own identifier is shown only where it differs from the item's.
-  const partNumber = p.offered.mpn && p.offered.mpn !== c.item.mpn ? `part number ${p.offered.mpn}` : '';
+  const partNumber = c.distinctParts.has(p.id) ? `part number ${p.offered.mpn}` : '';
   return [way, condition, partNumber].filter(Boolean).join(', ');
 }
 
@@ -219,7 +261,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
-    ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(redact(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
+    ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(displayField(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
     : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
@@ -258,7 +300,14 @@ export function renderCase(id: string, original: PurchaseCase): string {
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
-  const sources = Object.values(c.evidence).map(e => `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}</li>`).join('\n');
+  // A year can match the postal code. Keep the validated lookup date separate from the withheld note.
+  const lookups = new Map(Object.values(c.platform?.lookups ?? {}).map(check => [check.evidence, check]));
+  const sources = Object.values(c.evidence).map(e => {
+    const check = e.source === 'simplycodes' && e.text !== original.evidence[e.id].text ? lookups.get(e.id) : undefined;
+    const date = check?.checkedAt === e.observedAt ? day(check.evidenceAt) : null;
+    const provider = date ? ` · SimplyCodes evidence dated ${escapeHtml(date)}.` : '';
+    return `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}${provider}</li>`;
+  }).join('\n');
   const variant = [c.item.mpn ? `Part number ${c.item.mpn}` : '', c.item.gtin ? `GTIN ${c.item.gtin}` : '',
     conditionNames[c.item.variant.condition] ?? 'New', c.item.variant.configuration ?? '', c.item.variant.voltage ?? '', c.item.variant.region ?? '']
     .filter(Boolean).join(' · ');
@@ -326,7 +375,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
       </section>
       <section aria-labelledby="competitor-heading">
         <h2 id="competitor-heading">The competitor</h2>
-        <p>${escapeHtml(facts.competitor)} (${escapeHtml(redact(facts.competitorDomain, c.context.destination.postalCode))})</p>
+        <p>${escapeHtml(facts.competitor)} (${escapeHtml(displayField(facts.competitorDomain, c.context.destination.postalCode))})</p>
         ${priced}
         <p>${escapeHtml(stockText(c, competitorPath))}</p>
         <ul class="case-sources">${listing(facts.sources)}</ul>
