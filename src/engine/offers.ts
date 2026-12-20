@@ -2,7 +2,7 @@
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
 import { conditionsConflict, demoLabel, grade, openBox, refurbished, statedCondition, used } from '../condition-labels.ts';
-import { hasQualifiedPurchaseTerms, isTablePrice, withoutMemberShipping } from '../price-context.ts';
+import { hasQualifiedPurchaseTerms, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { saleIssue } from '../models.ts';
 import type { Condition } from './case.ts';
 
@@ -264,7 +264,7 @@ function serviceCharge(before: string, after: string): boolean {
  */
 function singlePrice(text: string, symbol: string | null, currency: string): number | null {
   if (!symbol || hasQualifiedPurchaseTerms(text)) return null;
-  text = withoutMemberShipping(text);
+  text = withoutUnrelatedTerms(text);
   // A second currency symbol makes the snippet ambiguous even if its number uses a different format.
   for (const [mark] of text.matchAll(/\p{Sc}/gu)) if (mark !== symbol) return null;
   const found = new Set<number>();
