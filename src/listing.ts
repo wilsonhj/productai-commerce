@@ -1,4 +1,5 @@
-import { demoLabel, openBox, germanCondition, germanUsed, germanOpenBox, germanRefurbished, negatedNew } from './condition-labels.ts';
+import { conditionsConflict, germanCondition, grade, negatedNew, openBox, priorUse, refurbished, statedCondition as productCondition, used } from './condition-labels.ts';
+export { productCondition };
 import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
 import { hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
@@ -15,33 +16,10 @@ export function retailerPageTitle(value: string, domain: string): string {
 }
 
 // Use the same condition vocabulary for title labels and for amounts in free text.
-const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
-// Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
-const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
-const tens = /(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/;
-const count = String.raw`(?:\d+(?:\.\d+)?|${units.source}|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${tens.source}(?:[- ]${units.source})?|an?|several|a few|a couple of|only)`;
-const byOwner = String.raw`by (?:me|(?:the |its |${count} )?(?:(?:previous|prior|former|original|first|last) )?owners?)`;
-const duration = String.raw`for (?:(?:less than|more than|approximately|about|over|only|just|nearly|(?:the )?(?:past|last)) )?${count} (?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)`;
-// Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
-const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
-const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${duration})|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
-const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
-const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|(?:like|as)[- ]+[(\["“]?\s*new)\b`, 'i');
-const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const nonNew = [openBox, refurbished, used, grade].map(pattern => pattern.source).join('|');
 export const otherCondition = new RegExp(nonNew, 'i');
 // Directly after an amount, even “used with care” qualifies the price.
 export const conditionRightAfter = new RegExp(String.raw`^[\s(\[:,–—-]*used\b|^[\s(\[·:,–—-]*(?:${nonNew})`, 'i');
-
-// Only explicit title labels establish condition. Prompt preferences use a broader vocabulary.
-export function productCondition(value: string, label = true): Condition {
-  if (germanOpenBox.test(value) || openBox.test(value) || (label && demoLabel(value))) return 'open_box';
-  if (germanRefurbished.test(value) || refurbished.test(value)) return 'refurbished';
-  if (germanUsed.test(value) || used.test(value)) return 'used';
-  if (negatedNew.test(value)) return 'unspecified';
-  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
-  return 'unspecified';
-}
 
 type ListingInput = {
   product: string;
@@ -94,14 +72,14 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
     ? priorUse.test(snippet) || (condition !== 'unspecified' && condition !== 'new')
-    : snippetCondition !== 'unspecified' && snippetCondition !== condition;
+    : conditionsConflict(condition, snippetCondition);
   const saleWarning = saleIssue(country, snippet);
   const expected = relation === 'alternative' ? labels : product + ' ' + labels;
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
   const conflict = conditionConflict || modelConflict
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))
-    || grade.test(title) || (!priceIsNew && grade.test(snippet));
+    || grade.test(title) || (!priceIsNew && grade.test(snippet) && condition !== 'refurbished');
   return {
     title, condition, relation, excluded, snippetCondition, saleWarning, currency,
     priceCents: excluded || conflict ? null : priceCents,

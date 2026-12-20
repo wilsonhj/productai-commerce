@@ -62,8 +62,8 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
-| [`../src/price-context.ts`](../src/price-context.ts) | Checks tables, currency codes, split amounts, member and trade-in terms. | None |
-| [`../src/condition-labels.ts`](../src/condition-labels.ts) | Recognizes demo, open-box, negated and German condition labels. | None |
+| [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes, split amounts and purchase requirements clause by clause. | None |
+| [`../src/condition-labels.ts`](../src/condition-labels.ts) | Reads stated conditions on titles, paths and snippets, including German units, prior use and negation. | None |
 | [`../src/engine/web-amounts.ts`](../src/engine/web-amounts.ts) | Reads complete price tokens in the requested currency. | `condition-labels.ts`, `price-context.ts` |
 | [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `condition-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
 | [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `cards.ts`, `listing.ts`, `models.ts`, `price-context.ts`, `engine/web-amounts.ts`, types from `case.ts` |
