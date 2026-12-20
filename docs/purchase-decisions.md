@@ -14,35 +14,35 @@ Saved pages replay a dated decision. For a later purchase, open a new case with 
 
 ## Connect the purchase-case tools
 
-The skill works on its own with pasted quotes. When the local purchase-case server is connected, the skill keeps the comparison in a purchase case instead: the tools hold each seller's quote, do the arithmetic, and say why a path is not ranked. The server runs on your own machine only and refuses to start in the hosted or pilot profile.
+The skill works on its own with pasted quotes. When you connect the local purchase-case server, its tools keep each seller’s quote, calculate totals and explain why a quote is on hold. The server runs on your own machine only and refuses to start in the hosted or pilot profile.
 
-Register it as a stdio MCP server that runs this command from the repository root:
+Register it as a stdio MCP server and run Node.js 24 directly from the repository root. The extra output from `npm run engine` can interfere with the MCP client.
 
 ```sh
-node --env-file-if-exists=.env src/engine/stdio.ts
+node --env-file-if-exists=.env --env-file-if-exists=.local.env src/engine/stdio.ts
 ```
 
-Use that command, not `npm run engine`: npm prints two lines of its own before the server's output, and an MCP client reads them as malformed messages.
+Both files are optional. Shell variables take precedence, followed by `.local.env` and then `.env`. See [local credentials](configuration.md#local-credentials) before enabling live checks.
 
-In Claude Code, add a `.mcp.json` beside your checkout's `package.json` (it is your local setting; do not commit it):
+In Claude Code, place this local `.mcp.json` beside `package.json`. Keep it out of commits.
 
 ```json
 {
   "mcpServers": {
     "purchase-case": {
       "command": "node",
-      "args": ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
+      "args": ["--env-file-if-exists=.env", "--env-file-if-exists=.local.env", "src/engine/stdio.ts"]
     }
   }
 }
 ```
 
-In Codex, add the same command to `~/.codex/config.toml`, with `cwd` set to your checkout:
+In Codex, add the same command to `~/.codex/config.toml` and set `cwd` to your checkout.
 
 ```toml
 [mcp_servers.purchase-case]
 command = "node"
-args = ["--env-file-if-exists=.env", "src/engine/stdio.ts"]
+args = ["--env-file-if-exists=.env", "--env-file-if-exists=.local.env", "src/engine/stdio.ts"]
 cwd = "/path/to/productai-commerce"
 ```
 
@@ -50,7 +50,11 @@ Set `CASES_DIR=cases` to let `case_save` write to the ignored `cases/` directory
 
 To see the two worked examples, run `CASES_DIR=test/fixtures/cases npm run demo`. Both files carry `"example": true`, so their pages say **Example data**.
 
-The stdio command above reads the shell and `.env` only. Keys stored only in `.local.env` apply to the web launcher. With no provider keys, the case tools work offline and every outside tool answers `not_configured`. `AXIOMS_API_KEY` enables store checks, the code check and category guidance; `TAVILY_API_KEY` enables the policy search; The offer search across sellers uses the first of `PERPLEXITY_API_KEY`, `TAVILY_API_KEY` and `SERPER_API_KEY` that is set. Each outside tool runs only when the shopper asks for it, and the code check spends one capped lookup per call. The [README](../README.md#purchase-case-server-local-only) lists the tools and their limits.
+The [purchase-case server](../README.md#purchase-case-server-local-only) can compare written quotes offline. Without provider keys, external checks return `not_configured`. Each check runs only when the shopper requests it.
+
+- `AXIOMS_API_KEY` enables store checks, code checks and category guidance. Each code check spends one capped lookup.
+- `TAVILY_API_KEY` enables policy searches.
+- Offer searches look for `PERPLEXITY_API_KEY` first, then `TAVILY_API_KEY`, then `SERPER_API_KEY`. They use the first available key.
 
 ## Search one market at a time
 

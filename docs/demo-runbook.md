@@ -1,6 +1,6 @@
 # Demo runbook
 
-For a first look, use the [40-second example](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) or [follow it step by step](tour.md). The event schedule and live-provider requirements below apply to the original hackathon.
+For a first look, [watch the app in action](../README.md#watch-the-app-in-action) or [compare two example quotes offline](tour.md#follow-the-demo). The event schedule and live-provider requirements below apply to the original hackathon.
 
 For the Holiday Shopping MCP Hackathon on Sunday, December 6, 2026. All times are Pacific.
 
