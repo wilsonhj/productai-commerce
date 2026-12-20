@@ -164,18 +164,22 @@ Cache-Control: no-store
 With local live comparison enabled, `GET /discover` sets the reader cookie and loads `/reader/discovery.js` and `/reader/discovery.css`. The page and its assets make zero provider requests. The three JSON routes below require the same origin and a reader cookie.
 
 1. `POST /api/discovery/preview` validates one product. Supply `name` (up to 90 characters), optional `partNumber` (up to 40 letters, digits, dots, slashes, underscores or hyphens), optional `variant` (up to 60 characters), `condition` (`any`, `new`, `open-box`, `used` or `refurbished`) and `market` (one of the country codes shown on the page). Omit empty optional fields. The server derives the currency and refuses extra fields, links and common personal details. Use product terms only. The checks cannot recognize every private detail.
-2. Show the returned `request` (provider, method, URL and exact JSON fields without credentials), `item`, `remaining` count and `expiresAt` to the shopper. Only after approval, `POST /api/discovery/search` with the original input plus the returned `approval`. The token covers one reader and one preview for two minutes. Replacing the preview or using the matching token consumes it, even on an edited submission.
+2. When present, show `sellers.pages` and `sellers.feed`. Show the returned `request` (provider, method, URL and exact JSON fields without credentials), `item`, `remaining` count and `expiresAt` to the shopper. Only after approval, `POST /api/discovery/search` with the original input plus the returned `approval`. The token covers one reader and one preview for two minutes. Replacing the preview or using the matching token consumes it, even on an edited submission.
 3. To discard a preview, `POST /api/discovery/cancel` with only `approval`. It returns 204 and makes no provider call.
 
 Example preview body
 
 ```json
-{"name":"Sony A7 V","partNumber":"ILCE-7M5","market":"JP","condition":"new"}
+{"name":"Sony A7 V","partNumber":"ILCE-7M5","market":"JP","condition":"new","checkSellers":true}
 ```
+
+The browser selects **Include seller price and stock checks when available** by default. API clients opt in with the boolean `checkSellers` in both calls. Omitting it requests search only. Approval covers the selected seller plan too. It permits up to two credential-free GETs to fixed product pages with no redirects and an optional [local inventory read](merchant-inventory.md) for an exact part number. The file stays local. A preview with no targets is search only.
+
+The result can include `sellers.listings` for the approved pages and `sellers.inventory` with `status` and `rows`. An unavailable page can carry a `reason` alone with its target. Check `stock`, `checkedAt`, any earlier `expiresAt`, `superseded` and `condition` before using a price. Missing condition requires confirmation. Amounts use hundredths, including JPY. The reader retires evidence after 24 hours at the latest. A search failure alongside seller results can return HTTP 200 with `searchError` and no search leads. No fallback provider runs.
 
 One approved search sends one request to Perplexity Search or the explicitly configured Serper Shopping endpoint. The response has `item`, `provider`, `retrievedAt`, `remaining` and up to eight `leads` in provider order. Each lead includes `seller`, nullable `domain`, `title`, `url`, `condition`, `namesPartNumber`, optional `saleWarning`, `review` checks and nullable `priceCents`. Prices are search observations in hundredths of the item's currency. For Japan the browser keeps only .jp sources and displays 38900000 as JPY 389,000. A Japanese domain alone cannot confirm domestic warranty or stock. Review each link before relying on it. The server never opens those links or records a purchase path.
 
-Invalid input returns 400. Missing reader, origin mismatch or provider access denial returns 403. Disabled routes return 404. Stale approval returns 409. A busy search, exhausted allowance or provider limit returns 429. An unavailable search returns 502. Ten searches per process include failures. There is no automatic retry or example fallback.
+Invalid input returns 400. Missing reader, origin mismatch or provider access denial returns 403. Disabled routes return 404. Stale approval returns 409. A busy search, exhausted allowance or provider limit returns 429. An unavailable search without seller results returns 502. Ten searches per process include failures. There is no automatic retry or example fallback.
 
 ### `GET /shortlist`
 

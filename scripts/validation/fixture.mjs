@@ -652,7 +652,7 @@ async function compareProductSearches(page, local, searches) {
   await preview.click();
   await send.waitFor();
   assert.equal(searches.length, 0);
-  await page.getByLabel('Configuration').fill('Black');
+  await page.getByRole('textbox', { name: 'Configuration' }).fill('Black');
   assert.equal(await send.isVisible(), false);
   await preview.click();
   await send.click();
@@ -662,8 +662,14 @@ async function compareProductSearches(page, local, searches) {
   await page.getByRole('button', { name: 'Use as starting point' }).click();
   await name.fill('Sony A7 V');
   await page.getByLabel('Part number').fill('ILCE-7M5');
-  await page.getByLabel('Configuration').fill('');
+  await page.getByRole('textbox', { name: 'Configuration' }).fill('');
   await page.getByLabel('Market').selectOption('JP');
+  await page.locator('select[name=condition]').selectOption('new');
+  await preview.click();
+  await page.locator('#seller-plan').getByText(/GET https:\/\/www.giga-web.com/).waitFor();
+  await page.locator('#check-sellers').uncheck();
+  assert.equal(await send.isVisible(), false);
+  await page.locator('select[name=condition]').selectOption('any');
   await preview.click();
   await send.click();
   await page.locator('article').nth(1).waitFor();

@@ -41,7 +41,9 @@ Opening the app makes no provider requests. A failed lookup stays unavailable. W
 
 ## Compare products beyond the catalog
 
-Open [Research any product](http://127.0.0.1:3000/discover) with live research configured. Enter a product such as **MacBook Pro M6**, add part number **MHWX4LL/A** and configuration **24GB 1TB**, then choose the market and condition. Preview the exact search before sending it.
+Open [Research any product](http://127.0.0.1:3000/discover) with live research configured. Enter a product such as **MacBook Pro M6**, add part number **MHWX4LL/A** and configuration **24GB 1TB**. Choose **New** and **United States**. With seller checks enabled, the preview lists the search and an Abt page. Approve to see current stock and any usable price. To compare the same memory and storage on the **MacBook Pro M5 Pro**, change the part number to **MGDN4LL/A** and update the product name.
+
+Try **Sony a7 V** with **Body only** and **New** in the US and Japan. Check the language and warranty of the Japanese edition before comparing prices. A seller can confirm stock even when its price is unavailable. The [seller guide](docs/merchant-inventory.md) covers supported listings and how to connect your own inventory.
 
 Select **Use as starting point** to compare a second model or another market. Up to three configurations stay in this tab. Review the linked seller, condition and price before acting. Search results alone cannot confirm inventory or the cost of checkout. [See the discovery API](docs/api.md#product-discovery).
 

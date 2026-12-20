@@ -19,7 +19,7 @@ A useful comparison has at least two distinct matching offers with current evide
 
 ## One workflow for many categories
 
-The [live catalog](../src/shortlist/catalog.ts) is curated. Both [browser discovery](api.md#product-discovery) and the [purchase-case engine](purchase-decisions.md) accept products outside it. Connecting those results to a verified, shareable decision is the next step.
+The [live catalog](../src/shortlist/catalog.ts) is curated. Both [browser discovery](api.md#product-discovery) and the [purchase-case engine](purchase-decisions.md) accept products outside it. A [merchant inventory snapshot](merchant-inventory.md) lets a partner test coverage on its own SKUs before adding a direct integration. Start with the share of exact requests that return current stock, then check a sample against the seller. Track separately how often condition, delivery or warranty still need confirmation.
 
 | Step | Shared behavior | Implementation starting point |
 | --- | --- | --- |

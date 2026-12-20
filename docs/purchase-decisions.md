@@ -60,6 +60,8 @@ A search price is an estimate. A German listing can show the same amount as `2.8
 
 If the shopper also wants a check of supported public seller pages, pass `checkRetailers: true`. This reads up to two domestic catalog pages for a matching new item and currency. Export storefronts are separate in the browser. Check `retailerStatus` for `checked`, `unsupported`, `not_configured` or `unavailable`. A check may yield no usable prices. Keep the dated retailer observations separate from the search leads. Check the exact variant, condition, stock and checkout charges before recording an offer.
 
+For the US MacBook Pro check, use `MacBook Pro M6` and part `MHWX4LL/A`, or `MacBook Pro M5 Pro` and part `MGDN4LL/A`. Both reviewed Abt listings are 14.2-inch silver models with 24 GB of memory and a 1 TB SSD. You can specify `24GB 1TB` in the configuration. Omitting the part number or specifying a different configuration skips the Abt request. The [direct feed reader](../src/merchant-feeds.ts) uses public seller metadata and needs no separate API key. The case search still requires its search provider.
+
 ## From research to a shopper-facing comparison
 
 Each recommendation now links to **Compare buying options**. Enter checkout totals in USD for two or more sellers, mark each offer’s eligibility and choose whether to include extra protection. The worksheet ranks confirmed totals and identifies missing inputs. All entries stay in the browser for the current page. Prices and stock need shopper confirmation.
