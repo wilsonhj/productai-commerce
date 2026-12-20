@@ -42,6 +42,7 @@ const shortlistAssets = new Map([
 const discoveryAssets = new Map([
   '/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css',
   '/reader/cross-border.js', '/reader/cross-border.css',
+  '/reader/landed-costs.js', '/reader/landed-costs.css',
 ].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),

@@ -654,6 +654,13 @@ async function compareAcrossMarkets(page) {
   assert.equal(await page.locator('#rate-direction').innerText(), 'JPY per 1 USD');
   await page.fill('#exchange-rate', '150');
   assert.match(await gap.innerText(), /USD\s500.00 lower/);
+  const landed = page.locator('#landed-costs');
+  const result = landed.locator('.landed-result');
+  assert.match(await result.innerText(), /8 charges still unknown/);
+  await landed.locator('[name=import-fx]').fill('3');
+  await landed.locator('[name=import-shipping]').fill('20');
+  await landed.getByRole('button', { name: 'Set blank charges to zero' }).click();
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
   const request = page.waitForRequest('**/api/discovery/rates');
   await page.click('#get-rate');
   assert.deepEqual((await request).postDataJSON(), {});
@@ -661,6 +668,17 @@ async function compareAcrossMarkets(page) {
   assert.equal(await gap.innerText(), '');
   await page.fill('#exchange-rate', '150');
   assert.match(await gap.innerText(), /Regional editions/);
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
+  await page.fill('#exchange-rate', '');
+  assert.equal(await landed.isVisible(), false);
+  assert.equal(await landed.innerText(), '');
+  await page.fill('#exchange-rate', '150');
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
+  await landed.locator('[name=import-duty]').fill('');
+  assert.match(await result.innerText(), /1 charge still unknown/);
+  await page.fill('#foreign-price', '310000');
+  assert.match(await result.innerText(), /8 charges still unknown/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.selectOption('#foreign-market', 'GB');
   assert.equal(await page.inputValue('#foreign-price'), '');
   assert.equal(await gap.innerText(), '');
@@ -668,6 +686,8 @@ async function compareAcrossMarkets(page) {
   await page.selectOption('#foreign-market', 'US');
   await page.fill('#foreign-price', '2500');
   assert.match(await gap.innerText(), /Same item price/);
+  assert.match(await result.innerText(), /6 charges still unknown/);
+  assert.equal(await landed.locator('[name=import-fx],[name=import-duty]').count(), 0);
   assert.equal(await page.locator('#rate-controls').isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }

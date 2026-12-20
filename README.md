@@ -53,6 +53,10 @@ On [Research any product](http://127.0.0.1:3000/discover), choose a home price a
 
 For a US and Japan comparison, enter yen per US dollar. The app divides the Japanese price by that number. Check language, warranty and import eligibility before relying on the price difference. [See how the exchange rate works](docs/api.md#reference-rates).
 
+### Estimate the cost of importing
+
+After comparing two prices, fill in shipping, taxes, handling, duty and any card conversion fee. The [landed-cost worksheet](docs/merchant-inventory.md#estimate-landed-costs) flags every missing amount and shows how much extra cost would erase a lower item price. Only use zero for charges you know are free or already included.
+
 ## Research a live purchase
 
 Local live mode uses Perplexity Search for discovery. Axioms checks product claims through Truth Graph and store savings through SimplyCodes. Provider checks use your account allowances. [Check provider access](docs/provider-access.md) before enabling them.

@@ -1313,6 +1313,17 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
 | Request a rate when the feed is unavailable | No example conversion appears. A manual rate is still possible. |
 
+### Landed costs
+
+Run `node --test test/landed-costs.test.ts`. Both Chromium journeys also check the following scenarios.
+
+| Action | Expected behavior |
+|---|---|
+| Leave import duty blank | The import estimate stays incomplete. |
+| Set blank charges to zero on the example above and add USD 20 shipping plus 3% FX on USD 2,000 | The estimated difference falls from USD 500 to USD 420. |
+| Clear or refresh the rate | Hide the old estimate. Restore the entered charges only for the same price pair. |
+| Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty and FX. |
+
 ### Buying-options research
 
 Use the [research walkthrough](comparison-validation.md) to verify the default Perplexity Search path and explicit Serper selection. With Perplexity, a relevant product page can remain available without a price. Check that an ambiguous amount never becomes a listing or enters the worksheet.

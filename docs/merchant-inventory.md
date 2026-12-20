@@ -52,3 +52,16 @@ This fictional example has expired. Use real observation and expiry times in UTC
 - The observation must be less than 24 hours old and unexpired. A newer observation for the same unit replaces older evidence. At the same time, sold-out status takes precedence and conflicting prices are suppressed.
 
 See the [API](api.md#product-discovery), [importer](../src/merchant-inventory.ts) and [contract tests](../test/merchant-inventory.test.ts) for the validation rules.
+
+## Estimate landed costs
+
+In [Research any product](http://127.0.0.1:3000/discover), choose two prices for delivery to the same destination. The home price determines the currency used for every extra charge. Use [the exchange rate](api.md#reference-rates) to convert the second item. Keep an eye on the model, condition and language warnings.
+
+1. Enter shipping, additional tax or VAT, and handling costs on each side. Exclude tax already included in the sticker price. Use the seller or carrier’s quote for any import duty. The worksheet does not determine customs rules.
+2. For different currencies, enter the card fee percentage on the converted item price. If the exchange rate already incorporates the fee, enter zero. Put any additional fees on shipping or tax under other fees.
+3. Leave uncertain charges blank. Use **Set blank charges to zero** only when you know every remaining charge is included or free. **Clear charges** resets the worksheet.
+4. Compare both estimates. The break-even amount covers **all** charges on the second item, including those already entered. Check warranty, returns, destination eligibility and delivery separately.
+
+For example, a USD 2,500 local item with no extras and a JPY 300,000 item at 150 yen per dollar have a USD 500 sticker-price difference. A 3% card fee adds USD 60. With USD 20 shipping and all other charges explicitly zero, the import estimate is USD 2,080. The two totals match at USD 500 in total import charges.
+
+Changing either offer clears the entries. Refreshing a rate for the same pair hides the estimates until a valid rate is available. No charges or prices leave the tab.
