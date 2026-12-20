@@ -29,7 +29,10 @@ export function standalone(title: string, path: string): boolean {
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
   if (isTablePrice(snippet) || hasQualifiedPurchaseTerms(title, snippet)) return undefined;
-  snippet = withoutUnrelatedTerms(snippet);
+  // A standalone request for payment in full leaves the item price
+  // intact. Keep any separate deposit or instalment terms for inspection.
+  snippet = withoutUnrelatedTerms(snippet)
+    .replace(/(^|[|·•;\n]|\.\s)\s*full payment (?:is )?required(?=\s*(?:[|·•;\n.]|$))/gi, '$1');
   if (snippet.split('$').length !== 2 || packageWords.test(snippet) || mixedModels(`${title} ${path} ${snippet}`)
     || /\b(?:sold[-\s]+out|out[-\s]+of[-\s]+stock|unavailable|back[- ]?order(?:ed)?|pre[- ]?order|scarlett (?:solo|2i2) studio)\b/i.test(snippet)
     || /\b(?:shipping (?:fee|cost)|delivery (?:fee|cost)|deposit|protection plan|rental|minimum order|surcharge|taxes?)\b/i.test(snippet)

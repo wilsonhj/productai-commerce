@@ -114,6 +114,8 @@ test('member and trade-in terms withhold a price across shopping and web searche
     [sony.productName, "Price: $2,499.00. Used for two photo shoots.", null],
     [sony.productName, "Price: $2,499.00. Only used for a couple of photos.", null],
     [sony.productName, "Price: $2,499.00. Can be used for two photo shoots.", 249900],
+    [sony.productName, 'Price: $2,499.00. Full payment required.', 249900],
+    [sony.productName, 'Price: $2,499.00. Full payment is required. Membership required.', null],
     [sony.productName, "Price: $2,499.00. No financing required.", 249900],
     [sony.productName, "Price: $2,499.00. Financing is not required.", 249900],
     [sony.productName, "Price: $2,499.00. No financing required. Membership required.", null],
