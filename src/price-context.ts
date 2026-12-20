@@ -44,7 +44,7 @@ export function isTablePrice(text: unknown): boolean {
 // A number that opens the next field can continue a price split by a stray separator: its thousands group or
 // cents ("$2. 499", "$2 · 599.99"), or a second amount beside a whole one ("$149.99\n599.99"). A count with a
 // unit ("4th Generation", "24.2MP", "73-key", "2-in") or a return or warranty period cannot.
-const moneyLike = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2}`;
+const moneyLike = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+[.,]\d{2}`;
 const notAUnit = String.raw`(?![\p{L}\p{N}]|[.,]\d|[-‐/]\p{L})`;
 const splitWhole = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:${moneyLike})${notAUnit}`, 'u');
 const splitPart = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:${moneyLike}|\d{2,3})${notAUnit}`, 'u');
