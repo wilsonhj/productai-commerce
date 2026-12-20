@@ -14,15 +14,20 @@ function asciiDigit(digit: string): string {
   return String((point - start) % 10);
 }
 
+// Decompose rather than compose: a combining mark must not join a code's letter, or an escape's
+// hex digit, into another character. The mark itself reads as a separator.
 function normalized(value: string): string {
-  return value.normalize('NFKC').replace(/\p{Nd}/gu, asciiDigit).toLowerCase();
+  return value.normalize('NFKD').replace(/\p{M}/gu, ' ').replace(/\p{Nd}/gu, asciiDigit).toLowerCase();
 }
+
+/** Decoding layers inspected, as for an outbound product link. Text still encoded past them counts as a match. */
+const decodingLayers = 3;
 
 // Check each layer before decoding the next. A literal percent between digits
 // can itself look like an escape. Invalid escapes must not mask valid ones.
-function* spellings(value: string) {
+function* spellings(value: string): Generator<string | null> {
   let text = normalized(value);
-  for (;;) {
+  for (let depth = 0; depth <= decodingLayers; depth++) {
     yield text;
     const decoded = text.replace(/%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}|%[0-9a-f]{2}/gi, part => {
       try { return decodeURIComponent(part); } catch { return part; }
@@ -30,6 +35,7 @@ function* spellings(value: string) {
     if (decoded === text) return;
     text = normalized(decoded);
   }
+  yield null;
 }
 
 // A part number or GTIN can contain the digits as part of a longer token.
@@ -51,11 +57,13 @@ export function hasPostalCode(value: string, postalCode?: string, kind: 'text' |
   // Keep intermediate spellings too, since a literal percent can resemble an escape.
   const codes = new Set<string>();
   for (const spelling of spellings(postalCode)) {
+    if (spelling === null) break;
     const code = spelling.replace(/[^a-z0-9]/g, '');
     if (code.length >= minPostalCharacters) codes.add(code);
   }
   if (!codes.size) return false;
   for (const text of spellings(value)) {
+    if (text === null) return true;
     const compact = text.replace(/[^a-z0-9]/g, '');
     for (const code of codes) {
       if (kind === 'identifier' ? standalone(text, code) : compact.includes(code)) return true;

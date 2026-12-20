@@ -563,6 +563,63 @@ test('a matching note leaves well-formed encoded source addresses usable on the 
   }
 });
 
+test('a note is checked again after its quoted address is rewritten, and a private source never prints a copy of its address', async t => {
+  for (const [postalCode, url, note] of [
+    ['92780', 'https://shop.example/a/92/', 'Listing https://shop.example/a/92/x/.. 780 in stock'],
+    ['60123', 'https://shop.example/a%60', 'Listing https://shop.example/a` 123 units'],
+    ['92780', 'https://shop.example/u/92/x/../780', 'Listing (shop.example/u/92/x/../780).'],
+    ['92780', 'https://shop.example/u/92/x/../780', 'Listing (HTTPS:SHOP.EXAMPLE/u/92/x/../780).'],
+    ['92780', 'https://shop.example/u/92/x/../780', "Listing (HTTPS://SHOP.EXAMPLE/u/92/x'/../780)."],
+  ]) {
+    const c = fixture('macbook-2026-12-12.json');
+    c.context.destination.postalCode = postalCode;
+    c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
+    c.evidence['e-notes'].url = url;
+    c.evidence['e-notes'].text = note;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      assert.doesNotMatch(text(html), /Listing/, note);
+      if (path === '/cases/book') assert.match(text(html), /Withheld: this may contain your postal code/);
+    }
+  }
+});
+
+test('an escaped percent before a word and an origin-only source keep a usable link', async t => {
+  for (const [url, note, href, shown] of [
+    ['https://shop.example/deals/50%25off', 'Listing', 'https://shop.example/deals/50%25off', 'Listing'],
+    ['https://shop.example/deals/20%25sale', 'Listing', 'https://shop.example/deals/20%25sale', 'Listing'],
+    ['https://shop.example', 'Listing at https://shop.example today.', 'https://shop.example/', 'Listing at https://shop.example/ today.'],
+  ]) {
+    const c = fixture('macbook-2026-12-12.json');
+    c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';
+    c.evidence['e-notes'].url = url;
+    c.evidence['e-notes'].text = note;
+    const app = await casesApp(t, { 'book.json': c });
+    for (const path of ['/cases/book', '/cases/book/counter/bb-match']) {
+      const { html, status } = await page(app, path);
+      assert.equal(status, 200);
+      assert.ok(html.includes('href="' + href + '"'), url + ' ' + path);
+      if (path === '/cases/book') assert.ok(text(html).includes(shown), url);
+      assert.ok(!html.includes('shop.example//'));
+    }
+  }
+});
+
+test('a listing whose part number differs from the item still says so when both are withheld', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination = { country: 'AU', postalCode: '2026' };
+  for (const p of c.paths) if (p.offered.mpn === c.item.mpn) p.offered.mpn = 'MX-2026/A';
+  c.item.mpn = 'MX-2026/A';
+  c.paths.find((p: { id: string }) => p.id === 'bb-match-14').offered.mpn = 'MY-2026/B';
+  const app = await casesApp(t, { 'book.json': c });
+  const shown = text((await page(app, '/cases/book')).html);
+  assert.match(shown, /Price match, part number Withheld: this may contain your postal code/);
+  assert.doesNotMatch(shown, /Direct, part number/);
+  assert.doesNotMatch(shown, /MX-2026|MY-2026/);
+});
+
 test('a malformed or unsafe source is withheld even when a note repeats an equivalent address', async t => {
   const c = fixture('macbook-2026-12-12.json');
   c.paths.find((p: { id: string }) => p.id === 'bb-match').eligibility.evidence = 'e-notes';

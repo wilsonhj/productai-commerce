@@ -96,12 +96,14 @@ function sourceAddressKey(parsed: URL | null): string | undefined {
 function inspectSource(value: string, postalCode?: string): 'public' | 'private' | 'unsafe' {
   if (hasPostalCode(value, postalCode)) return 'private';
   let spelling = value;
-  for (let depth = 0; ; depth++) {
+  // As many layers as the postal check reads; an address still encoded past them is not linked.
+  for (let depth = 0; depth <= 3; depth++) {
     const parsed = URL.parse(spelling);
     if (parsed && hasPostalCode(publicAddress(parsed), postalCode)) return 'private';
     if (!parsed || /[\u0000-\u001f\u007f\\]/.test(spelling)) return 'unsafe';
-    // An escaped percent can stand alone after decoding. A malformed escape still fails closed.
-    const encoded = depth ? spelling.replace(/%(?![a-z0-9])/gi, '%25') : spelling;
+    // An escaped percent can stand alone after decoding, even before a word ("50%off"). One
+    // followed by a hex digit reads as a malformed escape ("%2G", "%co") and still fails closed.
+    const encoded = depth ? spelling.replace(/%(?![0-9a-f])/gi, '%25') : spelling;
     if (!encoded.includes('%')) return 'public';
     try {
       const decoded = decodeURIComponent(encoded);
@@ -111,6 +113,7 @@ function inspectSource(value: string, postalCode?: string): 'public' | 'private'
       return 'unsafe';
     }
   }
+  return 'unsafe';
 }
 
 /** A file may have been written outside the MCP server. Never print or link its private URL parts. */
@@ -124,16 +127,22 @@ function sourceLink(c: PurchaseCase, url: string | null, label = ''): string {
     && !parsed.username && !parsed.password && !/[?#]/.test(url) ? publicAddress(parsed) : null;
 
   // A note may quote the source with a differently spelled host, path or trailing punctuation.
-  const hideNote = label === withheld;
+  let hideNote = label === withheld;
   const replacement = address ?? '[link withheld]';
-  const note = label.replace(inlineAddress, candidate => {
+  // Exact copies first: the rewrite below maps an inserted address to itself, so nothing is replaced twice.
+  const note = label.replaceAll(url, () => replacement).replace(inlineAddress, candidate => {
+    if (inspectSource(candidate, postalCode) === 'private') hideNote = true;
     if (key && sourceAddressKey(URL.parse(candidate)) === key) return replacement;
     const core = candidate.replace(/[.,;:!?)}\]]+$/, '');
     return key && core !== candidate && sourceAddressKey(URL.parse(core)) === key
       ? replacement + candidate.slice(core.length) : candidate;
-  }).replaceAll(url, () => replacement);
+  });
+  // Rewriting can join digits into the code (a dropped dot segment, an added escape): check the result too.
+  if (hasPostalCode(note, postalCode)) hideNote = true;
 
-  if (status === 'private') return !hideNote && label && note === label ? escapeHtml(label) + ' · ' + withheld : withheld;
+  // A private source's note is printed only when nothing in it could be a copy of the address.
+  const addressLike = /[/\\]|https?:|%[0-9a-f]{2}/i.test(label) || (parsed !== null && label.toLowerCase().includes(parsed.hostname));
+  if (status === 'private') return !hideNote && label && note === label && !addressLike ? escapeHtml(label) + ' · ' + withheld : withheld;
   const shown = hideNote ? withheld : note;
   if (!address) return escapeHtml(shown);
   const linkText = hideNote || !shown ? address : shown;
@@ -147,12 +156,14 @@ const sourceNames: Record<string, string> = {
 const channelNames: Record<Path['channel'], string> = { direct: 'Direct', education: 'Education price', price_match: 'Price match', import: 'Import' };
 const conditionNames: Record<string, string> = { open_box: 'Open box', refurbished: 'Refurbished', used: 'Used', unspecified: 'Condition not stated' };
 
-function wayToBuy(c: PurchaseCase, p: Path): string {
+function wayToBuy(c: PurchaseCase, p: Path, original: PurchaseCase): string {
   const competitor = p.matches ? c.paths.find(other => other.id === p.matches) : undefined;
   const way = p.channel === 'price_match' && competitor ? `Price match to ${competitor.seller}` : channelNames[p.channel];
   const condition = conditionNames[p.offered.variant.condition];
-  // A listing's own identifier is shown only where it differs from the item's.
-  const partNumber = p.offered.mpn && p.offered.mpn !== c.item.mpn ? `part number ${p.offered.mpn}` : '';
+  // A listing's own identifier is shown only where it differs from the item's. Compare the recorded
+  // values: withholding can turn two different part numbers into the same notice.
+  const recorded = original.paths.find(other => other.id === p.id)?.offered.mpn;
+  const partNumber = recorded && recorded !== original.item.mpn ? `part number ${p.offered.mpn}` : '';
   return [way, condition, partNumber].filter(Boolean).join(', ');
 }
 
@@ -303,7 +314,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
     const counter = p.channel === 'price_match' && eligibleForMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
     return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
-          <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
+          <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p, original))}</span></th>
           <td class="total" data-label="Cash total">${a.totalCents == null ? '—' : escapeHtml(money(a.totalCents, currency))}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p))}</td>
