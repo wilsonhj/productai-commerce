@@ -32,10 +32,13 @@ export function currentPrice(fields: Iterable<Fields>, { retrieved }: Observatio
 }
 
 function restrictedDelivery(words: string) {
-  return /\b(?:(?:pick ?up|collection|in store(?: purchase| use)?) only|must (?:pick ?up|collect))\b/i.test(words)
-    || /(?<!\bno (?:in store |local |store )?)\b(?:pick ?up|collection) (?:is )?required\b/i.test(words)
-    || /\b(?:no (?:shipping|(?:home )?delivery)(?! (?:costs?|charges?|fees?))|(?:do|does|will) not ship)\b/i.test(words)
-    || /\b(?:(?:shipping|delivery) (?:is )?(?:unavailable|not available)|(?:unavailable|not available|not eligible) for (?:shipping|(?:home )?delivery))\b/i.test(words)
+  return /\b(?:(?:pick ?up|collection|in store(?: purchases?| use)?) only|must (?:pick ?up|collect))\b/i.test(words)
+    || /\b(?:only available|available only) (?:in store|for (?:(?:in store|local|store) )?(?:pick ?up|collection))\b/i.test(words)
+    || /(?<!\bno (?:in store |local |store )?)\b(?:pick ?up|collection) (?:is )?(?:required|mandatory)\b/i.test(words)
+    || /\bno (?:shipping|(?:home )?delivery)\b(?! (?:costs?|charges?|fees?|restrictions?|delays?)\b)/i.test(words)
+    || /\b(?:(?:do|does|will) not (?:ship|deliver)|not shippable)\b/i.test(words)
+    || /\b(?:shipping|delivery) (?:is )?(?:unavailable|not (?:available|offered|supported))\b/i.test(words)
+    || /\b(?:unavailable|not available|not eligible) for (?:shipping|(?:home )?delivery)\b/i.test(words)
     || /\b(?:can ?not (?:be (?:shipped|delivered)|ship)|ships? only to|ships? to (?:[a-z]+ ){1,4}only)\b/i.test(words);
 }
 
@@ -49,7 +52,7 @@ function restrictedLabel(text: string, description: boolean, country: string, pr
     if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
       || negatedNew.test(text) || saleIssue(country, text)) return true;
     if (/\b(?:bundles?|bundled with|lens kit|kit (?:with|includes?|containing))\b/i.test(words)) return true;
-    if (/\b(?:includes?|comes with|body with) (?:a )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?lens\b/i.test(words)
+    if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
       || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
     // A body label can contradict the SKU. Compatibility prose need not name the requested model.
     const body = /^([^.!?]{1,80})\bbody(?: only)?(?:[.!?]|$)/i.exec(text);
