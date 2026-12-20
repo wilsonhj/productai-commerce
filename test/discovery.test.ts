@@ -180,10 +180,14 @@ test('a notebook line name cannot substitute for an exact processor tier or stor
 
 test('separated account numbers, compact postcodes, street addresses and IP paths stay out of previews', () => {
   const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
-  for (const value of ['0000 0000 0000 0000', '0000-0000-0000-0000', '123 Example Drive', '192.0.2.1/p', 'SW1A1AA', 'W1A0AX']) {
+  for (const value of ['0000 0000 0000 0000', '0000-0000-0000-0000', '123 Example Drive', '123 Maple Court',
+    '555/010/1234', '90 210', '902 10', '9 0 2 1 0', '192.0.2.1/p', 'SW1A1AA', 'W1A0AX']) {
     for (const field of ['name', 'variant', 'partNumber']) {
       assert.deepEqual(discovery.preview('reader', { ...item, [field]: value }), { error: 'invalid' });
     }
+  }
+  for (const variant of ['24-105 mm', '16/512 GB']) {
+    assert.ok(!('error' in discovery.preview('reader', { ...item, variant })), variant);
   }
   for (const partNumber of ['MJ2W4LL/A', 'MHWX4LL/A', 'MX2026LL/A', 'ILCE-7M5/B']) {
     const result = discovery.preview('reader', { ...item, name: 'MacBook Pro 14', variant: 'M5 Pro 24 GB 1 TB Solid State Drive', partNumber });
@@ -240,7 +244,7 @@ test('a part number inside a longer dashed or slashed code cannot establish an e
 
 test('Japanese import, condition, sale, eligibility and availability caveats leave no price', async () => {
   const terms = ['海外仕様', '品切れ', '売切', '予約商品', 'ポイント利用後', '新品同様', '予約受付中', '販売停止',
-    '入荷未定', '会員様限定', '開封済み', '海外向けモデル', '店頭受取限定', '法人限定'];
+    '入荷未定', '会員様限定', '開封済み', '海外向けモデル', '店頭受取限定', '法人限定', '日本国外モデル', '整備品', '現金限定'];
   const query = { text: 'Sony A7 V', partNumber: 'ILCE-7M5', country: 'JP', currency: 'JPY' };
   for (const term of terms) {
     // Invented .jp hosts used only by the in-memory transport to test market detection.
@@ -253,4 +257,28 @@ test('Japanese import, condition, sale, eligibility and availability caveats lea
     const leads = await offers.find(query);
     assert.ok(leads.every(lead => lead.priceCents === null), term);
   }
+});
+
+test('an exact notebook part number cannot override conflicting features or unavailable stock', async () => {
+  const model = { name: 'MacBook Pro 16', partNumber: 'MGDN4LL/A', variant: 'M5 Pro 24GB 1TB', condition: 'new', market: 'US' };
+  const exact = 'MacBook Pro 16 M5 Pro MGDN4LL/A 24GB 1TB (new)';
+  const results = [
+    [exact, 'macbook-pro-16-m5-pro-24-gb-1tb'],
+    [exact, 'macbook-pro-16-m5-max-2tb'],
+    [exact, 'macbook-pro-14-m5-pro-1tb'],
+    [exact, 'macbook-pro-16-m5-pro-2tb'],
+    [exact, 'macbook-pro-16-m5-pro-48gb-1tb'],
+    [exact, 'p', '48GB model'],
+    [exact.replace('24GB', '24GB/48GB'), 'p'],
+    [exact, 'p', 'Out of stock'],
+  ].map(([title, path, note], i) => ({
+    title, url: 'https://shop' + i + '.example/' + path, snippet: (note ?? '') + ' Price: $1999',
+  }));
+  const offers = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
+  const discovery = createDiscovery('perplexity', offers);
+  const plan = discovery.preview('reader', model);
+  assert.ok(!('error' in plan));
+  const response = await discovery.search('reader', { ...model, approval: plan.approval });
+  assert.ok(!('error' in response));
+  assert.deepEqual(response.leads.map(row => row.priceCents), [199900, null, null, null, null, null, null, null]);
 });
