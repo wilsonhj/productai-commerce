@@ -561,6 +561,7 @@ async function snapshot(product: Product, source: SellerTarget, fetchProvider: t
   const url = new URL(source.url);
   const row = {
     merchant: url.hostname.replace(/^www\./, ''), url: url.href, currency: source.currency,
+    ...(source.exportFrom && { exportFrom: source.exportFrom }),
     priceCents: null, stock: 'unknown' as const, checkedAt: new Date(started).toISOString(),
   };
   if (source.format === 'manual' || !source.sku) return { ...row, reason: 'manual' };

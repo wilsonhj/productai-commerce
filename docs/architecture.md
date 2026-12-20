@@ -57,7 +57,8 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/deals/budget.ts`](../src/deals/budget.ts) | `PilotBudget`: counts outbound provider requests and feedback reports against fixed limits. | `contract.ts` |
 | [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
-| [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`) |
+| [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
+| [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`), `reader/stock.js` |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
@@ -139,7 +140,7 @@ Every request passes the same checks in the same order. The order below is the o
 | 6 | **Pilot metrics.** `/api/metrics` needs the operator bearer. | Pilot only | `401` JSON `access`, or `200` with the counts. |
 | 7 | **Gate.** First the access link exchange (hosted only), then the grant cookie check. | Hosted and pilot | `303` with a new grant, or `401`. See [Access profiles](#access-profiles). |
 | 8 | **Metrics.** `/api/metrics` answers here. | Local, hosted, fixture preview | `200` with the counts. |
-| 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
+| 9 | **Page or asset.** A card, index or worksheet page sets the reader cookie if the request has none, then returns HTML. `/style.css`, `/client.js`, `/stock.js` and `/compare.js` return the requested asset. | `GET`, `HEAD` | `200`, or `404` with the text `Not found`. |
 | 10 | **Origin.** The `Origin` header must equal the expected origin exactly. A missing header fails. | `POST` | `403` JSON `invalid_request`. |
 | 10a | **Claim.** Check availability, read the card ID and call `checkClaim`. | `POST /api/claims/check` | `404` if disabled, otherwise the [claim response](api.md#post-apiclaimscheck). |
 | 10b | **Retailer pages.** Require local live mode and a supported card. | `POST /api/retailers/check` | [Retailer response and limits](api.md#post-apiretailerscheck) |
@@ -205,7 +206,8 @@ sequenceDiagram
 
 1. **Compare buying options** opens `/cards/<id>/compare`. The app resolves the same catalog entry and renders the worksheet with the product name and retailer link. [Routing](../src/app.ts), [worksheet template](../src/reader/page.ts)
 2. The browser starts with two quote rows. The shopper enters the seller, checkout total in USD and their assessment of the offer. **Include extra protection** reveals a plan-quote field and makes that amount part of the comparison. [Worksheet script](../src/reader/compare.js)
-3. **Compare quotes** runs locally and ranks confirmed, complete entries in integer cents. It reports the lowest total, a tie or a single confirmed total, and explains why other entries could not be ranked. Quotes stay on the current page. Following the retailer link sends only the card ID and `retailer_click` event. [Worksheet script](../src/reader/compare.js), [click handling](../src/reader/client.js)
+3. **Compare this listing** places a research result or retailer observation in the first unused option or adds one. The browser keeps the source and original listing separate from the editable estimate. `summarizeEstimate` adds only known amounts in the listing currency. A final USD charge, availability and any import or match confirmation come from the shopper. No server call or MCP setup is needed for this step.
+4. **Compare quotes** runs locally and ranks confirmed, complete entries in integer cents. It reports the lowest total, a tie or a single confirmed total, and explains why other entries could not be ranked. Quotes stay on the current page. Following the retailer link sends only the card ID and `retailer_click` event. [Worksheet script](../src/reader/compare.js), [click handling](../src/reader/client.js)
 
 The worksheet and the Codex skill have separate calculators. Use the browser walkthrough for the worksheet and the purchase-decision guide for the skill's research and quote workflow. [Browser walkthrough](testing-and-validation.md#46-buying-options-worksheet), [purchase-decision guide](purchase-decisions.md)
 

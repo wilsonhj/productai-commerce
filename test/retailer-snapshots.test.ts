@@ -52,6 +52,7 @@ test('Nord sources start in parallel with anonymous GETs and preserve each local
   assert.ok(signals.every(signal => signal instanceof AbortSignal));
   const rows = await pending;
   assert.deepEqual(calls.map(req => req.url), rows.map(row => row.url));
+  assert.deepEqual(rows.map(row => row.exportFrom), [undefined, undefined, undefined, 'DE']);
   for (const req of calls) {
     assert.equal(req.method, 'GET');
     assert.equal(req.credentials, 'omit');

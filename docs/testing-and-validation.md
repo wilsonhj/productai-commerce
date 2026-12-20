@@ -136,8 +136,8 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 68 | none | Page HTML, claim findings and manual follow-ups, research and retailer check states, escaped text, links, offer terms, dates, reuse, feedback and click counting. |
-| `test/compare.test.ts` | 21 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligibility and protection wording, and when the result updates. |
+| `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 54 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |
@@ -266,7 +266,7 @@ Every `createLiveDeals` call in `test/` passes `fetch`. That is what keeps the s
 
 `createApp({ now })`, `cachedDeals(adapter, { now })`, `new Feedback(now)` and `new Metrics(now)` all take a clock. Tests hold a number and move it forward to cross a boundary exactly: 12 hours for a grant, 30 minutes for a feedback token, 60 seconds for the pilot write window, the reuse lifetime to the millisecond. The rendering functions take the time and time zone as arguments: `renderLookup(lookup, now, timeZone)`.
 
-Two files use other timing tools. `test/reader.test.ts` uses `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
+The [claim tests](../test/reader-claims.ts) loaded by `test/reader.test.ts` use `t.mock.timers` for the retry countdown. `test/session.test.ts` uses real timeouts of about 100 ms, set through `timeoutMs`.
 
 ### Hosted and pilot servers in tests
 
@@ -677,6 +677,18 @@ Use these invented USD amounts for the exercise. Both quotes represent the same 
 3. Mark Delivery **Unavailable by my deadline**. Pickup should be the only confirmed seller at **$254.00**. Type `N/A` for Delivery's total and leave the field. The result should continue to give the deadline as the reason for exclusion.
 4. Turn off protection. Pickup should return to **$219.00**. Add a third retailer, turn on protection, give the otherwise empty row a plan price and leave the field, then turn protection off. The empty row should disappear from the result.
 5. In the browser's Network panel, editing and comparing should send zero requests. Following **Check price at …** sends one `POST /api/events` for a retailer click. Record the revision, browser, observed totals and any failed step.
+
+For the [research walkthrough](comparison-validation.md), enable fixture research. The Chromium tests in [fixture validation](../scripts/validation/fixture.mjs) use local doubles for the other states.
+
+| Action | Expected worksheet state |
+|---|---|
+| Choose **Compare this listing** on a retailer result or research listing | Focus moves to the item price in an unused option. The model, source link, seller, original currency and amount, stock and any observed date stay visible. A link alone supplies no price. The checkout total stays blank. |
+| Recheck the same listing after confirming a quote | If the retailer now lists it out of stock, all linked quotes leave the ranking and keep the original amounts. An inconclusive check keeps the last known stock status. Copying the same URL from an earlier search also puts that option on hold. If stock returns, confirm again. A listing first copied while sold out also becomes available for confirmation in the same row. Other URLs and manual quotes stay independent. A refresh uses the last committed total while the shopper is typing. |
+| Edit the estimate | **Known subtotal** adds only the entered amounts in the original currency. **Still needed** names missing costs. Enter zero for an included charge. The original listing stays unchanged. |
+| Compare a sample, unpriced search page, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |
+| Compare a USD listing | Choose where it ships from when the origin is unknown. A known export shows its origin and locks the worksheet to import, even in USD. A domestic offer needs a separate final USD amount and confirmation of the exact available item. |
+| Compare a EUR, GBP or USD import | A cheaper sticker price alone never wins. Check US delivery, destination tax, duty, fees, the exchange rate and timestamp where applicable, warranty and regional compatibility. Complete all cost fields, enter the final USD charge and separately confirm the import terms and offer status. Changing a cost clears approval. |
+| Mark a Nord quote as a **Proposed price match** | Keep the US seller’s match separate from the foreign offer. Require explicit seller approval and a confirmed quote before ranking. Changing the price clears approval. |
 
 For the judged demo, the presenter must separately [show a fresh live tool response](milestone-three/pilot-runbook.md#judge-demonstration) using their own key.
 
@@ -1211,7 +1223,7 @@ Freshness: when the provider marks evidence stale, "Offer evidence may be out of
 
 ### Product claim checks
 
-Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
+Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. The reader suite imports [claim checks](../test/reader-claims.ts) and [research and retailer checks](../test/reader-research.ts). Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
 
 For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
 

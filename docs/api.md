@@ -12,7 +12,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
-| [`/style.css`, `/client.js`, `/compare.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
+| [`/style.css`, `/client.js`, `/compare.js`, `/stock.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
 | [`/api/claims/check`](#post-apiclaimscheck) | `POST` | Check the displayed product claim | Live on loopback with an Axioms key | Disabled | Disabled |
@@ -221,7 +221,7 @@ The [usual request checks](#post-requests) apply. Unknown cards and disabled che
 
 Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local live deals and research enabled. The [server’s product catalog](../src/cards.ts) supplies the URLs. The [usual request checks](#post-requests) reject extra keys, including URLs and ZIP codes.
 
-A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` timestamp. A dated observation uses the earliest of request start, HTTP `Date` and the time implied by `Age`. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
+A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` timestamp. A dated observation uses the earliest of request start, HTTP `Date` and the time implied by `Age`. A catalog export also carries `exportFrom`, the two-letter origin country. A USD price does not remove its import requirements. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
 
 A seller response must match the approved product page and SKU. The reader checks nested offers and shipping references. Conflicting seller identities, unresolved references, pickup restrictions and expired terms leave the item for manual review. Observations at least 24 hours old are discarded.
 
@@ -251,6 +251,8 @@ Live search uses Perplexity Search by default or Serper when selected. Perplexit
 
 Each of up to three retailers contributes eight standard evidence rows. Perplexity can add one `product_page` row per retailer, giving at most 27 rows. That row is always the card's own model: a page for another model, such as a Nikon body on the Sony card or a Scarlett Solo on the 2i2 card, can only appear as a priced `alternative` listing, never as the retailer's product page. The optional advisor receives only `merchant`, `field` and `status` from each row. The shopper can inspect the evidence links.
 
+A published `product_page` includes `observedAt`, the UTC time of the search. Check the exact model and configuration on the linked page. The worksheet keeps these links as estimates only.
+
 | Status | Meaning |
 |---|---|
 | `400` | Invalid JSON object or fields |
@@ -271,6 +273,7 @@ Hosted and pilot access checks still run before this handler.
 | Path | `Content-Type` | Source |
 |---|---|---|
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
+| `/stock.js` | `text/javascript; charset=utf-8` | [Shared stock history](../src/reader/stock.js) |
 | `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |
 | `/client.js` | `text/javascript; charset=utf-8` | [`../src/reader/client.js`](../src/reader/client.js) |
 

@@ -1,29 +1,40 @@
 # From a recommendation to a checkout decision
 
-[Run Commerce](../README.md#run-it) · [Watch the 40-second tour](media/commerce-tour.mp4) · [Architecture](architecture.md)
+[All guides](README.md#start-with-a-task) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
+
+[Start the app](../README.md#run-it) with Node.js 24 and the default settings. Look for **Example data**. You can follow the captioned 40-second video and try the listing exercise without API keys.
 
 ## Follow the demo
 
-The tour uses example data and on-screen captions. It shows the manual worksheet with automatic research off. Run `COMPARISON_MODE=off npm start` to reproduce that layout, or use the default server and scroll past the research form.
+Which offer would you choose if the cheaper one arrived too late? Use these invented checkout totals, including all required charges.
 
-| Time | What to do | What to look for |
+| Time | Try it locally | What to look for |
 |---|---|---|
-| 0:00 | Decide whether the $219 offer is the better buy. | You need the total and a delivery deadline. |
-| 0:04 | Open the [Scarlett 2i2 card](http://127.0.0.1:3000/cards/scarlett-2i2). | The two mic preamps explain the recommendation. Follow the manufacturer link to check the specs. |
-| 0:09 | Choose **Check store savings**. | One of two example offers passed its last test. A store result cannot confirm this particular cart. |
-| 0:15 | Choose **Compare buying options**. Enter $219 for Example Seller A and $229 for Example Seller B. | Include all required charges. Set both statuses to **Exact item, available at this price**. Leave extra protection off. |
-| 0:24 | Choose **Compare quotes**. | The result reads `Example Seller A has the lowest confirmed total at $219.00. Example Seller B is $229.00 ($10.00 more).` |
-| 0:29 | Change A’s status to **Unavailable by my deadline**. | The worksheet updates automatically. The result reads `Example Seller B is the only confirmed total at $229.00.` followed by `Example Seller A: unavailable by your deadline.` |
-| 0:35 | Start a local copy with Node 24. | After installation, the example works without a provider or model key. |
+| 0:04 | Open the [Scarlett 2i2 recommendation](http://127.0.0.1:3000/cards/scarlett-2i2). | The card explains why two mic preamps matter and links to the manufacturer’s specs. |
+| 0:09 | Choose **Check store savings**. | One of two example offers passed its last test. The check covers the store. Your cart may have different terms. |
+| 0:15 | Choose **Compare buying options** and scroll to **Compare your checkout quotes**. | Enter `Example Seller A` and `219` in the first row, then `Example Seller B` and `229` in the second. Set both to **Exact item, available at this price**. Leave extra protection off. |
+| 0:24 | Choose **Compare quotes**. | Seller A’s $219 total beats Seller B’s $229 by $10. |
+| 0:29 | Change A’s status to **Unavailable by my deadline**. | The result updates automatically. Seller B now has the only confirmed total at $229. |
 
-**Explore listings first.** On the Scarlett 2i2 comparison page with local fixture research enabled, try **Open-box only, under $120** and select **Find buying options**. The $99 example is an alternative. Verify its model and condition before entering a checkout quote.
+The video hides the research form. To reproduce that layout, restart with `COMPARISON_MODE=off npm start`. Use the default `npm start` for the next exercise.
 
-**Privacy tip.** The quote calculation happens in this page. Reloading clears your entries. The optional research form sends its own prompt and optional ZIP to the server, so leave personal details out of that prompt.
+## Compare this listing
+
+1. Scroll up to **Research buying options** or open the [Scarlett worksheet](http://127.0.0.1:3000/cards/scarlett-2i2/compare). Replace the text under **What matters to you?** with `Open-box only, under $120`. Leave the ZIP blank and choose **Find buying options**.
+2. Under **Alternatives**, choose **Compare this listing** on the $99 example. Focus moves to **Item price** in the first unused option. Any quotes you already entered stay in place.
+3. Enter `8` for **Shipping** and press Tab. **Known subtotal** rises to $107. The original listing still shows $99. **Still needed** lists the missing costs. Enter `0` only for a charge you know is included.
+4. Choose **Compare quotes**. Example listings stay **Estimate only** and never rank. Use **Clear this option** to remove the estimate.
+
+Your quotes and estimates stay in this tab. Reloading clears them. **Find buying options** sends your prompt and optional ZIP to the local server, so leave personal details out of the prompt.
 
 ## Try a different purchase
 
-- On the [Sony a7 V](http://127.0.0.1:3000/cards/sony-a7-v), follow the links to Canon and Nikon. Compare shooting needs and lens costs before selecting one model. Keep body-only quotes separate from kits.
-- On the [Nord Electro 7 HP](http://127.0.0.1:3000/cards/nord-electro-7-hp), check the key action. In [local live mode](../README.md#research-a-live-purchase), select **Check retailer pages**. Confirm stock and export eligibility, then include shipping, duties, tax and currency fees in the delivered USD quote. Keep any price match pending until approved.
+**Camera bodies.** Open the [Sony a7 V](http://127.0.0.1:3000/cards/sony-a7-v) and follow the links to Canon and Nikon. Consider lens replacement costs before choosing a system. Compare body-only quotes separately from kits.
+
+**Imports and price matches.** Open the [Nord Electro 7 HP worksheet](http://127.0.0.1:3000/cards/nord-electro-7-hp/compare). Check for the HP model with Kawai hammer action. In example mode, choose **Find buying options**, then **Compare this listing** and set **Fulfillment** to **Import to the US** to see the duty field and import checklist.
+
+- **Import.** In [local live mode](../README.md#research-a-live-purchase), choose **Check retailer pages** and **Compare this listing** for an in-stock HP from abroad. For a USD listing, select **Import to the US**. Enter shipping, destination tax, duty and other fees in the listing currency. Verify US delivery, warranty and regional compatibility. For foreign currencies, check the exchange rate, its timestamp and conversion fees. Enter the final USD charge separately, confirm the import terms and set **Exact item, available at this price**.
+- **US price match.** In a separate Guitar Center row, select **Proposed price match**. The worksheet calls for a dated ad from an authorized US dealer for the identical in-stock item. A foreign listing alone is insufficient. Leave **Needs confirmation** selected until the seller approves. Then enter the approved checkout total, check **The US seller approved this price match** and confirm availability. Changing the price clears approval.
 
 ## Check the API locally
 
@@ -40,7 +51,7 @@ curl -fsS http://127.0.0.1:3000/api/offers/check \
   })'
 ```
 
-A fresh fixture returns `mode` equal to `fixture` and two offers. Repeating the check within the default cache window returns the original check time and `reused: true`. See [the lookup contract](api.md#the-lookup-response).
+Expect `fixture`, an offer count of `2`, a timestamp and a reuse flag. Run it again within the default cache window. The timestamp stays the same and the flag reads `true`. See [the lookup contract](api.md#the-lookup-response).
 
 ## Add a recommendation
 
@@ -55,8 +66,8 @@ A fresh fixture returns `mode` equal to `fixture` and two offers. Repeating the 
 | Symptom | Next check |
 |---|---|
 | Port 3000 is busy | Use `PORT=3001 npm start` and change both the URL and Origin to port 3001. |
-| No research form | Restart locally with the default fixture settings. Hosted, Docker preview and pilot runs omit research. |
-| A lower quote is missing from the result | Check offer status, seller name, positive checkout total and any required protection amount. An unknown amount stays unknown. |
+| No research form | Restart locally with `COMPARISON_MODE=fixture npm start` in example mode. Hosted, Docker preview and pilot runs omit research. |
+| A lower quote is missing from the result | Check the seller, offer status, USD total and any required protection amount. An import or price match may need confirmation again after an edit. |
 | A request returns 403 | Make the URL and Origin identical, including the hostname and port. See [request requirements](api.md#post-requests). |
 
 To move from examples to live evidence, start with [provider access](provider-access.md) and the [configuration reference](configuration.md). Keep credentials on the server. Live checks consume an allowance.
