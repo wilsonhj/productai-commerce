@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { products, type Product, type SellerTarget } from './cards.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
-import { coversDelivery, currentPrice, deliveryKeys, type ObservationWindow } from './retailer-terms.ts';
+import { currentPrice, deliveryKeys, deliveryTerms, type ObservationWindow } from './retailer-terms.ts';
 import type { RetailerSnapshot } from './contract.ts';
 export type { RetailerSnapshot } from './contract.ts';
 
@@ -155,7 +155,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source, 
   const meta = new Map<string, string>();
   const identities: Fields[] = [];
   const flatIdentities: Fields[] = [];
-  const identityKeys = [...deliveryKeys, 'seller', 'name', 'model', 'mpn', 'brand', 'itemCondition', ...Object.keys(gtinLengths)];
+  const identityKeys = [...deliveryKeys, 'seller', 'offeredBy', 'name', 'model', 'mpn', 'brand', 'itemCondition', ...Object.keys(gtinLengths)];
   const tracked = new Set([...identityKeys, 'sku', 'price', 'priceCurrency', 'availability', 'offers']);
   let brand: 'flat' | 'pending' | 'named' | undefined;
   let isNew = false;
@@ -215,7 +215,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source, 
       if (owner === 'other') continue;
       // Accept a literal meta value or plain text. Nested markup and entities need a manual check.
       let title = attrs.get('content');
-      if (tag === 'link' && (key === 'itemCondition' || key === 'availableDeliveryMethod')) title = attrs.get('href');
+      if (tag === 'link' && ['itemCondition', 'availableDeliveryMethod', 'businessFunction'].includes(key)) title = attrs.get('href');
       else if (tag === 'time') title = attrs.get('datetime');
       else if (tag !== 'meta') {
         const text = /^([^<]+)<\/([a-z0-9:-]+)\s*>/i.exec(html.slice(start, start + 512));
@@ -224,7 +224,7 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source, 
       const literal = title?.trim() && !title.includes('&');
       // Flat metadata can describe its sole offer. For scoped offers, use the
       // Product and Offer scopes for condition, GTINs and delivery terms.
-      if (owner === 'page' && (key === 'itemCondition' || Object.hasOwn(gtinLengths, key) || deliveryKeys.includes(key) || key === 'seller')) {
+      if (owner === 'page' && (key === 'itemCondition' || Object.hasOwn(gtinLengths, key) || deliveryKeys.includes(key) || key === 'seller' || key === 'offeredBy')) {
         flatIdentities.push({ [key]: literal ? title : null });
         continue;
       }
@@ -249,7 +249,9 @@ function microdataOffer(html: string, expectedProduct: Product, source: Source, 
   const storefront = new URL(source.url);
   if (brand === 'pending' || gtinIdentity(expectedProduct.gtin12, identityFields) === null
     || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock)
-      || !coversDelivery(fields, window, source.country) || (fields.seller !== undefined && !sellerName(fields.seller, storefront)))) return;
+      || !deliveryTerms(fields, window, expectedProduct.productName, source.country)
+      || (fields.seller !== undefined && !sellerName(fields.seller, storefront))
+      || (fields.offeredBy !== undefined && !sellerName(fields.offeredBy, storefront)))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
     return { price: currentPrice(identityFields, window) ? meta.get('price') : null,
       priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
@@ -315,7 +317,7 @@ function* matchingProducts(root: unknown, sku: string, conflictingIds: Set<strin
 
 // JSON.parse silently keeps the last duplicate key. A valid JSON object has one
 // unquoted colon per surviving property, even if a key uses a Unicode escape.
-function readJsonLd(body: string, storefront: URL, identities: LinkedIdentities): unknown {
+function readJsonLd(body: string, identityKey: (id: string) => string, identities: LinkedIdentities): unknown {
   let properties = 0;
   let data: unknown;
   try {
@@ -323,8 +325,8 @@ function readJsonLd(body: string, storefront: URL, identities: LinkedIdentities)
       if (record(value)) {
         const size = Object.keys(value).length;
         properties += size;
-        const id = size > 1 ? localIdentifier(value['@id'], storefront) : null;
-        if (id) {
+        if (size > 1 && typeof value['@id'] === 'string') {
+          const id = identityKey(value['@id']);
           const definitions = identities.get(id);
           if (definitions) definitions.push(value);
           else identities.set(id, [value]);
@@ -398,8 +400,11 @@ function conflictingLinks(fields: Fields, product: Product, storefront: URL, res
   if (fields.url !== undefined) {
     const page = storefrontLink(fields.url, storefront);
     if (!page || page.pathname !== storefront.pathname || conflictingDetails(product.productName, decodeURIComponent(page.pathname))) return true;
+    for (const [key, value] of page.searchParams) {
+      if (/^(?:item_?)?condition$/i.test(key) && !/^new(?:condition)?$/i.test(value)) return true;
+    }
   }
-  return conflictingSeller(fields.seller, storefront, resolve);
+  return conflictingSeller(fields.seller, storefront, resolve) || conflictingSeller(fields.offeredBy, storefront, resolve);
 }
 
 // Require a single Offer per matching Product. Ignore recommendations,
@@ -416,7 +421,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   const identityKey = (id: string) => localIdentifier(id, storefront) ?? id;
   for (const { body, raw } of pageTags(html)) {
     if (body && attributes(raw).get('type')?.toLowerCase() === 'application/ld+json') {
-      for (const product of matchingProducts(readJsonLd(body, storefront, identities), sku, conflictingIds, identityKey)) {
+      for (const product of matchingProducts(readJsonLd(body, identityKey, identities), sku, conflictingIds, identityKey)) {
         matches.push(product);
         if (matches.length > (repeated ? 2 : 1)) return;
       }
@@ -432,6 +437,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
   // in either copy or an array of variants makes the observation ambiguous.
   let result: Fields | undefined;
   const checked = new Set<Fields>();
+  let priceCurrent = true;
   let observedGtin = gtin;
   let isNew = false;
   for (const product of matches) {
@@ -453,9 +459,11 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     }
     records.push(...models);
     for (const fields of records) {
-      if (conflictingLinks(fields, expected, storefront, resolve)
-        || !coversDelivery(fields, window, source.country, resolve)) return;
+      const terms = deliveryTerms(fields, window, expected.productName, source.country, resolve);
+      if (!terms || conflictingLinks(fields, expected, storefront, resolve)) return;
+      if (!currentPrice(terms, window)) priceCurrent = false;
       checked.add(fields);
+      if (record(fields.brand)) checked.add(fields.brand);
     }
     const identity = gtinIdentity(observedGtin, records);
     if (identity === null) return;
@@ -471,7 +479,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
       || (item && contradicts(expected, source, item, stock))) return;
     isNew ||= product.itemCondition !== undefined || offer.itemCondition !== undefined;
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
-      || !isDeepStrictEqual(result.seller, offer.seller)
+      || !isDeepStrictEqual(result.seller, offer.seller) || !isDeepStrictEqual(result.offeredBy, offer.offeredBy)
       || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
     result = offer;
   }
@@ -483,7 +491,7 @@ function jsonLdOffer(html: string, expected: Product, source: Extract<Source, { 
     const key = identityKey(id);
     if (conflictingIds.has(key) || identities.get(key)?.some(node => !checked.has(node))) return;
   }
-  return result && { price: currentPrice(checked, window) ? result.price : null,
+  return result && { price: priceCurrent ? result.price : null,
     priceCurrency: result.priceCurrency, availability: result.availability, isNew };
 }
 
