@@ -1,17 +1,19 @@
 # Product.ai Commerce documentation
 
-[Run the app](../README.md#run-it) · [Watch the tour](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@3adf4b3585c63b20118faa0d6b8fae8c6e9839e8/docs/media/commerce-tour.mp4) · [Architecture](architecture.md)
+[Run the app](../README.md#run-it) · [Watch the app in action](../README.md#watch-the-app-in-action) · [Architecture](architecture.md)
 
 ## Start with a task
 
-With Node.js 24, run `npm ci` from the repository root. Add your [local credentials](configuration.md#local-credentials) to the ignored `.local.env` file and run `npm start`. Open the [local catalog](http://127.0.0.1:3000/). The server uses the live services you configured when you request a check.
+With Node.js 24, run `npm ci` from the repository root. Choose a mode and open the [local catalog](http://127.0.0.1:3000/).
 
-For the walkthroughs below, run `npm run demo` and look for **Example data**. This command skips both environment files and needs no credentials.
+- For **live research**, add your [local credentials](configuration.md#local-credentials) to the ignored `.local.env` file and run `npm start`. The server contacts providers only when you request a check.
+- For **offline examples**, run `npm run demo` instead. Look for **Example data**. The demo skips both environment files and needs no credentials.
 
 | I want to… | Start here |
 |---|---|
 | Bring live comparisons to guides and partner apps | [Read the rollout proposal and measurement plan](growth.md) |
-| Compare camera configurations and trade-in timing | [Watch the shortlist demo](https://cdn.jsdelivr.net/gh/wilsonhj/productai-commerce@ecd11d55178e03b594d392b79f2e75ba2882ba08/docs/media/shortlist-tour.mp4) or [follow the examples](shortlist.md#try-the-two-examples) |
+| Compare camera configurations and trade-in timing | [Try the shortlist examples](shortlist.md#try-the-two-examples) and [compare written quotes](shortlist.md#compare-written-quotes) |
+| Check seller prices and stock for an exact model | [Find supported listings](merchant-inventory.md) and [review the discovery API](api.md#product-discovery) |
 | See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
 | Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
 | Compare an import with a US price match | [Try the Nord worksheet](tour.md#try-a-different-purchase) |
@@ -42,7 +44,7 @@ Before making a change, read the [contributor guide](../AGENTS.md) and [product 
 | [Deployment](deployment.md) | Run the card locally, in Docker, behind a TLS proxy, or as a controlled pilot. |
 | [Product rules](product-rules.md) | Check what the card promises the shopper, the publisher and the provider. |
 | [Purchase decisions](purchase-decisions.md) | Use the buying-options worksheet and the `compare-purchase-options` skill to compare sellers' checkout quotes. |
-| [Provider access](provider-access.md) | Get and protect a SimplyCodes key and count calls against the daily allowance. |
+| [Provider access](provider-access.md) | Configure live search, product claims and store savings. Track usage against provider limits. |
 | [Design record](design-record/README.md) | Read the dated plans, contracts and decisions that led here. |
 
 ### How the guides fit together
@@ -88,7 +90,7 @@ This order is a product judgment. It favors distribution, fit to the host's avai
 
 ## Commercial baseline and decision rules
 
-The company says affiliate networks currently fund the business and it is developing a verified-research revenue line. SimplyCodes describes commission as earned after a purchase and excludes commission data from its rankings. The event offers a possible affiliate arrangement and separately negotiated paid mission. These sources establish commercial alignment; they do not supply partner-specific payout rates, attribution windows, access to settled sales, or a license for syndication. [Company commercial role](https://product.ai/join/head-of-commercial/) · [Revenue model](https://simplycodes.com/how-we-make-money) · [Hackathon](https://luma.com/j341kku3)
+The [SimplyCodes revenue model](https://simplycodes.com/how-we-make-money) explains how affiliate commissions work. The [original hackathon](https://luma.com/j341kku3) described possible commercial arrangements. Confirm payout rates, attribution windows, access to settled sales and syndication rights directly with each partner before estimating revenue.
 
 **Primary commercial measure.** For each randomized eligible group, sum settled commissions net of reversals, subtract publisher/builder shares and incremental serving and support costs, then divide by eligible sessions. Compare treatment to the incumbent experience on the same acquisition channel. Assign the cost to the party that bears it. Keep Product.ai contribution, publisher earnings, and the builder's revenue share in separate ledgers. Report only aggregate effects if the partner cannot supply order-level reconciliation. Clicks and reveal events support funnel diagnosis; use “revenue unavailable” until a network or partner provides settlements.
 

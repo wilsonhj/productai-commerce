@@ -4,22 +4,30 @@ import test from 'node:test';
 
 const readme = readFileSync('README.md', 'utf8');
 
-for (const [tour, guides] of [
-  ['commerce', ['README', 'tour', 'demo-runbook']],
-  ['shortlist', ['README', 'shortlist']],
-] as const) {
-  test(tour + ' poster and text open one MP4 stream with an independent download', () => {
-    const path = 'docs/media/' + tour + '-tour';
-    const player = [...readme.matchAll(/\]\((https:\/\/cdn\.jsdelivr\.net\/gh\/wilsonhj\/productai-commerce@([a-f0-9]{40})\/docs\/media\/[a-z-]+\.mp4)\)/g)]
-      .find(match => match[1].endsWith('/' + path + '.mp4'));
-    assert.ok(player, 'link to the MP4 stream instead of the repository file viewer');
-    assert.ok(readme.includes('](' + path + '.png)](' + player[1] + ')'));
-    assert.equal(readme.split('](' + player[1] + ')').length, 3);
-    assert.ok(readme.includes('https://github.com/wilsonhj/productai-commerce/raw/' + player[2] + '/' + path + '.mp4'));
-    assert.equal(readFileSync(path + '.mp4').toString('ascii', 4, 8), 'ftyp');
-    assert.equal(readFileSync(path + '.png').toString('ascii', 1, 4), 'PNG');
-    for (const guide of guides) {
-      assert.ok(readFileSync('docs/' + guide + '.md', 'utf8').includes(player[1]), guide);
+test('the walkthrough has a GitHub player and a separate, self-contained MP4 download', () => {
+  // GitHub embeds an attachment URL on its own line, outside the Markdown link syntax.
+  assert.match(readme, /^https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}$/m);
+  const download = readme.match(/\]\(https:\/\/raw\.githubusercontent\.com\/wilsonhj\/productai-commerce\/[0-9a-f]{40}\/(docs\/media\/[\w-]+\.mp4)\)/);
+  assert.ok(download, 'provide a download from a stable revision of this repository');
+  const movie = readFileSync(download[1]);
+  assert.equal(movie.toString('ascii', 4, 8), 'ftyp');
+  assert.ok(movie.includes('avc1'), 'use H.264 for browser playback');
+  assert.ok(movie.indexOf('moov') > 0 && movie.indexOf('moov') < movie.indexOf('mdat'), 'put playback metadata first');
+});
+
+test('the guides point to a single demo and the linked screenshots exist', () => {
+  assert.match(readme, /^## Watch the app in action$/m);
+  const pages = [readme];
+  for (const guide of ['README', 'tour', 'shortlist', 'demo-runbook']) {
+    const page = readFileSync('docs/' + guide + '.md', 'utf8');
+    assert.ok(page.includes('](../README.md#watch-the-app-in-action)'), guide);
+    pages.push(page);
+  }
+  for (const page of pages) {
+    assert.doesNotMatch(page, /cdn\.jsdelivr\.net\/gh\/wilsonhj\/productai-commerce|(?:shortlist|commerce)-tour\.mp4/);
+    for (const [, path] of page.matchAll(/\]\((?:docs\/)?(media\/[\w-]+\.png)\)/g)) {
+      assert.equal(readFileSync('docs/' + path).toString('ascii', 1, 4), 'PNG', path);
     }
-  });
-}
+  }
+  assert.ok([...readme.matchAll(/!\[[^\]]+\]\(docs\/media\/[\w-]+\.png\)/g)].length >= 2);
+});
