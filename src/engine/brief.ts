@@ -83,7 +83,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string) {
   }
   const { path, ...details } = assessed;
   const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
-  const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, ...p.lines.map(l => l.evidence)]);
+  const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, assessed.stockUpdate?.evidence, ...p.lines.map(l => l.evidence)]);
   return {
     caseId, pathId: path, asOf: result.asOf, seller: p.seller, domain: p.domain, ...details,
     // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.

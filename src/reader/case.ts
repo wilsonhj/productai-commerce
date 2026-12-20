@@ -113,7 +113,7 @@ function wayToBuy(c: PurchaseCase, p: Path): string {
 
 function stockText(c: PurchaseCase, p: Path, assessment?: Assessment): string {
   const { method, place, evidence } = p.fulfilment;
-  const stock = assessment?.reasons.includes('sold_out') ? 'sold_out' : p.fulfilment.stock;
+  const stock = assessment?.stockUpdate?.stock ?? p.fulfilment.stock;
   const observed = day(assessment?.stockObservedAt ?? (evidence ? c.evidence[evidence]?.observedAt : null));
   const what = assessment?.stockIssue ? 'Stock unconfirmed'
     : stock === 'ready' ? (method === 'pickup' ? `Ready for pickup${place ? ` at ${place}` : ''}` : 'Ready to ship')

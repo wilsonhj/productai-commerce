@@ -693,7 +693,7 @@ test('an unverified quote stays visible without a recommendation or a claim of r
   assert.doesNotMatch(shown, /Buy from |leads at |First choice|Fallback/);
 });
 
-test('a sellout under a different path replaces the old ready label and withdraws a bookmarked match sheet', async t => {
+test('a sellout or order-only update on another path replaces the old ready label and withdraws a bookmarked match sheet', async t => {
   const c = fixture('macbook-2026-12-12.json');
   c.context.asOf = '2026-12-12T12:00:00Z';
   c.evidence['e-notes'].observedAt = '2026-12-11T22:00:00Z';
@@ -702,12 +702,19 @@ test('a sellout under a different path replaces the old ready label and withdraw
   latest.id = 'sold';
   latest.fulfilment = { ...latest.fulfilment, stock: 'sold_out', evidence: 'update' };
   c.paths.push(latest);
-  const app = await casesApp(t, { 'update.json': c });
+  const order = structuredClone(c);
+  order.paths.at(-1).fulfilment.stock = 'orderable';
+  const app = await casesApp(t, { 'update.json': c, 'order.json': order });
   const { html, status } = await page(app, '/cases/update');
   assert.equal(status, 200);
   assert.equal(text(html).match(/Sold out, observed Dec 12, 2026/g)?.length, 2);
   assert.doesNotMatch(html, /Ready for pickup at Tustin|\/counter\/bb-match/);
   assert.equal((await page(app, '/cases/update/counter/bb-match')).status, 404);
+  const orderPage = await page(app, '/cases/order');
+  assert.equal(orderPage.status, 200);
+  assert.equal(text(orderPage.html).match(/Can be ordered for pickup at Tustin, observed Dec 12, 2026/g)?.length, 2);
+  assert.doesNotMatch(orderPage.html, /Ready for pickup at Tustin|\/counter\/bb-match/);
+  assert.equal((await page(app, '/cases/order/counter/bb-match')).status, 404);
 });
 
 test('a stale competitor with a valid quote needs a new stock check before a price match', async t => {

@@ -307,6 +307,8 @@ Content-Type: text/javascript; charset=utf-8
 | `/cases/<name>` | `200` with the case: the decision first, one row per way to buy in ranking order, and the sources. `422` when the file is not a valid case, with the reason. `404` when there is no such file or the name is not a plain file name. |
 | `/cases/<name>/counter/<path>` | `200` with a printable sheet when another seller independently offers the same item and both paths have [recent ready stock](purchase-decisions.md#when-to-refresh-stock) and qualify on the purchase date. Otherwise the case omits the link and a direct visit returns `404`. |
 
+A stock update for the same seller, item, fulfilment method and location can change the availability shown on an earlier quote. The case tools include the overriding `stockUpdate` (its `stock` and `evidence` ID) and `stockObservedAt` in the comparison and any available checkout brief. A sellout blocks the quote. Orderable stock still allows a direct purchase but rules out a price match. Both restrictions apply even at a time tie, until the quote itself has a newer check. Evidence observed after the decision time cannot establish identity, price, discounts or other amounts.
+
 The pages never show the case's postal code, even where the case's own text repeats it. A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
 
 ### `GET /health`
