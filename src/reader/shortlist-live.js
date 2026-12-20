@@ -174,6 +174,36 @@ export function initResearch(root, quotes, stores) {
     if (Number.isFinite(next)) refreshTimer = setTimeout(displayHistory, Math.min(next - now, day));
   }
 
+  function suspend(scope, sellerIds) {
+    const [id] = scope.split('/');
+    const finish = quotes.beginStockCheck(id, sellerIds);
+    const pages = stores.filter(store => sellerIds.includes(store.id)).map(store => store.pages[id]);
+    const prior = history.get(scope) ?? [];
+    history.set(scope, prior.map(item => item.row.scope === 'online' && pages.includes(item.row.url)
+      ? { ...item, stale: true } : item));
+    displayHistory();
+    return finish;
+  }
+
+  // Tabs share the reader's server-side sellout history. Send only public
+  // catalog identifiers, never a quote, a ZIP, an approval or a provider reply.
+  const channel = new BroadcastChannel('commerce-shortlist-stock');
+  const otherChecks = new Map();
+  channel.onmessage = ({ data }) => {
+    if (data?.ended) return otherChecks.get(data.ended)?.();
+    if (typeof data?.scope !== 'string' || !Array.isArray(data.sellers) || !data.run) return;
+    const finish = suspend(data.scope, data.sellers);
+    // A closing tab may never announce completion. Retire the old result
+    // permanently, but allow another server comparison after the deadline.
+    const release = () => {
+      clearTimeout(timeout);
+      otherChecks.delete(data.run);
+      finish(new Map());
+    };
+    const timeout = setTimeout(release, 30_000);
+    otherChecks.set(data.run, release);
+  };
+
   function reset() {
     ++version;
     clearTimeout(timer);
@@ -279,11 +309,10 @@ export function initResearch(root, quotes, stores) {
       const scope = key();
       const sellers = stores.filter(store => pages.includes(store.pages[request.cardId]));
       const sellouts = new Map();
-      const finish = quotes.beginStockCheck(id, sellers.map(store => store.id));
-      const prior = history.get(scope) ?? [];
-      history.set(scope, prior.map(item => item.row.scope === 'online' && pages.includes(item.row.url)
-        ? { ...item, stale: true } : item));
-      displayHistory();
+      const sellerIds = sellers.map(store => store.id);
+      const finish = suspend(scope, sellerIds);
+      const run = sellerIds.length ? crypto.randomUUID() : null;
+      if (run) channel.postMessage({ run, scope, sellers: sellerIds });
       pending = null;
       clearTimeout(timer);
       preview.replaceChildren();
@@ -309,6 +338,7 @@ export function initResearch(root, quotes, stores) {
       } catch (error) {
         fail(error, request.version);
       } finally {
+        if (run) channel.postMessage({ ended: run });
         finish(sellouts);
       }
     }

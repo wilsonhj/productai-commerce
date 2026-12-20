@@ -264,6 +264,15 @@ async function checkSellerPreview(page, local, dispatched) {
   await compare.click();
   await page.locator('.quote-brief summary').click();
 
+  // A second tab shares the reader cookie. Its open brief must retire too.
+  const peer = await page.context().newPage();
+  peer.setDefaultTimeout(8000);
+  await peer.goto(local + '/shortlist');
+  await peer.locator('#shortlist-research [type=submit]').waitFor();
+  await compareWrittenQuotes(peer, true);
+  const peerCompare = peer.getByRole('button', { name: 'Compare quotes' });
+  await page.bringToFront();
+
   // Drop a real response after the server records the sellout. Even an open
   // brief is withdrawn before the request returns, including in print.
   await preview.click();
@@ -280,6 +289,11 @@ async function checkSellerPreview(page, local, dispatched) {
   }, { times: 1 });
   await approve.click();
   await arrived.promise;
+  await peer.locator('.quote-brief').waitFor({ state: 'detached' });
+  assert.equal(await peerCompare.isDisabled(), true);
+  await peer.emulateMedia({ media: 'print' });
+  assert.equal(await peer.locator('.quote-brief, .quote-rank, .quote-totals').count(), 0);
+  await peer.emulateMedia({ media: 'screen' });
   assert.equal(await retired.count(), 0);
   assert.equal(await compare.isDisabled(), true);
   assert.match(await results.innerText(), /Stale · previously in stock/);
@@ -292,6 +306,10 @@ async function checkSellerPreview(page, local, dispatched) {
   await compare.click();
   await page.locator('#quote-results').getByText(/showed sold out/).waitFor();
   assert.equal(await retired.count(), 0);
+
+  await peerCompare.click();
+  await peer.locator('#quote-results').getByText(/showed sold out/).waitFor();
+  await peer.close();
 
   // A late Sony sellout still revokes its approval without filling Canon's panel.
   const delayed = Promise.withResolvers();
