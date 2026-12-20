@@ -102,14 +102,17 @@ const alphanumeric = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g
 function namesPart(text: string, partNumber: string | undefined): boolean {
   const wanted = partNumber ? alphanumeric(partNumber) : '';
   if (!wanted) return false;
+  // A separator joined to another alphanumeric segment extends the code.
+  // Keep ordinary sentence punctuation and spaced dashes outside the identifier.
+  const whole = (form: string) => new RegExp('(?<![a-z0-9])(?<![a-z0-9][./_-])' + form + '(?![./_-]?[a-z0-9])').test(text.toLowerCase());
   if (wanted.length >= 4) {
     // One optional separator between characters: a space, dot, slash, hyphen or underscore.
     const spelled = [...wanted].join('[\\s./_-]?');
-    return new RegExp(`(?:^|[^a-z0-9])${spelled}(?:[^a-z0-9]|$)`).test(text.toLowerCase());
+    return whole(spelled);
   }
   // As written (A-1) or run together (A1), with no letter or digit on either side.
   const written = partNumber!.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return [written, wanted].some(form => new RegExp(`(?:^|[^a-z0-9])${form}(?:[^a-z0-9]|$)`).test(text.toLowerCase()));
+  return [written, wanted].some(whole);
 }
 
 function publicLink(value: unknown): URL | null {
@@ -200,9 +203,11 @@ export function createShoppingOfferSource(
         if (!title || !seller || !url) continue;
         // A part number must be in the title before a shopping result can supply a lead.
         const names = namesPart(title, partNumber);
-        const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
-          priceCents: oversized ? null : priceIn(price, expectedSymbol(country, currency)) });
         const host = url.hostname.toLowerCase();
+        const market = countrySuffix(host);
+        const foreign = market && market !== country.toUpperCase();
+        const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
+          priceCents: oversized || foreign ? null : priceIn(price, expectedSymbol(country, currency)) });
         observations.push({
           seller, title, url: link as string, page: url, listing, namesPartNumber: names,
           eligible: (!wanted || names) && !listing.excluded && listing.relation !== 'alternative',
@@ -218,13 +223,17 @@ export function createShoppingOfferSource(
 const articlePath = /\/(?:price-history|blogs?|news|reviews?|articles?|guides?|forums?|community)(?:\/|$)|\/20\d{2}\/\d{1,2}\//i;
 
 /**
- * The country a page is published for, read from a country domain. Generic domains and .io are
- * taken as the United States: a heuristic, since a shop elsewhere can sell from a generic domain.
+ * Explicit country domains override shopping search localization. On general
+ * web searches alone, generic domains and .io default to the United States.
  */
-function pageCountry(domain: string): string {
+function countrySuffix(domain: string) {
   const tld = domain.slice(domain.lastIndexOf('.') + 1).toUpperCase();
   const code = tld === 'UK' ? 'GB' : tld;
-  return code.length === 2 && code !== 'IO' ? code : 'US';
+  return code.length === 2 && code !== 'IO' ? code : undefined;
+}
+
+function pageCountry(domain: string): string {
+  return countrySuffix(domain) ?? 'US';
 }
 
 // Match member-rate labels directly beside an amount that snippet-wide purchase terms do not catch

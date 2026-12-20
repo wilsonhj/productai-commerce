@@ -28,7 +28,11 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
       || (partNumber !== undefined && (!terms(partNumber, 40) || !/^[a-z\d][a-z\d./_-]*$/i.test(partNumber)))
       || !conditions.some(choice => choice === condition)) return;
   const text = [name, partNumber, variant].filter(Boolean).join(' ').normalize('NFKC');
-  if (personalDetail(text, undefined) || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]{1,2}\d[a-z\d]? \d[a-z]{2}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
+  // Restrict post town prefixes and skip the Apple /A regional suffix. A
+  // loose UK postcode pattern would reject laptop codes such as MJ2W4LL/A.
+  const ukPostcode = /\b(?:gir ?0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? ?\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
+  if (personalDetail(text, undefined) || ukPostcode.test(text)
+      || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };
 }
