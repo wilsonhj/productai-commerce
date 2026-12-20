@@ -356,6 +356,34 @@ async function checkSellerPreview(page, local, dispatched) {
   assert.equal(await section.locator('[name=zip]').inputValue(), '');
   assert.doesNotMatch(await results.innerText(), /Pickup policy/, 'clearing consent retires ZIP-scoped results');
   assert.match(await results.innerText(), /Product discovery/);
+
+  // The server can finish a check long before the network delivers its
+  // response. A newer approval in a different tab takes precedence.
+  await intent.selectOption('shipping');
+  await section.locator('[value=retailers]').check();
+  const late = await page.context().newPage();
+  late.setDefaultTimeout(8000);
+  await late.goto(local + '/shortlist');
+  const earlier = late.locator('#shortlist-research');
+  const received = Promise.withResolvers();
+  const deliver = Promise.withResolvers();
+  await late.route('**/api/shortlist/check', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    received.resolve();
+    await deliver.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await earlier.getByRole('button', { name: 'Preview requests' }).click();
+  await earlier.getByRole('button', { name: 'Approve and check once' }).click();
+  await received.promise;
+  await run();
+  assert.match(await results.innerText(), /Listed sold out online/);
+  deliver.resolve();
+  await earlier.getByText(/Check complete/).waitFor();
+  assert.match(await earlier.innerText(), /Stale · previously in stock/);
+  assert.doesNotMatch(await earlier.innerText(), /Listed in stock online/);
+  await late.close();
 }
 
 async function compareWrittenQuotes(page, live = false) {
@@ -629,10 +657,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           dispatched.push(host);
           if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
           const reads = dispatched.filter(item => item === host).length;
-          if (host === 'procam.com' && reads <= 4) {
+          if (host === 'procam.com' && (reads <= 4 || reads === 6 || reads === 7)) {
             const product = {
               '@type': 'Product', sku: 'ILCE7M5/B',
-              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: reads === 1 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
+              offers: { '@type': 'Offer', priceCurrency: 'USD', price: 120, availability: reads === 1 || reads === 6 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
             };
             return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>',
               { headers: { 'Content-Type': 'text/html' } });

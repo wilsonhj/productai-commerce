@@ -174,7 +174,11 @@ export function initResearch(root, quotes, stores) {
     if (Number.isFinite(next)) refreshTimer = setTimeout(displayHistory, Math.min(next - now, day));
   }
 
+  // A newer approval can reach this tab before an older HTTP reply. A late
+  // observation may remain in history but it cannot clear that stale flag.
+  const stockRuns = new Map();
   function suspend(scope, sellerIds) {
+    if (sellerIds.length) stockRuns.set(scope, (stockRuns.get(scope) ?? 0) + 1);
     const [id] = scope.split('/');
     const finish = quotes.beginStockCheck(id, sellerIds);
     const pages = stores.filter(store => sellerIds.includes(store.id)).map(store => store.pages[id]);
@@ -311,6 +315,7 @@ export function initResearch(root, quotes, stores) {
       const sellouts = new Map();
       const sellerIds = sellers.map(store => store.id);
       const finish = suspend(scope, sellerIds);
+      const stockRun = stockRuns.get(scope);
       const run = sellerIds.length ? crypto.randomUUID() : null;
       if (run) channel.postMessage({ run, scope, sellers: sellerIds });
       pending = null;
@@ -332,7 +337,13 @@ export function initResearch(root, quotes, stores) {
         }
         if (request.version !== version || id !== candidate.value) return;
         submit.disabled = false;
-        history.set(scope, updateEvidence(history.get(scope), rows));
+        const evidence = updateEvidence(history.get(scope), rows);
+        if (stockRun !== stockRuns.get(scope)) {
+          for (const item of evidence) {
+            if (item.row.scope === 'online' && pages.includes(item.row.url)) item.stale = true;
+          }
+        }
+        history.set(scope, evidence);
         displayHistory();
         status.textContent = 'Check complete. Verify any price and availability directly with the seller.';
       } catch (error) {
