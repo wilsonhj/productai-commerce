@@ -54,6 +54,18 @@ const cases = [
   ['Platinum members get free shipping.', 249900],
   ['No membership required.', 249900],
   ['No trade-in required.', 249900],
+  ['No contract but trade-in required.', null],
+  ['No subscription, but membership required.', null],
+  ['No trade-in required but membership is mandatory.', null],
+  ['Priority support restricted to members.', 249900],
+  ['Free returns limited to members.', 249900],
+  ['Priority support restricted to members. Trade-in required.', null],
+  ['Only the purchase is restricted to members.', null],
+  ['Software updates as new features become available.', 249900],
+  ['As new condition.', null],
+  ['Condition: as new.', null],
+  ['This model has been used by professional photographers worldwide.', 249900],
+  ['This unit has been used by the prior owner.', null],
   ['', 249900],
 ] as const;
 
