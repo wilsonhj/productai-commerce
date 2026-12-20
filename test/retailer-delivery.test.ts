@@ -157,6 +157,13 @@ test('expired or invalid price dates withhold the amount without changing indepe
   }
 });
 
+test('seller descriptions can disqualify a new offer or its advertised price', async () => {
+  for (const description of ['Used by single owner.', 'With an eligible trade of your old device.']) {
+    await both(ld(sold({ description })), false);
+  }
+  await both(ld(sold({ description: 'This model is used by professional photographers.' })), true);
+});
+
 test('terms can reference one local definition across scripts, without inheriting unrelated restrictions', async () => {
   const ref = { '@id': '#shipping' };
   const offer = ld(sold({ shippingDetails: ref }));
