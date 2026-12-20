@@ -39,12 +39,14 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 
 ## Module map
 
+The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/models.ts) and search domains for [comparison](../src/comparison.ts). The [snapshot reader](../src/retailer-snapshots.ts) checks both metadata formats against the same model rules before reporting a seller’s price or stock.
+
 | File | Responsibility | Depends on |
 |---|---|---|
 | [`../src/server.ts`](../src/server.ts) | Entry point. Reads environment variables, refuses bad settings, builds the adapter chain, picks the listen address, starts the server, closes it on `SIGINT` or `SIGTERM`. | `app.ts`, `pilot.ts`, `metrics.ts`, `deals/cache.ts`, `deals/fixture.ts`, `deals/live.ts`, `engine/truth.ts`, `comparison-settings.ts` |
 | [`../src/app.ts`](../src/app.ts) | `createApp` handles HTTP checks, the access gate, routing, body parsing, six API POST handlers, error mapping and logging. Also renders the access and passphrase pages. | `node:http`, `node:crypto`, `node:fs`, `cards.ts`, `contract.ts`, `feedback.ts`, `metrics.ts`, `claims.ts`, `retailer-snapshots.ts`, `reader/page.ts`. Reads the browser assets once at load. |
 | [`../src/contract.ts`](../src/contract.ts) | Shared types (`Card`, `Offer`, `Deal`, `Lookup`, `ProviderLookup`, `Deals`, `Outcome`, `SourceMode`) and the `DealsError` class. | Nothing |
-| [`../src/cards.ts`](../src/cards.ts) | The catalog: the cards the server can show. Six recommendations cover recording interfaces, full-frame cameras and a stage keyboard. | `contract.ts` (types) |
+| [`../src/cards.ts`](../src/cards.ts) | Owns product IDs, claims, model aliases, variants, search domains and seller targets. Projects the six public cards from that catalog. | `model-families.ts`, `contract.ts` (types) |
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
@@ -59,8 +61,9 @@ The server defaults to labelled example data in `DEALS_MODE=fixture`. Set `DEALS
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
-| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`rentalOrGreyMarket`) and grey-market notes in a snippet (`greyMarketSnippet`). | None |
-| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Maps cards to fixed public seller pages and reads exact-SKU offers in the seller’s currency. | `cards.ts` |
+| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market units in a title or path (`rentalOrGreyMarket`) and grey-market notes in a snippet (`greyMarketSnippet`). | `cards.ts`, `condition-labels.ts` |
+| [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Selects approved storefronts, checks exact product pages and dates each observation using HTTP cache metadata. | `retailer-terms.ts`, `node:util`, `cards.ts`, `models.ts`, types from `contract.ts` |
+| [Seller terms](../src/retailer-terms.ts) | Checks seller identity, restrictions and expiry, including referenced shipping terms. | `engine/schema.ts`, `price-context.ts` |
 | [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes written beside an amount, purchase requirements read clause by clause, and numbers that could be the rest of a split price. | None |
 | [`../src/condition-labels.ts`](../src/condition-labels.ts) | The one reading of a listing's condition for titles, URL paths and snippets, and when a snippet's condition contradicts its listing. Distinguishes demo and open-box stock from a video demonstration. | None |
 | [`../src/engine/offers.ts`](../src/engine/offers.ts) | Reads structured shopping leads and prices from search snippets for purchase cases. | `condition-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
@@ -168,7 +171,15 @@ No provider call is made. The page shows the recommendation, the source link and
 
 ### Retailer prices and stock
 
-All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+All six worksheets offer a separate retailer check in local live mode. Only sellers with a configured SKU receive a request. Some links require a manual check. For PROCAM, repeated copies of a single offer must agree on seller, price, currency and stock. The browser sends only the card ID. Each seller read runs independently, so a blocked page leaves the other results intact.
+
+To add a seller, append a target in [the catalog](../src/cards.ts) and add a synthetic response in [the catalog tests](../test/retailer-catalog.test.ts). Keep the first target as the recommendation’s ordinary retailer. Use a reviewed HTTPS product URL without a query, fragment, credentials or port. Set the seller’s exact SKU, currency and `json-ld` or `microdata` format. Select `manual` and omit the SKU for a link that the server should never request. The search domain list controls which links [comparison](../src/comparison.ts) accepts separately.
+
+The [reader](../src/retailer-snapshots.ts) checks the target’s configured format only. It ignores HTML comments, templates and text areas. It requires a single matching offer. Any URL used as an offer link or seller identifier in JSON-LD must stay on the reviewed storefront or its www alias. Seller references are checked against their linked definitions in the page. These links are checked as metadata and are never requested. When a camera name or model is present, it must include a catalog alias or equal the manufacturer part number. A conflicting name, brand, model, known manufacturer part number, GTIN or condition on the product, offer or item offered prevents both price and stock claims. Supplied GTINs must have a valid width and check digit and agree after zero padding. This applies even when the catalog has no GTIN. When the catalog has a GTIN, all supplied values must match it. When the catalog lacks a part number, a supplied part number must match the seller’s SKU. Descriptions may specify a body without a lens, a frame rate or an excluded stand. A kit, rental, import or used item needs a manual check.
+
+The catalog records exceptions per target. PROCAM places the body UPC in `Product.mpn` and Glazer’s omits its leading zero. Each alias needs a matching product name and the original SKU. An offer’s own part number still has to match the manufacturer’s. Pictureline’s exact offer title `Default Title` requires a matching product name and both the expected offer SKU and UPC. Andertons and Thomann may call Nord “Clavia Nord”. A nested Thomann `Brand` must belong to the product and have exactly one plain name. Its contents cannot supply offer details.
+
+The JSON-LD reader checks arrays, `@set`, `@list`, `@graph`, `@included`, `mainEntity`, `hasVariant` and `isVariantOf` for conflicting products or offers. A SKU in a list or structured value can contradict a matching offer. Only a single string or number can establish a match. It resolves local product and offer IDs against the reviewed page before checking for duplicate definitions. It ignores unrelated products with distinct identities. A reference by ID alone supplies no facts. Microdata supports flat metadata and a product with one nested offer. A name that needs HTML decoding or contains nested markup requires a manual check. [Response fields](api.md#post-apiretailerscheck)
 
 ```mermaid
 sequenceDiagram

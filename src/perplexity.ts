@@ -4,7 +4,7 @@ import { rentalOrGreyMarket } from './models.ts';
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
 export const perplexitySearch = 'https://api.perplexity.ai/search';
-export const productSites = '(site:us.focusrite.com OR site:guitarcenter.com OR site:sweetwater.com OR site:bhphotovideo.com)';
+export { productSites } from './cards.ts';
 
 export function directProduct(url: URL, catalogUrl: string): boolean {
   if (url.search || url.hash || /%|\b(?:redirect|search|reviews?|category|compare|blog|forum)\b/i.test(url.pathname)) return false;

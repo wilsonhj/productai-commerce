@@ -3,6 +3,16 @@ export type Outcome = 'worked' | 'failed' | 'expired' | 'not_applicable';
 export type Card = {
   id: string; productName: string; claim: string; sourceUrl: string; retailerUrl: string; merchant: string;
 };
+export type RetailerSnapshot = {
+  merchant: string;
+  url: string;
+  currency: 'USD' | 'EUR' | 'GBP';
+  checkedAt: string;
+} & (
+  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never }
+  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous' }
+);
+
 export type Offer = {
   title: string; testStatus: 'green' | 'yellow' | 'red' | 'untested';
   testedAt: string | null; destination: string | null; feedbackToken: string | null;
