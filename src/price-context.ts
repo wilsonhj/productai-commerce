@@ -1,11 +1,17 @@
 const currencies = new Set(Intl.supportedValuesOf('currency'));
 
-// Codes can touch digits (HKD1234) or be separated from a price by punctuation.
+// A currency code marks another amount only where it is written as one, in capitals: beside a number
+// (HKD1234, EUR 139, 139 EUR, HKD: 1,168) or as a field of its own ("$2,000 · HKD"). A word such as
+// "cup", "pen", "TOP seller" or "AMD Ryzen" is prose.
+const amount = String.raw`\p{Sc}?\s*\d(?:[\d,.]*\d)?(?![\p{L}\d])`;
+const field = String.raw`[·|•;\n]|\.(?:\s|$)`;
+const codedAmount = new RegExp(String.raw`(?<![\p{L}\d])([A-Z]{3})\s*[:(]?\s*(?=${amount})`
+  + String.raw`|(?<=\d)\s*\(?([A-Z]{3})(?![\p{L}\d])`
+  + String.raw`|(?:^|${field})\s*([A-Z]{3})\s*(?=$|${field})`, 'gu');
+
 export function hasUnexpectedCurrencyCode(text: string, allowed?: string): boolean {
-  for (const [word] of text.matchAll(/(?<!\p{L})[a-z]{3}(?!\p{L})/giu)) {
-    const code = word.toUpperCase();
-    // Ordinary prose such as “all” or “try” can share a currency abbreviation.
-    if (/^(?:ALL|TRY|TOP)$/.test(code) && word !== code) continue;
+  for (const match of text.matchAll(codedAmount)) {
+    const code = match[1] ?? match[2] ?? match[3]!;
     if (currencies.has(code) && code !== allowed) return true;
   }
   return false;
@@ -23,18 +29,25 @@ export function isTablePrice(text: unknown): boolean {
   return row.indexOf('|') !== row.lastIndexOf('|') && (row.startsWith('|') || row.endsWith('|'));
 }
 
-// A policy duration or sensor size in its own field cannot extend a price.
+// A number that opens the next field can continue a price split by a stray separator: its thousands group or
+// cents ("$2. 499", "$2 · 599.99"), or a second amount beside a whole one ("$149.99\n599.99"). A count with a
+// unit ("4th Generation", "24.2MP", "73-key", "2-in") or a return or warranty period cannot.
+const moneyLike = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2}`;
+const notAUnit = String.raw`(?![\p{L}\p{N}]|[.,]\d|[-‐/]\p{L})`;
+const splitWhole = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:${moneyLike})${notAUnit}`, 'u');
+const splitPart = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:${moneyLike}|\d{2,3})${notAUnit}`, 'u');
+
 export function splitAmount(after: string, hasCents: boolean) {
   if (/^\s*[.·•;|\n]\s*\d{1,3}[- ](?:days?|months?|years?)\b[\p{L} -]*\b(?:returns?|warranty|guarantee)\b/iu.test(after)) return false;
-  if (hasCents && /^\.\s+35\s?mm[- ]full[- ]frame\b/i.test(after)) return false;
-  return /^[^\p{L}\p{N}]*\p{Nd}/u.test(after);
+  return (hasCents ? splitWhole : splitPart).test(after);
 }
 
 // Recognize member groups by their position in a phrase, regardless of the retailer's tier names.
 const memberGroup = String.raw`(?:[\p{L}\p{N}]+[\s\p{Pd}]+){0,3}members?`;
-const membershipPlan = String.raw`(?:[\p{L}\p{N}]+[\s\p{Pd}]+){0,3}membership`;
-// An optional shipping perk can name members without qualifying the item price.
-const shipping = String.raw`free\s+(?:standard\s+)?(?:shipping|delivery)`;
+// A plan named after a requirement; "requires no membership" names none.
+const membershipPlan = String.raw`(?:(?!(?:no|not|any)\b)[\p{L}\p{N}]+[\s\p{Pd}]+){0,3}membership`;
+// An optional shipping perk can name members without qualifying the item price ("free 2-day shipping for members").
+const shipping = String.raw`free\s+(?:[\p{L}\p{N}]+[\s\p{Pd}]+){0,2}?(?:shipping|delivery)`;
 const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shipping}\s+(?:for\s+${memberGroup}|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
   + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
   + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
@@ -43,28 +56,45 @@ export function withoutMemberShipping(text: string): string {
   return text.replace(memberShipping, ' ');
 }
 
-const membership = new RegExp(String.raw`\b(?:(?<!\bno )(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
-  + String.raw`|(?<!\b(?:not|never) )(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
-  + String.raw`|members? (?:only|exclusive|prices?|rates?|pay|pricing|discounts?|(?:get|receive) (?:this|the|a) (?:price|rate))`
-  + String.raw`|(?:for|(?:exclusive(?:ly)?|only) (?:available )?to) ${memberGroup})\b`, 'iu');
+// A requirement that its own clause negates ("No Prime membership required", "Doesn't require a membership")
+// is not one. Clauses are matched separately, so a negation never reaches into the next one.
+const notNegated = String.raw`(?<!\b(?:no|not|never|doesnt|dont|didnt|isnt|arent|without)(?: [\p{L}\d]+){0,3} )`;
+// "For … members" qualifies a price when a price word leads into it, or when it opens its own clause right after
+// the amount ("$2,499.00. For rewards members."); "Great for band members" describes the product.
+const priceWord = String.raw`(?:\d+|prices?|pricing|rates?|deals?|offers?|discounts?|specials?|savings?)`;
 
-const tradeIn = new RegExp(String.raw`\b(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in`
+const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
+  + String.raw`|(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
+  + String.raw`|(?<!\bfree )membership (?:only|exclusive|prices?|rates?|pricing)`
+  + String.raw`|(?:price|rate|[0-9]+(?: usd| eur| gbp)?) with (?:an? )?(?:(?:store|rewards|club|paid|active|loyalty) ){0,3}membership`
+  + String.raw`|members? (?:only|exclusive|prices?|rates?|pays?|pricing|discounts?|deals?|specials?|offers?|savings?|(?:get|receive) (?:this|the|a) (?:price|rate|deal))`
+  + String.raw`|(?:(?<=^\s*)|${priceWord} (?:only )?)for ${memberGroup}|(?:exclusive(?:ly)?|only) (?:available )?(?:to|for) ${memberGroup}|available (?:only )?to ${memberGroup})\b`, 'iu');
+
+// An optional or absent trade-in does not qualify the price ("Optional trade-in credit", "No trade-in required").
+const tradeIn = new RegExp(String.raw`\b(?<!\b(?:optional|no|not|without) )(?:(?:with|after) (?:an? |your |eligible |qualifying )*trade ?in|when (?:you )?trad(?:e|ing) in`
   + String.raw`|(?:with|after) (?:an? |your )?(?:eligible|qualifying) trade`
   + String.raw`|trade ?in (?:credit|value|prices?|pricing|bonus|savings)(?! (?:(?:is )?(?:available|optional))\b)`
-  + String.raw`|(?<!\bno )trade ?ins? (?:is |are )?(?:required|mandatory|needed)`
+  + String.raw`|trade ?ins? (?:is |are )?(?:required|mandatory|needed)`
   + String.raw`|(?:requires?|includes?) (?:an? )?(?:(?:qualifying|eligible) )?trade ?in)\b`, 'i');
 
 const paymentPeriod = String.raw`(?:days?|weeks?|months?|years?)`;
+// A deposit qualifies a price only as a payment ("$50 deposit", "deposit required"), never as residue ("mineral deposits").
+const deposit = String.raw`${notNegated}(?:\d+ deposits?|deposits? (?:is |of |required|due|needed)|(?:requires?|with|plus|pay|after|refundable|security|reservation|is|as) (?:an? )?deposit)`;
 const financing = new RegExp(String.raw`\b(?:(?:with|requires?) (?:(?:approved|eligible|qualifying) )?financing|financing (?:is )?(?:required|mandatory)`
-  + String.raw`|down ?payments?|deposits?`
+  + String.raw`|down ?payments?|${deposit}`
   + String.raw`|(?:pay|payments?|charg(?:e|ed|es)) (?:every|each|per) (?:\d+ )?${paymentPeriod}`
   + String.raw`|pay (?:in|over) \d+ (?:[\p{L}]+ ){0,3}(?:${paymentPeriod}|instal{1,2}ments?|payments?))\b`, 'iu');
 
-const noMembership = new RegExp(String.raw`\bno (?:(?:store|rewards|club|paid|active|loyalty) ){0,3}membership (?:is )?(?:required|mandatory|needed)\b`, 'giu');
+// Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
+const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
 
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
-    const text = withoutMemberShipping(detail).replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
-    return membership.test(text.replace(noMembership, ' ')) || tradeIn.test(text) || financing.test(text);
+    const context = withoutMemberShipping(detail);
+    if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*members?\s*\))/i.test(context)) return true;
+    return context.split(clauses).some(clause => {
+      const text = clause.replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
+      return membership.test(text) || tradeIn.test(text) || financing.test(text);
+    });
   });
 }
