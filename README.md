@@ -6,22 +6,23 @@ Compare the exact product you want across sellers. Check whether the right model
 
 > **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). On `main`, you can research products, build shortlists and compare quotes. The new interface and cross-border calculator are under review.
 
-![Product.ai Commerce homepage with a full-frame camera and buttons to research a model or compare sellers.](docs/media/commerce-home.png)
+![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
 
 ## Watch the app in action
 
-**Is the same camera cheaper in Japan?** In 30 seconds, compare US and Japanese prices and see how shipping and a card fee change the answer. All prices and charges are **example data**.
+**Is the Nikon Z6 III cheaper in Japan?** In 36 seconds, compare two camera bodies, pin the Nikon and see how shipping and a card fee change the price difference. The video uses **example prices and charges**.
 
-https://github.com/user-attachments/assets/d7ed3320-3949-463f-bed0-f3529bcdd108
+https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741
 
-[Download the MP4 · 3.6 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/e0579b20a2f5cb70eef8aea31142018d5fd1bae8/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
+[Download the MP4 · 4.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/51f9803ae93354171e0b7b3945d48a56124f62da/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
 
 <details>
 <summary>Read the walkthrough and try the preview locally</summary>
 
-1. Open **Research any product or model**. Match the Sony a7 V body, new, in both markets. Choose **Compare prices across markets** and enter the prices manually.
-2. Enter $2,500 in the US and ¥300,000 in Japan. At an illustrative ¥150 per dollar, the Japanese price converts to $2,000.
-3. Add $20 shipping and a 3% card fee ($60). For this example only, choose **Set blank charges to zero**. The import estimate is **$2,080**, or **$420 less**. For a real purchase, leave unknown charges blank and confirm taxes, duties, menu language and warranty coverage.
+1. Open **Compare products and check sellers**. In **Camera bodies**, remove the Sony a7 V to compare the Canon EOS R6 Mark III and the Nikon Z6 III. Select **Pin baseline** under the Nikon.
+2. Choose **Research any product or model**. Enter **Nikon Z6 III**, **Body only**, **Japan** and **New**. Select **Compare prices across markets** and choose **Enter a price manually** on each side.
+3. Enter $2,500 in the US and ¥300,000 in Japan. At an illustrative ¥150 per dollar, the Japanese price converts to $2,000.
+4. Add $20 shipping and a 3% card fee ($60). For this example only, choose **Set blank charges to zero**. The import estimate is **$2,080**, or **$420 less**. For a real purchase, leave unknown charges blank and confirm taxes, duties, menu language and warranty coverage.
 
 To try this on a separate copy, run these commands from your clone. Follow the [live setup](#run-it) in the new directory to enable `/discover`. Entering prices and a rate by hand makes no provider requests.
 
@@ -66,9 +67,17 @@ For a delivery deadline, [compare seller quotes](docs/tour.md#follow-the-demo). 
 
 ## Compare a shortlist
 
-In **Cinema camera rig**, the kit includes the XLR handle and the body alone falls short of the audio requirement. Select **XLR handle missing** to inspect the evidence, then choose **Only differences** to narrow the comparison.
+With live research configured, open `/shortlist` and choose **Camera bodies**. Pin a model to keep it in the first column. Check part numbers and lens mounts before you [preview seller checks](docs/shortlist.md#preview-a-live-check).
 
-![Example camera shortlist showing how the Sony FX5 kit, FX5 body and Nikon ZR meet different requirements.](docs/media/shortlist-cameras.png)
+![Canon EOS R6 Mark III and Nikon Z6 III camera bodies side by side, with model numbers, mount types and claims to check.](docs/media/shortlist-bodies.png)
+
+[See the phone layout](docs/media/shortlist-bodies-mobile.png) · [Inspect the example import estimate](docs/media/landed-costs.png)
+
+The preview uses two bundled [CC0 camera photos](https://github.com/wilsonhj/productai-commerce/blob/5aa3ed478f340258fc47b0b63fa073b399f16397/docs/product-rules.md#product-photos). Products without a matching photo keep their names and specifications. The shortlist leaves out stock images for open-box units.
+
+### Try the offline examples
+
+Run `npm run demo` and open `/shortlist`. In [Cinema camera rig](docs/shortlist.md#try-the-two-examples), select **XLR handle missing** to see why the body alone falls short of the audio requirement. Choose **Only differences** to narrow the comparison.
 
 In **MacBook for AI**, [compare 24 GB and 48 GB on mobile](docs/media/shortlist-macbooks.png). Then [try two trade-in quotes](docs/shortlist.md#compare-written-quotes). Both sellers offer $400, but only the immediate credit reduces today’s payment.
 
