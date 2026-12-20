@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { cards } from '../src/cards.ts';
 import { createLiveComparison } from '../src/comparison.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
@@ -97,14 +98,54 @@ test('member and trade-in terms withhold a price across shopping and web searche
     [sony.productName, 'Price: $2,499.00 | Members only', null],
     [sony.productName + ' - Members Only', 'Price: $2,499.00.', null],
     [sony.productName, 'Member price | $2,499.00', null],
+    [sony.productName, "Member's price. Price: $2,499.00.", null],
+    [sony.productName + ' - Member’s rate', 'Price: $2,499.00.', null],
+    [sony.productName, 'Price: $2,499.00. Exclusive to members.', null],
+    [sony.productName, 'Price: $2,499.00. Only members can buy at this price.', null],
+    [sony.productName, 'Price: $2,499.00. You must be a member to place an order.', null],
+    [sony.productName, 'Price: $2,499.00. Membership is necessary for purchase.', null],
+    [sony.productName, 'Price: $2,499.00. Sign in as a member to buy.', null],
+    [sony.productName, 'Price: $2,499.00. You must be a member of our club to buy.', null],
+    [sony.productName, 'Price: $2,499.00. Must have an active membership to purchase.', null],
+    [sony.productName, 'Price: $2,499.00. Requires a device trade-in.', null],
+    [sony.productName, 'Price: $2,499.00. This price requires trading in your old camera.', null],
+    [sony.productName, 'Price: $2,499.00. Must trade in your old camera.', null],
+    [sony.productName, 'Price: $2,499.00. Only with a valid trade-in.', null],
+    [sony.productName, 'Price: $2,499.00. Price applies only if you trade in your camera.', null],
+    [sony.productName, 'Price: $2,499.00. Trade in your old phone to get this price.', null],
+    [sony.productName, 'Price: $2,499.00. Used for 3 shoots.', null],
+    [sony.productName, 'Price: $2,499.00. Used by a professional photographer for two years.', null],
+    [sony.productName, 'Price: $2,499.00. Demo item.', null],
+    [sony.productName, 'Price: $2,499.00. Previously owned.', null],
+    [sony.productName, 'Price: $2,499.00. Compatible with trade show equipment.', 249900],
+    [sony.productName, 'Price: $2,499.00. No trade-in required.', 249900],
+    [sony.productName, 'Price: $2,499.00. Only members can get free shipping.', 249900],
+    [sony.productName, 'Price: $2,499.00. Can be used for 3 shoots.', 249900],
+    [sony.productName, 'Price: $2,499.00. Restricted to members.', null],
+    [sony.productName, 'Price: $2,499.00. Must be a member to purchase at this price.', null],
+    [sony.productName, 'Price: $2,499.00. Free shipping restricted to members.', 249900],
+    [sony.productName, 'Price: $2,499.00. Not restricted to members.', 249900],
+    [sony.productName, 'Price: $2,499.00. Membership only.', null],
+    [sony.productName, 'Price: $2,499.00. Exclusive member deal.', null],
+    [sony.productName, 'Price: $2,499.00. Members get this deal.', null],
+    [sony.productName, 'Price: $2,499.00. Member special.', null],
+    [sony.productName, 'Price: $2,499.00. Members get free shipping.', 249900],
+    [sony.productName, 'Price: $2,499.00. Exclusive price with paid membership.', null],
+    [sony.productName, 'Member pays $2,499.00.', null],
+    [sony.productName, 'Price: $2,499.00 with a store membership.', null],
+    [sony.productName, 'Price: $2,499.00. Earn rewards with membership.', 249900],
+    [sony.productName, 'Price: $2,499.00. Membership optional.', 249900],
+    [sony.productName, 'Price: $2,499.00. Membership discounts on other products only.', 249900],
+    [sony.productName, 'Price: $2,499.00. Free membership only for educators.', 249900],
     [sony.productName, 'Trade-in credit: $2,499.00', null],
     [sony.productName, '$2,499.00 after trade-in', null],
     [sony.productName, 'Price: $2,499.00. Free shipping for members.', 249900],
+    [sony.productName, 'Price: $2,499.00, members receive free standard delivery.', 249900],
     [sony.productName, 'Price: $2,499.00. Membership required for free delivery.', 249900],
     [sony.productName, 'Price: $2,499.00. Optional membership available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in available.', 249900],
     [sony.productName, 'Price: $2,499.00. Trade-in credit available.', 249900],
-    [sony.productName, 'Price: $2,499.00 with free shipping for members', 249900],
+    [sony.productName, 'Price: $2,499.00 with free shipping for members.', 249900],
   ] as const;
   for (const [title, snippet, price] of cases) {
     const fetch = searchRows([{ title, url: productUrl, snippet }]);
@@ -183,4 +224,15 @@ test('US listings reject foreign editions, missing manufacturer warranty, and un
       assert.deepEqual(result.options.map(row => row.priceCents), [...expected], `${provider}: ${title} (${url})`);
     }
   }
+});
+
+test('a purchase can require membership even without an explicit member price label', () => {
+  for (const text of [
+    'Must be a member to buy.', 'You must be a paid member to get this price.', 'Restricted to members.',
+    'Not sold to non-members.', 'Members: $149.99', '$149.99 (loyalty members)', '$149.99 (requires a paid subscription)',
+  ]) assert.ok(hasQualifiedPurchaseTerms(text), text);
+  for (const text of [
+    'Free delivery restricted to members.', 'You must be a member to get free shipping.', 'Not restricted to members.',
+    'Trusted by faculty members: $149.99', 'No paid subscription required.', 'A band member must be present.',
+  ]) assert.equal(hasQualifiedPurchaseTerms(text), false, text);
 });
