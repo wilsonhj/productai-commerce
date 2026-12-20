@@ -1,4 +1,4 @@
-import { demoLabel, openBox } from './condition-labels.ts';
+import { conditionsConflict, statedCondition } from './condition-labels.ts';
 import { catalogSearch, conflictingDetails, modelRelation, rentalOrGreyMarket } from './models.ts';
 import { createHash } from 'node:crypto';
 import type { Card } from './contract.ts';
@@ -100,21 +100,6 @@ function dollars(value: unknown): number | null {
   if (!match) return null;
   const amount = Number(match[1].replaceAll(',', '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
   return amount > 0 && amount <= 100_000_000 ? amount : null;
-}
-
-/**
- * The condition a listing's text states. `label` marks a title or path, whose first or last word labels the
- * unit; a snippet's first word may be about the page instead ("Demo video available"), so it is read for
- * stated conditions only.
- */
-function productCondition(value: string, label = true): ComparisonOption['condition'] {
-  if (openBox.test(value) || (label && demoLabel(value))) return 'open_box';
-  if (/\b(?:refurbished|renewed|reconditioned)\b/i.test(value)) return 'refurbished';
-  // Ignore the verb in "can be used with" without losing a separate "Used" label.
-  const labels = value.replace(/\b(?:be|when|never)\s+used\b/gi, ' ');
-  if (/\b(?:used|pre[- ]?owned|second[- ]?hand|like[- ]new)\b/i.test(labels)) return 'used';
-  if (/\b(?:brand[- ]new|new in box|new condition)\b|(?:\s[-–—|:]\s*new|\(new\))$/i.test(value)) return 'new';
-  return 'unspecified';
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -245,13 +230,13 @@ function optionsFrom(rows: unknown[], card: Card, observedAt: string, accepts: R
     const merchant = text(row.source, 85);
     const priceCents = dollars(row.price);
     const url = shoppingLink(row.link, merchant, card.merchant, retailers);
-    const condition = productCondition(title);
+    const condition = statedCondition(title);
     if (!title || !merchant || !priceCents || !url || !accepts(priceCents, condition)) continue;
     const path = new URL(url).pathname;
     if (rentalOrGreyMarket(title, path, snippet) || hasQualifiedPurchaseTerms(title, snippet)
       || (model && conflictingDetails(title, path))) continue;
-    const snippetCondition = productCondition(snippet, false);
-    if (snippetCondition !== 'unspecified' && snippetCondition !== condition) continue;
+    const snippetCondition = statedCondition(snippet, false);
+    if (conditionsConflict(condition, snippetCondition)) continue;
     const name = titleKey(title);
     const relation = model ? modelRelation(title, model) : name === anchor && name ? 'matching_title' : 'alternative';
     if (!relation) continue;
@@ -374,7 +359,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     const surface = normalized(`${url.pathname} ${title}`);
     if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const terms = normalized(excerpt);
-    const condition = productCondition(title);
+    const condition = statedCondition(title);
     const name = itemTitle(title, condition);
     const isItem = name !== '' && scope.options.some(option => {
       if (name !== itemTitle(option.title, option.condition)) return false;
@@ -488,9 +473,9 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     const title = retailerPageTitle(text(row.title, 180), domain);
     const path = url.pathname.replaceAll('_', '-');
     const matches = standalone(title, path) && related(title, card.productName) && !conflictingDetails(title, path);
-    const condition = productCondition(title);
-    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(path) ? 'open_box' : productCondition(path);
-    const snippetCondition = productCondition(row.snippet, false);
+    const condition = statedCondition(title);
+    const pathCondition = /(?:^|[-/])demo(?=$|[-/.])/i.test(path) ? 'open_box' : statedCondition(path);
+    const snippetCondition = statedCondition(row.snippet, false);
     const accepted = intent.accepts(null, condition);
     const unconfirmed = !accepted && intent.unconfirmedNew(condition);
     const eligible = matches && (accepted || unconfirmed)
@@ -498,7 +483,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
       && (snippetCondition === 'unspecified' || intent.accepts(null, snippetCondition));
     // A snippet that calls the unit a rental or grey-market item leaves an unpriced link.
     const price = matches && !conflictingDetails(title, row.snippet) && !rentalOrGreyMarket(row.snippet)
-      && (snippetCondition === 'unspecified' || snippetCondition === condition)
+      && !conditionsConflict(condition, snippetCondition)
       ? snippetPrice(title, path, row.snippet) : undefined;
     const item = { title, source: domain, link: row.url, path, price, snippet: row.snippet,
       condition, snippetCondition, eligible, unconfirmed };
@@ -513,7 +498,7 @@ function productResults(rows: unknown[], card: Card, intent: ReturnType<typeof p
     if (!item) continue;
     // Compare all observations for this URL, including those excluded by the shopper's condition.
     const conflict = group.some(other => other.title !== item.title || other.condition !== item.condition
-      || (other.snippetCondition !== 'unspecified' && other.snippetCondition !== item.condition)
+      || conditionsConflict(item.condition, other.snippetCondition)
       || dollars(other.price) !== dollars(item.price));
     if (!conflict && !item.unconfirmed && dollars(item.price)) {
       listings.push(item);
