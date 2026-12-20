@@ -849,21 +849,23 @@ test('case tools check stock against the shopper’s explicit instant and keep t
   const { caseId } = (await open('2026-12-01T09:30:00-08:00')).data;
   const row = offer('shop', 18000, 1000);
   await call('case_record_offer', { caseId, ...row });
-  // The original seller page is in the future for both stock and eligibility.
+  // The original seller page is in the future for every fact.
   const initial = (await call('case_checkout_brief', { caseId, pathId: 'shop' })).data;
-  assert.deepEqual(initial.reasons, ['unknown_eligibility', 'future_stock']);
+  assert.deepEqual(initial.reasons, ['unresolved', 'unknown_eligibility', 'future_stock', 'unconfirmed_amount']);
   row.path.eligibility.evidence = 'rule';
   await call('case_check_eligibility', {
     caseId, pathId: 'shop', eligibility: row.path.eligibility,
     evidence: [{ ...evidence('rule'), source: 'policy', observedAt: '2026-12-01T17:30:00Z' }],
   });
   const review = (await call('case_checkout_brief', { caseId, pathId: 'shop' })).data;
-  assert.deepEqual([review.ranked, review.reason, review.totalCents], [false, 'future_stock', 19000]);
+  assert.deepEqual([review.ranked, review.reason, review.totalCents], [false, 'unresolved', 19000]);
   assert.equal(review.asOf, '2026-12-01T09:30:00-08:00');
   assert.match(review.nextCheck, /later than/);
-  assert.deepEqual(review.reasons, ['future_stock']);
+  assert.deepEqual(review.reasons, ['unresolved', 'future_stock', 'unconfirmed_amount']);
   assert.equal(review.stockIssue, 'future_stock');
   assert.equal(review.stockObservedAt, row.evidence[0].observedAt);
+  row.path.offered.evidence = 'earlier';
+  for (const line of row.path.lines) line.evidence = 'earlier';
   row.path.fulfilment.evidence = 'earlier';
   row.evidence = [{ ...evidence('earlier'), observedAt: '2026-12-01T17:30:00Z' }];
   await call('case_record_offer', { caseId, ...row });

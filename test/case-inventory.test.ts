@@ -136,3 +136,77 @@ test('an inverted eligibility exclusion is invalid but a single-day exclusion ap
   assert.equal(compareCase(c).first, null);
   assert.throws(() => checkoutBrief(c, 'bb-match'), { code: 'not_available' });
 });
+
+test('an orderable update on either side rules out ready-only matches, including a time tie', () => {
+  for (const side of [0, 1]) {
+    const c = withSellout(side);
+    const [competitor, match, update] = c.paths;
+    update.fulfilment.stock = 'orderable';
+    for (const instant of [c.evidence.latest.observedAt, c.evidence['e-notes'].observedAt]) {
+      c.evidence.latest.observedAt = instant;
+      for (const status of ['confirmed', 'estimated'] as const) {
+        match.lines[0].status = status;
+        const result = compareCase({ ...c, paths: c.paths.toReversed() });
+        assert.ok(result.ranked.some(a => a.path === competitor.id));
+        assert.equal(result.unranked.find(a => a.path === match.id)?.reason, 'match_unavailable');
+        assert.deepEqual(result.provisional, []);
+        assert.throws(() => checkoutBrief(c, match.id), { code: 'not_available' });
+        assert.equal(renderCounter('book', c, match.id), undefined);
+      }
+    }
+    if (side === 0) {
+      const brief = checkoutBrief(c, competitor.id);
+      assert.deepEqual(brief.stockUpdate, { stock: 'orderable', evidence: 'latest' });
+      assert.ok(brief.sources.some(s => s.id === 'latest'));
+    }
+    update.fulfilment.stock = 'unknown';
+    match.lines[0].status = 'confirmed';
+    assert.equal(checkoutBrief(c, match.id).ranked, true);
+  }
+});
+
+test('a shared model permits an extra GTIN on either observation without joining conflicting units', () => {
+  for (const index of [0, 2]) {
+    const c = withSellout();
+    c.paths[index].offered.gtin = '012345678905';
+    assert.equal(compareCase(c).first, null);
+    assert.throws(() => checkoutBrief(c, 'bb-match'), { code: 'not_available' });
+    assert.equal(renderCounter('book', c, 'bb-match'), undefined);
+  }
+});
+
+test('future identity and amounts on either side cannot support ranking or a match sheet', () => {
+  for (const side of [0, 1]) {
+    for (const fact of ['identity', 'item', 'discount', 'estimate'] as const) {
+      const c = offers();
+      const path = c.paths[side];
+      c.evidence.future = { ...c.evidence['e-notes'], id: 'future', observedAt: '2026-12-12T20:00:00.000001Z' };
+      if (fact === 'identity') path.offered.evidence = 'future';
+      else if (fact === 'discount') path.lines.push({ kind: 'discount', cents: 1, evidence: 'future', status: 'confirmed' });
+      else {
+        path.lines[0].evidence = 'future';
+        if (fact === 'estimate') path.lines[0].status = 'estimated';
+      }
+      const result = compareCase(parseCase(JSON.stringify(c)));
+      const held = result.unranked.find(a => a.path === path.id);
+      assert.equal(held?.reason, fact === 'identity' ? 'unresolved' : 'unconfirmed_amount');
+      assert.deepEqual(result.provisional, []);
+      assert.equal(result.savingCents, null);
+      assert.throws(() => checkoutBrief(c, 'bb-match'), { code: 'not_available' });
+      assert.equal(renderCounter('book', c, 'bb-match'), undefined);
+      c.evidence.future.observedAt = '2026-12-12T20:00:00Z';
+      assert.ok(renderCounter('book', c, 'bb-match'));
+    }
+  }
+});
+
+test('a stale or future stock check keeps the requesting seller hold ahead of match_unavailable', () => {
+  const c = offers();
+  c.paths[1].fulfilment.evidence = 'stock';
+  for (const [observedAt, issue] of [
+    ['2026-12-11T19:59:59Z', 'stale_stock'], ['2026-12-12T20:00:01Z', 'future_stock'],
+  ]) {
+    c.evidence.stock = { ...c.evidence['e-notes'], id: 'stock', observedAt };
+    assert.deepEqual(compareCase(c).unranked[0].reasons, [issue, 'match_unavailable']);
+  }
+});

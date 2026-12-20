@@ -93,6 +93,7 @@ export type Assessment = {
   reason: Reason | null;  // first hold, retained for callers showing a single status
   reasons: Reason[];
   stockObservedAt?: string;
+  stockUpdate?: { stock: 'sold_out' | 'orderable'; evidence: EvidenceId };
   stockIssue?: StockIssue;
   nextCheck?: string;
 };
@@ -212,7 +213,10 @@ function listingHost(p: Path): string | null {
 
 // A shopper may record a direct observation without a link. When a page or policy
 // has a URL, it needs to belong to this seller, even if another seller has the same item.
-function supports(p: Path, evidence: Evidence, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
+function supports(c: PurchaseCase, p: Path, id: EvidenceId, fact: 'eligibility' | 'identity' | 'stock' | 'amount' | 'estimate'): boolean {
+  const evidence = c.evidence[id];
+  // Stock has a distinct future_stock hold so the shopper knows to recheck it.
+  if (fact !== 'stock' && compareInstant(evidence.observedAt, decisionTime(c.context)) > 0) return false;
   if (evidence.source === 'shopper') return true;
   if (fact === 'estimate' && evidence.source === 'search') return true;
   if (evidence.source !== 'page' && !(fact === 'eligibility' && evidence.source === 'policy')) return false;
@@ -237,7 +241,7 @@ function compareInstant(a: string, b: string, offsetMs = 0): number {
 
 function stockReason(c: PurchaseCase, p: Path, asOf: string): StockIssue | 'sold_out' | null {
   const { stock, evidence } = p.fulfilment;
-  if (stock === 'unknown' || !supports(p, c.evidence[evidence], 'stock')) return 'unknown_stock';
+  if (stock === 'unknown' || !supports(c, p, evidence, 'stock')) return 'unknown_stock';
   const observedAt = c.evidence[evidence].observedAt;
   if (mismatch(observedAt, stockTime, 'observedAt')) return 'unknown_stock';
   if (compareInstant(observedAt, asOf) > 0) return 'future_stock';
@@ -246,7 +250,7 @@ function stockReason(c: PurchaseCase, p: Path, asOf: string): StockIssue | 'sold
 }
 
 export function listingRelation(c: PurchaseCase, p: Path): Relation {
-  return supports(p, c.evidence[p.offered.evidence], 'identity') ? relationOf(c.item, p.offered) : 'unresolved';
+  return supports(c, p, p.offered.evidence, 'identity') ? relationOf(c.item, p.offered) : 'unresolved';
 }
 
 // A channel, path id or promised window doesn't identify separate stock. A pickup
@@ -255,61 +259,71 @@ export function listingRelation(c: PurchaseCase, p: Path): Relation {
 function inventoryKey(c: PurchaseCase, p: Path): string | null {
   const seller = sellerDomain(listingHost(p));
   if (!seller || listingRelation(c, p) !== 'match') return null;
-  const { mpn, gtin, variant, evidence } = p.offered;
+  const { variant, evidence } = p.offered;
   const { method, place } = p.fulfilment;
-  const normalized = (value?: string) => value?.trim().toLowerCase();
   const listing = c.evidence[evidence].url;
   const unit = variant.condition === 'new' ? null : listing ? { listing } : { evidence };
-  return JSON.stringify([
-    seller, normalized(mpn ?? c.item.mpn), normalized(gtin ?? c.item.gtin),
-    variant.condition, ...variantFields.map(field => normalized(variant[field])), unit,
-    method, normalized(place)?.replace(/\s+/g, ' '),
-  ]);
+  return JSON.stringify([seller, unit, method, place?.trim().toLowerCase().replace(/\s+/g, ' ')]);
 }
 
-// A later restock on another path doesn't reconfirm an earlier quote. Each
-// quote must cite its own stock check strictly after the most recent sellout.
-function latestSellouts(c: PurchaseCase, asOf: string): Map<string, string> {
-  const latest = new Map<string, string>();
-  for (const p of c.paths) {
-    if (p.fulfilment.stock !== 'sold_out' || stockReason(c, p, asOf) !== 'sold_out'
-      || compareInstant(c.evidence[p.offered.evidence].observedAt, asOf) > 0) continue;
-    const key = inventoryKey(c, p);
-    if (!key) continue;
-    const observedAt = c.evidence[p.fulfilment.evidence].observedAt;
-    const previous = latest.get(key);
-    if (!previous || compareInstant(observedAt, previous) > 0) latest.set(key, observedAt);
+// Compare each pair directly. An extra identifier can refine a model, but a
+// missing GTIN must never join two conflicting GTINs through a third quote.
+function sameItem(c: PurchaseCase, a: Path, b: Path): boolean {
+  return relationOf({ ...c.item, ...a.offered }, b.offered) === 'match'
+    && relationOf({ ...c.item, ...b.offered }, a.offered) === 'match';
+}
+
+// Stock can be downgraded by another observation, never upgraded. After a
+// sellout the quote itself must be rechecked, even if another path restocks.
+function stockUpdates(c: PurchaseCase, asOf: string) {
+  const updates = new Map<Path, NonNullable<Assessment['stockUpdate']>>();
+  const quotes = c.paths.map(path => ({
+    path, key: inventoryKey(c, path), issue: stockReason(c, path, asOf),
+  }));
+  for (const { path, key, issue } of quotes) {
+    const { stock, evidence } = path.fulfilment;
+    if (!key || stock === 'unknown' || stock === 'ready') continue;
+    if (issue && issue !== 'sold_out') continue;
+    const observedAt = c.evidence[evidence].observedAt;
+    for (const quote of quotes) {
+      if (quote.key !== key || quote.issue || !sameItem(c, path, quote.path)) continue;
+      const original = quote.path.fulfilment;
+      if (original.stock === 'unknown' || original.stock === stock) continue;
+      if (compareInstant(observedAt, c.evidence[original.evidence].observedAt) < 0) continue;
+      const previous = updates.get(quote.path);
+      if (previous?.stock === 'sold_out' && stock === 'orderable') continue;
+      if (previous?.stock === stock) {
+        const difference = compareInstant(observedAt, c.evidence[previous.evidence].observedAt);
+        if (difference < 0 || (difference === 0 && previous.evidence <= evidence)) continue;
+      }
+      updates.set(quote.path, { stock, evidence });
+    }
   }
-  return latest;
+  return updates;
 }
 
-function stockForQuote(c: PurchaseCase, p: Path, asOf: string, sellouts: ReadonlyMap<string, string>) {
-  const stock = stockReason(c, p, asOf);
-  const stockObservedAt = p.fulfilment.evidence && c.evidence[p.fulfilment.evidence].observedAt;
-  if (stock || !stockObservedAt || !sellouts.size) return { stock, stockObservedAt };
-  const key = inventoryKey(c, p);
-  const soldAt = key && sellouts.get(key);
-  return soldAt && compareInstant(soldAt, stockObservedAt) >= 0
-    ? { stock: 'sold_out' as const, stockObservedAt: soldAt }
-    : { stock, stockObservedAt };
+function ready(path: Path, assessment: Assessment): boolean {
+  return path.fulfilment.stock === 'ready' && !assessment.stockIssue && !assessment.stockUpdate;
 }
 
-function assess(c: PurchaseCase, p: Path, asOf: string, sellouts: ReadonlyMap<string, string>): Assessment {
+function assess(c: PurchaseCase, p: Path, asOf: string, stockUpdate?: Assessment['stockUpdate']): Assessment {
   const relation = listingRelation(c, p);
   const credits = p.lines.filter(l => l.kind === 'credit');
   // An estimate needs a shopper observation, page or search lead. Store and category
   // guidance cannot supply a price, even before checkout confirms it.
   const relevantLines = p.lines.filter(line => line.kind !== 'plan' || c.context.withProtection);
   const unsupportedEstimates = new Set(relevantLines.filter(line => line.status === 'estimated'
-    && !supports(p, c.evidence[line.evidence], 'estimate')));
+    && !supports(c, p, line.evidence, 'estimate')));
   const unconfirmed = [...new Set(relevantLines.filter(line => unsupportedEstimates.has(line)
-    || (line.status === 'confirmed' && !supports(p, c.evidence[line.evidence], 'amount'))).map(line => line.kind))];
+    || (line.status === 'confirmed' && !supports(c, p, line.evidence, 'amount'))).map(line => line.kind))];
   const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
     ? null : sum(credits.map(l => l.cents as number));
   // Imports and foreign-currency lines have no comparable total. The page still displays stock.
   const unsupported = p.channel === 'import' || p.lines.some(l => l.observed);
   const total = unsupported ? { cents: null, missing: [], estimated: [] } : totalOf(c, p, unsupportedEstimates);
-  const { stock, stockObservedAt } = stockForQuote(c, p, asOf, sellouts);
+  const stock = stockUpdate?.stock === 'sold_out' ? 'sold_out' : stockReason(c, p, asOf);
+  const stockEvidence = stockUpdate?.evidence ?? p.fulfilment.evidence;
+  const stockObservedAt = stockEvidence && c.evidence[stockEvidence].observedAt;
   const reasons: Reason[] = [];
   if (unsupported) reasons.push('unsupported');
   const excluded = excludedOn(p.eligibility, c.context.purchaseOn);
@@ -319,8 +333,7 @@ function assess(c: PurchaseCase, p: Path, asOf: string, sellouts: ReadonlyMap<st
   if (!excluded) {
     if (p.eligibility.state === 'pending') reasons.push('pending');
     else if (p.eligibility.state === 'unknown' || p.eligibility.effectiveOn > c.context.purchaseOn
-      || !supports(p, c.evidence[p.eligibility.evidence], 'eligibility')
-      || compareInstant(c.evidence[p.eligibility.evidence].observedAt, asOf) > 0) reasons.push('unknown_eligibility');
+      || !supports(c, p, p.eligibility.evidence, 'eligibility')) reasons.push('unknown_eligibility');
   }
   if (stock && stock !== 'sold_out') reasons.push(stock);
   if (unconfirmed.length) reasons.push('unconfirmed_amount');
@@ -341,7 +354,8 @@ function assess(c: PurchaseCase, p: Path, asOf: string, sellouts: ReadonlyMap<st
   return {
     path: p.id, relation, totalCents: total.cents, missing: total.missing, unconfirmed, creditCents, outOfPocketCents,
     ...(stock && stock !== 'sold_out' && { stockIssue: stock }),
-    ...(stock && stockObservedAt && { stockObservedAt }),
+    ...(stockUpdate && { stockUpdate }),
+    ...((stock || stockUpdate) && stockObservedAt && { stockObservedAt }),
     ...(nextCheck && { nextCheck }),
     estimated: estimated.sort(), ranked: !reasons.length, reason: reasons[0] ?? null, reasons,
   };
@@ -443,17 +457,14 @@ export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
   if (errors.length) throw new Error(`Invalid purchase case: ${errors.join('; ')}`);
   const asOf = decisionTime(c.context);
-  const sellouts = latestSellouts(c, asOf);
-  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p, asOf, sellouts) }]));
+  const updates = stockUpdates(c, asOf);
+  const byId = new Map(c.paths.map(p => [p.id, { path: p, assessment: assess(c, p, asOf, updates.get(p)) }]));
   // Assess each listing first. A price match needs an independent offer, never another proposed match.
   for (const { path, assessment } of byId.values()) {
     if (path.channel !== 'price_match') continue;
     const other = path.matches && byId.get(path.matches);
     const usableCompetitor = other && other.path.channel !== 'price_match' && independentOffers(c, path, other.path)
-      && canDiscussPriceMatch(other.assessment) && other.path.fulfilment.stock === 'ready'
-      // The seller may specify a configuration or identifier the shopper left open.
-      && relationOf({ ...c.item, ...path.offered }, other.path.offered) === 'match'
-      && relationOf({ ...c.item, ...other.path.offered }, path.offered) === 'match';
+      && canDiscussPriceMatch(other.assessment) && ready(other.path, other.assessment) && sameItem(c, path, other.path);
     if (usableCompetitor && matchPrice(other.path).priceStatus !== 'confirmed') {
       // A competitor estimate still needs checking when the requesting seller
       // has another hold. Keep that seller hold first.
@@ -468,7 +479,7 @@ export function compareCase(c: PurchaseCase): Comparison {
         assessment.nextCheck = [assessment.nextCheck, check].filter(Boolean).join(' ');
       }
     }
-    if (usableCompetitor && path.fulfilment.stock === 'ready' && !assessment.reasons.includes('sold_out')) continue;
+    if (usableCompetitor && ready(path, assessment)) continue;
     // Keep an existing seller hold first. A failed match takes priority over
     // cost-only holds so the path cannot appear in the provisional ranking.
     if (canDiscussPriceMatch(assessment)) {
