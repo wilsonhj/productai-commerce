@@ -367,7 +367,7 @@ Content-Type: text/javascript; charset=utf-8
 | `/cases/<name>` | `200` with the case: the decision first, one row per way to buy in ranking order, and the sources. `422` when the file is not a valid case, with the reason. `404` when there is no such file or the name is not a plain file name. |
 | `/cases/<name>/counter/<path>` | `200` with a printable sheet when another seller independently offers the same item and both paths have dated ready stock and qualify on the purchase date. Otherwise the case omits the link and a direct visit returns `404`. |
 
-The pages never show the case's postal code, even where the case's own text repeats it. A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
+The pages replace matching free-text fields with “Withheld: this may contain your postal code”. A matching source URL has no link. Only standalone matches hide a displayed part number or GTIN. See the [case page rules](product-rules.md#what-a-case-page-may-show). A case file with `"example": true` is labelled **Example data** on all three pages. Imported evidence URLs must contain only an HTTP or HTTPS origin and path. Credentials, queries and fragments invalidate the file. The page omits links carrying the postal code, and validation errors omit values from the file. A difference between two sellers is stated only between two confirmed totals.
 
 ### `GET /health`
 
