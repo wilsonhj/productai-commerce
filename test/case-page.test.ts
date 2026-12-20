@@ -191,6 +191,27 @@ test('a saved checkout lookup brings the store-level scope sentence even without
   assert.match(text((await page(withLookup, '/cases/macbook')).html), scope);
 });
 
+test('a withheld checkout note keeps its structured provider date and never reveals the note', async t => {
+  const c = fixture('macbook-2026-12-12.json');
+  c.context.destination = { country: 'AU', postalCode: '2026' };
+  const checkedAt = '2026-12-12T18:00:00Z';
+  const evidence = 'codes:bestbuy';
+  c.evidence[evidence] = { id: evidence, source: 'simplycodes', url: null, observedAt: checkedAt,
+    text: 'SimplyCodes checkout lookup for bestbuy.example. Private note. SimplyCodes evidence dated Dec 2, 2026.' };
+  c.platform = { lookups: { 'bestbuy.example': {
+    state: 'offers', offers: 1, channels: ['web'], checkedAt, evidence, evidenceAt: '2026-12-02',
+  } } };
+  const missing = structuredClone(c);
+  delete missing.platform.lookups['bestbuy.example'].evidenceAt;
+  const app = await casesApp(t, { 'book.json': c, 'missing.json': missing });
+  const shown = text((await page(app, '/cases/book')).html);
+  assert.match(shown, /SimplyCodes , Dec 12, 2026: Withheld: this may contain your postal code.*SimplyCodes evidence dated Dec 2, 2026/);
+  assert.doesNotMatch(shown, /Private note|checkout lookup for/);
+  const noDate = text((await page(app, '/cases/missing')).html);
+  assert.match(noDate, /SimplyCodes , Dec 12, 2026: Withheld/);
+  assert.doesNotMatch(noDate, /Dec 2, 2026|Private note|checkout lookup for/);
+});
+
 test('a positive store check with no count is shown as positive', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.platform = { stores: {

@@ -73,3 +73,35 @@ export function hasPostalCode(value: string, postalCode?: string, kind: 'text' |
   }
   return false;
 }
+
+export const publicAddress = (url: URL): string => url.origin + url.pathname;
+
+/** Inspect only a retained product address when checking a claim. Pages also inspect addresses quoted in notes. */
+export function inspectSource(value: string, postalCode?: string): 'public' | 'private' | 'unsafe' {
+  if (hasPostalCode(value, postalCode)) return 'private';
+  let spelling = value;
+  // As many layers as the postal check reads; an address still encoded past them is not linked.
+  for (let depth = 0; depth <= decodingLayers; depth++) {
+    const parsed = URL.parse(spelling);
+    if (parsed && hasPostalCode(publicAddress(parsed), postalCode)) return 'private';
+    // A decoded ? or # can be path data. Resolve dot segments beyond it as well,
+    // without changing the original address used for a public link.
+    if (depth && postalCode && /[?#]/.test(spelling)) {
+      const path = URL.parse(spelling.replaceAll('?', '%3F').replaceAll('#', '%23'));
+      if (path && hasPostalCode(publicAddress(path), postalCode)) return 'private';
+    }
+    if (!parsed || /[\u0000-\u001f\u007f\\]/.test(spelling)) return 'unsafe';
+    // An escaped percent can stand alone after decoding, even before a word ("50%off"). One
+    // followed by a hex digit reads as a malformed escape ("%2G", "%co") and still fails closed.
+    const encoded = depth ? spelling.replace(/%(?![0-9a-f])/gi, '%25') : spelling;
+    if (!encoded.includes('%')) return 'public';
+    try {
+      const decoded = decodeURIComponent(encoded);
+      if (decoded === spelling) return 'public';
+      spelling = decoded;
+    } catch {
+      return 'unsafe';
+    }
+  }
+  return 'unsafe';
+}

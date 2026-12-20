@@ -4,7 +4,7 @@
 import { priceMatchFacts } from '../engine/brief.ts';
 import { compareCase, eligibleForMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
-import { hasPostalCode } from '../engine/postal.ts';
+import { hasPostalCode, inspectSource, publicAddress } from '../engine/postal.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
@@ -87,8 +87,6 @@ function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-const publicAddress = (url: URL): string => url.origin + url.pathname;
-
 /** Compare browser-normalized addresses, including percent spellings of unreserved path characters. */
 function sourceAddressKey(parsed: URL | null): string | undefined {
   return parsed ? publicAddress(parsed).replace(/%(?:25)*[0-9a-f]{2}/gi, escape => {
@@ -97,35 +95,6 @@ function sourceAddressKey(parsed: URL | null): string | undefined {
     const character = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
     return /[a-z0-9._~-]/i.test(character) ? character : escape.toUpperCase();
   }) : undefined;
-}
-
-function inspectSource(value: string, postalCode?: string): 'public' | 'private' | 'unsafe' {
-  if (hasPostalCode(value, postalCode)) return 'private';
-  let spelling = value;
-  // As many layers as the postal check reads; an address still encoded past them is not linked.
-  for (let depth = 0; depth <= 3; depth++) {
-    const parsed = URL.parse(spelling);
-    if (parsed && hasPostalCode(publicAddress(parsed), postalCode)) return 'private';
-    // A decoded ? or # can be path data. Resolve dot segments beyond it as well,
-    // without changing the original address used for a public link.
-    if (depth && postalCode && /[?#]/.test(spelling)) {
-      const path = URL.parse(spelling.replaceAll('?', '%3F').replaceAll('#', '%23'));
-      if (path && hasPostalCode(publicAddress(path), postalCode)) return 'private';
-    }
-    if (!parsed || /[\u0000-\u001f\u007f\\]/.test(spelling)) return 'unsafe';
-    // An escaped percent can stand alone after decoding, even before a word ("50%off"). One
-    // followed by a hex digit reads as a malformed escape ("%2G", "%co") and still fails closed.
-    const encoded = depth ? spelling.replace(/%(?![0-9a-f])/gi, '%25') : spelling;
-    if (!encoded.includes('%')) return 'public';
-    try {
-      const decoded = decodeURIComponent(encoded);
-      if (decoded === spelling) return 'public';
-      spelling = decoded;
-    } catch {
-      return 'unsafe';
-    }
-  }
-  return 'unsafe';
 }
 
 /** A file may have been written outside the MCP server. Never print or link its private URL parts. */
@@ -331,7 +300,14 @@ export function renderCase(id: string, original: PurchaseCase): string {
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>`;
   }).join('\n');
-  const sources = Object.values(c.evidence).map(e => `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}</li>`).join('\n');
+  // A year can match the postal code. Keep the validated lookup date separate from the withheld note.
+  const lookups = new Map(Object.values(c.platform?.lookups ?? {}).map(check => [check.evidence, check]));
+  const sources = Object.values(c.evidence).map(e => {
+    const check = e.source === 'simplycodes' && e.text !== original.evidence[e.id].text ? lookups.get(e.id) : undefined;
+    const date = check?.checkedAt === e.observedAt ? day(check.evidenceAt) : null;
+    const provider = date ? ` · SimplyCodes evidence dated ${escapeHtml(date)}.` : '';
+    return `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}${provider}</li>`;
+  }).join('\n');
   const variant = [c.item.mpn ? `Part number ${c.item.mpn}` : '', c.item.gtin ? `GTIN ${c.item.gtin}` : '',
     conditionNames[c.item.variant.condition] ?? 'New', c.item.variant.configuration ?? '', c.item.variant.voltage ?? '', c.item.variant.region ?? '']
     .filter(Boolean).join(' · ');
