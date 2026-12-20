@@ -1,6 +1,6 @@
 # Configuration
 
-The server reads every setting from environment variables, once, at startup. All the reads are in `src/server.ts` and `src/pilot.ts`. There is no configuration file and no command-line option.
+The local npm commands select settings in [the local launcher](../src/local.ts). The [server](../src/server.ts) then reads environment variables once at startup.
 
 - A bad value stops the process before it listens. Node prints the error on stderr and exits with code 1.
 - Only the first failing check is reported. Fix it and start again.
@@ -11,9 +11,20 @@ For step-by-step instructions, see the [deployment guide](deployment.md). For wh
 
 ## Local credentials
 
-`npm start` and `npm run dev` load `.env` when present. To keep keys in a separate file, put `AXIOMS_API_KEY` and the selected search key (`PERPLEXITY_API_KEY` or `SERPER_API_KEY`) in `.local.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`.
+`npm start` and `npm run dev` use shell settings first, then `.local.env`, then `.env` at the repository root. Git ignores both files. On macOS or Linux, restrict access with `chmod 600 .local.env` and verify the rule with `git check-ignore .local.env`. See [provider access](provider-access.md) before enabling live calls.
 
-Run `node --env-file=.local.env src/server.ts` to load that file explicitly. Adding keys alone leaves the server in fixture mode. See [provider access](provider-access.md) before enabling live calls.
+With local modes unset, the available keys select the features.
+
+| Keys | Result |
+|---|---|
+| `AXIOMS_API_KEY` and `PERPLEXITY_API_KEY` | Live store savings, claims, comparison and shortlist research |
+| `AXIOMS_API_KEY` only | Live savings and claims. The terminal names the missing search key. |
+| `PERPLEXITY_API_KEY` only | Live research. Claims stay hidden and store checks return an access error. |
+| Neither | Startup stops with setup guidance. Run `npm run demo` for offline **Example data**. |
+
+Explicit modes take precedence. The selected search provider must have its own key. Setting `COMPARISON_PROVIDER=serper` uses `SERPER_API_KEY` for comparison and disables the Perplexity-only shortlist. No call runs at startup or on page load. Failed checks never switch to example results.
+
+The demo skips both files and runs fixtures on loopback, even when the shell selects live services. Hosted, pilot and container profiles configured in the shell or `.env` skip `.local.env` and keep the server defaults below. Running `node src/server.ts` directly reads neither file and leaves mode selection explicit.
 
 ## Profiles
 
@@ -31,6 +42,8 @@ Each profile runs with `DEALS_MODE=fixture` (labelled example data, no provider)
 The server speaks plain HTTP in every profile. Hosted and pilot profiles expect a TLS proxy in front.
 
 ## Variable reference
+
+The defaults below apply to the direct server entry point. The [local npm commands](#local-credentials) select modes before starting it.
 
 | Variable | Purpose | Default | Secret |
 |---|---|---|---|
@@ -290,16 +303,16 @@ Lines in angle brackets are placeholders. Replace them; never commit the result.
 No setting is needed.
 
 ```sh
-npm start
+npm run demo
 ```
 
 ### Local live
 
-In `.env`, which git ignores:
+Save these settings in `.local.env`, then run `npm start`.
 
 ```sh
-DEALS_MODE=live
 AXIOMS_API_KEY=<your provider key>
+PERPLEXITY_API_KEY=<your search key>
 ```
 
 ### Hosted link
@@ -400,7 +413,7 @@ A live pilot requires distinct values for `AXIOMS_API_KEY`, `ACCESS_TOKEN` and `
 A secret may live in three places:
 
 1. **The shell** of the person starting the server, for one run.
-2. **A `.env` file** in the project folder. `npm start` and `npm run dev` load it with Node's `--env-file-if-exists=.env`. Git ignores `.env` and `.env.*`, with `.env.example` as the one exception. A value already set in the shell wins over the file.
+2. **A local environment file** in the project folder. See [local credentials](#local-credentials) for file precedence.
 3. **The host's secret store**, delivered to the process as environment variables.
 
 A secret must never appear in:
