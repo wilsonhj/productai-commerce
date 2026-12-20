@@ -49,7 +49,7 @@ const membershipPlan = String.raw`(?:(?!(?:no|not|any)\b)[\p{L}\p{N}]+[\s\p{Pd}]
 // An optional shipping perk can name members without qualifying the item price ("free 2-day shipping for members").
 const shipping = String.raw`free\s+(?:[\p{L}\p{N}]+[\s\p{Pd}]+){0,2}?(?:shipping|delivery)`;
 const memberShipping = new RegExp(String.raw`(?:,\s*)?\b(?:(?:with\s+)?${shipping}\s+(?:for\s+${memberGroup}|with\s+(?:a\s+)?membership|for\s+membership holders?)(?:\s+only)?`
-  + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
+  + String.raw`|${shipping}\s+(?:(?:available\s+)?(?:only|exclusively|restricted)\s+to\s+${memberGroup}|requires?\s+${membershipPlan})`
   + String.raw`|members?\s+(?:get|receive)\s+${shipping}|(?:membership|members?\s+account)\s+(?:is\s+)?required\s+for\s+${shipping})\b`, 'giu');
 
 export function withoutMemberShipping(text: string): string {
@@ -65,6 +65,8 @@ const priceWord = String.raw`(?:\d+|prices?|pricing|rates?|deals?|offers?|discou
 
 const membership = new RegExp(String.raw`\b${notNegated}(?:(?:membership|members? account) (?:is )?(?:required|mandatory|needed)`
   + String.raw`|(?:requires?|needs?|(?:only|exclusively) with) (?:an? )?${membershipPlan}`
+  + String.raw`|(?:must|have to|need to) be (?:an? )?${memberGroup}(?=\s*$| to (?:purchase|buy|order|shop|(?:get|receive|pay|access) (?:this|the) (?:price|rate|deal))\b)`
+  + String.raw`|(?:restricted|limited) to ${memberGroup}|requires? (?:an? )?paid subscription`
   + String.raw`|(?<!\bfree )membership (?:only|exclusive|prices?|rates?|pricing)`
   + String.raw`|(?:price|rate|[0-9]+(?: usd| eur| gbp)?) with (?:an? )?(?:(?:store|rewards|club|paid|active|loyalty) ){0,3}membership`
   + String.raw`|members? (?:only|exclusive|prices?|rates?|pays?|pricing|discounts?|deals?|specials?|offers?|savings?|(?:get|receive) (?:this|the|a) (?:price|rate|deal))`
@@ -91,10 +93,14 @@ const clauses = /[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/;
 export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
   return details.some(detail => {
     const context = withoutMemberShipping(detail);
-    if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*members?\s*\))/i.test(context)) return true;
+    // Keep punctuation for amount labels. “Members: $99” is different
+    // from a reference to staff or faculty members earlier in the sentence.
+    if (/(?:^|[|;·•.\n])\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:\s*[$€£]\s*\d/i.test(context)) return true;
+    if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     return context.split(clauses).some(clause => {
       const text = clause.replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
-      return membership.test(text) || tradeIn.test(text) || financing.test(text);
+      return /\bnot (?:sold|available) to non ?members?\b/i.test(text)
+        || membership.test(text) || tradeIn.test(text) || financing.test(text);
     });
   });
 }
