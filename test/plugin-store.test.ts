@@ -100,6 +100,26 @@ if (process.env.TEST_DATABASE_URL) {
     const now = () => time;
     let a = createStore(first, now), b = createStore(second, now);
 
+    await t.test('concurrent saves record one first comparison across replicas and ignore failed writes', async () => {
+      const owner = { ...actor, subject: 'metrics' };
+      const events: [boolean, number][] = [];
+      const record = (initial: boolean, ms: number) => { events.push([initial, ms]); };
+      const left = createStore(first, now, record);
+      const right = createStore(second, now, record);
+      const p = { ...plan(), actor: owner };
+      await left.put(owner, p);
+      const { runId } = await left.activate(owner, p.previewId, p.version);
+      const data = result();
+      await left.finish(owner, runId, data);
+      time += 100;
+      const saved = comparison(runId, data);
+      await Promise.all([left.save(owner, saved), right.save(owner, comparison(runId, data))]);
+      await assert.rejects(right.save(owner, saved), conflict);
+      assert.deepEqual(events.sort(([a], [b]) => Number(b) - Number(a)), [[true, 100], [false, 100]]);
+      await left.disconnect(owner);
+      time = start;
+    });
+
     await t.test('two instances, one approval', async () => {
       const p = plan();
       const preview = await a.put(actor, p);

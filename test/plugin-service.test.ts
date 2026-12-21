@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { Pool } from 'pg';
@@ -30,6 +31,7 @@ test('plugin startup pins eligibility and rejects insecure or ambiguous settings
   assert.equal(pluginSettings(env).providers.perplexityAllowed, false);
   for (const change of [
     { COMMERCE_PROFILE: 'fixture' }, { COMMERCE_ORIGIN: 'http://commerce.example' },
+    { COMMERCE_ORIGIN: 'https://commerce.internal' }, { COMMERCE_ORIGIN: 'https://commerce.example:9443' },
     { COMMERCE_ISSUER: 'http://127.0.0.1' }, { COMMERCE_VAULT_ORIGIN: 'https://vault.example/path' },
     { COMMERCE_DATABASE_URL: 'postgresql://db.example/plugin' }, { COMMERCE_TRUSTED_PROXY: '*' },
     { COMMERCE_GRANT_KEY: 'short' }, { COMMERCE_REVOCATION_SECRET: env.COMMERCE_CLIENT_SECRET },
@@ -106,8 +108,8 @@ test('metrics count a completed run once and derive first and repeat comparisons
     { key: 'seller:1', status: 'ok', evidence: [{ kind: 'seller' }], observedAt: null, limitations: [] },
     { key: 'seller:2', status: 'refused', evidence: [], observedAt: null, limitations: [] },
   ] });
-  metrics.comparison({ expiresAt: 1_800_000, comparisons: [], runs: [] }, 100);
-  metrics.comparison({ expiresAt: 1_800_000, comparisons: [{}], runs: [] }, 150);
+  metrics.comparison(true, 100);
+  metrics.comparison(false, 150);
   const result = metrics.snapshot();
   assert.equal(result.sources, 2);
   assert.equal(result.withEvidence, 1);
@@ -193,4 +195,32 @@ test('provider access needs explicit scopes and a separate merchant permission',
     { COMMERCE_AXIOMS_MERCHANT_SCOPES: 'example:truth' }, { COMMERCE_MERCHANTS: 'https://store.example' },
     { COMMERCE_AXIOMS_ISSUER: env.COMMERCE_ISSUER }, { COMMERCE_AXIOMS_CLIENT_SECRET: env.COMMERCE_VAULT_TOKEN },
   ]) assert.throws(() => pluginSettings({ ...allowed, ...bad }));
+});
+
+if (process.env.TEST_DATABASE_URL) test('the proxy preserves authentication before refusing MCP session deletion', async t => {
+  const { request } = await import('node:http');
+  const { pluginFixture } = await import('./fixtures/plugin-service.ts');
+  const f = await pluginFixture();
+  t.after(f.close);
+  const proxy = createProxyServer(f.config, createService(f.config, f.deps));
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  t.after(() => proxy[Symbol.asyncDispose]());
+  const address = proxy.address();
+  assert.ok(address && typeof address !== 'string');
+  const remove = (headers = {}) => new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+    const req = request({
+      hostname: '127.0.0.1', port: address.port, method: 'DELETE', path: '/mcp',
+      headers: { host: new URL(f.origin).host, 'X-Forwarded-Proto': 'https', ...headers },
+    }, res => { res.resume(); res.on('end', () => resolve(res)); });
+    req.on('error', reject);
+    req.end();
+  });
+  const anonymous = await remove();
+  assert.equal(anonymous.statusCode, 401);
+  assert.match(anonymous.headers['www-authenticate'] ?? '', /resource_metadata/);
+  const authenticated = await remove(f.headers);
+  assert.equal(authenticated.statusCode, 405);
+  assert.equal(authenticated.headers.allow, 'POST');
+  assert.equal(f.state.external, 0);
 });

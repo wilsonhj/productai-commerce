@@ -88,7 +88,9 @@ async function lock(tx: PoolClient, actor: Actor) {
     jsonb_build_array($1::text, $2::text, $3::text, $4::bigint)::text, 0))`, key(actor));
 }
 
-export function createStore(pool: Pool, now: Clock = Date.now): Store {
+const workspaceLifetime = 1_800_000;
+export function createStore(pool: Pool, now: Clock = Date.now,
+  onComparison?: (first: boolean, elapsedMs: number) => void): Store {
   // Date.now selects database time. An injected clock advances deterministic offline tests.
   async function time(tx: PoolClient) {
     if (now !== Date.now) return now();
@@ -197,7 +199,7 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
         await tx.query(`UPDATE plugin_previews SET run_id = $7, run_deadline = $8::bigint + 300000,
           expires_at = COALESCE(
           (SELECT min(expires_at) FROM plugin_previews WHERE ${grant} AND run_id IS NOT NULL AND expires_at > $8),
-          $8::bigint + 1800000) WHERE ${owned} AND preview_id = $6`, [...owner(actor), id, runId, at]);
+          $8::bigint + ${workspaceLifetime}) WHERE ${owned} AND preview_id = $6`, [...owner(actor), id, runId, at]);
         return { winner: true, runId };
       });
     },
@@ -265,8 +267,10 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
     async save(actor, comparison) {
       const { comparisonId } = parseInput('brief', { comparisonId: comparison.comparisonId });
       const input = parseInput('compare', comparison.input);
-      return active(actor, async tx => {
-        const current = await workspace(tx, actor, await time(tx));
+      // Determine order under the grant lock. Count only after the insert commits.
+      const saved = await active(actor, async tx => {
+        const at = await time(tx);
+        const current = await workspace(tx, actor, at);
         const refs = [...input.selections];
         const rate = input.estimate?.rate;
         if (rate?.source === 'ecb') refs.push(rate.ref);
@@ -280,7 +284,9 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
           (tenant, subject, client_id, grant_version, actor, comparison_id, input, expires_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, [...owner(actor), comparisonId, input, current.expiresAt]);
         if (!inserted.rowCount) throw new PluginError('conflict');
+        return { first: current.comparisons.length === 0, elapsedMs: at - (current.expiresAt - workspaceLifetime) };
       });
+      onComparison?.(saved.first, saved.elapsedMs);
     },
 
     async disconnect(actor) {

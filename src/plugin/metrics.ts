@@ -1,4 +1,4 @@
-import type { RunResult, Workspace } from './ports.ts';
+import type { RunResult } from './ports.ts';
 
 // No request labels. Never retain handles, workspace references or provider text.
 export function createMetrics() {
@@ -23,12 +23,11 @@ export function createMetrics() {
         counts.outcomes[status] = (counts.outcomes[status] ?? 0) + 1;
       }
     },
-    comparison(workspace: Workspace, at: number) {
-      if (workspace.comparisons.length) counts.repeatComparisons++;
+    comparison(first: boolean, elapsedMs: number) {
+      if (!first) counts.repeatComparisons++;
       else {
         counts.firstComparisons++;
-        // Fixed workspace lifetime starts with the first approved execution.
-        counts.firstComparisonMs += Math.max(0, at - (workspace.expiresAt - 1_800_000));
+        counts.firstComparisonMs += Math.max(0, elapsedMs);
       }
     },
     snapshot: () => structuredClone(counts),

@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { readUniqueJson } from './unique-json.ts';
 import { sellerDomain, sellerHost } from './engine/policy.ts';
+import { outputSchemas } from './plugin/contract.ts';
 import type { ServiceConfig } from './plugin/ports.ts';
 import type { Hosted, Pilot } from './app.ts';
 import type { SourceMode } from './contract.ts';
@@ -104,7 +105,7 @@ export function pluginSettings(env: NodeJS.ProcessEnv): ServiceConfig {
   }
 
   const profile = read('PROFILE', z.enum(['managed', 'self-hosted']));
-  const origin = read('ORIGIN', endpoint.refine(s => !!sellerHost(URL.parse(s)?.hostname ?? '') && !URL.parse(s)?.port));
+  const origin = read('ORIGIN', endpoint.refine(s => outputSchemas.preview.shape.reviewUrl.safeParse(s).success));
   const issuer = read('ISSUER', https);
   const trustedProxy = read('TRUSTED_PROXY', z.string().refine(ip => !!isIP(ip) && !['0.0.0.0', '::'].includes(ip)));
   const members = json('MEMBERS', z.array(account).min(1));

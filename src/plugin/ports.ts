@@ -132,6 +132,7 @@ export type ProviderSettings = {
   operator?: Account & { credentials: Credentials };
 };
 export type LinkConfig = ProviderSettings & {
+  promotions?: HostPolicy['promotions']; // No merchant authorization without an explicit host grant.
   pool: Pool; profile: Profile; origin: string; now?: Clock; fetch?: typeof fetch;
 };
 export interface Links {
