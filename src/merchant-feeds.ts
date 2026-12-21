@@ -146,9 +146,9 @@ export function merchantFeedTargets(item: FeedItem) {
     : [{ url: target.url, sku: target.sku, productName: product.productName }]) ?? [];
 }
 
-export async function merchantFeedSnapshots(item: FeedItem, fetchProvider = globalThis.fetch) {
+export async function merchantFeedSnapshots(item: FeedItem, fetchProvider = globalThis.fetch, includeIdentifiers = false) {
   const product = merchantProduct(item);
-  return product ? retailerSnapshots(product.id, fetchProvider, [product]) : [];
+  return product ? retailerSnapshots(product.id, fetchProvider, [product], undefined, includeIdentifiers) : [];
 }
 
 export const readMerchantCatalog: ReadCatalog = (id, scope) => retailerSnapshots(id, globalThis.fetch, catalog, scope);

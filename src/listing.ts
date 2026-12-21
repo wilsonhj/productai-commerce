@@ -59,7 +59,10 @@ function notebookConflict(product: string, title: string, path: string, snippet:
   const capacities = (storage: boolean) => (text: string) => [...text.matchAll(/\b(\d+(?:\.\d+)?)[ -]*(gb|tb)\b/gi)]
     .filter(match => (match[2].toLowerCase() === 'tb' || Number(match[1]) >= 256) === storage)
     .map(match => match[1] + match[2].toLowerCase());
-  for (const values of [chips, sizes, capacities(false), capacities(true)]) {
+  // Two Apple part numbers can identify different chips even when only one is named.
+  const parts = (text: string) => [...text.matchAll(/\b[mfz][a-z\d]{4}(?:ll\/?a|[a-z]{2}\/a)\b/gi)]
+    .map(match => match[0].toUpperCase().replace('/', ''));
+  for (const values of [chips, sizes, capacities(false), capacities(true), parts]) {
     const requested = values(product);
     const listed = values(title);
     if (requested.length && (!listed.length || !requested.every(value => listed.includes(value)))) return true;

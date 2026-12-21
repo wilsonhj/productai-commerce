@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMarket } from '../src/plugin/market.ts';
 import { discoveryItem, parseInput, publicOperation, publicSource } from '../src/plugin/contract.ts';
-import { sellerPlan } from '../src/discovery-sellers.ts';
+import { readSellers, sellerPlan } from '../src/discovery-sellers.ts';
 import { html, ld, product, scopedPiano } from './fixtures/retailer-metadata.ts';
 
 // Example data. Only injected transports see the catalog and provider URLs.
@@ -265,3 +265,67 @@ function pageJP(html = fixture, headers = {}) {
   }));
   return new Response(body, { headers: { 'Content-Type': 'text/html; charset=Shift_JIS', ...headers } });
 }
+
+test('GB search drops explicit foreign storefronts and retains a UK listing', async () => {
+  const plan = preview({ name: 'ceramic pour-over dripper', market: 'GB', condition: 'new' }, { search: true });
+  // Invented country domains exercise the suffix rules offline.
+  const results = ['us', 'de', 'co.uk'].map(suffix => ({
+    title: 'ceramic pour-over dripper - New', url: 'https://shop-example.' + suffix + '/item', snippet: 'Price: £25.00',
+  }));
+  const [source] = await market.read(plan, { credential: () => 'example', fetch: async () => Response.json({ results }) });
+  assert.deepEqual(source.evidence.map(e => [e.merchant, e.market, e.currency, e.priceCents]),
+    [['shop-example.co.uk', 'GB', 'GBP', 2500]]);
+});
+
+test('a MacBook lead cannot price a listing naming two different manufacturer parts', async () => {
+  const plan = preview({ name: 'MacBook Pro', variant: 'M5 Pro 24GB 1TB', partNumber: 'MGDN4LL/A',
+    market: 'US', condition: 'new' }, { search: true });
+  const row = { title: 'MacBook Pro M5 Pro 24GB 1TB MGDN4LL/A - New', snippet: 'Price: $1799.00' };
+  const results = [
+    { ...row, url: 'https://one.example/mac' },
+    { ...row, url: 'https://two.example/mac', title: row.title.replace(' - New', ' MHWX4LL/A - New') },
+    { ...row, url: 'https://three.example/mac', snippet: 'MHWX4LL/A | Price: $1799.00' },
+    { ...row, url: 'https://four.example/mac-mhwx4lla' },
+  ];
+  const [source] = await market.read(plan, { credential: () => 'example', fetch: async () => Response.json({ results }) });
+  assert.deepEqual(source.evidence.map(e => e.priceCents), [179900, null, null, null]);
+});
+
+test('both US Sony pages retain verified identifiers without filling missing ones from the catalog or SKU', async () => {
+  const plan = preview();
+  const { pages } = sellerPlan(plan.item, {});
+  const read = fields => market.read(plan, { fetch: async url => {
+    const { sku } = pages.find(page => page.url === url);
+    return html(ld({ ...product(sku, { itemCondition: 'https://schema.org/NewCondition' }), ...fields }));
+  } });
+  const mpn = 'ILCE-7M5/B', gtin12 = '027242934061';
+  const sources = await read({ mpn, gtin12 });
+  assert.deepEqual(sources.map(({ evidence: [e] }) => [e.mpn, e.gtin, e.condition]),
+    [[mpn, gtin12, 'new'], [mpn, gtin12, 'new']]);
+  for (const fields of [{}, { mpn }, { gtin12 }]) {
+    for (const { evidence: [e] } of await read(fields)) {
+      assert.equal(e.mpn, fields.mpn);
+      assert.equal(e.gtin, fields.gtin12);
+    }
+  }
+  assert.ok((await read({ mpn, gtin12: '027242934062' })).every(s => s.evidence.length === 0));
+});
+
+test('the local reader keeps its existing shape and a shared SKU label cannot prove a manufacturer part', async () => {
+  const camera = preview();
+  const sellers = sellerPlan(camera.item, {});
+  const local = await readSellers(camera.item, sellers, { fetch: async url => {
+    const { sku } = sellers.pages.find(page => page.url === url);
+    return html(ld({ ...product(sku), mpn: 'ILCE-7M5/B', gtin12: '027242934061' }));
+  } }, Date.now);
+  for (const listing of local.listings) {
+    assert.equal(listing.stock, 'in_stock');
+    assert.ok(!('identifiers' in listing || 'mpn' in listing || 'gtin' in listing));
+  }
+  const plan = preview({ ...nord, market: 'DE' });
+  const markup = scopedPiano('EUR').replace('itemprop="sku"', 'itemprop="sku mpn"');
+  const [source] = await market.read(plan, { fetch: async () => html(markup) });
+  assert.equal(source.evidence[0].sku, '634971');
+  assert.equal(source.evidence[0].mpn, undefined);
+  assert.equal(source.evidence[0].gtin, undefined);
+});

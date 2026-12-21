@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { plan as discoveryPlan, displayLead } from '../discovery.ts';
 import { readSellers } from '../discovery-sellers.ts';
-import { createPerplexityOfferSource, type OfferLead } from '../engine/offers.ts';
+import { countrySuffix, createPerplexityOfferSource, type OfferLead } from '../engine/offers.ts';
 import { sellerDomain, sellerHost } from '../engine/policy.ts';
 import { referenceRates } from '../reference-rates.ts';
 import { parseInput, PluginError, publicOperation, publicSource, type PreviewInput } from './contract.ts';
@@ -105,6 +105,9 @@ function searchLeads({ item }: Selection, leads: OfferLead[], observedAt: string
     const lead = displayLead(item, raw);
     const merchant = sellerDomain(lead.domain);
     if (!merchant || !sellerHost(merchant) || item.market === 'JP' && !merchant.endsWith('.jp')) return [];
+    const country = countrySuffix(merchant);
+    if (country && country !== item.market) return [];
+    if (!country && item.market !== 'US') lead.review.push('Verify the storefront market.');
     const url = new URL(lead.url);
     // A search URL never becomes a fetch target. Keep only the public page.
     const destination = url.origin + url.pathname;
@@ -136,9 +139,9 @@ function observation({ item }: Selection, row: Listing): Evidence | undefined {
     kind: 'seller', source: row.merchant, merchant, sku: row.sku, destination: row.url, title: row.productName,
     market: item.market, observedAt: row.checkedAt, ...('expiresAt' in row && { expiresAt: row.expiresAt }),
     ...(item.variant && { variant: item.variant }),
-    // Only the domestic camera and the Abt parser require these exact manufacturer identifiers.
+    // The Japan reader validates these exact identifiers in the domestic storefront table.
     ...(domestic && { region: 'JP', mpn: 'ILCE-7M5', gtin: '4548736173774' }),
-    ...(merchant === 'abt.com' && { mpn: row.sku }),
+    ...('identifiers' in row && row.identifiers),
     condition: row.condition ?? 'unspecified', match: row.condition ? 'match' : 'unresolved',
     stock: row.stock, priceCents: row.priceCents, currency: row.currency,
     basis: row.priceCents === null ? 'unknown' : 'listed', limitations,
@@ -156,7 +159,9 @@ export function createMarket(now: Clock): Market {
       const { send, error } = transport(operations, io);
       const pages = selected.sellers?.pages.filter(page =>
         operations.some(op => op.available && op.remaining !== 0 && op.url === page.url)) ?? [];
-      const sellers = pages.length ? readSellers(selected.item, { pages, feed: undefined }, { fetch: send }, now) : undefined;
+      const sellers = pages.length
+        ? readSellers(selected.item, { pages, feed: undefined }, { fetch: send, includeIdentifiers: true }, now)
+        : undefined;
       return Promise.all(operations.map(async op => {
         const { key } = op;
         function result(status: Status, evidence: Evidence[] = [], reason?: string): SourceResult {
