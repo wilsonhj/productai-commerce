@@ -62,6 +62,7 @@
   padding-block: .9rem;
 }
 
+.quote-row a + strong { display: block; margin-block-start: .35rem; }
 .quote-rank { color: var(--met-ink); }
 .quote-hold { color: var(--unknown-ink); }
 .quote-evidence { font-size: .85rem; }

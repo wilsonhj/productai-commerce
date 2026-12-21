@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { startApp } from './fixtures/http.ts';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
@@ -992,4 +995,16 @@ test('live discovery links are explicit and the search form separates model, con
   assert.match(page, /Preview search[\s\S]+Approve and search/);
   for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
   assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
+});
+
+test('the live catalog credits Axioms only when the app offers claim checks', async t => {
+  for (const enabled of [false, true]) {
+    const claims = enabled ? { check: async () => { throw new Error('page views must not check claims'); } } : undefined;
+    const app = await startApp(t, { mode: 'live', cards, deals: fixtureDeals, claims });
+    const { html } = await app.visit();
+    assert.match(html, /id="recommendations"/);
+    assert.equal(html.includes('Claim checks by Axioms'), enabled);
+    const reader = await (await app.request('/cards/nikon-z6-iii')).text();
+    assert.equal(reader.includes('Check product claim'), enabled);
+  }
 });

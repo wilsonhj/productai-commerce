@@ -140,6 +140,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
+| `test/product-photos.test.ts` | 7 | none | Exact-model placement, local overrides, static WebP checks, size and file type, rejected overrides and fallback. |
 | `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
@@ -606,7 +607,7 @@ The script covers the local profile and the Docker preview. It does not cover th
 
 ### 4.5 Browser walkthrough
 
-Check each [product photo](product-rules.md#product-photos) at desktop and phone widths. Compare the catalog with the product page and worksheet. Confirm the part number and included items match. An item without an approved image should remain readable. The live shortlist shows model photos for new items only. Check the Network panel for same-origin image requests and run `node --test test/product-photos.test.ts`.
+Check each [product photo](product-rules.md#product-photos) at desktop and phone widths. Compare the catalog with the product page and worksheet. Confirm the part number and included items match. An item without an approved image should remain readable. The live shortlist shows model photos for new items only. Check the camera colors against the original files. With browser caching enabled, revisit a camera from the catalog and check that the font and photo revalidate with `304` when requested again. Check the Network panel for same-origin image requests and run `node --test test/product-photos.test.ts`.
 
 Open `http://127.0.0.1:3000/` with the fixture server running. The "Result" column records what the author ran in headless Chromium. Repeat it by hand in the browsers you support.
 
@@ -683,7 +684,7 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. At phone width, both price selectors in product discovery should start each seller choice with its currency and amount. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 
@@ -1267,6 +1268,8 @@ For a manual live check with your own key, open a local live recommendation. Rea
 
 | State | What to expect |
 |---|---|
+| Claim checks disabled | The catalog omits the Axioms credit and the reader omits the claim button. |
+| Claim checks enabled | The catalog credits Axioms and the reader offers **Check product claim**. Page views send no checks. |
 | Waiting | “Checking with Axioms…” appears and the button is disabled. |
 | `pending` | A wait in seconds appears. After the delay, **Check pending result** becomes usable. Only a new click sends another request. |
 | `graded` | Check each statement separately. Look for a verified, failed, inconclusive, uncheckable or uncovered finding, its conditions, qualifications, explanation and reuse deadline when supplied. An expired deadline carries a warning. |

@@ -163,7 +163,6 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   height: 100%;
   object-fit: contain;
   padding: 5%;
-  mix-blend-mode: multiply;
 }
 .recommendation .product-photo { aspect-ratio: 1.45; }
 .recommendation:not(:has(.product-photo)) { grid-template-columns: 1fr; }
@@ -582,7 +581,6 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   object-fit: cover;
   object-position: 50% top;
   transform: translate(6%, 5%) scale(1.12);
-  mix-blend-mode: multiply;
 }
 .studio figcaption {
   position: absolute;

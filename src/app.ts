@@ -33,6 +33,13 @@ const assets = new Map([
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
+// Hash the bytes once at startup so a replacement photo always has a new validator.
+const validators = new Map<string, string>();
+for (const [path, asset] of assets) {
+  if (photoAssets.has(path) || path === '/jakarta.woff2') {
+    validators.set(path, '"' + createHash('sha256').update(asset.data).digest('base64url') + '"');
+  }
+}
 // Use only these fixed paths. The browser loads the pure comparison model directly.
 const shortlistAssets = new Map([
   '/reader/shortlist-live.js', '/reader/shortlist-live.css', '/reader/stock.js',
@@ -505,6 +512,17 @@ export function createApp(options: AppOptions) {
         const allowed = checks ? path !== '/shortlist/examples.js' : !path.startsWith('/reader/shortlist-live.');
         const asset = assets.get(path) ?? (discovery && discoveryAssets.get(path)) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
         if (asset) {
+          const tag = validators.get(path);
+          if (tag) {
+            res.setHeader('Cache-Control', 'private, no-cache');
+            res.setHeader('ETag', tag);
+            const condition = req.headers['if-none-match'];
+            if (condition === '*' || condition?.split(',').some(value => value.trim().replace(/^W\//, '') === tag)) {
+              res.writeHead(304);
+              res.end();
+              return;
+            }
+          }
           if (shortlistAssets.has(path) || discoveryAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
           res.writeHead(200, { 'Content-Type': asset.type.startsWith('text/') ? asset.type + '; charset=utf-8' : asset.type });
           res.end(asset.data);

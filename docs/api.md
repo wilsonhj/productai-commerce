@@ -63,6 +63,8 @@ Cache-Control: no-store
 | `Referrer-Policy` | `no-referrer` | Every response except the host-check `403`. The pilot passphrase page uses `same-origin`. |
 | `Strict-Transport-Security` | `max-age=31536000` | Hosted and pilot profiles only |
 | `Cache-Control` | `no-store` | Every JSON response, every HTML page, every `204` and every `303` |
+| `Cache-Control` | `private, no-cache` | Photos and the font, including `304` responses |
+| `ETag` | Quoted content hash | Photos and the font, including `304` responses |
 | `Content-Type` | `application/json; charset=utf-8` or `text/html; charset=utf-8` | JSON responses and HTML pages |
 | `Allow` | `POST`, or `GET, HEAD` | `405` responses |
 | `Retry-After` | Whole seconds | `202` pending claim checks and `429` responses that carry `retryAfterSeconds` |
@@ -385,7 +387,7 @@ The app loads styles, scripts, a typeface and approved product photos from its o
 
 **Responses.** `200` with the file. `401` without a grant in the hosted and pilot profiles. `403` for a wrong `Host`. `405` for other methods.
 
-**Headers and cookies.** No `Cache-Control` header is set. No cookie is set. The files are read once when the server starts.
+**Revalidation.** Photos and the font carry `Cache-Control: private, no-cache` and a content-based `ETag`. The browser can keep a private copy and must revalidate before reuse. After the access checks, a matching `If-None-Match` on `GET` or `HEAD` returns `304` with no body. A changed file gets a new tag when the server restarts. Asset responses set no cookie.
 
 **Example.**
 

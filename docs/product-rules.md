@@ -28,10 +28,10 @@ The [reader](../src/reader/photos.ts) serves approved WebP photos from the same 
 ### Add a catalog photo
 
 1. Match the product in [the catalog](../src/cards.ts) to its manufacturer or a documented photographer. Confirm that the image may be used in the intended distribution. Remove location and personal metadata.
-2. Save a static WebP up to 2 MB using the exact card ID as its filename. For example, `product-photos/sony-a7-v.webp` overrides the packaged photo on this installation. Git and the default Docker build exclude this directory. Only place photos here that you want the server to show to its visitors.
+2. Save a static WebP up to 2 MB using the exact card ID as its filename. For example, `product-photos/sony-a7-v.webp` overrides the packaged photo on this installation. Git and the default Docker build exclude this directory. Only place photos here that you want the server to show to its visitors. Use regular files. The loader checks the [WebP container](https://developers.google.com/speed/webp/docs/riff_container) and frame headers at startup. If you see `Ignored invalid product photo override.`, check for animations, symbolic links, bad headers and oversized or unreadable files. The server tries the bundled photo if available. Check that the image decodes and shows the intended model in the browser.
 3. For a photo cleared for public redistribution, place it in [the bundled folder](../src/reader/photos/) and record its source, creator, license and any changes below. Restart the server and [check each placement](testing-and-validation.md#45-browser-walkthrough).
 
-The bundled [Canon EOS R6 Mark III](https://commons.wikimedia.org/wiki/File:Canon_EOS_R6_Mark_III_26_nov_2025d.jpg) and [Nikon Z6 III](https://commons.wikimedia.org/wiki/File:Nikon_Z6III_13_jul_2024d.jpg) photographs are by 昼落ち on Wikimedia Commons, published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They were resized, stripped of metadata and encoded as WebP.
+The bundled [Canon EOS R6 Mark III](https://commons.wikimedia.org/wiki/File:Canon_EOS_R6_Mark_III_26_nov_2025d.jpg) and [Nikon Z6 III](https://commons.wikimedia.org/wiki/File:Nikon_Z6III_13_jul_2024d.jpg) photographs are by 昼落ち on Wikimedia Commons, published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They were resized, stripped of metadata and encoded as WebP. The reader keeps their original colors. These are display units. Any signs in the background are incidental and provide no evidence of a current offer.
 
 ## What a product claim check means
 

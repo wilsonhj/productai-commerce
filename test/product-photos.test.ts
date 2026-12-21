@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { readPhoto } from '../src/reader/photos.ts';
 import { cards } from '../src/cards.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { renderComparison, renderIndex, renderReader } from '../src/reader/page.ts';
@@ -54,4 +59,79 @@ test('the shortlist never illustrates an open-box unit or renders a supplied rem
   assert.match(page, /<img [^>]+src="\/photos\/nikon-z6-iii.webp"[^>]*>[^<]*<strong [^>]+data-candidate-label="new"/);
   assert.doesNotMatch(render('https://example.com/track.webp'), /<img|track\.webp/);
   assert.doesNotMatch(render('/photos/sony-a7-v.webp'), /<img/);
+});
+
+const bundled = new URL('../src/reader/photos/canon-r6-iii.webp', import.meta.url);
+const camera = readFileSync(bundled);
+
+function overrides(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'commerce-photo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const warnings: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => warnings.push(line));
+  const file = pathToFileURL(join(dir, 'canon-r6-iii.webp'));
+  return { file, warnings, write(data: Buffer) { writeFileSync(file, data); } };
+}
+
+// Wrap the bundled VP8 image in the extended container, preserving its canvas.
+function extended(flags: number) {
+  const header = Buffer.alloc(18);
+  header.write('VP8X');
+  header.writeUInt32LE(10, 4);
+  header[8] = flags;
+  header.writeUIntLE(camera.readUInt16LE(26) - 1, 12, 3);
+  header.writeUIntLE(camera.readUInt16LE(28) - 1, 15, 3);
+  const data = Buffer.concat([camera.subarray(0, 12), header, camera.subarray(12)]);
+  data.writeUInt32LE(data.length - 8, 4);
+  return data;
+}
+
+test('a static local override wins while a missing override silently uses the bundled image', t => {
+  const { file, warnings, write } = overrides(t);
+  assert.ok(readPhoto(file, bundled)?.equals(camera));
+  const local = extended(0);
+  write(local);
+  assert.ok(readPhoto(file, bundled)?.equals(local));
+  assert.deepEqual(warnings, []);
+});
+
+test('an animation flag rejects the override even with an ordinary image chunk', t => {
+  const { file, warnings, write } = overrides(t);
+  write(extended(2));
+  assert.ok(readPhoto(file, bundled)?.equals(camera));
+  assert.deepEqual(warnings, ['Ignored invalid product photo override.']);
+});
+
+test('invalid signatures, lengths and chunks leave the product without a photo', t => {
+  const { file, warnings, write } = overrides(t);
+  const missing = new URL('missing.webp', file);
+  for (const offset of [0, 4, 8, 15, 16, 23]) {
+    const data = Buffer.from(camera);
+    data[offset] ^= 1;
+    write(data);
+    assert.equal(Boolean(readPhoto(file, missing)), false, 'corrupt byte ' + offset);
+  }
+  write(camera.subarray(0, 12));
+  assert.equal(readPhoto(file, missing), undefined);
+  assert.equal(warnings.length, 7);
+});
+
+test('oversized files, symbolic links and directories never override the packaged photo', t => {
+  const { file, warnings, write } = overrides(t);
+  // Add a padded ancillary chunk so the file is otherwise well formed.
+  const data = Buffer.alloc(2_000_002);
+  extended(0).copy(data);
+  data.writeUInt32LE(data.length - 8, 4);
+  const offset = camera.length + 18;
+  data.write('JUNK', offset);
+  data.writeUInt32LE(data.length - offset - 8, offset + 4);
+  write(data);
+  assert.ok(readPhoto(file, bundled)?.equals(camera));
+  rmSync(file);
+  symlinkSync(bundled, file);
+  assert.ok(readPhoto(file, bundled)?.equals(camera));
+  rmSync(file);
+  mkdirSync(file);
+  assert.ok(readPhoto(file, bundled)?.equals(camera));
+  assert.equal(warnings.length, 3);
 });

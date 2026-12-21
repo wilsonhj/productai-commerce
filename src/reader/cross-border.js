@@ -58,7 +58,7 @@ export function currentPrices(candidates, now = Date.now()) {
       const seller = row.merchant ?? new URL(row.url).hostname;
       const model = [row.productName ?? item.name, item.partNumber, item.variant].filter(Boolean).join(' · ');
       const unit = row.unitId ? ' · Unit ' + row.unitId : '';
-      const label = item.market + ' · ' + seller + ' · ' + money(row.priceCents, item.currency);
+      const label = money(row.priceCents, item.currency) + ' · ' + item.market + ' · ' + seller;
       prices.push({ row, end, checked, label, model, unit, fromFile, market: item.market,
         currency: item.currency, cents: row.priceCents, condition: row.condition });
     }
