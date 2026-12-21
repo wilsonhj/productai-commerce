@@ -105,7 +105,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/cache.test.ts` | 23 | none | Answer reuse (`src/deals/cache.ts`): the lifetime and its exact boundary, one stored answer per store, errors never stored, concurrent checks sharing one provider call, each caller getting its own copy, `0` turning reuse off. |
 | `test/listing.test.ts` | 17 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
-| `test/retailer-snapshots.test.ts` | 11 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
+| `test/retailer-snapshots.test.ts` | 12 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
 | `test/retailer-catalog.test.ts` | 34 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/retailer-delivery.test.ts` | 15 | none | Delivery and shipping terms on seller pages: description prose that disqualifies only through a clear statement about the unit, and a shipping destination equal to the storefront market. |
 | `test/retailer-guards.test.ts` | 6 | none | Seller-page guards: non-200 and non-HTML responses, repeated copies, quantity limits, unclosed microdata, export storefronts and ambiguous rows kept as links. |

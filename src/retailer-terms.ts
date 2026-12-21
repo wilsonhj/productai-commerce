@@ -51,7 +51,13 @@ function restrictedDelivery(words: string) {
 
 // Prose describes how a product is used ("commonly used in studios", "the sensor used in the flagship"). Only a
 // stated history ("used in 3 weddings", "Used by single owner") or a label ("Condition: Used") describes the unit.
-const proseUse = /\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere|daily)\b(?! (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b/gi;
+// A stated history is about the unit: a passive or manner word before "used" ("was used", "lightly used"), or a
+// duration shortly after it in the same sentence ("used in a studio for two years"). The window is bounded so a
+// long description is still read in linear time.
+const useHistory = String.raw`(?<!\b(?:was|were|been|lightly|gently|barely|hardly|rarely|heavily|regularly)\s+)`;
+const useDuration = String.raw`(?![^.!?]{0,100}?\bfor (?:about |over |nearly |just |only |the (?:past|last) )?(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|a few|a couple of) (?:days?|weeks?|months?|years?|hours?|seasons?|sessions?)\b)`;
+const proseUse = new RegExp(String.raw`\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?${useHistory}used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere)\b(?! (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))${useDuration}`
+  + String.raw`|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b`, 'gi');
 const defect = String.raw`(?:broken|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
 // A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
 const part = String.raw`(?:units?|items?|camera|body|screen|display|lcd|monitor|viewfinder|shutter|sensor|lens|mount|housing|casing|battery(?: door)?|port|buttons?|dials?|keys?|keyboard|grip)`;
