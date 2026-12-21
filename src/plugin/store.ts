@@ -5,14 +5,30 @@ import { parseInput, parseOutput, PluginError, publicOperation, publicSource } f
 import type { Actor, Clock, Plan, RunResult, Store, Workspace } from './ports.ts';
 
 const grant = 'tenant = $1 AND subject = $2 AND client_id = $3 AND grant_version = $4';
+const purgeable = `expires_at <= $1 OR (tenant, subject, client_id, grant_version) IN
+  (SELECT tenant, subject, client_id, grant_version FROM plugin_revocations)`;
 const owned = grant + " AND plan->'actor' = $5::jsonb";
 const validId = (id: string) => typeof id === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(id);
 const key = (a: Actor) => [a.tenant, a.subject, a.clientId, a.grantVersion];
 const owner = (a: Actor) => [...key(a), a];
 
 type Row = {
-  plan: Plan; expires_at: string; cancelled: boolean; run_id: string | null; result: RunResult | null;
+  plan: Plan; expires_at: string; cancelled: boolean;
+  run_id: string | null; run_deadline: string | null; result: RunResult | null;
 };
+
+// A crashed worker may have sent a request. Close the run without inferring
+// provider outcomes or allowing a successor to resume the remaining operations.
+function resolved(row: Row, at: number): RunResult | null {
+  if (row.result || !row.run_deadline || Number(row.run_deadline) > at) return row.result;
+  return {
+    state: 'unavailable', summary: 'Research did not finish in time. Start a new preview to try again.',
+    sources: row.plan.operations.map(op => ({
+      key: op.key, status: op.available ? 'unavailable' : 'disabled', observedAt: null, evidence: [],
+      limitations: [op.available ? 'The run ended without a recorded result.' : op.reason ?? 'Source disabled.'],
+    })),
+  };
+}
 
 function checkId(id: string) {
   if (!validId(id)) throw new PluginError('not_found');
@@ -94,6 +110,7 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
       `SELECT * FROM plugin_previews WHERE ${owned} AND ${by} = $6 FOR UPDATE`, [...owner(actor), id]);
     if (!rows.length) throw new PluginError('not_found');
     const at = await time(tx);
+    rows[0].result = resolved(rows[0], at);
     return { row: rows[0], at, expired: Number(rows[0].expires_at) <= at };
   }
 
@@ -114,8 +131,12 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
       WHERE ${grant} AND actor = $5::jsonb AND expires_at > $6 ORDER BY comparison_id`, values);
     return {
       expiresAt: rows.length ? Number(rows[0].expires_at) : at,
-      runs: rows.flatMap(({ run_id, plan, result }) => result && run_id
-        ? [{ ...result, runId: run_id, previewId: plan.previewId, input: plan.input, item: plan.item }] : []),
+      runs: rows.flatMap(row => {
+        const { run_id, plan } = row;
+        const result = resolved(row, at);
+        return result && run_id
+          ? [{ ...result, runId: run_id, previewId: plan.previewId, input: plan.input, item: plan.item }] : [];
+      }),
       comparisons: comparisons.rows,
     };
   }
@@ -173,7 +194,8 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
         if (row.run_id) return { winner: false, runId: row.run_id };
         const runId = randomUUID();
         // Reuse the first run's deadline. A later preview never extends its predecessors.
-        await tx.query(`UPDATE plugin_previews SET run_id = $7, expires_at = COALESCE(
+        await tx.query(`UPDATE plugin_previews SET run_id = $7, run_deadline = $8::bigint + 300000,
+          expires_at = COALESCE(
           (SELECT min(expires_at) FROM plugin_previews WHERE ${grant} AND run_id IS NOT NULL AND expires_at > $8),
           $8::bigint + 1800000) WHERE ${owned} AND preview_id = $6`, [...owner(actor), id, runId, at]);
         return { winner: true, runId };
@@ -198,7 +220,8 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
           const inserted = await tx.query(`INSERT INTO plugin_reservations (run_id, operation_key)
             VALUES ($1,$2) ON CONFLICT DO NOTHING`, [runId, operationKey]);
           if (!inserted.rowCount) return false;
-          if (await debit(tx) !== true || Number(row.expires_at) <= await time(tx)) throw denied;
+          const deadline = Math.min(Number(row.expires_at), Number(row.run_deadline));
+          if (await debit(tx) !== true || deadline <= await time(tx)) throw denied;
           return true;
         });
       } catch (error) {
@@ -272,8 +295,15 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
     async sweep() {
       return transaction(pool, async tx => {
         const at = await time(tx);
-        await tx.query('DELETE FROM plugin_previews WHERE expires_at <= $1', [at]);
-        await tx.query('DELETE FROM plugin_comparisons WHERE expires_at <= $1', [at]);
+        // Replacement grants and interrupted disconnects may leave only a revocation record.
+        await tx.query('DELETE FROM plugin_previews WHERE ' + purgeable, [at]);
+        await tx.query('DELETE FROM plugin_comparisons WHERE ' + purgeable, [at]);
+        const overdue = await tx.query<Row>(`SELECT * FROM plugin_previews
+          WHERE run_id IS NOT NULL AND result IS NULL AND run_deadline <= $1 FOR UPDATE SKIP LOCKED`, [at]);
+        for (const row of overdue.rows) {
+          await tx.query(`UPDATE plugin_previews SET result = $7 WHERE ${owned} AND run_id = $6`,
+            [...owner(row.plan.actor), row.run_id, resolved(row, at)]);
+        }
       });
     },
   };

@@ -18,11 +18,14 @@ CREATE TABLE plugin_previews (
   expires_at bigint NOT NULL,
   cancelled boolean NOT NULL DEFAULT false,
   run_id text UNIQUE,
+  run_deadline bigint,
   result jsonb,
+  CHECK ((run_id IS NULL) = (run_deadline IS NULL)),
   CHECK (NOT cancelled OR run_id IS NULL),
   CHECK (result IS NULL OR run_id IS NOT NULL)
 );
 CREATE INDEX plugin_workspace_runs ON plugin_previews (tenant, subject, client_id, grant_version, expires_at);
+CREATE INDEX plugin_unfinished_runs ON plugin_previews (run_deadline) WHERE result IS NULL AND run_id IS NOT NULL;
 CREATE INDEX plugin_preview_expiry ON plugin_previews (expires_at);
 
 CREATE TABLE plugin_reservations (

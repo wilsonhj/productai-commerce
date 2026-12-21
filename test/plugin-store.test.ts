@@ -282,5 +282,93 @@ if (process.env.TEST_DATABASE_URL) {
       await b.disconnect(actor);
       assert.deepEqual(await a.inspect(next, fresh.previewId), fresh);
     });
+
+    await t.test('sweep purges only the retired generation when replacement or disconnect stops at revocation', async () => {
+      const populate = async (owner: Actor) => {
+        const base = plan(time, owner);
+        const p: Plan = {
+          ...base,
+          input: { item, sources: { search: true, truth: { kind: 'claim', attribute: 'memory', value: '8GB' } } },
+          operations: [...base.operations, { ...base.operations[0], provider: 'axioms', action: 'claim', key: 'claim',
+            url: 'https://claims.example/mcp', fields: { claim: 'Example data' } }],
+        };
+        await a.put(owner, p);
+        const { runId } = await a.activate(owner, p.previewId, p.version);
+        assert.ok(await a.reserve(owner, runId, 'search', approve));
+        assert.ok(await a.reserve(owner, runId, 'claim', approve));
+        const data = result();
+        data.state = 'partial';
+        data.sources.push({ key: 'claim', status: 'pending', observedAt: null, limitations: [], evidence: [],
+          pending: { optionId: randomUUID(), readyAt: time + 30_000, checkId: randomUUID() } });
+        await a.finish(owner, runId, data);
+        const saved = comparison(runId, data);
+        await a.save(owner, saved);
+        const unapproved = plan(time, owner);
+        await a.put(owner, unapproved);
+        return { runId, saved, p, unapproved };
+      };
+      const retire = (owner: Actor) => first.query(
+        'INSERT INTO plugin_revocations VALUES ($1,$2,$3,$4)',
+        [owner.tenant, owner.subject, owner.clientId, owner.grantVersion]);
+      const gone = async ({ runId, saved, unapproved }: Awaited<ReturnType<typeof populate>>) => {
+        assert.equal((await second.query('SELECT 1 FROM plugin_previews WHERE run_id = $1 OR preview_id = $2',
+          [runId, unapproved.previewId])).rowCount, 0);
+        assert.equal((await second.query('SELECT 1 FROM plugin_reservations WHERE run_id = $1', [runId])).rowCount, 0);
+        assert.equal((await second.query('SELECT 1 FROM plugin_comparisons WHERE comparison_id = $1',
+          [saved.comparisonId])).rowCount, 0);
+      };
+      const old = { ...actor, subject: 'replacement' };
+      const next = { ...old, grantVersion: 2 };
+      const other = { ...old, clientId: 'another' };
+      const retired = await populate(old);
+      const unrelated = await populate(other);
+      // P03 retires the old grant on rotation without a Store.disconnect callback.
+      await retire(old);
+      const replacement = await populate(next);
+      await assert.rejects(a.status(old, retired.p.previewId), notFound);
+      await b.sweep();
+      await gone(retired);
+      assert.deepEqual((await a.workspace(next)).comparisons, [replacement.saved]);
+      assert.equal((await a.status(next, replacement.p.previewId)).state, 'partial');
+      // An issuer revocation commits and the service crashes before explicit cleanup.
+      await retire(next);
+      await a.sweep();
+      await gone(replacement);
+      assert.deepEqual((await b.workspace(other)).comparisons, [unrelated.saved]);
+      assert.equal((await b.status(other, unrelated.p.previewId)).state, 'partial');
+    });
+
+    await t.test('an interrupted run becomes unavailable without replay, even before sweep', async () => {
+      const owner = { ...actor, subject: 'interrupted' };
+      const base = plan(time, owner);
+      const p = { ...base, operations: [...base.operations, {
+        ...base.operations[0], key: 'rates', action: 'rates', provider: 'ecb', method: 'GET',
+        fields: {}, url: 'https://rates.example/latest',
+      } as const] };
+      await a.put(owner, p);
+      const { runId } = await a.activate(owner, p.previewId, p.version);
+      assert.ok(await a.reserve(owner, runId, 'search', approve));
+      time += 299_999;
+      await b.sweep();
+      assert.equal((await b.status(owner, p.previewId)).state, 'running');
+      // A slow account debit crossing the deadline must roll back with its reservation.
+      assert.equal(await b.reserve(owner, runId, 'rates', async () => {
+        time++;
+        return true;
+      }), false);
+      assert.equal((await first.query('SELECT 1 FROM plugin_reservations WHERE run_id = $1', [runId])).rowCount, 1);
+      const status = await b.status(owner, p.previewId);
+      assert.equal(status.state, 'unavailable');
+      assert.deepEqual(status.sources.map(s => s.key), ['search', 'rates']);
+      assert.ok(status.sources.every(s => s.evidence.length === 0));
+      assert.equal((await b.workspace(owner)).runs[0].state, 'unavailable');
+      assert.equal((await b.activate(owner, p.previewId, p.version)).winner, false);
+      for (const key of ['search', 'rates']) assert.equal(await b.reserve(owner, runId, key, approve), false);
+      await assert.rejects(a.finish(owner, runId, result()), conflict);
+      await Promise.all([a.sweep(), b.sweep()]);
+      const row = await first.query('SELECT result FROM plugin_previews WHERE run_id = $1', [runId]);
+      assert.equal(row.rows[0].result.state, 'unavailable');
+      assert.deepEqual(await a.status(owner, p.previewId), status);
+    });
   });
 }
