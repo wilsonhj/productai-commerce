@@ -138,3 +138,111 @@ test('review shows the exact merchant limit and excludes the execution key', () 
   assert.deepEqual(publicOperation({ ...op, key: 'internal-key' }), op);
   assert.throws(() => publicOperation({ ...op, key: 'internal-key', fields: { ...op.fields, checkId: id } }), PluginError);
 });
+
+const memory = { kind: 'claim', attribute: 'memory', value: '24GB' };
+
+function rejectSearchAndClaim(fields: object) {
+  const product = { market: 'US', condition: 'new', ...fields };
+  const claim = { item: product, sources: { truth: memory } };
+  assert.throws(() => parseInput('preview', { item: product, sources: { search: true } }), PluginError);
+  assert.throws(() => parseInput('preview', claim), PluginError);
+  assert.throws(() => atomicClaim(claim), PluginError);
+}
+
+test('postal addresses are refused across product fields before either search or claim projection', () => {
+  for (const fields of [
+    { name: 'Camera 123', partNumber: '4567', market: 'JP' },
+    { name: 'Camera １２３', variant: '45-67', market: 'JP' },
+    { name: 'Camera SW1A-1AA', market: 'GB' }, { name: 'Camera PO Box 42' },
+    { name: 'Camera P', variant: 'O', partNumber: 'Box-42' },
+    { name: 'Camera K1A_0B1', market: 'CA' }, { name: 'Camera K1', variant: 'A', partNumber: '0B1' },
+    { name: 'Camera', partNumber: '1AA', variant: 'SW1A' },
+    { name: 'Camera', partNumber: '0B1', variant: 'K1A' },
+    { name: 'Camera', partNumber: '4567', variant: '123' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('question and predicate clauses cannot turn a product description into another assertion', () => {
+  for (const fields of [
+    { name: 'How do I choose a camera' }, { name: 'Camera X has 16GB and' },
+    { name: 'Does Camera X support 24GB' }, { name: 'Camera X', variant: 'supports menus in English' },
+    { name: 'Camera X', variant: 'is refurbished and' },
+  ]) rejectSearchAndClaim(fields);
+  for (const name of ['Echo Dot', 'Canon EOS Mark I', 'System 8', 'Sony a7 V body only', 'Nord Electro 7 HP']) {
+    const product = { name, market: 'US', condition: 'new' };
+    assert.equal(atomicClaim({ item: product, sources: { truth: memory } }), name + ' has 24GB of memory.');
+  }
+});
+
+test('review links are canonical and contain only the preview path', () => {
+  const reviewUrl = 'https://commerce.example/review/' + id;
+  const result = { ...base, previewId: id, expiresAt: observedAt, reviewUrl, item: { ...item, currency: 'USD' },
+    operations: [{ provider: 'seller', action: 'seller', method: 'GET', url: 'https://store.example/item',
+      fields: {}, cap: 1, available: true, reason: null, remaining: null }], setup: [] };
+  assert.deepEqual(parseOutput('preview', result), result);
+  for (const link of [reviewUrl + '?', reviewUrl + '#', reviewUrl + '?extra', reviewUrl + '#anchor',
+    reviewUrl.replace('/review/', '/other/../review/'), reviewUrl + 'other']) {
+    assert.throws(() => parseOutput('preview', { ...result, reviewUrl: link }), PluginError);
+  }
+});
+
+function seller(ref: typeof first, market: string, currency: string, priceCents: number) {
+  return { ref, item: { ...item, market, currency }, evidence: {
+    kind: 'seller', source: 'Example data', destination: 'https://store.example/item', optionId: ref.optionId,
+    observedAt, match: 'match', condition: 'new', stock: 'in_stock', priceCents, currency, market,
+    basis: 'listed', limitations: [], nextCheck: 'Confirm warranty',
+  } };
+}
+const rate = { source: 'manual', asOf: '2026-12-21', value: 150 };
+const commonCharges = { localShipping: 0, localTax: 0, localOther: 0, importShipping: 0, importTax: 0, importOther: 0 };
+const charges = { ...commonCharges, duty: 0, fxBps: 0, vatBps: 0, rate };
+const estimate = { state: 'estimated', currency: 'USD', local: 250000, imported: 200000, difference: -50000,
+  rate, charges, fee: 0, missing: [], invalid: [] };
+const decision = { ...base, comparisonId: id, decision: 'review', reasons: ['estimated'], baseline: first,
+  relation: 'match', exclusions: [], sources: [seller(first, 'US', 'USD', 250000), seller(second, 'JP', 'JPY', 30000000)],
+  topUnknown: 'Warranty', nextCheck: 'Review both listings.', estimate };
+
+test('a numeric import difference needs two sellers, explicit charges and dated FX in comparison and brief', () => {
+  for (const op of ['compare', 'brief'] as const) {
+    assert.deepEqual(parseOutput(op, decision), decision);
+    for (const bad of [{ charges: {}, rate: null, fee: null }, { rate: null }, { fee: null },
+      { rate: { source: 'manual', value: 150 } },
+      ...Object.keys(charges).map(key => ({ charges: { ...charges, [key]: undefined } }))]) {
+      assert.throws(() => parseOutput(op, { ...decision, estimate: { ...estimate, ...bad } }), PluginError);
+    }
+    assert.throws(() => parseOutput(op, { ...decision, sources: [] }), PluginError);
+    const pending = { ...decision, decision: 'incomplete', estimate: { ...estimate, state: 'pending',
+      charges: {}, rate: null, fee: null, local: null, imported: null, difference: null, missing: ['shipping', 'rate'] } };
+    assert.deepEqual(parseOutput(op, pending), pending);
+  }
+});
+
+test('same-currency estimates apply only relevant charges and require whole yen on every monetary input', () => {
+  const domestic = { ...decision, sources: [seller(first, 'JP', 'JPY', 250000), seller(second, 'JP', 'JPY', 200000)],
+    estimate: { ...estimate, currency: 'JPY', charges: commonCharges, rate: null, fee: null } };
+  const eu = { ...decision, sources: [seller(first, 'DE', 'EUR', 250000), seller(second, 'FR', 'EUR', 200000)],
+    estimate: { ...estimate, currency: 'EUR', charges: { ...commonCharges, vatBps: 0, euCirculation: true }, rate: null, fee: null } };
+  for (const op of ['compare', 'brief'] as const) {
+    assert.deepEqual(parseOutput(op, domestic), domestic);
+    assert.deepEqual(parseOutput(op, eu), eu);
+    for (const field of [...Object.keys(commonCharges), 'duty']) {
+      const fractional = { ...domestic.estimate, charges: { ...commonCharges, [field]: 1 } };
+      assert.throws(() => parseOutput(op, { ...domestic, estimate: fractional }), PluginError);
+    }
+    const unconfirmed = { ...eu.estimate, charges: { ...commonCharges, vatBps: 0 } };
+    assert.throws(() => parseOutput(op, { ...eu, estimate: unconfirmed }), PluginError);
+  }
+});
+
+test('postal screening keeps typed configurations, Apple model identifiers and lens designations', () => {
+  for (const fields of [
+    { name: 'MacBook Pro', partNumber: 'MHWX4LL/A', variant: 'M6 24GB 1TB' },
+    { name: 'MacBook Pro', partNumber: 'MJ2W4LL/A', variant: 'M5 Pro 24GB 1TB' },
+    { name: 'Lens 18-55mm IS STM' },
+  ]) {
+    const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw);
+  }
+  rejectSearchAndClaim({ name: 'Camera 1 Main', partNumber: 'X-1', variant: 'Drive' });
+  rejectSearchAndClaim({ name: 'Camera SW1A-1AA A' });
+});

@@ -82,7 +82,7 @@ export type Registration = { clientId: string; host: Host; scopes: readonly Scop
 export type OAuthClient = { issuer: string; clientId: string; clientSecret: string; redirectUri: string };
 export type IdentityConfig = OAuthClient & {
   origin: string; clients: readonly Registration[]; members: readonly Account[];
-  revocationSecret: string; maxTokenAgeSeconds: number; fetch?: typeof fetch; now?: Clock;
+  protectionKey: string; revocationSecret: string; maxTokenAgeSeconds: number; fetch?: typeof fetch; now?: Clock;
 };
 export type Login = { state: string; nonce: string; verifier: string };
 export interface Identity {

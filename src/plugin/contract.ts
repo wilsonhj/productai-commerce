@@ -46,23 +46,40 @@ type Item = z.infer<typeof item>;
 function productTerms(value: string) {
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ');
   const personal = /\b(?:me|my|you|we|please|find|buy|recommend|chat|assistant|user|ignore|instructions?|quote[ds]?|invoice|checkout|price|payment|pay|visa|mastercard|amex|cvv|cvc|iban|credit|debit|usd|eur|jpy|gbp)\b/i;
-  const conversation = /\b(?:i (?:want|need|have|would|can)|how much|where can|can i|what is|show me|send to|ship to)\b/i;
+  const conversation = /\b(?:i (?:want|need|have|would|can)|how|where|why|what|when|which|who|can i|could|should|does|do i|show me|send to|ship to)\b/i;
+  const predicate = /\b(?:has|have|supports?|includes?|contains?|offers?|features?|comes with|are|was|will|is(?! (?:stm|usm)\b))\b/i;
   const link = /\b(?:h\s*t\s*t\s*p\s*s?|w\s*w\s*w|d\s*o\s*t(?=\s+[a-z]))\b/i;
-  const postal = /\b(?:\d[\W_]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
-  return !postal.test(words) && !personal.test(words) && !conversation.test(words) && !link.test(words)
-    && !/\.(?!\d)|(?<!\d)\./.test(words);
+  return !personal.test(words) && !conversation.test(words) && !predicate.test(words)
+    && !link.test(words) && !/\.(?!\d)|(?<!\d)\./.test(words);
 }
 
-// Check adjacent fields and pairs that become adjacent when a provider omits
-// one field. Discovery already checks the full name, part, variant sequence.
+function postalDetail(value: string) {
+  // Align separators before checking fragments, including letters split across fields.
+  // Preserve the Apple regional suffix and measurement exceptions used by discovery.
+  const words = value.normalize('NFKD').replace(/\p{M}/gu, '')
+    .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ')
+    .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')
+    .replace(/[^a-z0-9]+/gi, ' ');
+  const digits = /\b(?:\d ?){4,6}\d\b(?! (?:mm|gb|tb)\b)/i;
+  const uk = /\b(?:g ?i ?r ?0 ?a ?a|[a-pr-uwyz] ?[a-hk-y]? ?\d ?[a-z\d]? ?\d ?[abd-hjlnp-uw-z] ?[abd-hjlnp-uw-z])\b/i;
+  const canada = /\b[a-z] ?\d ?[a-z] ?\d ?[a-z] ?\d\b/i;
+  const box = /\b(?:p ?o|post office) ?box\b/i;
+  return digits.test(words) || uk.test(words) || canada.test(words) || box.test(words);
+}
+
 function validatedProduct(fields: Item) {
   const product = parseDiscoveryItem(fields);
   if (!product) return;
   const { name, partNumber, variant, market, condition } = product;
+  if (partNumber && variant && !parseDiscoveryItem({ name, variant, market, condition })) return;
   const terms = [name, partNumber, variant].filter((s): s is string => !!s);
   if (!productTerms(terms.join(' ')) || !productTerms([name, variant, partNumber].filter(Boolean).join(' '))) return;
-  if (partNumber && variant && (!parseDiscoveryItem({ name, variant, market, condition })
-      || !productTerms(name + ' ' + variant))) return;
+  // Three fields at most. Every pair is adjacent in both directions in these
+  // rotations, including a name and variant separated by an unrelated part.
+  for (let i = 0; i < terms.length; i++) {
+    const order = [...terms.slice(i), ...terms.slice(0, i)];
+    if (postalDetail(order.join(' ')) || postalDetail(order.reverse().join(' '))) return;
+  }
   return product;
 }
 
@@ -183,7 +200,7 @@ const product = item.extend({ currency }).refine(p => offerMarkets.some(m => m.m
 const preview = z.strictObject({
   ...base, previewId: id, expiresAt: timestamp, reviewUrl: url, item: product,
   criteria: criteria.optional(), operations: z.array(operation).min(1), setup: z.array(setup).max(2),
-}).refine(p => new URL(p.reviewUrl).pathname === '/review/' + p.previewId);
+}).refine(p => p.reviewUrl === URL.parse(p.reviewUrl)?.origin + '/review/' + p.previewId);
 
 const relation = z.enum(['match', 'alternative', 'unresolved']);
 const grade = z.strictObject({
@@ -245,21 +262,44 @@ const research = z.strictObject({
 }).refine(r => ['awaiting_approval', 'cancelled', 'expired'].includes(r.state) ? !r.runId
   : r.state === 'unavailable' || !!r.runId);
 
+const sharedCharges = ['localShipping', 'localTax', 'localOther', 'importShipping', 'importTax', 'importOther'] as const;
 const estimate = z.strictObject({
   state: z.enum(['pending', 'estimated']), currency, charges: estimateInput,
   rate: z.strictObject({ source: z.enum(['manual', 'ecb']), asOf: z.iso.date(), value: z.number().positive() }).nullable(),
   local: money.nullable(), imported: money.nullable(), fee: money.nullable(),
   difference: z.int().nullable(), missing: notes, invalid: notes,
 }).refine(e => {
-  if (e.currency === 'JPY' && [e.local, e.imported, e.fee, e.difference].some(n => n !== null && n % 100)) return false;
+  const amounts = [e.local, e.imported, e.fee, e.difference, e.charges.duty, ...sharedCharges.map(k => e.charges[k])];
+  if (e.currency === 'JPY' && amounts.some(n => n != null && n % 100)) return false;
   return e.state === 'pending' ? e.difference === null : e.local !== null && e.imported !== null
     && !e.missing.length && !e.invalid.length && e.difference === e.imported - e.local;
 });
+// Mirrors the applicable charges in the local landed-cost worksheet. Absent
+// charges remain unknown. The first selected seller determines the home currency.
+const customsUnion = new Set(['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']);
 const comparison = z.strictObject({
   ...base, comparisonId: id, baseline: ref, relation, decision: z.enum(['review', 'incomplete', 'unavailable']),
   reasons: notes.min(1), exclusions: z.array(z.strictObject({ ref, reason: text })),
   sources: z.array(z.strictObject({ ref, item: product, evidence })),
   estimate: estimate.optional(), topUnknown: text.nullable(), nextCheck: text,
+}).refine(({ estimate, sources, baseline }) => {
+  if (!estimate || estimate.state === 'pending') return true;
+  const sellers = sources.filter(s => s.evidence.kind === 'seller');
+  if (sellers.length !== 2 || sellers.some(s => s.evidence.priceCents === null
+      || s.item.currency !== s.evidence.currency || (s.evidence.market && s.evidence.market !== s.item.market))) return false;
+  const isHome = ({ ref }: typeof sellers[number]) => ref.runId === baseline.runId && ref.optionId === baseline.optionId;
+  const home = sellers.find(isHome)?.item;
+  const foreign = sellers.find(s => !isHome(s))?.item;
+  if (!home || !foreign || home.currency !== estimate.currency) return false;
+  const { charges, rate, fee } = estimate;
+  if (sharedCharges.some(key => charges[key] === undefined)) return false;
+  if (home.market !== foreign.market) {
+    const cleared = charges.euCirculation && customsUnion.has(home.market) && customsUnion.has(foreign.market);
+    if (charges.vatBps === undefined || (!cleared && charges.duty === undefined)) return false;
+  }
+  if (home.currency === foreign.currency) return true;
+  if (charges.fxBps === undefined || fee === null || !rate || charges.rate?.source !== rate.source) return false;
+  return charges.rate.source === 'ecb' || (charges.rate.asOf === rate.asOf && charges.rate.value === rate.value);
 });
 export const outputSchemas = { preview, research, compare: comparison, brief: comparison };
 export type Outputs = { [K in Operation]: z.infer<typeof outputSchemas[K]> };
