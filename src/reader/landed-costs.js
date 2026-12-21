@@ -4,23 +4,38 @@ const shared = [
   ['tax', 'Tax / VAT'],
   ['other', 'Handling and other fees'],
 ];
+const percentages = new Set(['fx', 'vat']);
+
+// The euro markets searched are all in the EU customs union, so goods moving between them pay no import duty.
+const customsUnion = new Set(['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']);
 
 function domestic(pair) {
   return pair.homeMarket && pair.homeMarket === pair.foreignMarket;
 }
 
+function dutyFree(pair) {
+  return domestic(pair) || (customsUnion.has(pair.homeMarket) && customsUnion.has(pair.foreignMarket));
+}
+
 function fieldsFor(pair) {
   const fields = [...shared];
-  if (!domestic(pair)) fields.push(['duty', 'Import duty']);
+  if (!dutyFree(pair)) fields.push(['duty', 'Import duty']);
   if (pair.homeCurrency !== pair.foreignCurrency) fields.push(['fx', 'Card FX fee (%)']);
+  // A foreign sticker price can include that market's VAT or consumption tax, which an export sale may remove.
+  if (!domestic(pair)) fields.push(['vat', 'VAT in foreign price (%)']);
   return fields;
 }
 
-function readAmount(raw, whole) {
-  if (raw == null || raw === '') return null;
+// Reads what a shopper types or pastes: surrounding spaces are ignored, a percentage may end in %, and a
+// decimal comma is accepted only where it cannot be a thousands separator (one or two digits after it).
+function readAmount(raw, whole, percent) {
+  let text = String(raw ?? '').trim();
+  if (percent) text = text.replace(/\s*%$/, '');
+  if (text === '') return raw == null || String(raw).trim() === '' ? null : NaN;
+  if (!whole && /^\d{1,10},\d{1,2}$/.test(text)) text = text.replace(',', '.');
   const pattern = whole ? /^\d{1,10}$/ : /^\d{1,10}(?:\.\d{1,2})?$/;
-  if (!pattern.test(raw)) return NaN;
-  const [units, fraction = ''] = raw.split('.');
+  if (!pattern.test(text)) return NaN;
+  const [units, fraction = ''] = text.split('.');
   return Number(units) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
@@ -32,38 +47,66 @@ function cardFee(cents, basisPoints, yen) {
   return Number(((BigInt(cents) * BigInt(basisPoints) + divisor / 2n) / divisor) * step);
 }
 
+// The item price before the foreign market's VAT, rounded half up once to the home currency unit.
+function withoutVat(cents, basisPoints, yen) {
+  const step = yen ? 100n : 1n;
+  const divisor = (10000n + BigInt(basisPoints)) * step;
+  return Number(((BigInt(cents) * 10000n * 2n + divisor) / (divisor * 2n)) * step);
+}
+
 export function estimateLandedCosts(pair, values) {
   const yen = pair.homeCurrency === 'JPY';
   const missing = [];
   const invalid = [];
+  const fields = fieldsFor(pair);
   let fee = null;
+  let exportItem = pair.convertedCents;
+
+  function read(key, id) {
+    const amount = readAmount(values[key], yen && !percentages.has(id), percentages.has(id));
+    if (amount === null || !Number.isFinite(amount) || (percentages.has(id) && amount > 10000)) {
+      (amount === null ? missing : invalid).push(key);
+      return null;
+    }
+    return amount;
+  }
 
   function total(side, base) {
     let sum = base;
     let complete = true;
-    for (const [id] of side === 'local' ? shared : fieldsFor(pair)) {
-      const key = side + '-' + id;
-      const amount = readAmount(values[key], yen && id !== 'fx');
-      if (amount === null || !Number.isFinite(amount) || (id === 'fx' && amount > 10000)) {
-        (amount === null ? missing : invalid).push(key);
-        complete = false;
-      } else if (id === 'fx') {
-        fee = cardFee(base, amount, yen);
-        sum += fee;
-      } else {
-        sum += amount;
-      }
+    for (const [id] of side === 'local' ? shared : fields) {
+      if (id === 'fx' || id === 'vat') continue;
+      const amount = read(side + '-' + id, id);
+      if (amount === null) complete = false;
+      else sum += amount;
     }
     return complete ? sum : null;
   }
 
   const local = total('local', pair.homeCents);
-  const imported = total('import', pair.convertedCents);
+  // VAT comes off the item first, so the card fee and break-even use the price the seller would charge for export.
+  let importBase = pair.convertedCents;
+  let importComplete = true;
+  if (fields.some(([id]) => id === 'vat')) {
+    const vat = read('import-vat', 'vat');
+    if (vat === null) importComplete = false;
+    else exportItem = importBase = withoutVat(pair.convertedCents, vat, yen);
+  }
+  let imported = total('import', importBase);
+  if (fields.some(([id]) => id === 'fx')) {
+    const rate = read('import-fx', 'fx');
+    if (rate === null) importComplete = false;
+    else {
+      fee = cardFee(importBase, rate, yen);
+      if (imported !== null) imported += fee;
+    }
+  }
+  if (!importComplete) imported = null;
   const complete = local !== null && imported !== null;
   return {
-    local, imported, fee, missing, invalid,
+    local, imported, fee, missing, invalid, exportItem: importComplete ? exportItem : null,
     difference: complete ? imported - local : null,
-    breakEven: complete ? local - pair.convertedCents : null,
+    breakEven: complete ? local - exportItem : null,
   };
 }
 
@@ -129,28 +172,30 @@ export function renderLandedCosts(root, pair, selectedPair) {
   item(homeCents, pair.homeLabel);
   item(convertedCents, pair.foreignLabel);
   const fee = element('div', '', 'muted');
+  const beforeVat = element('div', '', 'muted');
   for (const [id, label] of fieldsFor(pair)) {
     const line = row(label);
     for (const side of ['local', 'import']) {
       const cell = line.insertCell();
-      if (side === 'local' && (id === 'duty' || id === 'fx')) {
+      if (side === 'local' && (id === 'duty' || percentages.has(id))) {
         cell.textContent = '—';
         continue;
       }
       const key = side + '-' + id;
       const input = element('input');
-      const units = id === 'fx' ? '' : ' in ' + homeCurrency;
+      const units = percentages.has(id) ? '' : ' in ' + homeCurrency;
       input.setAttribute('aria-label', (id === 'duty' ? '' : side === 'local' ? 'Local ' : second + ' ') + label + units);
       input.setAttribute('aria-describedby', 'landed-help');
       input.name = key;
       input.autocomplete = 'off';
-      input.inputMode = homeCurrency === 'JPY' && id !== 'fx' ? 'numeric' : 'decimal';
+      input.inputMode = homeCurrency === 'JPY' && !percentages.has(id) ? 'numeric' : 'decimal';
       input.placeholder = 'Unknown';
       if (previous?.signature === signature) input.value = previous.inputs[key].value;
       input.oninput = update;
       inputs[key] = input;
       cell.append(input);
       if (id === 'fx') cell.append(fee);
+      if (id === 'vat') cell.append(beforeVat);
     }
   }
   const totals = row('Estimated total');
@@ -167,13 +212,17 @@ export function renderLandedCosts(root, pair, selectedPair) {
       input.setAttribute('aria-invalid', String(invalid.includes(key)));
     }
     fee.textContent = estimate.fee === null ? '' : money(estimate.fee);
+    beforeVat.textContent = estimate.exportItem === null || estimate.exportItem === convertedCents ? ''
+      : 'Item before VAT: ' + money(estimate.exportItem);
     local.textContent = estimate.local === null ? 'Incomplete' : money(estimate.local);
     imported.textContent = estimate.imported === null ? 'Incomplete' : money(estimate.imported);
     if (invalid.length) {
+      const amounts = invalid.some(key => !percentages.has(key.split('-')[1]));
+      const rates = invalid.some(key => percentages.has(key.split('-')[1]));
       const format = homeCurrency === 'JPY' ? 'Enter whole yen' : 'Enter amounts with up to two decimal places';
-      result.textContent = 'Check the highlighted charges. ' + format +
-        '. Use up to 10 digits before the decimal point and no signs or commas.' +
-        (invalid.includes('import-fx') ? ' Enter a fee from 0 to 100% with up to two decimal places.' : '');
+      result.textContent = 'Check the highlighted charges.' +
+        (amounts ? ' ' + format + ', up to 10 digits, with no signs or thousands separators.' : '') +
+        (rates ? ' Enter percentages from 0 to 100 with up to two decimal places.' : '');
     } else if (missing.length) {
       result.textContent = missing.length === 1 ? '1 charge still unknown.' : missing.length + ' charges still unknown.';
     } else {
@@ -187,7 +236,7 @@ export function renderLandedCosts(root, pair, selectedPair) {
 
   const actions = element('div', '', 'actions');
   actions.append(button('Set blank charges to zero', () => {
-    for (const input of Object.values(inputs)) if (input.value === '') input.value = '0';
+    for (const input of Object.values(inputs)) if (input.value.trim() === '') input.value = '0';
     update();
   }), button('Clear charges', () => {
     for (const input of Object.values(inputs)) input.value = '';
@@ -200,6 +249,15 @@ export function renderLandedCosts(root, pair, selectedPair) {
   if (homeCurrency !== foreignCurrency) {
     root.append(element('p', 'The FX fee applies only to the converted item price. Enter 0% if the rate includes it. ' +
       'Include any card fees on shipping or tax under other fees.', 'muted'));
+  }
+  if (!domestic(pair)) {
+    root.append(element('p', 'Sticker prices abroad often include that market’s VAT or consumption tax. ' +
+      'Enter the rate only if the seller removes it for export; enter 0% if it does not or the price excludes it.', 'muted'));
+  }
+  // A new rate converts the item again, but tax, duty and fees entered for the old value stay as typed.
+  if (previous?.signature === signature && previous.converted !== convertedCents
+    && Object.values(inputs).some(input => input.value.trim() !== '')) {
+    root.append(element('p', 'The rate changed. Recheck tax, duty and fees that depend on the item value.', 'landed-note muted'));
   }
   root.append(table, actions, result, element('p', 'Verify stock, market version, menu language, warranty coverage, ' +
     'return shipping and delivery dates with the seller. Confirm taxes, any duties and the final price before ordering.', 'muted'));

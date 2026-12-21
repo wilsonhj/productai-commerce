@@ -38,7 +38,7 @@ test('rates are local live only, initiated by the reader with no price, market, 
       offers: { find: async () => assert.fail('no product search') }, lookup: async () => assert.fail() },
   });
   const { cookie } = await app.visit();
-  for (const route of ['/discover', '/reader/cross-border.js', '/reader/cross-border.css']) {
+  for (const route of ['/discover', '/reader/cross-border.js', '/reader/cross-border.css', '/reader/landed-costs.js', '/reader/landed-costs.css']) {
     assert.equal((await app.request(route)).status, 200);
   }
   assert.equal((await app.post(path, {})).status, 403);
@@ -46,7 +46,9 @@ test('rates are local live only, initiated by the reader with no price, market, 
   assert.equal((await app.post(path, { price: 100 }, cookie)).status, 400);
   const fixture = await startApp(t, { mode: 'fixture', deals: fixtureDeals });
   assert.equal((await fixture.post(path, {}, cookie)).status, 404);
-  assert.equal((await fixture.request('/reader/cross-border.js')).status, 404);
+  for (const asset of ['/reader/cross-border.js', '/reader/landed-costs.js', '/reader/landed-costs.css']) {
+    assert.equal((await fixture.request(asset)).status, 404, asset);
+  }
   assert.equal(requests, 0);
   assert.deepEqual(await readJson(await app.post(path, {}, cookie), 200), table);
   assert.equal(requests, 1);

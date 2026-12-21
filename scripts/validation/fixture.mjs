@@ -656,7 +656,7 @@ async function compareAcrossMarkets(page) {
   assert.match(await gap.innerText(), /USD\s500.00 lower/);
   const landed = page.locator('#landed-costs');
   const result = landed.locator('.landed-result');
-  assert.match(await result.innerText(), /8 charges still unknown/);
+  assert.match(await result.innerText(), /9 charges still unknown/);
   await landed.locator('[name=import-fx]').fill('3');
   await landed.locator('[name=import-shipping]').fill('20');
   await landed.getByRole('button', { name: 'Set blank charges to zero' }).click();
@@ -677,7 +677,7 @@ async function compareAcrossMarkets(page) {
   await landed.locator('[name=import-duty]').fill('');
   assert.match(await result.innerText(), /1 charge still unknown/);
   await page.fill('#foreign-price', '310000');
-  assert.match(await result.innerText(), /8 charges still unknown/);
+  assert.match(await result.innerText(), /9 charges still unknown/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.selectOption('#foreign-market', 'GB');
   assert.equal(await page.inputValue('#foreign-price'), '');
@@ -687,7 +687,7 @@ async function compareAcrossMarkets(page) {
   await page.fill('#foreign-price', '2500');
   assert.match(await gap.innerText(), /Same item price/);
   assert.match(await result.innerText(), /6 charges still unknown/);
-  assert.equal(await landed.locator('[name=import-fx],[name=import-duty]').count(), 0);
+  assert.equal(await landed.locator('[name=import-fx],[name=import-duty],[name=import-vat]').count(), 0);
   assert.equal(await page.locator('#rate-controls').isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
