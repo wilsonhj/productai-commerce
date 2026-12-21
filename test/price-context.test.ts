@@ -93,3 +93,18 @@ test('a plain camera price still prices the case lead, and the browser card when
   assert.deepEqual(prices.map((cents, i) => [snippets[i], cents]), snippets.map(snippet => [snippet, 249900]));
   assert.equal(snippetPrice(camera, '/products/item', 'Price: $2,499.00. Free shipping'), '$2,499.00');
 });
+
+test('currency prefixes never turn a protection plan, instalment or bid into an item price', async () => {
+  const snippets = ['Protection Plan: US $249.00', 'Pay in 4: US $624.75', 'Pay in 4: US$624.75',
+    'Bid: $1,250.00', 'Bid: US $1,250.00', 'Price: US $2,499.00'];
+  assert.deepEqual(await casePrices(camera, snippets, { text: camera }), [null, null, null, null, null, 249900]);
+  for (const snippet of snippets.slice(0, -1)) assert.equal(snippetPrice(camera, '/item', snippet), undefined);
+});
+
+test('a matching kit can price its own lens kit but cannot borrow a different add-on price', async () => {
+  const title = 'Sony a7 V ILCE-7M5K 28-70mm Lens Kit';
+  const snippets = ['Sony a7 V 28-70mm lens kit $2,799.00', 'Sony a7 V 28–70 mm kit: US $2,799.00',
+    'Descaler kit $19.99', 'Travel kit $79.99', 'Accessory cleaning kit $29.99', 'Sony a7 V 28-70mm lens kit. Cable kit $29.99', 'Protection Plan: $249.00'];
+  assert.deepEqual(await casePrices(title, snippets, { text: title, partNumber: 'ILCE-7M5K' }),
+    [279900, 279900, null, null, null, null, null]);
+});

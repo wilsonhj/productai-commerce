@@ -413,3 +413,18 @@ test('a decision time needs a real time-zone offset, from -12:00 to +14:00', () 
     assert.equal(new Date(Date.parse(compareCase(c).asOf)).toISOString().replace('.000', ''), instant, asOf);
   }
 });
+
+test('a same-transaction credit cannot escape the evidence hold through a www alias', () => {
+  for (const [domain, at] of [['alpha.example', 'www.alpha.example'], ['WWW.ALPHA.EXAMPLE', 'alpha.example']]) {
+    const alpha = path('alpha', 100000, 8000, { domain });
+    alpha.lines.push({ kind: 'credit', cents: 15000, status: 'confirmed', evidence: 'weak', redeem: 'same_transaction', at });
+    const c = macbook([alpha, path('beta', 110000, 8800)]);
+    c.evidence.weak = { id: 'weak', source: 'simplycodes', url: null, observedAt: '2026-12-01T17:40:00Z', text: 'Gift card' };
+    const result = compareCase(c);
+    assert.equal(result.first, 'beta', domain);
+    assert.equal(result.savingCents, null);
+    const held = find(result, 'alpha');
+    assert.deepEqual(held.reasons, ['unconfirmed_amount']);
+    assert.equal(held.outOfPocketCents, null);
+  }
+});

@@ -16,26 +16,26 @@ export function supersedesStock(time, stock, previous) {
 const priced = cents => Number.isSafeInteger(cents) && cents > 0;
 
 export function createStockTracker() {
-  const latest = new Map();
+  const latestStock = new Map();
   // The newest check that said anything about a listing, for the evidence on a copied quote.
-  const observed = new Map();
+  const latestObservation = new Map();
   return {
     update(observations) {
       for (const { url, stock, checkedAt, currency, priceCents, exportFrom } of observations) {
         const key = stockKey(url);
         const time = Date.parse(checkedAt);
         if (!key) continue;
-        const previous = latest.get(key);
+        const previous = latestStock.get(key);
         if (supersedesStock(time, stock, previous)) {
-          latest.set(key, { time, stock });
+          latestStock.set(key, { time, stock });
         }
         const known = priced(priceCents) || stock === 'in_stock' || stock === 'out_of_stock';
-        if (known && Number.isFinite(time) && !(observed.get(key)?.time >= time)) {
-          observed.set(key, { url, stock, checkedAt, currency, priceCents, exportFrom, time });
+        if (known && Number.isFinite(time) && !(latestObservation.get(key)?.time >= time)) {
+          latestObservation.set(key, { url, stock, checkedAt, currency, priceCents, exportFrom, time });
         }
       }
     },
-    soldOut: url => latest.get(stockKey(url))?.stock === 'out_of_stock',
-    latest: url => observed.get(stockKey(url)),
+    soldOut: url => latestStock.get(stockKey(url))?.stock === 'out_of_stock',
+    latest: url => latestObservation.get(stockKey(url)),
   };
 }

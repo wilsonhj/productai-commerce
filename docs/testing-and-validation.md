@@ -106,8 +106,8 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/listing.test.ts` | 17 | none | Browser and case searches agree on title condition, incompatible variants and price conflicts. |
 | `test/catalog.test.ts` | 10 | none | Camera bodies, keyboard variants, links, incorrect models, accessory conflicts and grey-market listings. |
 | `test/retailer-snapshots.test.ts` | 11 | none | Fixed product URLs, exact SKU, currencies, ambiguous product and offer scopes, missing metadata and bounded responses. |
-| `test/retailer-catalog.test.ts` | 34 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
-| `test/retailer-delivery.test.ts` | 15 | none | Delivery and shipping terms on seller pages: description prose that disqualifies only through a clear statement about the unit, and a shipping destination equal to the storefront market. |
+| `test/retailer-catalog.test.ts` | 35 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
+| `test/retailer-delivery.test.ts` | 19 | none | Delivery and shipping terms on seller pages: description prose that disqualifies only through a clear statement about the unit, and a shipping destination equal to the storefront market. |
 | `test/retailer-guards.test.ts` | 6 | none | Seller-page guards: non-200 and non-HTML responses, repeated copies, quantity limits, unclosed microdata, export storefronts and ambiguous rows kept as links. |
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
@@ -121,13 +121,13 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/catalog-observations.test.ts` | 2 | none | Opt-in catalog checks scoped to the purchase case. |
 | `test/retailer-markets.test.ts` | 1 | none | Only requested seller markets receive requests. |
 | `test/competitor-price.test.ts` | 2 | none | Competitor prices must be confirmed before either ranking. |
-| `test/engine-case.test.ts` | 34 | none | Offline comparisons, eligibility and the decision time. |
+| `test/engine-case.test.ts` | 35 | none | Offline comparisons, eligibility and the decision time. |
 | `test/case-inventory.test.ts` | 13 | none | Stock across a seller's paths: sellouts, decision time, and later orderable observations that must not clear a sellout. |
 | `test/engine-server.test.ts` | 69 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
 | `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
-| `test/price-context.test.ts` | 8 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/price-context.test.ts` | 10 | none | Split amounts, numeric policies, tables, breadcrumbs, requested lens kits and accessory prices. |
 | `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
@@ -143,7 +143,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/reader.test.ts` | 72 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 29 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 62 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
@@ -722,6 +722,7 @@ For the [research walkthrough](comparison-validation.md), enable fixture researc
 | Action | Expected worksheet state |
 |---|---|
 | Choose **Compare this listing** on a retailer result or research listing | Focus moves to the item price in an unused option. The model, source link, seller, original currency and amount, stock and any observed date stay visible. A link alone supplies no price. The checkout total stays blank. |
+| Repeat research or a direct check after a price change | The worksheet shows the old and new prices and keeps the shopper’s amounts. The quote leaves the ranking until the shopper confirms it again. A filtered sellout in the same response still puts its own quote on hold. |
 | Recheck the same listing after confirming a quote | If the retailer now lists it out of stock, all linked quotes leave the ranking and keep the original amounts. An inconclusive check keeps the last known stock status. Copying the same URL from an earlier search also puts that option on hold. If stock returns, confirm again. A listing first copied while sold out also becomes available for confirmation in the same row. Other URLs and manual quotes stay independent. A refresh uses the last committed total while the shopper is typing. |
 | Edit the estimate | **Known subtotal** adds only the entered amounts in the original currency. **Still needed** names missing costs. Enter zero for an included charge. The original listing stays unchanged by edits; only a newer retailer check of the same page updates its evidence line and listed price, and a changed listed price withdraws the confirmation. |
 | Compare a sample, unpriced search page, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |
@@ -740,6 +741,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | Competitor item or discount unconfirmed | The case and brief report `competitor_price` and ask for the competitor price. The sheet stays available, and the match stays out of both rankings. |
+| A lower confirmed total is on hold and there is no fallback | The decision names the lower offer, its amount and the outstanding check. The offer stays out of the ranking. |
 | Case with several holds | The status shows the first hold and all checks. A pending offer still lists missing fees and estimated tax. A pending match also calls out stale competitor stock and withholds the price-match sheet. |
 | Case with unknown, stale or future stock | “Stock unconfirmed” with a prompt to confirm or recheck availability. The quote stays off both rankings. The prompt remains visible even when seller approval is pending. |
 | Case without evidence of eligibility | “Eligibility not confirmed” with no recommendation or price-match sheet for that offer. |

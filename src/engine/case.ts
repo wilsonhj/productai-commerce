@@ -123,7 +123,10 @@ function same(a: string | undefined, b: string | undefined): boolean {
 
 /** Whether a credit line is taken at checkout on this path: redeemed in the same transaction, at this seller when `at` names one. */
 export function takenAtCheckout(line: CostLine, p: Path): boolean {
-  return line.redeem === 'same_transaction' && (line.at == null || same(line.at, p.domain));
+  if (line.redeem !== 'same_transaction') return false;
+  if (line.at == null || same(line.at, p.domain)) return true;
+  const seller = hostOf(p.domain);
+  return seller !== null && seller === hostOf(line.at);
 }
 
 // Only standard GTIN widths are interchangeable through zero padding.
@@ -223,7 +226,8 @@ function decisionTime(context: PurchaseCase['context']): string {
 // Evidence links are matched against this host. Case and a leading www do not matter; a scheme,
 // path, port, trailing dot or non-ASCII name would make every link miss, so case_record_offer refuses them.
 function hostOf(domain: string): string | null {
-  return sellerHost(domain.trim().replace(/^www\./i, ''));
+  const host = sellerHost(domain);
+  return host ? sellerHost(host.replace(/^www\./, '')) : null;
 }
 
 function listingHost(p: StockListing): string | null {
@@ -233,7 +237,8 @@ function listingHost(p: StockListing): string | null {
 /** Why a seller domain cannot be matched to its pages, or null when it is a host name such as "bestbuy.com". */
 export function domainProblem(domain: string): string | null {
   // The value is not repeated: a domain written as a full address can carry a private query.
-  return hostOf(domain) ? null
+  const host = hostOf(domain);
+  return host && sellerDomain(host) ? null
     : 'domain must be the seller\'s own host name, such as "bestbuy.com", with no scheme, path, port or trailing dot; write an international name in its xn-- form';
 }
 

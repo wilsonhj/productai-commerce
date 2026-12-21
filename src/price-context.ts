@@ -128,6 +128,8 @@ export const addOnLabel = String.raw`(?:protection|service|care|replacement|acci
 // A period alone ("12 month warranty") or a reference to members is not a rate.
 const currencyCode = [...currencies].join('|');
 const money = String.raw`\p{Sc}\s*\d+(?:[.,]\d+)*(?:\s+(?:${currencyCode})\b)?`;
+// Keep the label next to its amount even when the seller prints a country or ISO currency prefix.
+const nonItemAmount = new RegExp(String.raw`\b(?:pay (?:in|over) \d+|bid)\s*[:–—-]?\s*(?:[a-z]{1,3}\s*)?${money}`, 'iu');
 const memberAmount = new RegExp(String.raw`^\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*:?\s*(?:(?:${currencyCode})\s*|[A-Z]{1,2})?${money}`
   + String.raw`|${money}\s+with\s+(?:an?\s+)?${membershipPlan}\b`, 'iu');
 // A count can stand in the period ("$89.00 / 7 days"); a return, warranty or trial period after the amount is not a rate.
@@ -145,7 +147,7 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
     // from a reference to staff or faculty members earlier in the sentence.
     if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     return context.split(clauses).some(clause => {
-      if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
+      if (periodicAmount.test(clause) || memberAmount.test(clause) || nonItemAmount.test(clause)) return true;
       const text = clause.replace(/[’']/g, '').replace(/[^\p{L}\d]+/gu, ' ');
       return /\bnot (?:sold|available) to non ?members?\b/i.test(text)
         || memberGate.test(text) || membership.test(text) || tradeIn.test(text) || financing.test(text) || auction.test(text);

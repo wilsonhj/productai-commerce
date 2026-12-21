@@ -660,6 +660,20 @@ async function compareNordListings(page, rows, decision) {
   assert.doesNotMatch(await decision.innerText(), /G: confirm/);
   await seller.blur();
   assert.match(await decision.innerText(), /G: confirm/);
+
+  // Research can include both a newly priced observation and a filtered stock-only update.
+  const seen = { url: 'https://example.com/product', stock: 'in_stock', checkedAt: '2026-01-03T02:00:00Z' };
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', options: [], evidence: [], stockUpdates: [seen],
+    retailerObservations: [{ ...seen, merchant: 'example.com', title: 'Nord', currency: 'USD', priceCents: 290000 }],
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.locator('[name="approved"]').isChecked(), false);
+  assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
+  assert.match(await us.innerText(), /Listed price changed from USD\s2,800\.00 to USD\s2,900\.00/);
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
 }
 
 async function compareProductSearches(page, local, searches) {

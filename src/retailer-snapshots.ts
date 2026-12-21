@@ -510,7 +510,7 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
     // Compare what the copies mean, not how they are written. conflictingLinks has already required each copy's
     // seller and offeredBy to name this storefront or be absent, so the copies cannot disagree on the seller.
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
-      || result.priceCurrency !== offer.priceCurrency || availabilityState(result.availability) !== availabilityState(offer.availability))) return;
+      || result.priceCurrency !== offer.priceCurrency || !sameAvailability(result.availability, offer.availability))) return;
     result = offer;
   }
   // JSON-LD merges all definitions of an ID, even under an unrelated key.
@@ -545,8 +545,10 @@ function inStoreOnly(availability: unknown) {
   return typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?InStoreOnly$/.test(availability);
 }
 
-function availabilityState(availability: unknown) {
-  return inStoreOnly(availability) ? 'in_store_only' : stockStatus(availability);
+// Unknown is a display state. Two unresolved values (e.g. PreOrder and BackOrder) must still agree.
+function sameAvailability(first: unknown, second: unknown) {
+  const stock = stockStatus(first);
+  return stock === 'unknown' ? first === second : stock === stockStatus(second);
 }
 
 // Both formats must prove a single matching offer in the configured currency.

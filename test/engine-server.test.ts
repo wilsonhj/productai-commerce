@@ -48,7 +48,9 @@ test('a seller domain its pages could never match is refused when recorded, with
   const { call, caseId } = await opened();
   const sellerPage = (domain: string) => ({ ...offer('alpha', 280000, 25200, { domain }), evidence: [evidence('e1', 'https://www.alpha.example/p/1')] });
   // The international name is invented, under the reserved .example suffix, and never contacted.
-  for (const domain of ['https://www.alpha.example', 'alpha.example/', 'alpha.example.', 'alpha.example:443', 'müller.example', 'Alpha Store']) {
+  for (const domain of ['https://www.alpha.example', 'alpha.example/', 'alpha.example.', 'alpha.example:443', 'müller.example', 'Alpha Store',
+    // Private suffixes are needed to exercise the offline suffix list. No host is contacted.
+    'github.io', 'pages.dev', 'www. alpha.example']) {
     const { isError, data } = await call('case_record_offer', { caseId, ...sellerPage(domain) });
     assert.equal(isError, true, domain);
     assert.equal(data.error, 'invalid_input', domain);
@@ -56,6 +58,11 @@ test('a seller domain its pages could never match is refused when recorded, with
     assert.ok(!data.message.includes(domain), domain);
   }
   assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);
+  // A tenant under that private suffix can own evidence. This origin is invented and never contacted.
+  const tenant = 'example-shop.github.io';
+  const accepted = { ...sellerPage(tenant), evidence: [evidence('e1', 'https://' + tenant + '/p/1')] };
+  const separate = await opened();
+  assert.equal((await separate.call('case_record_offer', { caseId: separate.caseId, ...accepted })).data.relation, 'match');
   // Capitals and a leading www still name the seller whose pages they cite.
   for (const domain of ['WWW.Alpha.Example', 'www.alpha.example', 'alpha.example']) {
     assert.equal((await call('case_record_offer', { caseId, ...sellerPage(domain) })).data.relation, 'match', domain);

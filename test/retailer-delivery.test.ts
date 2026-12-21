@@ -96,6 +96,32 @@ test('description prose disqualifies a listing only through a clear statement ab
   ]) await both(ld(sold({ description })), false);
 });
 
+test('generic usage prose cannot mask counted outings or a statement of prior use', async () => {
+  for (const description of [
+    'Used in 12 weddings.', 'One year old. Used in production.', 'Condition: Used in studio only.', 'Used daily for six months.', 'Previously used in a studio.', 'This unit was used daily.',
+    'Commonly used in studios. Previously used at home.',
+  ]) await both(ld(sold({ description })), false);
+  for (const description of ['Used in studios.', 'Never previously used in a studio.', 'Can be used in 12 modes.']) {
+    await both(ld(sold({ description })), true);
+  }
+});
+
+test('damage to the offered unit or an included part is distinct from warranty coverage', async () => {
+  for (const description of [
+    'Camera with a damaged screen.', 'Sold with a defective sensor.', 'Includes a broken lens.',
+  ]) await both(ld(sold({ description })), false);
+  await both(ld(sold({ description: 'Warranty covers units with a damaged screen.' })), true);
+});
+
+test('physical kits and bundles contradict the body SKU even without an itemized list', async () => {
+  for (const description of ['Sony a7 V 2-lens bundle.', 'Camera kit.', 'Sony a7 V accessory bundle.']) {
+    await both(ld(sold({ description })), false);
+  }
+  for (const description of ['This software bundle includes editing tools.', 'Bundled with editing software.']) {
+    await both(ld(sold({ description })), true);
+  }
+});
+
 test('contracted shipping refusals and destination limits do not establish delivery stock', async () => {
   for (const description of [
     "We don't ship this item.", 'We don’t ship this item.', "This item can't be shipped.",
@@ -125,6 +151,24 @@ test('a shipping destination equal to the storefront market is not a restriction
     ship({ '@id': '#us', addressCountry: 'US' }), ship(region('US'), { '@type': 'ShippingRateSettings' }), ship([]),
     ld(sold({ shippingDestination: region('US') })),
   ]) await both(page, false);
+});
+
+test('alternative shipping details can cover the same market without overriding restrictions', async () => {
+  const shipping = (addressCountry: string, region = {}) => ({
+    '@type': 'OfferShippingDetails', shippingDestination: { '@type': 'DefinedRegion', addressCountry, ...region },
+  });
+  const us = shipping('US');
+  const ca = shipping('CA');
+  const ref = { '@id': '#domestic' };
+  await both(ld(sold({ shippingDetails: [us, ca] })), true);
+  await both(ld([sold({ shippingDetails: [ca, ref] }), { ...ref, ...us }]), true);
+  for (const shippingDetails of [
+    [ca, shipping('GB')], [ca, shipping('US', { addressRegion: 'CA' })],
+    [us, shipping('US', { postalCode: '00000' })], [us, { ...ca, doesNotShip: true }],
+    [us, { ...ca, shippingConditions: { doesNotShip: true } }], [us, ref],
+  ]) await both(ld(sold({ shippingDetails })), false);
+  // Coverage belongs to one offer. A second copy cannot supply its missing destination.
+  await both(ld([sold({ shippingDetails: us }), sold({ shippingDetails: ca })]), false);
 });
 
 test('a second definition anywhere in the page cannot change the seller or attached offer', async () => {

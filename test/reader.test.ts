@@ -980,3 +980,30 @@ test('live discovery links are explicit and the search form separates model, con
   for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
   assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
 });
+
+test('research rechecks carry price changes and filtered sellouts into the worksheet together', async () => {
+  const { researchForm } = await import('./fixtures/research-form.ts');
+  const { createStockTracker } = await import('../src/reader/stock.js');
+  const { listingObservation } = await import('../src/reader/compare.js');
+  const tracker = createStockTracker();
+  const checkedAt = '2026-12-01T18:20:00Z';
+  const url = 'https://shop.example/product';
+  const filtered = 'https://shop.example/filtered';
+  const available = { url, checkedAt, stock: 'in_stock' };
+  const answer = { mode: 'live', options: [], evidence: [],
+    retailerObservations: [{ ...available, title: 'Camera', merchant: 'Shop', currency: 'USD', priceCents: 12000 }],
+    stockUpdates: [available, { url: filtered, checkedAt, stock: 'out_of_stock' }] };
+  const page = researchForm(async () => Response.json(answer), 'live', rows => tracker.update(rows));
+  await page.submit();
+  assert.equal(tracker.soldOut(filtered), true);
+  const old = { priceCents: 10000, currency: 'USD', observedAt: Date.parse('2026-12-01T18:00:00Z') };
+  const change = listingObservation(old, tracker.latest(url));
+  assert.deepEqual([change?.previousCents, change?.priceCents], [10000, 12000]);
+});
+
+test('a live worksheet explains how to enter euro estimates without treating checkout quotes as euros', async () => {
+  const { renderComparison } = await import('../src/reader/page.ts');
+  const html = renderComparison(card, 'live');
+  assert.match(html, /decimal comma for euros/i);
+  assert.match(html, /Checkout total[^<]*USD/i);
+});

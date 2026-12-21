@@ -1,4 +1,4 @@
-import { germanCondition, negatedNew, statedCondition } from './condition-labels.ts';
+import { germanCondition, negatedNew, priorUse, statedCondition } from './condition-labels.ts';
 import { day, mismatch } from './engine/schema.ts';
 import { conflictingDetails, saleIssue } from './models.ts';
 import { hasQualifiedPurchaseTerms } from './price-context.ts';
@@ -9,14 +9,14 @@ export type ObservationWindow = { observed: number; retrieved: number };
 // A page check has no destination, store location, cart or member credentials.
 const restrictions = new Set([
   'availableAtOrFrom', 'eligibleRegion', 'ineligibleRegion', 'areaServed', 'eligibleCustomerType',
-  'eligibleQuantity', 'eligibleTransactionVolume', 'validForMemberTier', 'shippingDestination',
+  'eligibleQuantity', 'eligibleTransactionVolume', 'validForMemberTier',
   'billingDuration', 'billingIncrement', 'billingStart', 'referenceQuantity', 'unitCode', 'unitText',
 ]);
 const starts = ['availabilityStarts', 'validFrom'];
 const ends = ['availabilityEnds', 'validThrough'];
 const details = ['shippingDetails', 'shippingConditions', 'shippingRate', 'priceSpecification', 'priceComponent'];
 export const deliveryKeys = [...restrictions, ...starts, ...ends, ...details,
-  'doesNotShip', 'availableDeliveryMethod', 'businessFunction', 'description', 'priceValidUntil'];
+  'shippingDestination', 'doesNotShip', 'availableDeliveryMethod', 'businessFunction', 'description', 'priceValidUntil'];
 
 // A price deadline alone says nothing about stock. Treat a bare date as
 // inclusive through that UTC day, and an explicit time as an instant.
@@ -51,27 +51,31 @@ function restrictedDelivery(words: string) {
 
 // Prose describes how a product is used ("commonly used in studios", "the sensor used in the flagship"). Only a
 // stated history ("used in 3 weddings", "Used by single owner") or a label ("Condition: Used") describes the unit.
-const proseUse = /\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere|daily)\b(?! (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b/gi;
+const proseUse = /\bused(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere|daily)\b(?! (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b/gi;
 const defect = String.raw`(?:broken|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
 // A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
 const part = String.raw`(?:units?|items?|camera|body|screen|display|lcd|monitor|viewfinder|shutter|sensor|lens|mount|housing|casing|battery(?: door)?|port|buttons?|dials?|keys?|keyboard|grip)`;
 const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)(?:\w+ly\s+)?${defect}\b`
-  + String.raw`|(?<!\b(?:covers?|covering|replaces?|replacing|repairs?|repairing|against|for|of|exchanges?|returns?)\s+(?:\w+\s+)?)\b${defect}\s+(?:\w+\s+)?${part}\b`
+  + String.raw`|(?<!\b(?:covers?|covering|replaces?|replacing|repairs?|repairing|against|for|of|exchanges?|returns?)\s+(?:(?:units?|items?|products?)\s+with\s+(?:an?\s+)?|\w+\s+)?)\b${defect}\s+(?:\w+\s+)?${part}\b`
   + String.raw`|\b(?:is|are|was|were|arrives?|arrived|sold|has|have|unit|item|box|body|screen|shutter|sensor|lens)\s+(?:\w+\s+)?${defect}\b`
   + String.raw`|\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))`, 'i');
 // A bundle is the listing itself ("Bundle includes", "this bundle", "bundled with"), not a mention of a software bundle.
-const bundleStatement = /(?:^|[.!?:;|]\s*)bundles?\b|\bbundles?\s*:|\bbundled with\b|\bbundles? (?:includes?|contains?|with|adds?|comes)\b|\b(?:this|our) (?:[\w-]+ ){0,3}bundles?\b|\blens kit\b|\bkit (?:with|includes?|containing)\b/i;
+const softwareBundle = /\b(?:software bundles?|bundled with (?:[\w-]+ ){0,3}software)\b/gi;
+const bundleStatement = /(?:^|[.!?:;|]\s*)bundles?\b|\bbundles?\s*:|\bbundled with\b|\bbundles? (?:includes?|contains?|with|adds?|comes)\b|\b(?:this|our) (?:[\w-]+ ){0,3}bundles?\b|\b(?:lens|camera|body|accessory)[ -](?:kit|bundle)\b|\bkit (?:with|includes?|containing)\b/i;
 // "Not new to video?" addresses the reader. A negated grey-market label states that the unit is domestic.
 const negatedNewStatement = new RegExp(negatedNew.source + String.raw`(?![ \t]+to\b)`, 'i');
 const negatedImport = /\b(?:not|never|no|isn['’]t)\s+(?:an?\s+)?(?:(?:grey|gray)[\s-]+market(?:[\s-]+(?:imports?|units?|items?|products?|models?|versions?))?|(?:parallel[\s-]+)?imports?|imported)\b/gi;
 
 // A description is prose. Unlike a name, it can disqualify a listing only by a clear statement about the unit.
 function restrictedDescription(text: string, words: string, country: string, productName: string) {
+  // Read explicit history before suppressing generic phrases such as "used in a studio".
+  if (priorUse.test(text.replace(/\bused daily for\b/gi, 'used for'))
+    || /\b(?:condition\s*[:=-]\s*used|(?:was|has been) used daily|(?:months?|years?) old[.,;]\s*used)\b/i.test(text)) return true;
   // Prose can describe compatibility ("can be used with a tripod") without labeling the unit used.
   const condition = statedCondition(text.replace(proseUse, 'employed'), false);
   if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
     || negatedNewStatement.test(text) || saleIssue(country, text.replace(negatedImport, ' '))) return true;
-  if (bundleStatement.test(text) || defectStatement.test(text)) return true;
+  if (bundleStatement.test(text.replace(softwareBundle, 'software')) || defectStatement.test(text)) return true;
   if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
     || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
   // A body label can contradict the SKU. Compatibility prose need not name the requested model.
@@ -95,30 +99,21 @@ function restrictedLabel(text: string, description: boolean, country: string, pr
     || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|does not (?:work|turn on))\b/i.test(words);
 }
 
-// A policy covering the entire reviewed market corroborates a listing, however the country is written and even
-// beside other destinations. A subset (state, postal code, exclusions) or a reference needs a destination-specific check.
-function wholeMarket(region: unknown, country: string) {
-  if (region === null || typeof region !== 'object' || Array.isArray(region)) return false;
+// A subset (state, postal code, exclusions) or a reference needs a destination-specific check.
+function wholeMarket(region: unknown) {
+  if (region === null || typeof region !== 'object' || Array.isArray(region)) return;
   const { '@type': type, addressCountry, ...rest } = region as Fields;
   let code = addressCountry;
   if (code !== null && typeof code === 'object' && !Array.isArray(code)) {
     const { '@type': kind, name, ...other } = code as Fields;
     code = !Object.keys(other).length && (kind === undefined || kind === 'Country') ? name : undefined;
   }
-  return !Object.keys(rest).length && (type === undefined || type === 'DefinedRegion')
-    && typeof code === 'string' && code.toUpperCase() === country;
-}
-
-// Only a shipping-details node (typed, or reached untyped through shippingDetails) carries a destination.
-function domesticShipping(fields: Fields, country: string) {
-  const region = fields.shippingDestination;
-  return (fields['@type'] === 'OfferShippingDetails' || fields['@type'] === undefined)
-    && (Array.isArray(region) ? region.some(entry => wholeMarket(entry, country)) : wholeMarket(region, country));
+  if (!Object.keys(rest).length && (type === undefined || type === 'DefinedRegion')
+    && typeof code === 'string' && /^[a-z]{2}$/i.test(code)) return code.toUpperCase();
 }
 
 function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, country: string, productName: string) {
-  if (Object.keys(fields).some(key => restrictions.has(key)
-    && !(key === 'shippingDestination' && domesticShipping(fields, country)))) return true;
+  if (Object.keys(fields).some(key => restrictions.has(key))) return true;
   if (fields.doesNotShip !== undefined && fields.doesNotShip !== false) return true;
   const action = fields.businessFunction;
   if (action !== undefined) {
@@ -151,6 +146,7 @@ function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, 
 // Return the checked terms so price deadlines apply to attached specifications too.
 export function deliveryTerms(fields: Fields, window: ObservationWindow, productName: string, country = 'US',
   resolve?: (id: unknown) => Fields | undefined) {
+  if ('shippingDestination' in fields) return;
   const pending: Fields[] = [fields];
   const seen = new Set<Fields>();
   while (pending.length) {
@@ -162,13 +158,27 @@ export function deliveryTerms(fields: Fields, window: ObservationWindow, product
       if (value === undefined) continue;
       const items = Array.isArray(value) ? value : [value];
       if (!items.length) return;
+      // Sibling shippingDetails are alternative destinations. Still check every node for exclusions.
+      const markets = new Set<string>();
       for (const item of items) {
         if (!item || typeof item !== 'object' || Array.isArray(item) || '@list' in item || '@set' in item) return;
         const detail = '@id' in item ? resolve?.(item['@id']) : item;
         if (!detail) return;
         if (key === 'shippingDetails' && detail['@type'] !== undefined && detail['@type'] !== 'OfferShippingDetails') return;
+        const destination = detail.shippingDestination;
+        if (destination !== undefined) {
+          if (key !== 'shippingDetails') return;
+          const regions = Array.isArray(destination) ? destination : [destination];
+          if (!regions.length) return;
+          for (const region of regions) {
+            const market = wholeMarket(region);
+            if (!market) return;
+            markets.add(market);
+          }
+        }
         pending.push(detail);
       }
+      if (markets.size && !markets.has(country)) return;
     }
   }
   return seen;

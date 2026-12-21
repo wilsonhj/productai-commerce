@@ -115,9 +115,10 @@ const regionPattern = [...marketNames].sort((a, b) => b.length - a.length)
 const foreignSellers = /(?:international|foreign|overseas)(?=\s+(?:markets?|sellers?|shops?|retailers?|stores?|only)\b)/;
 const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.source}|europe(?:an)?|eu|german|de|thomann\.de|uk|gb|british|britain|andertons|usa?|american|guitar center)\b`, 'gi');
 
-// "UK online stores", "UK authorized retailers": a seller noun may follow up to two words naming the kind of seller.
-const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|camera|music|electronics)\s+){0,2}`;
-const sellerLabel = new RegExp(String.raw`^\s+${sellerKind}(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?)\b`, 'i');
+const sellerNoun = String.raw`(?:sellers?|shops?|stores?|storefronts?|retailers?|dealers?|merchants?|offers?|prices?|markets?)`;
+// Require a seller noun after any modifiers. "Spanish guitar" still describes a product.
+const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|camera|music|electronics|certified|approved|instrument|photo|specialist)\s+){0,3}`;
+const sellerLabel = new RegExp(String.raw`^\s+${sellerKind}${sellerNoun}\b`, 'i');
 // A trailing seller label can qualify several markets after an address,
 // as in "I live in the US, UK and German retailers only".
 function sellerList(after: string) {
@@ -165,7 +166,6 @@ function shopperLocation(before: string, after: string, prefix: string) {
 // Only an explicit storefront phrase may change the market (product rules).
 // A bare country word, adjective or unit in an ordinary prompt ("Spanish
 // guitar", "trip to Japan", "my son Jordan", "de-esser") is not one.
-const sellerNoun = String.raw`(?:sellers?|shops?|stores?|storefronts?|retailers?|dealers?|offers?|prices?|markets?)`;
 const sellerWord = new RegExp(String.raw`\b${sellerNoun}\b`, 'i');
 const sellerOrigin = new RegExp(String.raw`\b(?:${sellerNoun}(?:\s+(?:located|based))?|sold|ship(?:s|ped|ping)?|(?:(?:buy(?:ing)?|order(?:ing)?|purchas(?:e|ing))(?:\s+(?:it|one|them|this))?)|shop(?:ping)?|cheap(?:er|est)|available|availability|deals?)\s+(?:in|from)(?:\s+the)?$`, 'i');
 const marketVerb = /\b(?:compare|check|search|include|show|find|use|consider|try|look(?:ing)?\s+(?:at|in|for)|cheap(?:er|est)\s*[,:]|(?:best|lowest) price\s*[,:])(?:\s+(?:only|also|just|the|both|either))*$/i;
