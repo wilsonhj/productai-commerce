@@ -275,7 +275,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
             <option value="us">Ships within the US</option>
             <option value="import">Import to the US</option>
           </select></label>
-          <p>Estimate in <strong class="currency"></strong>. Use a decimal point. Enter 0 for included charges.</p>
+          <p>Estimate in <strong class="currency"></strong>. Use a decimal point, or a decimal comma for euros. Enter 0 for included charges.</p>
           <div class="costs">
             <label>Item price<input name="item" inputmode="decimal"></label>
             <label>Shipping<input name="shipping" inputmode="decimal"></label>
