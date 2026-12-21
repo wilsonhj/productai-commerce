@@ -39,6 +39,9 @@ export type Plan = Readonly<{
   // For action follow_up, resolve fields.ref to the owned run and pending.optionId.
   // Verify the same product and readyAt before binding this private handle to version.
   followUp?: PendingClaim;
+  // For every follow-up, recover the original atomic claim from the owned
+  // chain of prior runs. Bind it privately to the plan, never to the MCP arguments.
+  expectedClaim?: string;
 }>;
 export type PendingClaim = { optionId: string; checkId: string; readyAt: number };
 export type SourceResult = PublicSource & { pending?: PendingClaim };

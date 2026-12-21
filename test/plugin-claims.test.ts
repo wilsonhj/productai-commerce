@@ -166,7 +166,7 @@ test('a pending grade never polls, and only a ready, bound follow-up uses the pr
   assert.equal(result.status, 'pending');
   assert.ok(!JSON.stringify(publicSource(result)).includes(checkId));
   const ref = { runId: 'example-prior-run', optionId: result.evidence[0].optionId! };
-  const follow = plan({ truth: { kind: 'follow_up', ref } });
+  const follow = { ...plan({ truth: { kind: 'follow_up', ref } }), expectedClaim: grade.text };
   assert.deepEqual(publicOperation(follow.operations[0]).fields, { ref });
   assert.equal(result.pending?.optionId, ref.optionId);
   assert.equal(result.pending?.readyAt, now() + 3000);
@@ -259,7 +259,7 @@ test('missing credentials and a frozen follow-up pointing to a different run fai
   const ref = { runId: 'example-prior-run', optionId: 'example-option-id' };
   const run = plan({ truth: { kind: 'follow_up', ref } });
   const operations = run.operations.map(op => ({ ...op, fields: { ref: { ...ref, runId: 'another-prior-run' } } }));
-  const [forged] = await claims.read({ ...run, operations, followUp: { optionId: ref.optionId, checkId, readyAt: now() } }, io);
+  const [forged] = await claims.read({ ...run, operations, expectedClaim: grade.text, followUp: { optionId: ref.optionId, checkId, readyAt: now() } }, io);
   assert.equal(forged.status, 'refused');
   assert.deepEqual(methods, []);
 });
@@ -292,4 +292,103 @@ test('provider references and code instructions in offer titles stay private', a
   const [result] = await claims.read(plan({ merchant }), stub(answer).io);
   assert.equal(result.evidence.length, 2);
   assert.doesNotMatch(JSON.stringify(result), /synthetic-offer|Use code/);
+});
+
+test('an approved merchant host cannot turn a reveal into checkout or expose a private reference', async () => {
+  const answer = structuredClone(liveShapeEnvelope);
+  const [first, second] = answer.simplycodes.offers;
+  for (const path of [
+    '/checkout?code=EXAMPLE', '/checkout/../reveal?offer=example', '/reveal/checkout',
+    '/reveal?code=EXAMPLE', '/reveal?offer=example&code=EXAMPLE', '/reveal?offer=example#code',
+    '/reveal?offer=example%26code%3DEXAMPLE', '/reveal?offer=example&offer=other',
+    '/reveal?redirect=https%3A%2F%2Fother.example', '/reveal?offer=' + first.code_ref, '/reveal?offer=' + checkId,
+    '/reveal?a=2&a=1&ref=' + second.code_ref, '/reveal?offer=' + 'x'.repeat(2048),
+  ]) {
+    first.reveal_url = 'https://example.com' + path;
+    const [result] = await claims.read(plan({ merchant }), stub(answer).io);
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.evidence.slice(0, 3).map(e => e.destination), [null, second.reveal_url, null]);
+    assert.equal(result.evidence[0].store?.linkKind, null);
+    assert.equal(result.evidence[1].store?.linkKind, 'reveal_code');
+    assert.deepEqual(result.evidence.slice(0, 3).map(e => [
+      e.store?.attribution, e.store?.testedAt, e.store?.testStatus, e.store?.percentOff,
+    ]), answer.simplycodes.offers.map(o => ['SimplyCodes', o.last_verified_at, o.status, o.percent_off]));
+    assert.ok(!JSON.stringify(result).includes(first.reveal_url));
+  }
+});
+
+test('an encoded attribution value cannot repeat a raw or decoded code reference', async () => {
+  const answer = structuredClone(checkoutEnvelope);
+  const [first, second] = answer.simplycodes.offers;
+  const attribution = first.reveal_url.split('ref=')[1];
+  for (const ref of [attribution, decodeURIComponent(attribution)]) {
+    first.code_ref = ref;
+    const [result] = await claims.read(plan({ merchant }), stub(answer).io);
+    assert.deepEqual(result.evidence.map(e => e.destination), [null, second.reveal_url]);
+  }
+});
+
+test('the original approved statement is required before a follow-up can start', async () => {
+  const ref = { runId: 'example-prior-run', optionId: 'example-option-id' };
+  const followUp = { optionId: ref.optionId, checkId, readyAt: now() };
+  const run = plan({ truth: { kind: 'follow_up', ref } });
+  for (const expectedClaim of [undefined, null, '', ' ']) {
+    const { io, methods } = stub(graded);
+    const [answer] = await claims.read({ ...run, followUp, expectedClaim } as Plan, io);
+    assert.equal(answer.status, 'refused');
+    assert.deepEqual(methods, []);
+  }
+});
+
+test('successive pending answers must still resolve to the original claim', async () => {
+  const pending = { ...graded, status: 'pending', claims: [], retry_after_ms: 3000 };
+  const [initial] = await claims.read(plan({ truth }), stub(pending).io);
+  const follow = (prior: typeof initial, runId: string): Plan => ({
+    ...plan({ truth: { kind: 'follow_up', ref: { runId, optionId: prior.pending!.optionId } } }),
+    followUp: { ...prior.pending!, readyAt: now() }, expectedClaim: grade.text,
+  });
+  const first = follow(initial, 'example-first-run');
+  const [again] = await claims.read(first, stub(pending).io);
+  assert.equal(again.status, 'pending');
+  assert.notEqual(again.pending?.optionId, initial.pending?.optionId);
+  assert.ok(!JSON.stringify(publicSource(again)).includes(grade.text));
+  const second = follow(again, 'example-second-run');
+  for (const run of [first, second]) {
+    const { io, calls } = stub({ ...graded, claims: [{ ...grade, text: 'Another model has 24GB of memory.' }] });
+    const [bad] = await claims.read(run, io);
+    assert.deepEqual(calls, [{ name: 'axioms_check', arguments: { check_id: checkId } }]);
+    assert.equal(bad.status, 'invalid_response');
+    assert.deepEqual(bad.evidence, []);
+    const [good] = await claims.read(run, stub(graded).io);
+    assert.equal(good.status, 'ok');
+    assert.equal(good.evidence[0].grade?.text, grade.text);
+  }
+});
+
+test('verification with zero remaining spends only the approved merchant lookup', async () => {
+  const run = plan({ merchant: { ...merchant, verify: true } });
+  const { io, calls } = stub();
+  const operations = run.operations.map(op => ({ ...op, remaining: op.action === 'verification' ? 0 : null }));
+  const results = await claims.read({ ...run, operations }, io);
+  assert.deepEqual(calls.map(c => c.name), [lookup]);
+  assert.deepEqual(results.map(r => r.status), ['ok', 'limit_reached']);
+  assert.equal(results[1].observedAt, null);
+  assert.deepEqual(results[1].evidence, []);
+});
+
+test('exhausted lookups and claims stop before setup, while unknown allowances keep their meaning', async () => {
+  const run = plan({ truth, merchant: { ...merchant, verify: true } });
+  for (const verificationRemaining of [null, 0, 1]) {
+    const { io, methods } = stub();
+    const operations = run.operations.map(op => ({ ...op, remaining: op.action === 'verification' ? verificationRemaining : 0 }));
+    const results = await claims.read({ ...run, operations }, io);
+    assert.deepEqual(methods, []);
+    assert.deepEqual(results.map(r => r.status), ['limit_reached', 'limit_reached', 'limit_reached']);
+    assert.ok(results.every(r => r.observedAt === null && !r.evidence.length));
+  }
+  const { io, calls } = stub();
+  const operations = run.operations.map(op => ({ ...op, remaining: op.action === 'claim' ? 0 : null }));
+  const results = await claims.read({ ...run, operations }, io);
+  assert.deepEqual(calls.map(c => c.name), [lookup, verification]);
+  assert.deepEqual(results.map(r => r.status), ['limit_reached', 'ok', 'ok']);
 });
