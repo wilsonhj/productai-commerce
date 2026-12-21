@@ -9,7 +9,7 @@ import type {
 
 type Options = {
   fetch?: typeof fetch; now?: Clock; pool?: Pool;
-  identity?: Pick<Identity, 'active'>; links?: Pick<Links, 'capabilities'>;
+  identity?: Pick<Identity, 'active'>; links?: Pick<Links, 'capabilities'> & Partial<Pick<Links, 'assertDispatch'>>;
 };
 type Mcp = 'axioms' | 'simplycodes';
 const endpoints = {
@@ -271,16 +271,19 @@ export function createAllowance(store: Store, options: Options = {}): Allowance 
             throw new PluginError('rate_limited');
           }
           // Never wait on an issuer or provider while holding a database lock.
-          if (send === globalThis.fetch) requireMatch(identity && links && pool);
+          if (send === globalThis.fetch) requireMatch(identity && links?.assertDispatch && pool);
           if (identity) requireMatch(await identity.active(actor));
-          if (links) {
+          if (links?.assertDispatch) {
+            await links.assertDispatch(actor, runId, plan, provider);
+          } else if (links) {
+            // Injected in-memory transports can supply separate read hooks.
+            if (identity) {
+              const current = await store.status(actor, plan.previewId);
+              requireMatch(current.state === 'running' && current.runId === runId);
+            }
             const caps = await links.capabilities(actor);
             requireMatch(caps.revision === plan.linkRevision);
             if (provider !== 'seller' && provider !== 'ecb') requireMatch(caps[provider].available);
-          }
-          if (identity && links) {
-            const current = await store.status(actor, plan.previewId);
-            requireMatch(current.state === 'running' && current.runId === runId);
           }
           signal.throwIfAborted();
           const response = await send(url, { method, headers, signal, credentials: 'omit', redirect: 'error',

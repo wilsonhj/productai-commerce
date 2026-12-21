@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
 import { createRuns } from '../src/plugin/runs.ts';
+import { decide, summarize } from '../src/plugin/decision.ts';
+import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
 import { discoveryItem, publicOperation, publicSource } from '../src/plugin/contract.ts';
 import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
@@ -466,4 +468,122 @@ test('cancelled and expired reviews never display an actionable plan', async () 
     await assert.rejects(f.api.inspect(actor, previewId), { code: cancel ? 'conflict' : 'expired' });
     assert.equal(f.calls(), 0);
   }
+});
+
+test('policy changes hide stored offers and verification on every read, including previous comparisons', async () => {
+  const f = fixture();
+  const merchant = { domain: 'example.com', verify: true };
+  const lookup = { ...search, key: 'merchant', provider: 'simplycodes', action: 'merchant', url: deals,
+    fields: { merchant: merchant.domain, limit: 3 } } as const;
+  f.deps.claims.plan = () => [lookup, { ...lookup, action: 'verification', key: 'verification', fields: { merchant: merchant.domain } }];
+  const observedAt = new Date(start).toISOString();
+  f.deps.claims.read = async () => ['merchant', 'verification'].map(key => ({
+    key, status: 'ok', observedAt, limitations: ['Offer marker'],
+    evidence: [{ kind: 'store', source: 'SimplyCodes', merchant: merchant.domain, observedAt,
+      match: 'unresolved', condition: 'unspecified', stock: 'unknown', priceCents: null, currency: null,
+      destination: 'https://example.com/offer-marker', limitations: [], nextCheck: 'Check offer.', basis: 'unknown',
+      store: { merchant: merchant.domain, attribution: 'SimplyCodes', scope: 'Store', commission: 'Example data',
+        testedAt: null, evidenceAt: null } }],
+  }));
+  const deps = { ...f.deps, decide, summarize };
+  const api = createRuns(deps);
+  const { previewId } = await api.preview(actor, { ...input, sources: { search: true, merchant } });
+  const version = f.plan().version;
+  const original = await api.confirm(actor, previewId, version);
+  const refs = original.sources.flatMap(s => s.evidence.map(e => ({ runId: original.runId!, optionId: e.optionId! })));
+  assert.equal(refs.length, 4);
+  const selections = [refs[0], refs[2]];
+  const { comparisonId } = await api.compare(actor, { selections });
+  assert.match(JSON.stringify(await api.brief(actor, { comparisonId })), /offer-marker/);
+  const before = f.calls();
+  for (const removed of [{ promotions: [] }, { merchants: [] }]) {
+    const restarted = createRuns({ ...deps, policy: { ...policy, ...removed } });
+    for (const row of [await restarted.research(actor, { previewId }), await restarted.confirm(actor, previewId, version)]) {
+      assert.doesNotMatch(JSON.stringify(row), /offer.marker|SimplyCodes/i);
+      assert.deepEqual(row.sources[0], original.sources[0]);
+      assert.equal(row.state, 'partial');
+    }
+    for (const ref of refs.slice(2)) {
+      await assert.rejects(restarted.compare(actor, { selections: [refs[0], ref] }), { code: 'not_found' });
+    }
+    await assert.rejects(restarted.brief(actor, { comparisonId }), { code: 'not_found' });
+    assert.equal((await restarted.compare(actor, { selections: refs.slice(0, 2) })).sources.length, 2);
+  }
+  assert.equal(f.calls(), before);
+});
+
+test('a link rotated while the final status read is paused prevents dispatch', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const paused = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const status = f.store.status;
+  f.store.reserve = async () => {
+    f.store.status = async (...args) => {
+      const row = await status(...args);
+      paused.resolve();
+      await resume.promise;
+      return row;
+    };
+    return true;
+  };
+  const approval = f.api.confirm(actor, previewId, f.plan().version);
+  await paused.promise;
+  f.change();
+  resume.resolve();
+  await approval;
+  assert.equal(f.calls(), 0);
+});
+
+test('after the issuer check a failed atomic dispatch check cannot fall back to separate reads', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const order: string[] = [];
+  f.store.reserve = async () => {
+    f.deps.identity.active = async () => { order.push('issuer'); return true; };
+    return true;
+  };
+  Object.assign(f.deps.links, {
+    assertDispatch: async () => { order.push('dispatch'); throw new Error('Rotated'); },
+  });
+  await f.api.confirm(actor, previewId, f.plan().version);
+  assert.deepEqual(order.slice(0, 2), ['issuer', 'dispatch']);
+  assert.equal(f.calls(), 0);
+});
+
+test('PostgreSQL issues a single preview deadline even if the application clock is ahead', {
+  skip: !process.env.TEST_DATABASE_URL,
+}, async t => {
+  const { pluginFixture } = await import('./fixtures/plugin-service.ts');
+  const { deps: { pool }, close } = await pluginFixture();
+  t.after(close);
+  const f = fixture();
+  const store = createStore(pool);
+  const dbTime = async () => Number((await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()) * 1000) AS ms')).rows[0].ms);
+  const before = await dbTime();
+  const api = createRuns({ ...f.deps, store, now: () => before + 180_000 });
+  const preview = await api.preview(actor, input);
+  const approved = await api.inspect(actor, preview.previewId);
+  const row = (await pool.query('SELECT expires_at, plan FROM plugin_previews')).rows[0];
+  assert.ok(approved.expiresAt >= before + 120_000 && approved.expiresAt <= await dbTime() + 120_000);
+  assert.equal(Date.parse(preview.expiresAt), Number(row.expires_at));
+  assert.deepEqual(approved, row.plan);
+  assert.equal(approved.expiresAt, Number(row.expires_at));
+  assert.equal(f.calls(), 0);
+});
+
+test('a permitted merchant failure stays visible only while the original merchant is permitted', async () => {
+  const f = fixture();
+  const merchant = { domain: 'example.com', verify: false };
+  f.deps.claims.plan = () => [{ ...search, key: 'merchant', provider: 'simplycodes', action: 'merchant', url: deals,
+    fields: { merchant: merchant.domain, limit: 3 } }];
+  f.deps.claims.read = async () => [{ key: 'merchant', status: 'rate_limited', observedAt: null,
+    limitations: ['Offer marker'], evidence: [] }];
+  const { previewId } = await f.api.preview(actor, { ...input, sources: { merchant } });
+  await f.api.confirm(actor, previewId, f.plan().version);
+  assert.equal((await f.api.research(actor, { previewId })).sources[0].status, 'rate_limited');
+  const restarted = createRuns({ ...f.deps, policy: { ...policy, merchants: ['other.example'] } });
+  const row = await restarted.research(actor, { previewId });
+  assert.doesNotMatch(JSON.stringify(row), /Offer marker/);
+  assert.equal(row.sources[0].status, 'disabled');
+  assert.equal(f.calls(), 0);
 });

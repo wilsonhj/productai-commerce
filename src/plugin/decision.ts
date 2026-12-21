@@ -162,6 +162,9 @@ export const decide: Decide = (workspace, raw, now) => {
     relation === 'alternative' ? 'Compare these as alternatives.' : '',
     costs?.state === 'estimated' ? 'Totals are estimates only.' : '',
     costs?.missing.length ? 'The estimate still needs ' + costs.missing.map(chargeName).join(', ') + '.' : '',
+    costs?.invalid.includes('duty') ? 'Import duty does not apply within one market.' : '',
+    costs?.invalid.includes('vatBps') ? 'The import VAT adjustment does not apply within one market.' : '',
+    costs?.invalid.includes('fxBps') ? 'A card FX fee does not apply when both prices use the same currency.' : '',
     costs?.invalid.includes('rate') ? 'The exchange rate is invalid or out of date.' : '',
     ...notes, nextCheck,
   ].filter(Boolean).join(' ');

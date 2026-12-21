@@ -62,6 +62,8 @@ export type ReviewOwner = (tenant: string, subject: string, previewId: string) =
 export type Activation = { winner: boolean; runId: string };
 export type Debit = (tx: PoolClient) => Promise<boolean>;
 export interface Store {
+  // The production ledger issues and enforces deadlines on the same PostgreSQL clock.
+  time?(): Promise<number>;
   owner: ReviewOwner;
   put(actor: Actor, plan: Plan): Promise<Preview>;
   inspect(actor: Actor, previewId: string): Promise<Plan>;
@@ -136,6 +138,7 @@ export type LinkConfig = ProviderSettings & {
   pool: Pool; profile: Profile; origin: string; now?: Clock; fetch?: typeof fetch;
 };
 export interface Links {
+  assertDispatch(actor: Actor, runId: string, plan: Plan, provider: Provider): Promise<void>;
   settings(request: Request): Promise<Response>;
   capabilities(actor: Actor): Promise<Capabilities>;
   open(actor: Actor, plan: Plan): Promise<Credentials>;

@@ -225,6 +225,12 @@ test('same-currency estimates apply only relevant charges and require whole yen 
   for (const op of ['compare', 'brief'] as const) {
     assert.deepEqual(parseOutput(op, domestic), domestic);
     assert.deepEqual(parseOutput(op, eu), eu);
+    for (const field of ['duty', 'vatBps', 'fxBps']) {
+      const omitted = { ...domestic.estimate, charges: { ...commonCharges, [field]: 100 } };
+      assert.throws(() => parseOutput(op, { ...domestic, estimate: omitted }), PluginError);
+    }
+    const fx = { ...eu.estimate, charges: { ...eu.estimate.charges, fxBps: 100 } };
+    assert.throws(() => parseOutput(op, { ...eu, estimate: fx }), PluginError);
     for (const field of [...Object.keys(commonCharges), 'duty']) {
       const fractional = { ...domestic.estimate, charges: { ...commonCharges, [field]: 1 } };
       assert.throws(() => parseOutput(op, { ...domestic, estimate: fractional }), PluginError);
