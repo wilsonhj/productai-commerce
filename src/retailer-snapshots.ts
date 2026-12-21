@@ -9,7 +9,9 @@ export type { RetailerSnapshot } from './contract.ts';
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
 type LinkedIdentities = Map<string, Fields[]>;
-type ParsedOffer = { expiry: number; price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
+type Identifiers = { mpn?: string; gtin?: string };
+type Snapshot = RetailerSnapshot & { identifiers?: Identifiers };
+type ParsedOffer = { identifiers: Identifiers; expiry: number; price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
 const gtinLengths = { gtin: [8, 12, 13, 14], gtin8: [8], gtin12: [12], gtin13: [13], gtin14: [14] };
 const byteLimit = 4 * 1024 * 1024;
 
@@ -125,6 +127,28 @@ function gtinIdentity(expected: string | undefined, rows: readonly (Fields | und
     }
   }
   return identity;
+}
+
+// Project only fields present in the validated offer. Catalog defaults, seller
+// SKUs and shops using the UPC as Product.mpn cannot establish an observed MPN.
+function observedIdentifiers(product: MerchantProduct, rows: Fields[]): Identifiers {
+  const ids: Identifiers = {};
+  const parts = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(gtinLengths)) {
+      if (typeof row[key] === 'string') ids.gtin ??= row[key];
+    }
+    if (product.mpn && row.mpn !== undefined) {
+      const value = String(row.mpn);
+      const part = value.replace(/[-/ ]/g, '').toUpperCase();
+      if (value.length <= 40 && product.mpn.test(part)) {
+        parts.add(part);
+        ids.mpn ??= value;
+      }
+    }
+  }
+  if (parts.size > 1) delete ids.mpn;
+  return ids;
 }
 
 function contradicts(product: MerchantProduct, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {
@@ -286,7 +310,8 @@ function microdataOffer(html: string, expectedProduct: MerchantProduct, source: 
       || (fields.offeredBy !== undefined && !sellerName(fields.offeredBy, storefront)))) return;
   if (!scopes.length && meta.size === 4 && meta.get('sku') === source.sku) {
     const { priceCurrent, expiry } = offerExpiry(identityFields, window);
-    return { expiry, price: priceCurrent ? meta.get('price') : null,
+    return { identifiers: observedIdentifiers(expectedProduct, identityFields),
+      expiry, price: priceCurrent ? meta.get('price') : null,
       priceCurrency: meta.get('priceCurrency'), availability: meta.get('availability'),
       isNew: isNew || (!product && flatIdentities.some(fields => Object.hasOwn(fields, 'itemCondition'))) };
   }
@@ -463,6 +488,7 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
   let priceCurrent = true;
   let expiry = Infinity;
   let observedGtin = gtin;
+  const validated: Fields[] = [];
   let isNew = false;
   for (const product of matches) {
     const offers = product.offers;
@@ -495,6 +521,7 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
     const identity = gtinIdentity(observedGtin, records);
     if (identity === null) return;
     observedGtin = identity;
+    validated.push(...records);
     // These shops publish the camera UPC in Product.mpn. Never accept it as
     // the seller SKU or in place of an Offer's manufacturer part number.
     const alias = mpnAlias && product.mpn === mpnAlias && typeof product.name === 'string';
@@ -521,7 +548,8 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
     const key = identityKey(id);
     if (conflictingIds.has(key) || identities.get(key)?.some(node => !checked.has(node))) return;
   }
-  return result && { expiry, price: priceCurrent ? result.price : null,
+  return result && { identifiers: observedIdentifiers(expected, validated),
+    expiry, price: priceCurrent ? result.price : null,
     priceCurrency: result.priceCurrency, availability: result.availability, isNew };
 }
 
@@ -553,8 +581,8 @@ function sameAvailability(first: unknown, second: unknown) {
 
 // Both formats must prove a single matching offer in the configured currency.
 // No provider text or parsing error crosses this interface.
-function observation(html: string, product: MerchantProduct, source: Source, window: ObservationWindow)
-  : Pick<RetailerSnapshot, 'priceCents' | 'stock' | 'condition' | 'expiresAt'> | undefined {
+function observation(html: string, product: MerchantProduct, source: Source, window: ObservationWindow, includeIdentifiers: boolean)
+  : Pick<Snapshot, 'priceCents' | 'stock' | 'condition' | 'expiresAt' | 'identifiers'> | undefined {
   try {
     const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window)
       : jsonLdOffer(html, product, source, window);
@@ -562,6 +590,7 @@ function observation(html: string, product: MerchantProduct, source: Source, win
     const priceCents = cents(offer.price);
     const stock = stockStatus(offer.availability);
     if (priceCents || stock !== 'unknown') return { priceCents, stock, ...(offer.isNew === true && { condition: 'new' }),
+      ...(includeIdentifiers && { identifiers: offer.identifiers }),
       ...(Number.isFinite(offer.expiry) && { expiresAt: new Date(offer.expiry).toISOString() }) };
   } catch {
     return;
@@ -578,12 +607,12 @@ export function retailerSnapshotsForMarkets(cardId: string, scope: StorefrontSco
 }
 
 export async function retailerSnapshots(cardId: string, fetchProvider = globalThis.fetch,
-  catalog: readonly MerchantProduct[] = products, scope?: StorefrontScope): Promise<RetailerSnapshot[]> {
+  catalog: readonly MerchantProduct[] = products, scope?: StorefrontScope, includeIdentifiers = false): Promise<Snapshot[]> {
   const product = catalog.find(row => row.id === cardId);
   if (!product) return [];
   const targets = product.targets.filter(validTarget).filter(row =>
     (!scope || (scope.countries.includes(row.country ?? 'US') && (!row.exportFrom || scope.includeExports))));
-  return Promise.all(targets.map(source => snapshot(product, source, fetchProvider, Date.now())));
+  return Promise.all(targets.map(source => snapshot(product, source, fetchProvider, Date.now(), Date.now, includeIdentifiers)));
 }
 
 // Approval belongs to the caller. A single approved page must still match its
@@ -601,7 +630,7 @@ export async function deliverySnapshot(cardId: string, url: string, sku: string,
 }
 
 async function snapshot(product: MerchantProduct, source: SellerTarget, fetchProvider: typeof fetch,
-  started: number, now = Date.now): Promise<RetailerSnapshot> {
+  started: number, now = Date.now, includeIdentifiers = false): Promise<Snapshot> {
   const url = new URL(source.url);
   const row = {
     merchant: url.hostname.replace(/^www\./, ''), url: url.href, currency: source.currency,
@@ -612,6 +641,6 @@ async function snapshot(product: MerchantProduct, source: SellerTarget, fetchPro
   const page = await readPage(url, fetchProvider, started).catch(() => null);
   const retrieved = now();
   if (!page || retrieved - page.observed >= 86_400_000) return { ...row, reason: 'unavailable' };
-  const facts = observation(page.html, product, source, { observed: page.observed, retrieved });
+  const facts = observation(page.html, product, source, { observed: page.observed, retrieved }, includeIdentifiers);
   return facts ? { ...row, ...facts, checkedAt: new Date(page.observed).toISOString() } : { ...row, reason: 'ambiguous' };
 }

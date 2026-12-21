@@ -226,7 +226,7 @@ const articlePath = /\/(?:price-history|blogs?|news|reviews?|articles?|guides?|f
  * Explicit country domains override shopping search localization. On general
  * web searches alone, generic domains and .io default to the United States.
  */
-function countrySuffix(domain: string) {
+export function countrySuffix(domain: string) {
   const tld = domain.slice(domain.lastIndexOf('.') + 1).toUpperCase();
   const code = tld === 'UK' ? 'GB' : tld;
   return code.length === 2 && code !== 'IO' ? code : undefined;

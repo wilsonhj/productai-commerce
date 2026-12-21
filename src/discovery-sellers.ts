@@ -3,7 +3,7 @@ import { japanCameraTargets, japanCameraSnapshots } from './japan-camera.ts';
 import { merchantFeedTargets, merchantFeedSnapshots, type FeedItem } from './merchant-feeds.ts';
 import { readInventory, type Inventory } from './merchant-inventory.ts';
 
-export type SellerSettings = { inventory?: Inventory; fetch?: typeof fetch };
+export type SellerSettings = { inventory?: Inventory; fetch?: typeof fetch; includeIdentifiers?: boolean };
 
 /** Only the server's catalog supplies outbound destinations. File URLs are never fetched. */
 export function sellerPlan(item: FeedItem, { inventory }: SellerSettings) {
@@ -21,7 +21,7 @@ export async function readSellers(item: FeedItem, plan: ReturnType<typeof seller
   };
   const lookup = item.market === 'JP' ? japanCameraSnapshots : merchantFeedSnapshots;
   const [observations, inventory] = await Promise.all([
-    plan.pages.length ? lookup(item, send).catch(() => []) : [],
+    plan.pages.length ? lookup(item, send, settings.includeIdentifiers).catch(() => []) : [],
     plan.feed && settings.inventory ? readInventory(settings.inventory, item, now()) : undefined,
   ]);
   const listings = plan.pages.map(page => {
