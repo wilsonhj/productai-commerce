@@ -12,7 +12,8 @@ CREATE TABLE plugin_provider_links (
 -- An intent is durable before the Vault write. Successful publication removes it
 -- atomically. A crash or ambiguous response therefore cannot strand a credential.
 CREATE TABLE plugin_secret_cleanup (
-  path uuid PRIMARY KEY, due timestamptz NOT NULL DEFAULT clock_timestamp()
+  path uuid PRIMARY KEY, due timestamptz NOT NULL DEFAULT clock_timestamp(),
+  intent uuid NOT NULL DEFAULT gen_random_uuid()
 );
 
 CREATE FUNCTION plugin_retire_secret() RETURNS trigger LANGUAGE plpgsql AS $$

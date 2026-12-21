@@ -32,19 +32,20 @@ const redirect = (location = route) => new Response(null, { status: 303, headers
 export async function sweepLinks(pool: Pool, vault: Vault) {
   await pool.query(`UPDATE plugin_provider_links SET status='failed', state_hash=NULL, verifier=NULL
     WHERE status IN ('pending','authorizing') AND expires_at <= extract(epoch FROM clock_timestamp()) * 1000`);
-  const pending = await pool.query<{ path: string }>(`SELECT path FROM plugin_secret_cleanup
+  const pending = await pool.query<{ path: string; intent: string }>(`SELECT path, intent FROM plugin_secret_cleanup
     WHERE due <= clock_timestamp() AND NOT EXISTS
       (SELECT 1 FROM plugin_provider_links WHERE revision=path AND status='ready')
     ORDER BY due LIMIT 20 FOR UPDATE SKIP LOCKED`);
-  await Promise.all(pending.rows.map(async ({ path }) => {
+  await Promise.all(pending.rows.map(async ({ path, intent }) => {
     try {
       await vault.destroy(path);
     } catch {
       // Keep the intent durable, behind other outstanding paths on the next pass.
-      await pool.query('UPDATE plugin_secret_cleanup SET due=clock_timestamp() WHERE path=$1', [path]);
+      await pool.query('UPDATE plugin_secret_cleanup SET due=clock_timestamp() WHERE path=$1 AND intent=$2',
+        [path, intent]);
       return;
     }
-    await pool.query('DELETE FROM plugin_secret_cleanup WHERE path=$1', [path]);
+    await pool.query('DELETE FROM plugin_secret_cleanup WHERE path=$1 AND intent=$2', [path, intent]);
   }));
 }
 
@@ -159,11 +160,12 @@ export function createLinks(
   }
 
   async function publish(actor: Actor, revision: string, secret: Secret) {
+    const intent = randomUUID();
     await bound(actor, async tx => {
-      const intent = await tx.query(`INSERT INTO plugin_secret_cleanup (path,due)
-        SELECT revision, clock_timestamp() + interval '1 minute' FROM plugin_provider_links
-        WHERE ${grant} AND revision=$5 AND status='pending' AND expires_at > $6`, [...key(actor), revision, now()]);
-      if (!intent.rowCount) throw new PluginError('conflict');
+      const staged = await tx.query(`INSERT INTO plugin_secret_cleanup (path,due,intent)
+        SELECT revision, clock_timestamp() + interval '1 minute', $7 FROM plugin_provider_links
+        WHERE ${grant} AND revision=$5 AND status='pending' AND expires_at > $6`, [...key(actor), revision, now(), intent]);
+      if (!staged.rowCount) throw new PluginError('conflict');
     });
     try {
       await vault.put(revision, secret);
@@ -172,16 +174,18 @@ export function createLinks(
           expires_at=$7, renewable=$8 WHERE ${grant} AND revision=$5 AND status='pending' AND expires_at > $9`,
         [...key(actor), revision, secret.scopes ?? [], secret.expiresAt, !!secret.refreshToken, now()]);
         if (!saved.rowCount) throw new PluginError('conflict');
-        const intent = await tx.query(`DELETE FROM plugin_secret_cleanup WHERE path=$1 AND due > clock_timestamp()`, [revision]);
-        if (!intent.rowCount) throw new PluginError('conflict');
+        const cleared = await tx.query(`DELETE FROM plugin_secret_cleanup
+          WHERE path=$1 AND intent=$2 AND due > clock_timestamp()`, [revision, intent]);
+        if (!cleared.rowCount) throw new PluginError('conflict');
       });
     } catch {
       // If a slow write outlived its intent, restore cleanup unless the commit
-      // succeeded despite a lost acknowledgement. Never delete a live revision.
+      // succeeded despite a lost acknowledgement. Renew the intent even when a
+      // concurrent destroy has run but its acknowledgement is still in flight.
       await pool.query(`INSERT INTO plugin_secret_cleanup (path)
         SELECT $1::uuid WHERE NOT EXISTS
           (SELECT 1 FROM plugin_provider_links WHERE revision=$1 AND status='ready')
-        ON CONFLICT DO NOTHING`, [revision]);
+        ON CONFLICT (path) DO UPDATE SET intent=EXCLUDED.intent`, [revision]);
       throw new PluginError('unavailable');
     }
     await sweepLinks(pool, vault);
@@ -357,7 +361,7 @@ function page(caps: Capabilities, csrf: string, config: LinkConfig, renewable: b
     ${renewable ? form('refresh', 'Renew Axioms access') : ''}</section>
     <section><h2>Disconnect</h2><p>End this connection, remove its credentials and clear its research workspace.</p>
     ${form('disconnect', 'Disconnect and clear research')}</section></main></html>`,
-  { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
+  { headers: { ...headers, 'Referrer-Policy': 'strict-origin', 'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self' ${upstream}`,
   } });
 }

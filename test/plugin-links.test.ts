@@ -306,3 +306,71 @@ test('a grant cannot request merchant scope on Gemini', integration, async t => 
   assert.equal(url.searchParams.get('scope'), 'truth');
   assert.equal((await links.capabilities(actor)).simplycodes.available, false);
 });
+
+test('settings forms preserve their origin and all redirects suppress referrers', integration, async t => {
+  const { links, post, start } = await fixture(t);
+  const page = await links.settings(new Request(settings));
+  assert.equal(page.headers.get('referrer-policy'), 'strict-origin');
+  await assert.rejects(post('disconnect', {}, 'null'), { status: 403 });
+  await assert.rejects(post('disconnect', { csrf: random() }), { status: 403 });
+  const save = await post('perplexity', { key: 'pplx-' + random() });
+  assert.equal(save.headers.get('referrer-policy'), 'no-referrer');
+  const connect = await post('axioms');
+  assert.equal(connect.headers.get('referrer-policy'), 'no-referrer');
+  const complete = await links.settings(await start());
+  assert.equal(complete.headers.get('referrer-policy'), 'no-referrer');
+  const refresh = await post('refresh');
+  assert.equal(refresh.headers.get('referrer-policy'), 'no-referrer');
+});
+
+test('a delayed destroy acknowledgement cannot erase cleanup for a later write', integration, async t => {
+  const { post, vault, pool, links, storage } = await fixture(t);
+  const put = vault.put;
+  const destroyed = Promise.withResolvers<void>();
+  const acknowledge = Promise.withResolvers<void>();
+  let recovery: Promise<void> | undefined;
+  let waiting = false;
+  vault.destroy = async path => {
+    if (waiting) throw new Error('Vault busy');
+    storage.delete(path);
+    waiting = true;
+    destroyed.resolve();
+    await acknowledge.promise;
+    waiting = false;
+  };
+  vault.put = async (path, secret) => {
+    await links.unlink(alice);
+    await pool.query('UPDATE plugin_secret_cleanup SET due=clock_timestamp()');
+    recovery = sweepLinks(pool, vault);
+    await destroyed.promise;
+    await put(path, secret);
+  };
+  try {
+    await post('perplexity', { key: 'pplx-' + random() });
+  } finally {
+    acknowledge.resolve();
+    await recovery;
+  }
+  assert.equal(storage.size, 1);
+  assert.equal((await pool.query('SELECT 1 FROM plugin_secret_cleanup')).rowCount, 1);
+  await sweepLinks(pool, vault);
+  assert.equal(storage.size, 0);
+  assert.equal((await pool.query('SELECT 1 FROM plugin_secret_cleanup')).rowCount, 0);
+});
+
+test('switching accounts cannot consume another login or revoke its links', integration, async t => {
+  const { state, post, grant, start, links, plan, pool, vault } = await fixture(t);
+  const second = { ...alice, subject: 'bob' };
+  await grant(second);
+  const key = 'pplx-' + random();
+  await post('perplexity', { key });
+  const pending = await start();
+  state.actor = second;
+  await assert.rejects(links.settings(pending), { status: 403 });
+  assert.equal(state.authCalls, 0);
+  await post('perplexity', { key: 'pplx-' + random() });
+  await links.unlink(second);
+  await sweepLinks(pool, vault);
+  await assert.rejects(links.capabilities(second), { status: 401 });
+  assert.ok((await links.open(alice, await plan())).perplexity === key);
+});
