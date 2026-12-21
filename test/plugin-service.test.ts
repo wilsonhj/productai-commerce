@@ -106,8 +106,8 @@ test('metrics count a completed run once and derive first and repeat comparisons
     { key: 'seller:1', status: 'ok', evidence: [{ kind: 'seller' }], observedAt: null, limitations: [] },
     { key: 'seller:2', status: 'refused', evidence: [], observedAt: null, limitations: [] },
   ] });
-  metrics.comparison({ expiresAt: 1_800_000, comparisons: [], runs: [] }, 100);
-  metrics.comparison({ expiresAt: 1_800_000, comparisons: [{}], runs: [] }, 150);
+  metrics.comparison(true, 100);
+  metrics.comparison(false, 150);
   const result = metrics.snapshot();
   assert.equal(result.sources, 2);
   assert.equal(result.withEvidence, 1);
