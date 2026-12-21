@@ -10,7 +10,7 @@ import { checkIdPattern, createLiveTruth, TruthError } from '../engine/truth.ts'
 import type { ClaimAnswer, ShelfAnswer } from '../engine/truth.ts';
 import { atomicClaim, parseInput, PluginError, publicSource } from './contract.ts';
 import type { PreviewInput } from './contract.ts';
-import type { Actor, AuthorizedIO, Claims, Clock, Evidence, HostPolicy, OperationSpec, PendingClaim, SourceResult } from './ports.ts';
+import type { Actor, AuthorizedIO, Claims, Clock, Evidence, HostPolicy, OperationSpec, PendingClaim, Plan, SourceResult } from './ports.ts';
 
 const truthUrl = 'https://mcp.axioms.ai/mcp';
 const dealsUrl = truthUrl + '/deals';
@@ -76,7 +76,7 @@ function guidance(answer: ShelfAnswer, category: string, observedAt: string): Re
   return evidence.length ? { status: 'ok', evidence, limitations } : empty('no_match', 'No category guidance returned.');
 }
 
-function claim(answer: ClaimAnswer, observedAt: string, expected: string | undefined, pending?: PendingClaim): Result {
+function claim(answer: ClaimAnswer, observedAt: string, expected: string, pending?: PendingClaim): Result {
   if ((answer.status === 'pending' || answer.status === 'graded') && pending && answer.checkId !== pending.checkId) {
     return empty('invalid_response', 'Axioms did not confirm the requested follow-up.');
   }
@@ -94,7 +94,7 @@ function claim(answer: ClaimAnswer, observedAt: string, expected: string | undef
   if (answer.status !== 'graded') return empty('unavailable', 'The Axioms check failed.');
   if (answer.claims.length !== 1) return empty('invalid_response', 'Expected one atomic claim grade.');
   const { index, ...grade } = answer.claims[0];
-  if (expected && grade.text.trim() !== expected) return empty('invalid_response', 'The graded statement did not match this claim.');
+  if (grade.text.trim() !== expected) return empty('invalid_response', 'The graded statement did not match this claim.');
   for (const field of Object.values(grade)) if (field) display(field);
   const limitations = [claimLimit];
   if (grade.state !== 'verified' && grade.state !== 'failed_check') limitations.push('This claim is unresolved.');
@@ -104,16 +104,17 @@ function claim(answer: ClaimAnswer, observedAt: string, expected: string | undef
       grade, expiresAt: grade.reuseUntil }] };
 }
 
-async function readTruth(fields: OperationSpec['fields'], pending: PendingClaim | undefined,
+async function readTruth(fields: OperationSpec['fields'], { followUp: pending, expectedClaim }: Plan,
   io: AuthorizedIO, now: Clock): Promise<Result> {
   const client = createLiveTruth(io.credential('axioms'), { fetch: io.fetch });
   try {
     if (fields.ref) {
-      if (!pending || fields.ref.optionId !== pending.optionId || !checkIdPattern.test(pending.checkId)
+      if (typeof expectedClaim !== 'string' || !expectedClaim.trim()
+        || !pending || fields.ref.optionId !== pending.optionId || !checkIdPattern.test(pending.checkId)
         || !Number.isSafeInteger(pending.readyAt) || pending.readyAt > now()) {
         return empty('refused', 'No matching pending claim is ready for this follow-up.');
       }
-      return claim(await client.check({ checkId: pending.checkId }), new Date(now()).toISOString(), undefined, pending);
+      return claim(await client.check({ checkId: pending.checkId }), new Date(now()).toISOString(), expectedClaim, pending);
     }
     if (fields.claim) {
       const answer = await client.check({ claim: fields.claim, category: fields.category });
@@ -140,6 +141,22 @@ function store(merchant: string, observedAt: string, limitations: string[], deta
     merchant, store: { merchant, attribution: 'SimplyCodes', scope: storeScope, commission, ...details, testedAt, evidenceAt } };
 }
 
+// permitLinks has checked the host. Match the raw path and query too, before
+// URL normalization can hide a dot segment. Keep accepted attribution bytes intact.
+function revealLink(link: string | null, references: string[]): string | null {
+  if (!link || link.length > 2048) return null;
+  const match = /^https:\/\/[a-z0-9.-]+\/reveal(?:\?(.+))?$/.exec(link);
+  if (!match) return null;
+  const query = match[1];
+  if (!query) return link;
+  const offer = /^offer=[a-zA-Z0-9_-]{1,128}$/;
+  const attributed = /^(?:a=[0-9]{1,8}&){1,2}ref=[a-zA-Z0-9_-]{1,64}(?:%2[Ff][a-zA-Z0-9_-]{1,64})?$/;
+  if (!offer.test(query) && !attributed.test(query)) return null;
+  const decoded = decodeURIComponent(query);
+  if (/chk_[0-9a-f]{32}/i.test(decoded)) return null;
+  return references.some(ref => query.includes(ref) || decoded.includes(ref)) ? null : link;
+}
+
 function offers(answer: MerchantLookup, observedAt: string): Result {
   const { merchant, providerExpiry } = answer;
   const shown = permitLinks(answer, [merchant, 'www.' + merchant]);
@@ -157,8 +174,9 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   // Titles may contain literal codes, private references or ad copy. Keep the
   // ordered, structured terms and the original permitted reveal destination.
   if (shown.offers.length || shown.deals.length) limitations.push('Check the full offer terms and exclusions.');
+  const references = shown.offers.flatMap(o => o.codeRef ? [o.codeRef] : []);
   const evidence: Evidence[] = shown.offers.map((offer, index) => {
-    const destination = offer.linkKind === 'reveal_code' ? offer.destination : null;
+    const destination = offer.linkKind === 'reveal_code' ? revealLink(offer.destination, references) : null;
     return { ...store(merchant, observedAt, limitations, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
       percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn,
       linkKind: destination ? 'reveal_code' : null }), destination, title: 'Store offer ' + (index + 1) };
@@ -212,6 +230,10 @@ export function createClaims(policy: HostPolicy, now: Clock): Claims {
             results.push({ key, observedAt: null, ...empty('refused', 'The approved source or fields changed.') });
             continue;
           }
+          if (op.remaining === 0) {
+            results.push({ key, observedAt: null, ...empty('limit_reached', 'No allowance remains for this operation.') });
+            continue;
+          }
           // A refused or failed lookup must not open another session on behalf of verification.
           const lookup = results.find(r => r.key === 'merchant');
           if (action === 'verification' && lookup?.status !== 'ok' && lookup?.status !== 'no_match') {
@@ -221,7 +243,7 @@ export function createClaims(policy: HostPolicy, now: Clock): Claims {
           try {
             let result: Result;
             if (provider === 'axioms') {
-              result = await readTruth(fields, frozen.followUp, io, now);
+              result = await readTruth(fields, frozen, io, now);
             } else {
               deals ??= createReadOnlyDeals(io.credential('simplycodes'), { fetch: io.fetch, now });
               const merchant = fields.merchant!;
