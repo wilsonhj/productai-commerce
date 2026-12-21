@@ -102,6 +102,41 @@ test('an animation flag rejects the override even with an ordinary image chunk',
   assert.deepEqual(warnings, ['Ignored invalid product photo override.']);
 });
 
+for (const [issue, corrupt] of [
+  ['an interframe', (data: Buffer) => { data[20] |= 1; }],
+  ['a hidden keyframe', (data: Buffer) => { data[20] &= ~0x10; }],
+  ['a reserved VP8 version', (data: Buffer) => { data[20] |= 8; }],
+  ['zero width', (data: Buffer) => data.writeUInt16LE(0, 26)],
+  ['zero height', (data: Buffer) => data.writeUInt16LE(0, 28)],
+  ['scale bits without width', (data: Buffer) => data.writeUInt16LE(0x4000, 26)],
+  ['scale bits without height', (data: Buffer) => data.writeUInt16LE(0x8000, 28)],
+  ['a reserved lossless version', (data: Buffer) => {
+    data.write('VP8L', 12);
+    data[20] = 0x2f;
+    data.writeUInt32LE(1 << 29, 21);
+  }],
+] as const) {
+  test('the bundled photo replaces an override with ' + issue, t => {
+    const { file, warnings, write } = overrides(t);
+    const data = Buffer.from(camera);
+    corrupt(data);
+    write(data);
+    assert.ok(readPhoto(file, bundled)?.equals(camera));
+    assert.deepEqual(warnings, ['Ignored invalid product photo override.']);
+  });
+}
+
+test('the extended canvas must agree with the dimensions of the still frame', t => {
+  const { file, warnings, write } = overrides(t);
+  for (const offset of [24, 27]) {
+    const data = extended(0);
+    data[offset] ^= 1;
+    write(data);
+    assert.ok(readPhoto(file, bundled)?.equals(camera));
+  }
+  assert.equal(warnings.length, 2);
+});
+
 test('invalid signatures, lengths and chunks leave the product without a photo', t => {
   const { file, warnings, write } = overrides(t);
   const missing = new URL('missing.webp', file);
