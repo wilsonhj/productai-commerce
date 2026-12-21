@@ -479,3 +479,45 @@ test('service passes only approved registrations to provider authorization', int
     assert.equal(url.searchParams.get('scope'), host === 'claude' ? 'truth store' : 'truth');
   }
 });
+
+test('settings identify the current signed-in host and escaped client above the forms', integration, async t => {
+  const { state, links, grant } = await fixture(t);
+  const second = { ...alice, clientId: 'Example <script>&"client"', host: 'chatgpt' as const };
+  await grant(second);
+  for (const [owner, label] of [[alice, 'chat'], [second, 'Example &lt;script&gt;&amp;&quot;client&quot;']] as const) {
+    state.actor = owner;
+    const html = await (await links.settings(new Request(settings))).text();
+    const above = html.slice(0, html.indexOf('<form'));
+    assert.ok(above.includes(owner.host) && above.includes(label));
+    assert.ok(!html.includes(alice.subject) && !html.includes(state.access) && !html.includes('<script>'));
+  }
+});
+
+test('final dispatch requires the active run, unexpired proof and original links under the grant lock', integration, async t => {
+  const { links, pool, post, plan, state } = await fixture(t);
+  await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
+  await post('perplexity', { key: 'pplx-' + random() });
+  const approved = { ...await plan(), previewId: random() };
+  const runId = random();
+  await pool.query(`INSERT INTO plugin_previews
+    (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+  [alice.tenant, alice.subject, alice.clientId, alice.grantVersion, approved.previewId, approved,
+    state.time + 1_800_000, runId, state.time + 300_000]);
+  const dispatch = () => links.assertDispatch(alice, runId, approved, 'perplexity');
+  await dispatch();
+  await assert.rejects(links.assertDispatch(alice, random(), approved, 'perplexity'), PluginError);
+  await pool.query("UPDATE plugin_previews SET result='{}'");
+  await assert.rejects(dispatch(), PluginError);
+  await pool.query('UPDATE plugin_previews SET result=NULL');
+  state.time += 300_000;
+  await assert.rejects(dispatch(), PluginError);
+  state.time -= 300_000;
+  await pool.query("UPDATE plugin_grants SET expires_at=clock_timestamp()");
+  await assert.rejects(dispatch(), PluginError);
+  await pool.query("UPDATE plugin_grants SET expires_at=clock_timestamp()+interval '1 hour'");
+  await dispatch();
+  await post('perplexity', { key: 'pplx-' + random() });
+  await assert.rejects(dispatch(), PluginError);
+  assert.equal(state.reads, 0);
+});

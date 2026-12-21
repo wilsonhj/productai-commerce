@@ -351,3 +351,24 @@ test('a shared GTIN cannot settle conflicting product and offer part numbers in 
     assert.deepEqual([peer.match, peer.mpn, peer.gtin, peer.priceCents], ['match', body, '027242934061', 17995]);
   }
 });
+
+test('reject postal addresses before search planning, including fragments across fields', () => {
+  for (const fields of [
+    { market: 'US', name: 'Camera 123 Example Way' },
+    { market: 'US', name: 'Camera 123', variant: 'Example', partNumber: 'Way' },
+    { market: 'DE', name: 'Camera Musterstraße 123' },
+    { market: 'DE', name: 'Camera Muster', variant: 'straße', partNumber: '123' },
+    { market: 'AU', name: 'Camera Sydney NSW 2000' },
+    { market: 'AU', name: 'Camera Sydney', variant: 'NSW', partNumber: '2000' },
+    { market: 'NL', name: 'Camera 1234 AB Amsterdam' },
+    { market: 'NL', name: 'Camera 12', partNumber: '34', variant: 'AB Amsterdam' },
+  ]) {
+    const request = { item: { ...fields, condition: 'new' }, sources: { search: true } };
+    assert.throws(() => parseInput('preview', request), { code: 'invalid_input' }, fields.name);
+    assert.throws(() => market.plan(request), { code: 'invalid_input' }, fields.name);
+  }
+  for (const fields of [
+    { market: 'AU', name: 'Camera 2024' }, { market: 'NL', name: 'MacBook Pro 2024', variant: 'M5 Pro 24GB 1TB' },
+    { market: 'DE', name: 'MacBook Pro', variant: 'M5 Pro 24 GB 1 TB', partNumber: 'MGDN4LL/A' },
+  ]) assert.equal(market.plan({ item: { ...fields, condition: 'new' }, sources: { search: true } })[0].cap, 1);
+});

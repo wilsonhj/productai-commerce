@@ -101,26 +101,30 @@ export function createLinks(
   }
 
   // Require the active P03 generation as well as the authenticated caller.
-  async function bound(actor: Actor, write: (tx: PoolClient) => Promise<void>) {
+  async function bound<T>(actor: Actor, write: (tx: PoolClient) => Promise<T>) {
     if (operator && (operator.tenant !== actor.tenant || operator.subject !== actor.subject)) {
       throw new PluginError('forbidden');
     }
+    let result!: T;
     await withGrantLock(pool, actor, async tx => {
       const current = await tx.query(`SELECT 1 FROM plugin_grants WHERE ${grant}
         AND host=$5 AND scopes=$6 AND expires_at > clock_timestamp() AND proof IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM plugin_revocations WHERE ${grant})`, [...key(actor), actor.host, actor.scopes]);
       if (!current.rowCount) throw new PluginError('unauthorized');
-      await write(tx);
+      result = await write(tx);
     });
+    return result;
   }
 
-  async function snapshot(actor: Actor) {
+  function snapshot(actor: Actor) {
+    return bound(actor, tx => readSnapshot(tx, actor));
+  }
+
+  async function readSnapshot(tx: PoolClient, actor: Actor) {
     const records: Partial<Record<Source, Link>> = {};
-    await bound(actor, async tx => {
-      const links = await tx.query<Link>(`SELECT provider, revision, policy, status, scopes, expires_at, renewable
-        FROM plugin_provider_links WHERE ${grant} ORDER BY provider`, key(actor));
-      for (const link of links.rows) records[link.provider] = link;
-    });
+    const links = await tx.query<Link>(`SELECT provider, revision, policy, status, scopes, expires_at, renewable
+      FROM plugin_provider_links WHERE ${grant} ORDER BY provider`, key(actor));
+    for (const link of links.rows) records[link.provider] = link;
     function available(source: Source) {
       if (source === 'perplexity' && !perplexityAllowed) return denied('Search is disabled on this deployment.');
       const link = records[source];
@@ -256,6 +260,24 @@ export function createLinks(
   return {
     unlink,
     async capabilities(actor) { return (await snapshot(actor)).capabilities; },
+    async assertDispatch(actor, runId, plan, provider) {
+      if (!isDeepStrictEqual(actor, plan.actor)) throw new PluginError('not_found');
+      // The grant, links and run share the same lock as rotation and revocation.
+      // No issuer, vault or provider access occurs inside this transaction.
+      await bound(actor, async tx => {
+        const { capabilities } = await readSnapshot(tx, actor);
+        if (capabilities.revision !== plan.linkRevision) throw new PluginError('conflict');
+        if (provider !== 'seller' && provider !== 'ecb' && !capabilities[provider].available) {
+          throw new PluginError('forbidden');
+        }
+        const active = await tx.query(`SELECT 1 FROM plugin_previews WHERE ${grant}
+          AND run_id=$5 AND preview_id=$6 AND plan=$7::jsonb AND result IS NULL
+          AND least(expires_at, run_deadline) > coalesce($8::bigint, extract(epoch FROM clock_timestamp()) * 1000)
+          AND EXISTS (SELECT 1 FROM plugin_grants WHERE ${grant} AND proof IS NOT NULL AND expires_at > clock_timestamp())`,
+        [...key(actor), runId, plan.previewId, plan, now === Date.now ? null : now()]);
+        if (!active.rowCount) throw new PluginError('conflict');
+      });
+    },
     async open(actor, plan) {
       if (!isDeepStrictEqual(actor, plan.actor)) throw new PluginError('not_found');
       const { records, capabilities } = await snapshot(actor);
@@ -301,7 +323,7 @@ export function createLinks(
       if (url.pathname !== route || url.search) throw new PluginError('invalid_input');
       const { records, capabilities } = await snapshot(actor);
       if (request.method === 'GET') {
-        return page(capabilities, await sessions.csrf(request), config,
+        return page(actor, capabilities, await sessions.csrf(request), config,
           !!records.axioms?.renewable && eligible(actor, records.axioms));
       }
       if (request.method !== 'POST' || request.headers.get('origin') !== origin ||
@@ -349,9 +371,9 @@ export function createLinks(
   };
 }
 
-function page(caps: Capabilities, csrf: string, config: LinkConfig, renewable: boolean) {
+function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig, renewable: boolean) {
   const env = config.operator?.credentials;
-  const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+  const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const form = (action: string, label: string, input = '') => `<form method="post" action="${route}">
     <input name="csrf" type="hidden" value="${escape(csrf)}">
     ${input}<button name="action" value="${action}">${label}</button></form>`;
@@ -364,6 +386,7 @@ function page(caps: Capabilities, csrf: string, config: LinkConfig, renewable: b
     section{border-top:1px solid #ccd5db;padding:1rem 0}input,button{font:inherit;padding:.6rem;border-radius:.4rem;margin:.4rem 0}
     input{width:95%}button{background:#163e36;color:white;border:0;padding:.65rem 1rem;cursor:pointer}</style>
     <main><strong>Product.ai</strong><h1>Provider settings</h1>
+    <p>Signed in for ${escape(actor.host)} · Client ${escape(actor.clientId)}</p>
     <p>Use your own accounts. After a change, request a fresh preview in your assistant.</p>
     <section><h2>Perplexity Search</h2><p>${caps.perplexity.available
       ? 'Key saved. Your next approved search will check access.' : status(caps.perplexity)}</p>

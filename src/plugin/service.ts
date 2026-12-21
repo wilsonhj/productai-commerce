@@ -45,7 +45,7 @@ export function createService(config: ServiceConfig, deps: ServiceDependencies) 
   const dependencies = { origin, now, id, store, identity, links, allowance, policy, limits,
     market: createMarket(now), claims: createClaims(policy, now), decide, summarize };
   const runs = createRuns(dependencies);
-  const review = createReview(sessions, runs, now);
+  const review = createReview(sessions, runs, store.time ?? now);
   const rest = createRest(runs, identity);
   const mcp = createMcp(runs, identity);
 

@@ -56,7 +56,7 @@ function productTerms(value: string) {
 function postalDetail(value: string) {
   // Align separators before checking fragments, including letters split across fields.
   // Preserve the Apple regional suffix and measurement exceptions used by discovery.
-  const words = value.normalize('NFKD').replace(/\p{M}/gu, '')
+  const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
     .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ')
     // Keep spaced memory units only within an explicit chip, memory and storage sequence.
     .replace(/\b(M[1-9](?: (?:Pro|Max|Ultra))? \d{1,3}) GB(?= \d+ ?(?:GB|TB)\b)/gi, '$1GB')
@@ -66,7 +66,11 @@ function postalDetail(value: string) {
   const uk = /\b(?:g ?i ?r ?0 ?a ?a|[a-pr-uwyz] ?[a-hk-y]? ?\d ?[a-z\d]? ?\d ?[abd-hjlnp-uw-z] ?[abd-hjlnp-uw-z])\b/i;
   const canada = /\b[a-z] ?\d ?[a-z] ?\d ?[a-z] ?\d\b/i;
   const box = /\b(?:p ?o|post office) ?box\b/i;
-  return digits.test(words) || uk.test(words) || canada.test(words) || box.test(words);
+  const street = /\b\d{1,6} (?:[a-z0-9]+ ){1,4}(?:way|place|pl|circle|cir|terrace|ter|parkway|pkwy|trail|trl|street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\b/i;
+  const german = /\b[a-z]+ ?(?:strasse|str|weg|platz|gasse|allee) ?\d{1,5}[a-z]?\b/i;
+  const australia = /\b(?:n ?s ?w|v ?i ?c|q ?l ?d|a ?c ?t|s ?a|w ?a|n ?t|t ?a ?s) ?(?:\d ?){3}\d\b/i;
+  const netherlands = /\b[1-9] ?\d ?\d ?\d ?(?!(?:mm|gb|tb)\b)[a-z] ?[a-z]\b/i;
+  return [digits, uk, canada, box, street, german, australia, netherlands].some(pattern => pattern.test(words));
 }
 
 function validatedProduct(fields: Item) {
@@ -298,8 +302,8 @@ const comparison = z.strictObject({
   if (home.market !== foreign.market) {
     const cleared = charges.euCirculation && customsUnion.has(home.market) && customsUnion.has(foreign.market);
     if (charges.vatBps === undefined || (!cleared && charges.duty === undefined)) return false;
-  }
-  if (home.currency === foreign.currency) return true;
+  } else if (charges.duty || charges.vatBps) return false;
+  if (home.currency === foreign.currency) return !charges.fxBps;
   if (charges.fxBps === undefined || fee === null || !rate || charges.rate?.source !== rate.source) return false;
   return charges.rate.source === 'ecb' || (charges.rate.asOf === rate.asOf && charges.rate.value === rate.value);
 });

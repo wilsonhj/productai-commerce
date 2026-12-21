@@ -166,10 +166,15 @@ test('expiry and replay cannot start a new run', async () => {
 test('hide private handles and explain follow-up references, including after a policy change', async () => {
   const ref = { runId: randomUUID(), optionId: randomUUID() };
   const f = fixture({ ...plan,
+    expectedClaim: 'Example <script> & model has 24GB of memory.',
     followUp: { checkId: 'private-handle', optionId: ref.optionId, readyAt: 0 },
     operations: [{ key: 'follow_up', provider: 'axioms', action: 'follow_up', method: 'POST', fields: { ref },
       cap: 1, url: 'https://truth.example/check', available: true, reason: null, remaining: null }],
   });
+  const review = await (await f.get()).text();
+  assert.ok(review.includes('Example &lt;script&gt; &amp; model has 24GB of memory.'));
+  assert.match(review, /only the (?:stored )?private check ID/i);
+  assert.doesNotMatch(review, /private-handle|<script>/);
   f.actions.confirm = async () => { throw new PluginError('conflict'); };
   const result = await f.post();
   assert.equal(result.status, 409);

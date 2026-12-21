@@ -28,8 +28,9 @@ const actions = {
   verification: 'Optional store verification', rates: 'Exchange rates',
 };
 
-function operation(spec: OperationSpec, limits: Plan['limits']) {
+function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: string) {
   const op = publicOperation(spec);
+  if (op.action === 'follow_up' && !expectedClaim) throw new PluginError('invalid_output');
   const fields = Object.entries(op.fields).map(([name, value]) =>
     `<dt>${escape(name)}</dt><dd>${escape(typeof value === 'string' ? value : JSON.stringify(value))}</dd>`).join('');
   return `<li>
@@ -38,13 +39,14 @@ function operation(spec: OperationSpec, limits: Plan['limits']) {
     ${op.reason ? `<p>${escape(op.reason)}</p>` : ''}
     ${op.url ? `<p class="destination">${op.method} ${escape(op.url)}</p>` : ''}
     ${fields ? `<dl>${fields}</dl>` : '<p>No product fields in the request body.</p>'}
-    ${op.action === 'follow_up' ? '<p>Axioms receives its private check ID for this reference.</p>' : ''}
+    ${op.action === 'follow_up' ? `<p>Original claim</p><blockquote>${escape(expectedClaim!)}</blockquote>
+      <p>Only the stored private check ID goes to Axioms for this follow-up.</p>` : ''}
     <p class="limits">Maximum ${op.cap} ${op.cap === 1 ? 'call' : 'calls'} · Daily limit ${limits.daily[op.provider]} ·
       ${op.remaining === null ? 'Remaining unknown' : `${op.remaining} remaining`}</p>
   </li>`;
 }
 
-function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
+function details({ item, actor, input, expiresAt, operations, limits, expectedClaim }: Plan) {
   const expiry = new Date(expiresAt).toISOString();
   const merchant = input.sources.merchant;
   const offers = operations.some(op => op.action === 'merchant' && op.available);
@@ -64,7 +66,7 @@ function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
   <section>
     <h2>Checks and limits</h2>
     <p>Only available checks can run. Opening this page uses no research calls.</p>
-    <ul>${operations.map(op => operation(op, limits)).join('')}</ul>
+    <ul>${operations.map(op => operation(op, limits, expectedClaim)).join('')}</ul>
     ${offers ? '<p>SimplyCodes may earn a commission. Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>' : ''}
   </section>
   <section>
@@ -136,7 +138,7 @@ async function submission(request: Request, origin: string, sessions: Sessions) 
   return fields;
 }
 
-export function createReview(sessions: Sessions, review: ReviewActions, now: Clock = Date.now) {
+export function createReview(sessions: Sessions, review: ReviewActions, now: Clock | (() => Promise<number>) = Date.now) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const previewId = /^\/review\/([a-zA-Z0-9_-]{16,128})$/.exec(url.pathname)?.[1];
@@ -154,11 +156,11 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
       if (plan.previewId !== previewId || plan.reviewUrl !== request.url || !isDeepStrictEqual(actor, plan.actor)) {
         throw new PluginError('not_found');
       }
-      if (now() >= plan.expiresAt) throw new PluginError('expired');
+      if (await now() >= plan.expiresAt) throw new PluginError('expired');
       summary = details(plan);
       if (!fields) {
         const form = controls(plan, await sessions.csrf(request));
-        if (now() >= plan.expiresAt) throw new PluginError('expired');
+        if (await now() >= plan.expiresAt) throw new PluginError('expired');
         return page('Review your checks', 'Check the product and what each source will receive.', 200, summary, form);
       }
       const action = fields.get('action');

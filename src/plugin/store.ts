@@ -92,7 +92,7 @@ const workspaceLifetime = 1_800_000;
 export function createStore(pool: Pool, now: Clock = Date.now,
   onComparison?: (first: boolean, elapsedMs: number) => void): Store {
   // Date.now selects database time. An injected clock advances deterministic offline tests.
-  async function time(tx: PoolClient) {
+  async function time(tx: PoolClient | Pool) {
     if (now !== Date.now) return now();
     const { rows } = await tx.query('SELECT floor(extract(epoch FROM clock_timestamp()) * 1000) AS ms');
     return Number(rows[0].ms);
@@ -144,6 +144,7 @@ export function createStore(pool: Pool, now: Clock = Date.now,
   }
 
   return {
+    time: () => time(pool),
     async owner(tenant, subject, id) {
       checkId(id);
       // Only the signed-in account and opaque reference are known until this lookup.

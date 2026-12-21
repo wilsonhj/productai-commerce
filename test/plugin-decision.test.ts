@@ -330,3 +330,23 @@ test('a shared MacBook MPN cannot override hyphenated RAM and SSD conflicts in e
     }
   }
 });
+
+test('compare and brief withhold totals for nonzero fees the worksheet would omit', () => {
+  const domestic = workspace(home, { ...foreign, market: 'US', currency: 'USD', priceCents: 249000 });
+  const euro = workspace({ ...home, market: 'DE', currency: 'EUR' },
+    { ...foreign, market: 'FR', currency: 'EUR', priceCents: 249000 });
+  const zeros = { ...charges, duty: 0, fxBps: 0, vatBps: 0 };
+  for (const ws of [domestic, euro]) {
+    assert.equal(compare(ws, { selections, estimate: zeros }).estimate.difference, -1000);
+    for (const [field, amount] of Object.entries(ws === domestic ? { duty: 5000, fxBps: 300, vatBps: 1000 } : { fxBps: 300 })) {
+      const args = { selections, estimate: { ...zeros, [field]: amount } };
+      ws.comparisons[0].input = args;
+      for (const value of [compare(ws, args), parseOutput('brief', summarize(ws, comparisonId, now))]) {
+        assert.equal(value.estimate.state, 'pending');
+        assert.equal(value.estimate.difference, null);
+        assert.ok(value.estimate.invalid.includes(field));
+        assert.match(value.summary, /does not apply|do not apply/i);
+      }
+    }
+  }
+});
