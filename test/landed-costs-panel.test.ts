@@ -6,7 +6,10 @@ import { renderLandedCosts } from '../src/reader/landed-costs.js';
 class Node {
   children: Node[] = [];
   attributes: Record<string, string> = {};
-  textContent = '';
+  own = '';
+  // As in a real document, setting text replaces an element's children.
+  get textContent(): string { return this.own; }
+  set textContent(value: string) { this.own = value; this.children = []; }
   className = '';
   hidden = false;
   value = '';
@@ -17,7 +20,7 @@ class Node {
   tagName: string;
   constructor(tagName: string) { this.tagName = tagName; }
   append(...nodes: Node[]) { this.children.push(...nodes); }
-  replaceChildren(...nodes: Node[]) { this.children = nodes; this.textContent = ''; }
+  replaceChildren(...nodes: Node[]) { this.own = ''; this.children = nodes; }
   setAttribute(name: string, value: string) { this.attributes[name] = value; }
   createTHead() { const node = new Node('thead'); this.append(node); return node; }
   createTBody() { const node = new Node('tbody'); this.append(node); return node; }
@@ -83,4 +86,31 @@ test('blank-to-zero fills whitespace too, and a bad percentage is not described 
   type('import-fx', '2.5.0');
   assert.match(result(), /percentages from 0 to 100/);
   assert.doesNotMatch(result(), /whole yen/);
+});
+
+test('the worksheet shows each reader state: unknown charges, invalid entries and a completed estimate, and moves back', t => {
+  const { root, input, type, result, press } = page(t);
+  renderLandedCosts(root, pair, pair.key);
+  const totals = () => [...root.walk()].find(node => node.tagName === 'th' && node.textContent === 'Estimated total')!;
+  const cells = () => [...root.walk()].filter(node => node.tagName === 'td' && /Incomplete|USD/.test(node.textContent)).map(node => node.textContent.replace(/\s/g, ' '));
+  assert.ok(totals());
+  assert.match(result(), /^ ?9 charges still unknown\.$/);
+  assert.deepEqual(cells().slice(-2), ['Incomplete', 'Incomplete']);
+  // An invalid amount is marked on its field and named in the status, and withholds the import total.
+  type('import-shipping', '12.345');
+  assert.equal(input('import-shipping').attributes['aria-invalid'], 'true');
+  assert.equal(input('local-shipping').attributes['aria-invalid'], 'false');
+  assert.match(result(), /Check the highlighted charges\. Enter amounts with up to two decimal places/);
+  assert.doesNotMatch(result(), /percentages/);
+  // Correcting it clears the mark; completing every charge shows both totals and the comparison.
+  type('import-shipping', '20');
+  assert.equal(input('import-shipping').attributes['aria-invalid'], 'false');
+  type('import-fx', '3');
+  press('Set blank charges to zero');
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'USD 2,080.00']);
+  assert.match(result(), /The import estimate is USD\s420\.00 lower\..*break even when all extra charges on the second item total USD\s500\.00/);
+  // Blanking one charge returns that side to Incomplete and the status to the count.
+  type('import-duty', '');
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'Incomplete']);
+  assert.match(result(), /^ ?1 charge still unknown\.$/);
 });

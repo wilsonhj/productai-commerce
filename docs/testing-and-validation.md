@@ -126,7 +126,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
 | `test/landed-costs.test.ts` | 9 | none | Landed-cost arithmetic: each charge once, card fees and VAT deductions rounded half up once, blanks kept unknown, pasted amounts, and EU or domestic pairs without duty. |
-| `test/landed-costs-panel.test.ts` | 3 | none | The worksheet panel: a new rate keeps charges and asks for a recheck, a changed or withdrawn offer clears them, and error messages name the field type. |
+| `test/landed-costs-panel.test.ts` | 4 | none | The worksheet panel and its reader states: unknown charges, invalid entries marked on their fields, a completed estimate and the move back to incomplete; a new rate keeps charges and asks for a recheck; a changed or withdrawn offer clears them. |
 | `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
@@ -1322,6 +1322,9 @@ Run `node --test test/landed-costs.test.ts test/landed-costs-panel.test.ts`. The
 | Action | Expected behavior |
 |---|---|
 | Leave import duty blank | The import estimate stays incomplete. |
+| Leave every charge blank | Both totals read **Incomplete** and the status counts the unknown charges (9 for two currencies in different markets). |
+| Enter `12.345` as a charge, or `2.5.0` as a percentage | The field is marked invalid, its total reads **Incomplete**, and the status names only the wrong field type: amounts with up to two decimal places, or percentages from 0 to 100. Correcting the entry clears the mark. |
+| Blank one charge after a completed estimate | That side returns to **Incomplete** and the status reads **1 charge still unknown.** |
 | Set blank charges to zero on the example above and add USD 20 shipping plus 3% FX on USD 2,000 | The estimated difference falls from USD 500 to USD 420. |
 | Clear or refresh the rate | Hide the old estimate. Restore the entered charges only for the same price pair. |
 | Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty, FX and VAT in the foreign price. For two EU offers, omit duty. |
