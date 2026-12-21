@@ -9,7 +9,8 @@ export type { RetailerSnapshot } from './contract.ts';
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
 type Fields = Record<string, unknown>;
 type LinkedIdentities = Map<string, Fields[]>;
-type Identifiers = { mpn?: string; gtin?: string };
+type ObservedParts = { mpn?: string; gtin?: string };
+type Identifiers = ObservedParts | { conflict: true };
 type Snapshot = RetailerSnapshot & { identifiers?: Identifiers };
 type ParsedOffer = { identifiers: Identifiers; expiry: number; price: unknown; priceCurrency: unknown; availability: unknown; isNew: boolean };
 const gtinLengths = { gtin: [8, 12, 13, 14], gtin8: [8], gtin12: [12], gtin13: [13], gtin14: [14] };
@@ -132,7 +133,7 @@ function gtinIdentity(expected: string | undefined, rows: readonly (Fields | und
 // Project only fields present in the validated offer. Catalog defaults, seller
 // SKUs and shops using the UPC as Product.mpn cannot establish an observed MPN.
 function observedIdentifiers(product: MerchantProduct, rows: Fields[]): Identifiers {
-  const ids: Identifiers = {};
+  const ids: ObservedParts = {};
   const parts = new Set<string>();
   for (const row of rows) {
     for (const key of Object.keys(gtinLengths)) {
@@ -141,14 +142,14 @@ function observedIdentifiers(product: MerchantProduct, rows: Fields[]): Identifi
     if (product.mpn && row.mpn !== undefined) {
       const value = String(row.mpn);
       const part = value.replace(/[-/ ]/g, '').toUpperCase();
-      if (value.length <= 40 && product.mpn.test(part)) {
+      if (product.mpn.test(part)) {
         parts.add(part);
-        ids.mpn ??= value;
+        if (value.length <= 40) ids.mpn ??= value;
       }
     }
   }
-  if (parts.size > 1) delete ids.mpn;
-  return ids;
+  // A shared GTIN cannot resolve two distinct manufacturer part numbers.
+  return parts.size > 1 ? { conflict: true } : ids;
 }
 
 function contradicts(product: MerchantProduct, source: Source, fields: Fields, stock: RetailerSnapshot['stock'], exception?: 'mpn' | 'name') {

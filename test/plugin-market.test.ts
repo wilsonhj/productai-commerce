@@ -329,3 +329,25 @@ test('the local reader keeps its existing shape and a shared SKU label cannot pr
   assert.equal(source.evidence[0].mpn, undefined);
   assert.equal(source.evidence[0].gtin, undefined);
 });
+
+test('a shared GTIN cannot settle conflicting product and offer part numbers in either order', async () => {
+  const plan = preview();
+  const { pages } = sellerPlan(plan.item, {});
+  const body = 'ILCE-7M5/B', domestic = 'ILCE-7M5';
+  for (const [outer, inner] of [[body, domestic], [domestic, body]]) {
+    const sources = await market.read(plan, { fetch: async url => {
+      const page = pages.find(page => page.url === url);
+      const mpn = page === pages[0] ? outer : body;
+      const offer = { mpn: page === pages[0] ? inner : body, itemCondition: 'https://schema.org/NewCondition' };
+      return html(ld({ ...product(page.sku, offer), mpn, gtin12: '027242934061' }));
+    } });
+    const [ambiguous, peer] = sources.map(source => publicSource(source).evidence[0]);
+    assert.equal(ambiguous.match, 'unresolved');
+    assert.equal(ambiguous.stock, 'in_stock');
+    assert.equal(ambiguous.condition, 'new');
+    assert.equal(ambiguous.mpn, undefined);
+    assert.equal(ambiguous.priceCents, null);
+    assert.match(ambiguous.limitations.join(' '), /conflicting part numbers/i);
+    assert.deepEqual([peer.match, peer.mpn, peer.gtin, peer.priceCents], ['match', body, '027242934061', 17995]);
+  }
+});
