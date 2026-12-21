@@ -94,13 +94,17 @@ test('a pasted charge keeps its value: surrounding spaces, a percent sign on the
   }
 });
 
-test('two offers inside the EU customs union need no import duty', () => {
+test('EU market labels require explicit confirmation before duty can be omitted', () => {
   const eu = { ...pair, homeCurrency: 'EUR', foreignCurrency: 'EUR', foreignCents: 8000, homeMarket: 'FR', foreignMarket: 'DE' };
   const fields = estimateLandedCosts(eu, {}).missing;
-  assert.ok(!fields.includes('import-duty'));
+  assert.ok(fields.includes('import-duty'));
+  const confirmed = { ...charges, 'eu-circulation': true };
+  assert.equal(estimateLandedCosts(eu, charges).imported, 10170);
+  assert.equal(estimateLandedCosts(eu, confirmed).imported, 9870);
+  assert.ok(estimateLandedCosts(eu, { 'eu-circulation': 'true' }).missing.includes('import-duty'));
   assert.ok(!fields.includes('import-fx'));
   const outside = { ...eu, homeMarket: 'FR', foreignMarket: 'GB', foreignCurrency: 'GBP' };
-  assert.ok(estimateLandedCosts(outside, {}).missing.includes('import-duty'));
+  assert.ok(estimateLandedCosts(outside, { 'eu-circulation': true }).missing.includes('import-duty'));
 });
 
 test('a foreign price that includes VAT is reduced by the stated rate before fees, totals and break-even', () => {

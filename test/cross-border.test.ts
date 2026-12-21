@@ -66,3 +66,18 @@ test('a matching sellout revokes a selected observation even after removing the 
   assert.deepEqual(currentPrices([...results, { item, sellers: sold }], now), []);
   assert.deepEqual(currentPrices(results, now), []);
 });
+
+test('the browser uses a dated Easter fallback only until Tuesday publication time', () => {
+  for (const [asOf, expires] of [
+    ['2026-04-02', '2026-04-07T15:00:00Z'],
+    ['2027-03-25', '2027-03-30T15:00:00Z'],
+    ['2028-04-13', '2028-04-18T15:00:00Z'],
+    ['2027-03-18', '2027-03-23T00:00:00Z'],
+    ['2027-03-24', '2027-03-29T00:00:00Z'],
+  ]) {
+    const data = { asOf, rates: { EUR: 1, USD: 1.2, JPY: 180 } };
+    const end = Date.parse(expires);
+    assert.equal(referenceRate(data, 'USD', 'JPY', end - 1)?.end, end);
+    assert.equal(referenceRate(data, 'USD', 'JPY', end), undefined);
+  }
+});

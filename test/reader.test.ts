@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { page as landedPage, pair as landedPair } from './fixtures/landed-costs.ts';
+import { renderLandedCosts } from '../src/reader/landed-costs.js';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
@@ -979,4 +981,56 @@ test('live discovery links are explicit and the search form separates model, con
   assert.match(page, /Preview search[\s\S]+Approve and search/);
   for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
   assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
+});
+
+test('a bad landed charge removes the difference until the shopper provides a valid amount', t => {
+  const { root, input, type, result, press } = landedPage(t);
+  renderLandedCosts(root, landedPair, landedPair.key);
+  press('Set blank charges to zero');
+  assert.match(result(), /USD\s500\.00 lower/);
+  const shipping = input('import-shipping');
+  type('import-shipping', '1,000');
+  assert.equal(shipping.attributes['aria-invalid'], 'true');
+  assert.equal(input('local-shipping').attributes['aria-invalid'], 'false');
+  assert.match(result(), /no signs or thousands separators/);
+  assert.doesNotMatch(result(), /lower|break even/);
+  assert.match(root.text, /Incomplete/);
+  type('import-shipping', ' ');
+  assert.equal(shipping.attributes['aria-invalid'], 'false');
+  assert.match(result(), /1 charge still unknown/);
+  assert.doesNotMatch(result(), /lower|break even|highlighted/);
+  type('import-shipping', ' 20,00 ');
+  assert.equal(shipping.attributes['aria-invalid'], 'false');
+  assert.match(result(), /USD\s480\.00 lower/);
+  assert.doesNotMatch(root.text, /Incomplete|still unknown|highlighted/);
+  assert.match(root.text, /tax already included/i);
+});
+
+test('EU duty is unknown by default and only waived for a confirmed shipment on the selected pair', t => {
+  const { root, input, type, result, press } = landedPage(t);
+  const pair = { ...landedPair, key: 'fr|de', homeMarket: 'FR', foreignMarket: 'DE',
+    homeCurrency: 'EUR', foreignCurrency: 'EUR', foreignCents: 200000 };
+  renderLandedCosts(root, pair, pair.key);
+  assert.ok(input('import-duty'));
+  const confirmation = input('eu-circulation');
+  assert.match(root.text, /free circulation/);
+  press('Set blank charges to zero');
+  assert.equal(confirmation.checked, false);
+  type('import-duty', '20');
+  assert.match(result(), /EUR\s480\.00 lower/);
+  confirmation.checked = true;
+  confirmation.oninput!();
+  assert.equal(input('import-duty').disabled, true);
+  assert.equal(input('import-duty').value, '0');
+  assert.match(result(), /EUR\s500\.00 lower/);
+  confirmation.checked = false;
+  confirmation.oninput!();
+  assert.equal(input('import-duty').disabled, false);
+  assert.match(result(), /EUR\s480\.00 lower/);
+  confirmation.checked = true;
+  confirmation.oninput!();
+  renderLandedCosts(root, { ...pair, key: 'fr|another' }, 'fr|another');
+  assert.equal(input('eu-circulation').checked, false);
+  assert.equal(input('import-duty').disabled, false);
+  assert.equal(input('import-duty').value, '');
 });

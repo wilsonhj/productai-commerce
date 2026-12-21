@@ -6,20 +6,20 @@ const shared = [
 ];
 const percentages = new Set(['fx', 'vat']);
 
-// The euro markets searched are all in the EU customs union, so goods moving between them pay no import duty.
+// Market labels alone say nothing about dispatch or customs clearance.
 const customsUnion = new Set(['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'LU', 'NL', 'PT']);
 
 function domestic(pair) {
   return pair.homeMarket && pair.homeMarket === pair.foreignMarket;
 }
 
-function dutyFree(pair) {
-  return domestic(pair) || (customsUnion.has(pair.homeMarket) && customsUnion.has(pair.foreignMarket));
+function euShipment(pair) {
+  return !domestic(pair) && customsUnion.has(pair.homeMarket) && customsUnion.has(pair.foreignMarket);
 }
 
 function fieldsFor(pair) {
   const fields = [...shared];
-  if (!dutyFree(pair)) fields.push(['duty', 'Import duty']);
+  if (!domestic(pair)) fields.push(['duty', 'Import duty']);
   if (pair.homeCurrency !== pair.foreignCurrency) fields.push(['fx', 'Card FX fee (%)']);
   // A foreign sticker price can include that market's VAT or consumption tax, which an export sale may remove.
   if (!domestic(pair)) fields.push(['vat', 'VAT in foreign price (%)']);
@@ -76,6 +76,7 @@ export function estimateLandedCosts(pair, values) {
     let complete = true;
     for (const [id] of side === 'local' ? shared : fields) {
       if (id === 'fx' || id === 'vat') continue;
+      if (id === 'duty' && euShipment(pair) && values['eu-circulation'] === true) continue;
       const amount = read(side + '-' + id, id);
       if (amount === null) complete = false;
       else sum += amount;
@@ -204,8 +205,26 @@ export function renderLandedCosts(root, pair, selectedPair) {
   const result = element('div', '', 'landed-result');
   result.setAttribute('role', 'status');
 
+  let circulation;
+  if (euShipment(pair)) {
+    circulation = element('input');
+    circulation.type = 'checkbox';
+    circulation.name = 'eu-circulation';
+    circulation.checked = false;
+    const duty = inputs['import-duty'];
+    duty.disabled = false;
+    let enteredDuty;
+    circulation.oninput = () => {
+      if (circulation.checked) enteredDuty = duty.value;
+      duty.disabled = circulation.checked;
+      duty.value = circulation.checked ? '0' : enteredDuty;
+      update();
+    };
+  }
+
   function update() {
     const values = Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]));
+    if (circulation) values['eu-circulation'] = circulation.checked;
     const estimate = estimateLandedCosts(pair, values);
     const { invalid, missing, difference, breakEven } = estimate;
     for (const [key, input] of Object.entries(inputs)) {
@@ -236,14 +255,19 @@ export function renderLandedCosts(root, pair, selectedPair) {
 
   const actions = element('div', '', 'actions');
   actions.append(button('Set blank charges to zero', () => {
-    for (const input of Object.values(inputs)) if (input.value.trim() === '') input.value = '0';
+    for (const input of Object.values(inputs)) if (!input.disabled && input.value.trim() === '') input.value = '0';
     update();
   }), button('Clear charges', () => {
+    if (circulation) {
+      circulation.checked = false;
+      inputs['import-duty'].disabled = false;
+    }
     for (const input of Object.values(inputs)) input.value = '';
     update();
   }));
   const help = element('p', 'Enter extra charges in ' + homeCurrency + ' for delivery to the same address. ' +
-    'Use 0 for free or included charges. Leave unknowns blank. These estimates stay in this tab.');
+    'Do not add tax already included in the price. Use 0 for free or included charges. ' +
+    'Leave unknowns blank. These estimates stay in this tab.');
   help.id = 'landed-help';
   root.append(element('h3', 'Estimate landed costs'), help);
   if (homeCurrency !== foreignCurrency) {
@@ -252,7 +276,14 @@ export function renderLandedCosts(root, pair, selectedPair) {
   }
   if (!domestic(pair)) {
     root.append(element('p', 'Sticker prices abroad often include that market’s VAT or consumption tax. ' +
-      'Enter the rate only if the seller removes it for export; enter 0% if it does not or the price excludes it.', 'muted'));
+      'Enter the rate only if the seller confirms removal for export. Enter 0% if the seller keeps the tax ' +
+      'or the price excludes it.', 'muted'));
+  }
+  if (circulation) {
+    const label = element('label', '', 'eu-shipment');
+    label.append(circulation, element('span', 'I confirmed shipment within the EU customs union ' +
+      'and free circulation of the goods. Apply zero import duty.'));
+    root.append(label);
   }
   // A new rate converts the item again, but tax, duty and fees entered for the old value stay as typed.
   if (previous?.signature === signature && previous.converted !== convertedCents

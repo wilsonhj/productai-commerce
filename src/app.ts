@@ -41,7 +41,7 @@ const shortlistAssets = new Map([
 }]));
 const discoveryAssets = new Map([
   '/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css',
-  '/reader/cross-border.js', '/reader/cross-border.css',
+  '/reader/cross-border.js', '/reader/cross-border.css', '/reader/rate-window.js',
   '/reader/landed-costs.js', '/reader/landed-costs.css',
 ].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
@@ -520,8 +520,8 @@ export function createApp(options: AppOptions) {
         const input = await readInput(req);
         if (path === '/api/discovery/rates') {
           if (Object.keys(input).length) throw new InputError(400);
-          const table = await getRates();
-          return table ? reply(200, table, 'ok') : reply(502, { error: 'unavailable' });
+          const result = await getRates();
+          return typeof result === 'string' ? reply(502, { error: 'unavailable' }, result) : reply(200, result, 'ok');
         }
         if (path === '/api/discovery/cancel') {
           if (Object.keys(input).length !== 1 || typeof input.approval !== 'string') throw new InputError(400);
