@@ -79,6 +79,22 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
   ]) await both(ld(sold({ description })), true);
 });
 
+test('description prose disqualifies a listing only through a clear statement about the unit', async () => {
+  for (const description of [
+    'The same autofocus system used in the flagship Alpha 1 II.', 'Commonly used in studios and on location.',
+    'One of the most widely used full-frame bodies among wedding shooters.', 'The most used audio interface in the world.',
+    'As is typical for the Alpha line, the grip is deep and comfortable.',
+    'Protects against damaged highlights with 15 stops of dynamic range.', 'Our one-year warranty covers defective units.',
+    'Includes the Hitmaker Expansion software bundle.', 'A new standard for hybrid shooters. Not new to video? You will feel at home.',
+    'Includes Sony USA warranty. This is not a grey market import.',
+  ]) await both(ld(sold({ description })), true);
+  for (const description of [
+    'Used in 3 weddings.', 'Sold as is.', 'As-is condition.', 'Damaged box.', 'Box damaged in transit.', 'Defective unit.',
+    'This unit is defective.', 'Bundle includes a bag and two batteries.', 'This bundle adds a 64GB card.', 'Camera bundle with a bag.',
+    'Not new.', 'Not brand new: opened once.', 'This is a grey market import.',
+  ]) await both(ld(sold({ description })), false);
+});
+
 test('contracted shipping refusals and destination limits do not establish delivery stock', async () => {
   for (const description of [
     "We don't ship this item.", 'We don’t ship this item.', "This item can't be shipped.",

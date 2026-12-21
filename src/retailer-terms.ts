@@ -49,31 +49,48 @@ function restrictedDelivery(words: string) {
     || /\b(?:ships?|delivers?) (?:only (?:to|within)|(?:to|within) (?:[a-z]+ ){0,4}only)\b/i.test(words);
 }
 
+// Prose describes how a product is used ("commonly used in studios", "the sensor used in the flagship"). Only a
+// stated history ("used in 3 weddings", "Used by single owner") or a label ("Condition: Used") describes the unit.
+const proseUse = /\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere|daily)\b(?! (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b/gi;
+const defect = String.raw`(?:broken|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
+// A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
+const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)${defect}\b`
+  + String.raw`|\b(?:is|are|was|were|arrives?|arrived|sold|has|have|unit|item|box|body|screen|shutter|sensor|lens)\s+(?:\w+\s+)?${defect}\b`
+  + String.raw`|\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))`, 'i');
+// A bundle is the listing itself ("Bundle includes", "this bundle", "bundled with"), not a mention of a software bundle.
+const bundleStatement = /(?:^|[.!?:;|]\s*)bundles?\b|\bbundles?\s*:|\bbundled with\b|\bbundles? (?:includes?|contains?|with|adds?|comes)\b|\b(?:this|our) (?:[\w-]+ ){0,3}bundles?\b|\blens kit\b|\bkit (?:with|includes?|containing)\b/i;
+// "Not new to video?" addresses the reader. A negated grey-market label states that the unit is domestic.
+const negatedNewStatement = new RegExp(negatedNew.source + String.raw`(?![ \t]+to\b)`, 'i');
+const negatedImport = /\b(?:not|never|no|isn['’]t)\s+(?:an?\s+)?(?:(?:grey|gray)[\s-]+market(?:[\s-]+(?:imports?|units?|items?|products?|models?|versions?))?|(?:parallel[\s-]+)?imports?|imported)\b/gi;
+
+// A description is prose. Unlike a name, it can disqualify a listing only by a clear statement about the unit.
+function restrictedDescription(text: string, words: string, country: string, productName: string) {
+  // Prose can describe compatibility ("can be used with a tripod") without labeling the unit used.
+  const condition = statedCondition(text.replace(proseUse, 'employed'), false);
+  if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
+    || negatedNewStatement.test(text) || saleIssue(country, text.replace(negatedImport, ' '))) return true;
+  if (bundleStatement.test(text) || defectStatement.test(text)) return true;
+  if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
+    || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
+  // A body label can contradict the SKU. Compatibility prose need not name the requested model.
+  const body = /^([^.!?]{1,80})\bbody(?: only)?(?:[.!?]|$)/i.exec(text);
+  return !!body && conflictingDetails(productName, body[1]);
+}
+
 function restrictedLabel(text: string, description: boolean, country: string, productName: string) {
   const german = text.normalize('NFKC').replace(/[^\p{L}]+/gu, ' ');
   if (/\b(?:(?:nur|ausschließlich) (?:zur |für |bei )?(?:selbstabholung|abholung|mitglieder)|kein versand|versand (?:ist )?nicht möglich|mitgliederpreis|nur im (?:laden|markt|geschäft))\b/iu.test(german)) return true;
   // Expand refusals before punctuation removal splits "don't" into "don t".
-  const words = text.replace(/\b(do|does|is)n['’]t\b/gi, '$1 not')
-    .replace(/\bcan['’]t\b/gi, 'cannot').replace(/\bwon['’]t\b/gi, 'will not')
-    .replace(/[^a-z0-9]+/gi, ' ');
-  if (!description && /\b(?:parts?|spares?|repairs?|for|vs|reviews?|comparison|packages?|multi ?packs?|combo|pair)\b/i.test(words)) return true;
-  // Prose can describe compatibility ("can be used with a tripod") without
-  // labeling the unit used or including an accessory in the sale.
-  if (description) {
-    const condition = statedCondition(text.replace(/\bis best used when\b/gi, 'is useful when'), false);
-    if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
-      || negatedNew.test(text) || saleIssue(country, text)) return true;
-    if (/\b(?:bundles?|bundled with|lens kit|kit (?:with|includes?|containing))\b/i.test(words)) return true;
-    if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
-      || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
-    // A body label can contradict the SKU. Compatibility prose need not name the requested model.
-    const body = /^([^.!?]{1,80})\bbody(?: only)?(?:[.!?]|$)/i.exec(text);
-    if (body && conflictingDetails(productName, body[1])) return true;
-  }
+  const expanded = text.replace(/\b(do|does|is)n['’]t\b/gi, '$1 not')
+    .replace(/\bcan['’]t\b/gi, 'cannot').replace(/\bwon['’]t\b/gi, 'will not');
+  const words = expanded.replace(/[^a-z0-9]+/gi, ' ');
+  if (description ? restrictedDescription(text, words, country, productName)
+    : /\b(?:parts?|spares?|repairs?|for|vs|reviews?|comparison|packages?|multi ?packs?|combo|pair)\b/i.test(words)
+      || /\b(?:broken|defective|damaged|faulty|as is|(?:non ?|not )(?:working|functional))\b/i.test(words)) return true;
   return hasQualifiedPurchaseTerms(text)
     || /\bmembers? (?:pays|(?:get|receive) this (?:offer|deal))\b/i.test(words)
     || restrictedDelivery(words)
-    || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|broken|defective|damaged|faulty|as is|(?:non ?|not )(?:working|functional)|does not (?:work|turn on))\b/i.test(words);
+    || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|does not (?:work|turn on))\b/i.test(words);
 }
 
 // A policy covering the entire reviewed market corroborates a listing.
