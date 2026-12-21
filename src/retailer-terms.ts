@@ -93,13 +93,25 @@ function restrictedLabel(text: string, description: boolean, country: string, pr
     || /\b(?:parts? only|for (?:parts?|spares?|repairs?)|spare parts?|salvage|does not (?:work|turn on))\b/i.test(words);
 }
 
-// A policy covering the entire reviewed market corroborates a listing.
-// A subset (state, postal code, exclusions) needs a destination-specific check.
+// A policy covering the entire reviewed market corroborates a listing, however the country is written and even
+// beside other destinations. A subset (state, postal code, exclusions) or a reference needs a destination-specific check.
+function wholeMarket(region: unknown, country: string) {
+  if (region === null || typeof region !== 'object' || Array.isArray(region)) return false;
+  const { '@type': type, addressCountry, ...rest } = region as Fields;
+  let code = addressCountry;
+  if (code !== null && typeof code === 'object' && !Array.isArray(code)) {
+    const { '@type': kind, name, ...other } = code as Fields;
+    code = !Object.keys(other).length && (kind === undefined || kind === 'Country') ? name : undefined;
+  }
+  return !Object.keys(rest).length && (type === undefined || type === 'DefinedRegion')
+    && typeof code === 'string' && code.toUpperCase() === country;
+}
+
+// Only a shipping-details node (typed, or reached untyped through shippingDetails) carries a destination.
 function domesticShipping(fields: Fields, country: string) {
   const region = fields.shippingDestination;
-  return fields['@type'] === 'OfferShippingDetails' && region !== null && typeof region === 'object'
-    && Object.keys(region).length === 2 && '@type' in region && region['@type'] === 'DefinedRegion'
-    && 'addressCountry' in region && region.addressCountry === country;
+  return (fields['@type'] === 'OfferShippingDetails' || fields['@type'] === undefined)
+    && (Array.isArray(region) ? region.some(entry => wholeMarket(entry, country)) : wholeMarket(region, country));
 }
 
 function restricted(fields: Fields, { observed, retrieved }: ObservationWindow, country: string, productName: string) {

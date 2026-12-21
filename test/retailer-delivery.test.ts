@@ -110,6 +110,22 @@ test('contracted shipping refusals and destination limits do not establish deliv
   ]) await both(ld(sold({ description })), true);
 });
 
+test('a shipping destination equal to the storefront market is not a restriction, while a foreign or partial one is', async () => {
+  const ship = (shippingDestination: unknown, type: object = { '@type': 'OfferShippingDetails' }) =>
+    ld(sold({ shippingDetails: { ...type, shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'USD' }, shippingDestination } }));
+  const region = (addressCountry: unknown, extra = {}) => ({ '@type': 'DefinedRegion', addressCountry, ...extra });
+  for (const page of [
+    ship(region('US')), ship(region('US'), {}), ship({ addressCountry: 'US' }), ship(region('us')), ship([region('US')]),
+    ship(region({ '@type': 'Country', name: 'US' })), ship([region('US'), region('CA')]),
+  ]) await both(page, true);
+  for (const page of [
+    ship(region('CA')), ship([region('CA')]), ship(region('US', { addressRegion: 'CA' })), ship(region('US', { postalCode: '00000' })),
+    ship([region('US', { addressRegion: 'CA' })]), ship(region({ '@type': 'Country', name: 'CA' })), ship(region(['US'])),
+    ship({ '@id': '#us', addressCountry: 'US' }), ship(region('US'), { '@type': 'ShippingRateSettings' }), ship([]),
+    ld(sold({ shippingDestination: region('US') })),
+  ]) await both(page, false);
+});
+
 test('a second definition anywhere in the page cannot change the seller or attached offer', async () => {
   const seller = new URL(procam.url).origin + '/';
   const listing = ld(sold({ seller, '@id': '#stock' }));
