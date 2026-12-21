@@ -37,6 +37,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/reader/discovery.css">
   <link rel="stylesheet" href="/reader/cross-border.css">
+  <link rel="stylesheet" href="/reader/landed-costs.css">
   <script type="module" src="/reader/discovery.js"></script>
 </head>
 <body>

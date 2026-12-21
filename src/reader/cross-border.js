@@ -1,3 +1,5 @@
+import { rateExpiry } from './rate-window.js';
+
 const day = 86_400_000;
 const byId = id => document.getElementById(id);
 const validCents = cents => Number.isSafeInteger(cents) && cents > 0 && cents < 1e12;
@@ -33,10 +35,8 @@ export function convertPrice(foreignCents, homeCurrency, foreignRate, homeRate =
 
 export function referenceRate(data, home, foreign, now = Date.now()) {
   const { asOf, rates } = data ?? {};
-  if (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(asOf) || rates?.EUR !== 1) return;
-  const start = Date.parse(asOf);
-  const end = start + 5 * day;
-  if (!(start <= now && now < end) || !new Date(start).toISOString().startsWith(asOf)) return;
+  const end = rateExpiry(asOf, now);
+  if (!end || rates?.EUR !== 1) return;
   if (![rates[home], rates[foreign]].every(rate => Number.isFinite(rate) && decimal(String(rate)))) return;
   return { asOf, end, homeRate: String(rates[home]), foreignRate: String(rates[foreign]) };
 }
@@ -180,11 +180,13 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
     byId('rate-controls').hidden = !pair;
     out.replaceChildren();
     let comparison = null;
+    let selectedPair;
     if (slots.some(side => byId(side + '-offer').dataset.retired)) {
       out.append(paragraph('A selected price is no longer current. Choose another price or check the seller again.'));
     } else if (home && foreign && home.row && home.row === foreign.row) {
       out.append(paragraph('Choose two different observations.'));
     } else if (home && foreign) {
+      selectedPair = JSON.stringify([home.key, foreign.key]);
       let converted = foreign.cents;
       if (pair) {
         byId('rate-direction').textContent = foreign.currency + ' per 1 ' + home.currency;
@@ -202,10 +204,10 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
         comparison = { homeCents: home.cents, foreignCents: foreign.cents, convertedCents: converted,
           homeCurrency: home.currency, foreignCurrency: foreign.currency,
           homeMarket: home.market, foreignMarket: foreign.market,
-          homeLabel: home.label, foreignLabel: foreign.label, key: JSON.stringify([home.key, foreign.key]) };
+          homeLabel: home.label, foreignLabel: foreign.label, key: selectedPair };
       }
     }
-    renderLandedCosts?.(byId('landed-costs'), comparison);
+    renderLandedCosts(byId('landed-costs'), comparison, selectedPair);
   }
 
   for (const side of slots) {
@@ -229,8 +231,10 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   button.onclick = async () => {
     update();
     if (!pair || button.disabled) return;
+    // Keep manual input intact until a valid replacement arrives. Never
+    // reinterpret a rounded ECB display value as the shopper's own rate.
+    if (reference) input.value = '';
     resetRate();
-    input.value = '';
     update();
     const id = request;
     button.disabled = true;
@@ -245,7 +249,10 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
       source.textContent = 'ECB reference · ' + asOf + ' · Indicative only';
       timer = setTimeout(update, Math.max(1, end - Date.now()));
     } else {
-      source.textContent = 'Reference rate unavailable. Enter your own rate.';
+      const missing = result?.rates?.EUR === 1 && rateExpiry(result.asOf, Date.now())
+        ? pair.filter(currency => !Object.hasOwn(result.rates, currency)) : [];
+      const reason = missing.length ? 'ECB rate unavailable for ' + missing.join(' and ') + '.' : 'Reference rate unavailable.';
+      source.textContent = reason + (input.value.trim() ? ' Manual rate retained.' : ' Enter your own rate.');
     }
     update();
   };

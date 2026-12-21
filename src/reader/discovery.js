@@ -1,3 +1,4 @@
+import { renderLandedCosts } from './landed-costs.js';
 import { mountCrossBorder } from './cross-border.js';
 import { reconcileSellers } from './discovery-stock.js';
 
@@ -6,7 +7,7 @@ const form = byId('research');
 const plan = byId('plan');
 const statusLine = byId('status');
 const candidates = new Map();
-const refreshComparison = mountCrossBorder(candidates, post);
+const refreshComparison = mountCrossBorder(candidates, post, renderLandedCosts);
 let pending;
 let expiry;
 let busy = false;

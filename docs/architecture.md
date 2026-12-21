@@ -85,6 +85,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market descriptions (`saleIssue`). | `cards.ts`, `condition-labels.ts`, `model-families.ts` |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Selects approved storefronts, checks exact product pages and dates each observation using HTTP cache metadata. | `retailer-terms.ts`, `node:util`, `cards.ts`, `models.ts`, types from `contract.ts` |
 | [Cross-border comparison](../src/reader/cross-border.js) | Compares selected in-stock prices or manual amounts in the first currency. An explicit request reads the [ECB table](../src/reference-rates.ts). | [Rate contract](api.md#reference-rates), [offer retirement](../src/reader/discovery-stock.js) |
+| [Landed costs](../src/reader/landed-costs.js) | Estimates totals for one selected price pair using explicit local inputs. Retires totals with the underlying comparison. | [Cost assumptions](merchant-inventory.md#estimate-landed-costs), [regressions](../test/landed-costs.test.ts) |
 | [Discovery seller checks](../src/discovery-sellers.ts) | Binds previewed reads to the same item, matches [Japanese domestic units](../src/japan-camera.ts) separately and [retires stale evidence](../src/reader/discovery-stock.js). | [Local inventory contract](merchant-inventory.md), [file reader](../src/merchant-inventory.ts) |
 | [Direct merchant feeds](../src/merchant-feeds.ts) | Matches complete requests to reviewed domestic SKUs, including exact products without a publisher card. Preview and execution share the same selection. | `cards.ts`, `retailer-snapshots.ts` |
 | [Seller terms](../src/retailer-terms.ts) | Checks seller identity, restrictions and expiry, including referenced shipping terms. | `engine/schema.ts`, `price-context.ts` |
@@ -712,7 +713,7 @@ Listening on http://<address>:<port> (<mode>[, hosted as https://<PUBLIC_HOST>])
 
 | Field | Content |
 |---|---|
-| `operation` | `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
+| `operation` | `discovery_rates` for `/api/discovery/rates`, `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
 | `durationMs` | Whole milliseconds from the start of the handler to the reply |
 | `state` | The lookup state, claim status, receipt status or error code. `counted` for an accepted click. `ok` for successful research or a metrics read. |
 | `status` | The HTTP status |
@@ -725,6 +726,8 @@ Example lines:
 {"operation":"event","durationMs":0,"state":"counted","status":204}
 {"operation":"metrics","durationMs":0,"state":"ok","status":200}
 ```
+
+A failed reference-rate read uses a bounded `state` value. `rate_transport` covers a failed request or interrupted stream, `rate_response` a rejected HTTP response or size limit, `rate_invalid` malformed XML or invalid quotes, and `rate_date` an unusable publication date. The public reply stays generic.
 
 Refused API requests are logged the same way, with the error code as `state`, for example `invalid_request` with `403` or `access` with `401`.
 

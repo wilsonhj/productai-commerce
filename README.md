@@ -4,7 +4,7 @@ Compare the exact product you want across sellers. Check whether the right model
 
 [Run locally](#run-it) · [Watch the demo](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
 
-> **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). This version compares prices in different currencies. The video also previews the upcoming import cost worksheet.
+> **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). You can try the same currency comparison and import cost worksheet in the current layout.
 
 ![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
 
@@ -68,6 +68,10 @@ For a delivery deadline, [compare seller quotes](docs/tour.md#follow-the-demo). 
 ### Compare prices across markets
 
 On `/discover`, choose **Compare prices across markets**. Select two current in-stock listings or enter your own prices. Use **Get reference rate** for a [dated European Central Bank rate](docs/api.md#reference-rates) or enter your card issuer’s rate. Check the regional edition, language and warranty before treating the items as equivalent.
+
+### Estimate the cost of importing
+
+Enter shipping, taxes, handling, duty and card fees in the [landed-cost worksheet](docs/merchant-inventory.md#estimate-landed-costs). It flags missing costs and shows how much extra expense would erase a price advantage. Enter zero only when a charge is free or already included.
 
 ## Compare a shortlist
 

@@ -654,13 +654,95 @@ async function compareAcrossMarkets(page) {
   assert.equal(await page.locator('#rate-direction').innerText(), 'JPY per 1 USD');
   await page.fill('#exchange-rate', '150');
   assert.match(await gap.innerText(), /USD\s500.00 lower/);
+  const landed = page.locator('#landed-costs');
+  const result = landed.locator('.landed-result');
+  assert.match(await result.innerText(), /9 charges still unknown/);
+  await landed.locator('[name=import-fx]').fill('3');
+  await landed.locator('[name=import-shipping]').fill('20');
+  await landed.getByRole('button', { name: 'Set blank charges to zero' }).click();
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
   const request = page.waitForRequest('**/api/discovery/rates');
   await page.click('#get-rate');
   assert.deepEqual((await request).postDataJSON(), {});
-  await page.locator('#rate-source').getByText(/unavailable/).waitFor();
-  assert.equal(await gap.innerText(), '');
-  await page.fill('#exchange-rate', '150');
+  const source = page.locator('#rate-source');
+  await source.getByText(/unavailable/).waitFor();
+  assert.equal(await page.inputValue('#exchange-rate'), '150');
+  assert.match(await source.innerText(), /Manual rate/);
+  assert.match(await gap.innerText(), /USD\s500\.00 lower/);
+  assert.match(await result.innerText(), /USD\s420\.00 lower/);
+
+  // A valid but incomplete table names the omitted currency.
+  const rates = '**/api/discovery/rates';
+  const asOf = new Date().toISOString().slice(0, 10);
+  await page.route(rates, route => route.fulfill({ json: { asOf, rates: { EUR: 1, USD: 1.2 } } }), { times: 1 });
+  await page.click('#get-rate');
+  await source.getByText(/JPY/).waitFor();
+  assert.equal(await page.inputValue('#exchange-rate'), '150');
+
+  // Late responses must respect both a manual edit and a change of currencies.
+  for (const edit of ['rate', 'pair']) {
+    const pending = Promise.withResolvers();
+    await page.route(rates, route => pending.resolve(route), { times: 1 });
+    await page.click('#get-rate');
+    const route = await pending.promise;
+    if (edit === 'rate') await page.fill('#exchange-rate', '160');
+    else await page.selectOption('#foreign-market', 'GB');
+    const finished = page.waitForEvent('requestfinished', r => r === route.request());
+    await route.fulfill(edit === 'rate' ? { json: { asOf, rates: { EUR: 1, USD: 1.2, JPY: 180 } } }
+      : { status: 502, json: { error: 'unavailable' } });
+    await finished;
+    assert.equal(await page.inputValue('#exchange-rate'), edit === 'rate' ? '160' : '');
+    assert.equal(await source.innerText(), edit === 'rate' ? 'Manual rate' : '');
+  }
+  await page.selectOption('#foreign-market', 'JP');
+  await page.fill('#foreign-price', '300000');
+  await page.fill('#exchange-rate', '160');
+  await landed.locator('[name=import-fx]').fill('3');
+  await landed.locator('[name=import-shipping]').fill('20');
+  await landed.getByRole('button', { name: 'Set blank charges to zero' }).click();
+  await page.route(rates, route => route.fulfill({ json: { asOf, rates: { EUR: 1, USD: 1.2, JPY: 180 } } }), { times: 1 });
+  await page.click('#get-rate');
+  await source.getByText(/ECB reference/).waitFor();
+  assert.ok((await source.innerText()).includes(asOf));
+  assert.equal(await page.inputValue('#exchange-rate'), '150');
+  assert.match(await gap.innerText(), /USD\s500\.00 lower/);
+  assert.match(await gap.innerText(), /cannot establish checkout cost or savings/);
+  assert.match(await landed.innerText(), /Recheck tax, duty and fees/);
   assert.match(await gap.innerText(), /Regional editions/);
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
+  await page.clock.fastForward(6 * 86_400_000);
+  assert.match(await source.innerText(), /Reference rate expired/);
+  assert.equal(await page.inputValue('#exchange-rate'), '');
+  assert.equal(await gap.innerText(), '');
+  await page.clock.setSystemTime(new Date());
+  await page.click('#get-rate');
+  await source.getByText(/unavailable/).waitFor();
+  assert.equal(await page.inputValue('#exchange-rate'), '');
+  assert.doesNotMatch(await source.innerText(), /Manual rate/);
+  assert.equal(await landed.isVisible(), false);
+  assert.equal(await landed.innerText(), '');
+  await page.fill('#exchange-rate', '150');
+  assert.match(await result.innerText(), /USD\s420.00 lower/);
+  const duty = landed.locator('[name=import-duty]');
+  await page.fill('#exchange-rate', '');
+  assert.equal(await landed.isVisible(), false);
+  await page.fill('#exchange-rate', '150');
+  assert.match(await result.innerText(), /USD\s420\.00 lower/);
+  await duty.fill('-3');
+  assert.equal(await duty.getAttribute('aria-invalid'), 'true');
+  assert.match(await result.innerText(), /highlighted charges/);
+  assert.doesNotMatch(await result.innerText(), /lower|break even/);
+  await duty.fill('');
+  assert.equal(await duty.getAttribute('aria-invalid'), 'false');
+  assert.match(await result.innerText(), /1 charge still unknown/);
+  await duty.fill('0');
+  assert.match(await result.innerText(), /USD\s420\.00 lower/);
+  await page.fill('#foreign-seller', 'Another seller');
+  await page.fill('#foreign-seller', '');
+  assert.equal(await landed.locator('[name=import-shipping]').inputValue(), '');
+  await page.fill('#foreign-price', '310000');
+  assert.match(await result.innerText(), /9 charges still unknown/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.selectOption('#foreign-market', 'GB');
   assert.equal(await page.inputValue('#foreign-price'), '');
   assert.equal(await gap.innerText(), '');
@@ -668,7 +750,20 @@ async function compareAcrossMarkets(page) {
   await page.selectOption('#foreign-market', 'US');
   await page.fill('#foreign-price', '2500');
   assert.match(await gap.innerText(), /Same item price/);
+  assert.match(await result.innerText(), /6 charges still unknown/);
+  assert.equal(await landed.locator('[name=import-fx],[name=import-duty],[name=import-vat]').count(), 0);
   assert.equal(await page.locator('#rate-controls').isVisible(), false);
+  for (const [side, market] of [['home', 'FR'], ['foreign', 'DE']]) {
+    await page.selectOption('#' + side + '-market', market);
+    await page.fill('#' + side + '-price', '2500');
+  }
+  const confirmation = landed.getByRole('checkbox', { name: /free circulation/ });
+  assert.ok(await duty.isEditable());
+  await confirmation.check();
+  assert.equal(await duty.isEnabled(), false);
+  await landed.getByRole('button', { name: 'Clear charges' }).click();
+  assert.equal(await confirmation.isChecked(), false);
+  assert.ok(await duty.isEditable());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
@@ -793,6 +888,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
+    await page.clock.install();
     await compareProductSearches(page, local, searches);
     await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { page as landedPage, pair as landedPair } from './fixtures/landed-costs.ts';
+import { renderLandedCosts } from '../src/reader/landed-costs.js';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
 import { bindFeedback, bindReturnPrompt, renderLookup, renderLookupError, renderPlaceholders, sendClick } from '../src/reader/client.js';
 import { renderIndex, renderReader } from '../src/reader/page.ts';
@@ -979,4 +981,74 @@ test('live discovery links are explicit and the search form separates model, con
   assert.match(page, /Preview search[\s\S]+Approve and search/);
   for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
   assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
+});
+
+test('landed costs withdraw stale totals on invalid or blank charges and recover after correction', t => {
+  const { root, input, type, result, press } = landedPage(t);
+  renderLandedCosts(root, landedPair, landedPair.key);
+  const totals = () => [...root.walk()].find(node => node.tagName === 'th' && node.textContent === 'Estimated total')!;
+  const cells = () => [...root.walk()].filter(node => node.tagName === 'td' && /Incomplete|USD/.test(node.textContent)).map(node => node.textContent.replace(/\s/g, ' '));
+  assert.ok(totals());
+  assert.match(result(), /^ ?9 charges still unknown\.$/);
+  assert.deepEqual(cells().slice(-2), ['Incomplete', 'Incomplete']);
+  // An invalid amount is marked on its field and named in the status, and withholds the import total.
+  type('import-shipping', '12.345');
+  assert.equal(input('import-shipping').attributes['aria-invalid'], 'true');
+  assert.equal(input('local-shipping').attributes['aria-invalid'], 'false');
+  assert.match(result(), /Check the highlighted charges\. Enter amounts with up to two decimal places/);
+  assert.doesNotMatch(result(), /percentages/);
+  // Correcting it clears the mark; completing every charge shows both totals and the comparison.
+  type('import-shipping', '20');
+  assert.equal(input('import-shipping').attributes['aria-invalid'], 'false');
+  type('import-fx', '3');
+  press('Set blank charges to zero');
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'USD 2,080.00']);
+  assert.match(result(), /The import estimate is USD\s420\.00 lower\..*break even when all extra charges on the second item total USD\s500\.00/);
+  // Invalidating a completed estimate must also remove the previous comparison.
+  const duty = input('import-duty');
+  type('import-duty', '1,000');
+  assert.equal(duty.attributes['aria-invalid'], 'true');
+  assert.match(result(), /no signs or thousands separators/);
+  assert.doesNotMatch(result(), /lower|break even/);
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'Incomplete']);
+  type('import-duty', ' ');
+  assert.equal(duty.attributes['aria-invalid'], 'false');
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'Incomplete']);
+  assert.match(result(), /^ ?1 charge still unknown\.$/);
+  assert.doesNotMatch(result(), /lower|break even|highlighted/);
+  type('import-duty', ' 20,00 ');
+  assert.equal(duty.attributes['aria-invalid'], 'false');
+  assert.deepEqual(cells().slice(-2), ['USD 2,500.00', 'USD 2,100.00']);
+  assert.match(result(), /USD\s400\.00 lower.*break even/);
+  assert.doesNotMatch(root.text, /Incomplete|still unknown|highlighted/);
+  assert.match(root.text, /tax already included/i);
+});
+
+test('EU duty is unknown by default and only waived for a confirmed shipment on the selected pair', t => {
+  const { root, input, type, result, press } = landedPage(t);
+  const pair = { ...landedPair, key: 'fr|de', homeMarket: 'FR', foreignMarket: 'DE',
+    homeCurrency: 'EUR', foreignCurrency: 'EUR', foreignCents: 200000 };
+  renderLandedCosts(root, pair, pair.key);
+  assert.ok(input('import-duty'));
+  const confirmation = input('eu-circulation');
+  assert.match(root.text, /free circulation/);
+  press('Set blank charges to zero');
+  assert.equal(confirmation.checked, false);
+  type('import-duty', '20');
+  assert.match(result(), /EUR\s480\.00 lower/);
+  confirmation.checked = true;
+  confirmation.oninput!();
+  assert.equal(input('import-duty').disabled, true);
+  assert.equal(input('import-duty').value, '0');
+  assert.match(result(), /EUR\s500\.00 lower/);
+  confirmation.checked = false;
+  confirmation.oninput!();
+  assert.equal(input('import-duty').disabled, false);
+  assert.match(result(), /EUR\s480\.00 lower/);
+  confirmation.checked = true;
+  confirmation.oninput!();
+  renderLandedCosts(root, { ...pair, key: 'fr|another' }, 'fr|another');
+  assert.equal(input('eu-circulation').checked, false);
+  assert.equal(input('import-duty').disabled, false);
+  assert.equal(input('import-duty').value, '');
 });
