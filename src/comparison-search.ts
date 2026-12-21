@@ -79,7 +79,9 @@ export function cameraMentions(prompt: string) {
   const mentions = matches.map(({ id, match }) => {
     const before = text.slice(end, match.index).trim();
     end = match.index + match[0].length;
-    if (/(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(before)) newModels.add(id);
+    // "The new Sony a7 V" and "new Sony a7 V release" name a recent model, not a condition.
+    const novelty = /\b(?:the|this|that)\s+new$/i.test(before) || /^\s*(?:release|launch|announcement)\b/i.test(text.slice(end));
+    if (!novelty && /(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(before)) newModels.add(id);
     return { before, after: text.slice(end), values: [id] };
   });
   const { requested, excluded, exclusive } = selection(mentions);

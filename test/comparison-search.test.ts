@@ -453,3 +453,28 @@ test('an explicit storefront phrase still selects or limits the market', () => {
     assert.deepEqual(comparisonTargets(card, prompt).map(t => t.country), expected, prompt);
   }
 });
+
+test('"the new <camera>" means newly released, while an explicit new-condition request still filters', () => {
+  for (const prompt of ['Is the new Sony a7 V worth it?', 'I want the new Sony a7 V', 'Is this new Sony a7 V any good?',
+    'New Sony a7 V release: best price?']) {
+    const wanted = preferences({ prompt });
+    assert.ok(wanted.accepts(199900, 'unspecified'), prompt);
+    assert.ok(!wanted.unconfirmedNew('unspecified'), prompt);
+  }
+  for (const prompt of ['I want a new Sony a7 V', 'Compare new Sony a7 V body only', 'Sony a7 V, new only',
+    'Only new Sony a7 V', 'Is the new Sony a7 V worth it? New only.']) {
+    const wanted = preferences({ prompt });
+    assert.ok(!wanted.accepts(199900, 'unspecified'), prompt);
+    assert.ok(wanted.unconfirmedNew('unspecified'), prompt);
+    assert.ok(wanted.accepts(199900, 'new'), prompt);
+  }
+});
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' keeps prices for "Is the new Sony a7 V worth it?"', async () => {
+    const { compare } = search(provider, () => [
+      { title: sony.productName, source: 'Shop', link: 'https://shop.example/products/item', price: '$1,999.00' }]);
+    const result = await compare(sony, { prompt: 'Is the new Sony a7 V worth it?' });
+    assert.deepEqual(result.options.map(o => [o.relation, o.priceCents]), [['matching_title', 199900]]);
+  });
+}
