@@ -192,6 +192,16 @@ test('a long whitespace run after a negation cannot stall the page reader', asyn
   assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
 });
 
+test('a long description full of usage prose is still read in linear time', async () => {
+  const catalog = [{ ...products.find(row => row.id === 'nikon-z6-iii')!,
+    targets: [{ url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const] }];
+  const description = 'Commonly used in studios. ' + 'used in '.repeat(64 * 1024);
+  const started = performance.now();
+  const [row] = await retailerSnapshots('nikon-z6-iii', async () => html(ld({ ...product('1890'), name: 'Nikon Z6 III', description })), catalog);
+  assert.ok(performance.now() - started < 1000, `read took ${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
+});
+
 test('sold-out and discontinued offers report no stock, and in-store-only offers stay manual', async () => {
   const z6 = products.find(row => row.id === 'nikon-z6-iii')!;
   const catalog = [{ ...z6, targets: [{ url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const] }];
