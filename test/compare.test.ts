@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, statusAfterEdit, summarizeEstimate,
+  bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, statusAfterEdit, summarizeEstimate, updateEstimate,
 } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
@@ -324,6 +324,41 @@ test('examples and alternatives stay out of confirmed same-item quotes', () => {
     assert.match(result, /^Delivery is the only confirmed/);
     assert.ok(result.includes(reason));
   }
+});
+
+// A copied listing row as updateEstimate reads it: its fields, the hidden parts and the totals.
+function listingRow({ currency = 'USD', origin = 'us', match = false, ...amounts }: Record<string, any>) {
+  const part = () => ({ textContent: '', hidden: false });
+  const parts: Record<string, { textContent: string, hidden: boolean }> = {
+    '.subtotal': part(), '.missing': part(), '.duty': part(), '.import-checks': part(), '.match-fields': part(),
+  };
+  const fields: Record<string, any> = {
+    origin: { value: origin }, importConfirmed: { checked: false }, match: { checked: match }, approved: { checked: false },
+  };
+  for (const name of ['item', 'shipping', 'tax', 'fees', 'duty']) fields[name] = { value: amounts[name] ?? '' };
+  fields.namedItem = (name: string) => fields[name];
+  return { dataset: { currency }, elements: fields, querySelector: (selector: string) => parts[selector], parts };
+}
+
+test('a proposed match survives a Fulfillment change and an import shows why it cannot rank', () => {
+  const row = listingRow({ match: true, item: '2599', shipping: '0', tax: '0', fees: '0', duty: '0' });
+  const quote = (approved = false) => ({
+    seller: 'guitarcenter.com', base: '1900', plan: '', eligibility: 'confirmed', match: row.elements.match.checked, approved,
+    estimate: { currency: 'USD', origin: row.elements.origin.value, item: '2599', shipping: '0', tax: '0', fees: '0', duty: '0' },
+  });
+  row.elements.origin.value = 'import';
+  updateEstimate(row);
+  assert.equal(row.elements.match.checked, true, 'switching to import must not drop the proposed match');
+  assert.equal(row.parts['.match-fields'].hidden, false, 'a checked match stays visible so the shopper can clear it');
+  assert.match(compareQuotes([delivery, quote()], false), /^Delivery is the only confirmed.*\nguitarcenter\.com: enter a US price match as a separate offer\.$/);
+  row.elements.origin.value = 'us';
+  updateEstimate(row);
+  assert.equal(row.elements.match.checked, true);
+  assert.match(compareQuotes([delivery, quote()], false), /^Delivery is the only confirmed.*\nguitarcenter\.com: confirm the US seller approved/);
+  // An import without a proposed match never offers one.
+  const imported = listingRow({ origin: 'import' });
+  updateEstimate(imported);
+  assert.equal(imported.parts['.match-fields'].hidden, true);
 });
 
 test('editing a copied listing or a match withdraws a confirmation but keeps the shopper exclusion', () => {

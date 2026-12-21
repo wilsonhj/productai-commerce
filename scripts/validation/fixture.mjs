@@ -554,6 +554,14 @@ async function compareNordListings(page, rows, decision) {
   await us.getByLabel('Checkout total').blur();
   assert.equal(await us.locator('[name="approved"]').isChecked(), false);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+  // A Fulfillment slip keeps the proposed match, so its amount never ranks unapproved.
+  await us.locator('[name="origin"]').selectOption('import');
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com: enter a US price match as a separate offer/);
+  await us.locator('[name="origin"]').selectOption('us');
+  assert.equal(await us.locator('[name="match"]').isChecked(), true);
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com: confirm the US seller approved/);
 
   await add.last().click();
   assert.equal(await rows.nth(2).getByLabel('Checkout total').isVisible(), false);

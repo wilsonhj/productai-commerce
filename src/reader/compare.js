@@ -167,7 +167,7 @@ export function statusAfterEdit(status, tracked) {
   return tracked && status === 'confirmed' ? 'pending' : status;
 }
 
-function updateEstimate(row) {
+export function updateEstimate(row) {
   const estimate = readEstimate(row);
   const imported = isImport(estimate);
   const { subtotal, missing } = summarizeEstimate(estimate);
@@ -175,10 +175,9 @@ function updateEstimate(row) {
   row.querySelector('.missing').textContent = missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.';
   row.querySelector('.duty').hidden = !imported;
   row.querySelector('.import-checks').hidden = !imported;
-  if (row.elements.match) {
-    row.querySelector('.match-fields').hidden = imported;
-    if (imported) row.elements.match.checked = false;
-  }
+  // An import cannot be price matched. Keep a match proposed before the Fulfillment
+  // change, so its hold explains itself and the shopper can clear it.
+  if (row.elements.match) row.querySelector('.match-fields').hidden = imported && !row.elements.match.checked;
 }
 
 function showListing(row, listing) {
