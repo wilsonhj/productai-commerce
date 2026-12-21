@@ -1,0 +1,191 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { escapeHtml as escape } from '../reader/client.js';
+import { PluginError, publicOperation, scopes } from './contract.ts';
+import type { Clock, OperationSpec, Plan, ReviewActions, Sessions } from './ports.ts';
+
+// Keep the signed-in page self-contained. It needs no public asset routes or scripts.
+const font = readFileSync(new URL('../reader/jakarta.woff2', import.meta.url), 'base64');
+const css = readFileSync(new URL('review.css', import.meta.url), 'utf8').replace('JAKARTA_FONT', font);
+const digest = createHash('sha256').update(css).digest('base64');
+const headers = {
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Type': 'text/html; charset=utf-8',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; " +
+    `style-src 'sha256-${digest}'; font-src data:`,
+};
+
+const providers = {
+  perplexity: 'Perplexity', seller: 'Seller', axioms: 'Axioms', simplycodes: 'SimplyCodes', ecb: 'ECB',
+};
+const actions = {
+  search: 'Search for listings', seller: 'Read a seller page', guidance: 'Category guidance',
+  claim: 'Product claim', follow_up: 'Claim follow-up', merchant: 'Store offers',
+  verification: 'Optional store verification', rates: 'Exchange rates',
+};
+
+function operation(spec: OperationSpec, limits: Plan['limits']) {
+  const op = publicOperation(spec);
+  const fields = Object.entries(op.fields).map(([name, value]) =>
+    `<dt>${escape(name)}</dt><dd>${escape(typeof value === 'string' ? value : JSON.stringify(value))}</dd>`).join('');
+  return `<li>
+    <h3>${providers[op.provider]} · ${actions[op.action]}</h3>
+    ${op.available ? '' : '<strong class="notice">Unavailable</strong>'}
+    ${op.reason ? `<p>${escape(op.reason)}</p>` : ''}
+    ${op.url ? `<p class="destination">${op.method} ${escape(op.url)}</p>` : ''}
+    ${fields ? `<dl>${fields}</dl>` : '<p>No product fields in the request body.</p>'}
+    ${op.action === 'follow_up' ? '<p>Axioms receives its private check ID for this reference.</p>' : ''}
+    <p class="limits">Maximum ${op.cap} ${op.cap === 1 ? 'call' : 'calls'} · Daily limit ${limits.daily[op.provider]} ·
+      ${op.remaining === null ? 'Remaining unknown' : `${op.remaining} remaining`}</p>
+  </li>`;
+}
+
+function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
+  const expiry = new Date(expiresAt).toISOString();
+  const merchant = input.sources.merchant;
+  const offers = operations.some(op => op.action === 'merchant' && op.available);
+  return `<section>
+    <h2>${escape(item.name)}</h2>
+    <p>${[item.condition, item.market, item.currency].map(escape).join(' · ')}</p>
+    <dl>
+      ${item.variant ? `<dt>Variant</dt><dd>${escape(item.variant)}</dd>` : ''}
+      ${item.partNumber ? `<dt>Part number</dt><dd>${escape(item.partNumber)}</dd>` : ''}
+      ${input.criteria ? `<dt>Priorities</dt><dd>${escape(input.criteria.join(', '))}</dd>` : ''}
+      ${merchant ? `<dt>Merchant</dt><dd>${escape(merchant.domain)}</dd>` : ''}
+      <dt>Client</dt><dd>${escape(actor.clientId)} (${escape(actor.host)})</dd>
+      <dt>Permissions</dt><dd>${escape(actor.scopes.join(', '))}</dd>
+      <dt>Expires</dt><dd><time datetime="${expiry}">${expiry.slice(0, 10)} at ${expiry.slice(11, 19)} UTC</time></dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Checks and limits</h2>
+    <p>Only available checks can run. Opening this page uses no research calls.</p>
+    <ul>${operations.map(op => operation(op, limits)).join('')}</ul>
+    ${offers ? '<p>SimplyCodes may earn a commission. Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>' : ''}
+  </section>
+  <section>
+    <h2>Additional requests</h2>
+    ${limits.setup.length ? `<p>Setup, discovery and cleanup count toward the daily limit for each provider. These are the maximum extra requests.</p>
+      ${limits.setup.map(s => `<p><strong>${providers[s.provider]}</strong><br>
+        Initialize ${s.initialize} · Initialized ${s.initialized} · Stream ${s.stream} · Discovery ${s.discovery} · Cleanup ${s.cleanup}
+      </p>`).join('')}` : '<p>No extra connection requests.</p>'}
+  </section>`;
+}
+
+function controls(plan: Plan, csrf: string) {
+  if (!csrf) throw new PluginError('forbidden');
+  return `
+    <p>Approval is for one run. Changes, retries and follow-ups need a new preview.</p>
+    <form method="post" action="/review/${escape(plan.previewId)}">
+      <input type="hidden" name="csrf" value="${escape(csrf)}">
+      <input type="hidden" name="version" value="${escape(plan.version)}">
+      <button type="submit" name="action" value="confirm">Approve these checks</button>
+      <button type="submit" name="action" value="cancel">Cancel</button>
+    </form>
+    <p>Return to chat after approval and ask for the results.</p>
+    <p><a href="/settings/providers" rel="noreferrer">Provider settings</a> · Request a new preview after changing accounts.</p>`;
+}
+
+function page(title: string, message: string, status = 200, summary = '', form = '') {
+  // Native POST with no-referrer sends Origin: null. Send only the origin on
+  // this page's same-origin form. No preview paths or queries in referrers.
+  const policy = form ? 'strict-origin' : 'no-referrer';
+  return new Response(`<!doctype html><html lang="en"><head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${title} · Product.ai</title><style>${css}</style></head>
+    <body><header>Product.ai</header>
+    <main><h1>${title}</h1><p>${message}</p>
+      ${summary}
+      <p class="history">The research workspace lasts up to 30 minutes. Your assistant controls chat history separately.</p>
+      ${form}
+    </main></body></html>`, { status, headers: { ...headers, 'Referrer-Policy': policy } });
+}
+
+function failure(error: unknown, summary = '') {
+  const code = error instanceof PluginError ? error.code : 'unavailable';
+  switch (code) {
+    case 'expired':
+      return page('Preview expired', 'Return to chat and ask for a new preview.', 410);
+    case 'conflict':
+      return page('Review closed', 'This preview changed or was already used. Return to chat to check its status.', 409, summary);
+    case 'invalid_input':
+      return page('Invalid review', 'Return to chat and open the original review link.', 400, summary);
+    case 'unauthorized': case 'forbidden': case 'not_found':
+      return page('Access denied', 'Return to chat and open the link with the account that requested it.',
+        code === 'not_found' ? 404 : 403);
+    default:
+      return page('Review unavailable', 'Return to chat to check the status before requesting another preview.', 503, summary);
+  }
+}
+
+async function submission(request: Request, origin: string, sessions: Sessions) {
+  if (request.headers.get('origin') !== origin ||
+      !/^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')) {
+    throw new PluginError('forbidden');
+  }
+  const body = await request.text();
+  if (body.length > 4096) throw new PluginError('invalid_input');
+  const fields = new URLSearchParams(body);
+  const token = fields.get('csrf');
+  if (!token) throw new PluginError('forbidden');
+  await sessions.verifyCsrf(request, token);
+  return fields;
+}
+
+export function createReview(sessions: Sessions, review: ReviewActions, now: Clock = Date.now) {
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const previewId = /^\/review\/([a-zA-Z0-9_-]{16,128})$/.exec(url.pathname)?.[1];
+    if (!previewId || url.search || url.hash) return failure(new PluginError('not_found'));
+    const get = request.method === 'GET';
+    if ((!get && request.method !== 'POST') || request.headers.has('authorization')) {
+      return failure(new PluginError('forbidden'));
+    }
+    let summary = '';
+    try {
+      const fields = get ? null : await submission(request, url.origin, sessions);
+      const actor = await sessions.reviewer(request, previewId);
+      if (!actor.scopes.includes(scopes.preview)) throw new PluginError('forbidden');
+      const plan = await review.inspect(actor, previewId);
+      if (plan.previewId !== previewId || plan.reviewUrl !== request.url || !isDeepStrictEqual(actor, plan.actor)) {
+        throw new PluginError('not_found');
+      }
+      if (now() >= plan.expiresAt) throw new PluginError('expired');
+      summary = details(plan);
+      if (!fields) {
+        const form = controls(plan, await sessions.csrf(request));
+        if (now() >= plan.expiresAt) throw new PluginError('expired');
+        return page('Review your checks', 'Check the product and what each source will receive.', 200, summary, form);
+      }
+      const action = fields.get('action');
+      if (fields.size !== 3 || !fields.has('version') || (action !== 'confirm' && action !== 'cancel')) {
+        throw new PluginError('invalid_input');
+      }
+      if (fields.get('version') !== plan.version) throw new PluginError('conflict');
+      if (action === 'cancel') {
+        await review.cancel(actor, previewId);
+        return page('Checks cancelled', 'No checks started. Return to chat to request a new preview.');
+      }
+      const result = await review.confirm(actor, previewId, plan.version);
+      if (result.state === 'expired') throw new PluginError('expired');
+      if (result.state === 'cancelled' || result.state === 'awaiting_approval') throw new PluginError('conflict');
+      if (result.state === 'unavailable') return page('Checks unavailable', 'Return to chat to see which checks failed.');
+      return page('Checks started', 'Return to chat and ask for the results. Reading them will not repeat the checks.');
+    } catch (error) {
+      if (get && error instanceof PluginError) {
+        const login = '/auth/login?previewId=' + previewId;
+        if (error.code === 'unauthorized') {
+          return new Response(null, { status: 303, headers: { ...headers, Location: login } });
+        }
+        if (error.code === 'not_found') {
+          return page('Access denied', `<a href="${login}">Sign in again</a> with the account that requested this preview, or return to chat.`, 404);
+        }
+      }
+      return failure(error, summary);
+    }
+  };
+}
