@@ -1,10 +1,32 @@
 import { offerMarkets } from '../engine/offers.ts';
 import { escapeHtml } from './client.js';
 
+function priceSlot(side: string, title: string, markets: string) {
+  return `<div class="price-slot" id="${side}-slot">
+    <label>${title}
+      <select id="${side}-offer">
+        <option value="">Choose a price</option>
+        <option value="manual">Enter a price manually</option>
+      </select>
+    </label>
+    <div class="manual-price" id="${side}-manual" hidden>
+      <label>Market<select id="${side}-market"><option value="">Choose market</option>${markets}</select></label>
+      <label>Item price<input id="${side}-price" inputmode="decimal" maxlength="13" placeholder="0.00"></label>
+      <label>Seller (optional)<input id="${side}-seller" maxlength="60"></label>
+      <label>Condition<select id="${side}-condition">
+        <option value="">Unknown</option><option>New</option><option>Open box</option>
+        <option>Refurbished</option><option>Used</option>
+      </select></label>
+      <label>Model or edition (optional)<input id="${side}-model" maxlength="90"></label>
+    </div>
+    <div id="${side}-details" class="price-details"></div>
+  </div>`;
+}
+
 export function renderDiscovery(provider: 'perplexity' | 'serper') {
   const regions = new Intl.DisplayNames('en', { type: 'region' });
   const markets = offerMarkets.map(({ market, currency }) =>
-    `<option value="${market}">${escapeHtml(regions.of(market)!)} · ${currency}</option>`).join('');
+    `<option value="${market}" data-currency="${currency}">${escapeHtml(regions.of(market)!)} · ${currency}</option>`).join('');
   const label = provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping';
   return `<!doctype html>
 <html lang="en">
@@ -14,6 +36,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
   <title>Research any product | Product.ai</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/reader/discovery.css">
+  <link rel="stylesheet" href="/reader/cross-border.css">
   <script type="module" src="/reader/discovery.js"></script>
 </head>
 <body>
@@ -64,6 +87,26 @@ export function renderDiscovery(provider: 'perplexity' | 'serper') {
         </section>
       </form>
       <p id="status" role="status"></p>
+      <section id="cross-border" hidden aria-labelledby="cross-title">
+        <h2 id="cross-title">Compare prices across markets</h2>
+        <p>Choose two current, in-stock seller observations or enter your own prices. Search leads stay separate. Your entries stay in this tab.</p>
+        <div class="price-pair">
+          ${priceSlot('home', 'Home price', markets)}
+          ${priceSlot('foreign', 'Second price', markets)}
+        </div>
+        <div id="rate-controls" hidden>
+          <div class="rate-row">
+            <label><span id="rate-direction"></span>
+              <input id="exchange-rate" inputmode="decimal" maxlength="16" placeholder="Enter a rate" autocomplete="off">
+            </label>
+            <button id="get-rate" class="action action-retailer" type="button">Get reference rate</button>
+          </div>
+          <p class="muted">The button requests European Central Bank (ECB) rates without sending your selections. Your card rate may differ.</p>
+          <p id="rate-source" role="status"></p>
+        </div>
+        <div id="price-difference" role="status"></div>
+        <div id="landed-costs"></div>
+      </section>
       <section id="results" hidden aria-labelledby="results-title">
         <h2 id="results-title" tabindex="-1">Compare configurations</h2>
         <p>Results stay in provider order. Listing prices can change. Check the model, configuration, condition, stock and full checkout total with the seller. Links open in a new tab.</p>

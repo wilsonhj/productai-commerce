@@ -1,3 +1,4 @@
+import { referenceRates } from './reference-rates.ts';
 import type { SellerSettings } from './discovery-sellers.ts';
 import { createDiscovery } from './discovery.ts';
 import type { OfferSource } from './engine/offers.ts';
@@ -38,7 +39,10 @@ const shortlistAssets = new Map([
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),
 }]));
-const discoveryAssets = new Map(['/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css'].map(path => [path, {
+const discoveryAssets = new Map([
+  '/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css',
+  '/reader/cross-border.js', '/reader/cross-border.css',
+].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),
 }]));
@@ -47,7 +51,7 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/discovery/preview', 'discovery_preview'], ['/api/discovery/search', 'discovery_search'],
-  ['/api/discovery/cancel', 'discovery_cancel'],
+  ['/api/discovery/cancel', 'discovery_cancel'], ['/api/discovery/rates', 'discovery_rates'],
   ['/api/shortlist/quotes', 'shortlist_quotes'],
   ['/api/shortlist/preview', 'shortlist_preview'], ['/api/shortlist/check', 'shortlist_check'],
   ['/api/shortlist/cancel', 'shortlist_cancel'],
@@ -112,6 +116,7 @@ export type LocalComparison = {
   lookup: ComparisonAdapter;
   offers?: OfferSource;
   sellers?: SellerSettings;
+  rateFetch?: typeof fetch;
   provider?: 'perplexity' | 'serper';
   snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
@@ -259,6 +264,7 @@ export function createApp(options: AppOptions) {
   }
   const discovery = mode === 'live' && comparison?.provider && comparison.offers
     ? createDiscovery(comparison.provider, comparison.offers, now, comparison.sellers) : undefined;
+  const getRates = referenceRates(now, comparison?.rateFetch);
   const { cases } = options;
   if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
   const caseFiles = cases && caseStore(cases.dir);
@@ -511,6 +517,11 @@ export function createApp(options: AppOptions) {
         if (!discovery) throw new InputError(404);
         if (!session) throw new InputError(403);
         const input = await readInput(req);
+        if (path === '/api/discovery/rates') {
+          if (Object.keys(input).length) throw new InputError(400);
+          const table = await getRates();
+          return table ? reply(200, table, 'ok') : reply(502, { error: 'unavailable' });
+        }
         if (path === '/api/discovery/cancel') {
           if (Object.keys(input).length !== 1 || typeof input.approval !== 'string') throw new InputError(400);
           discovery.cancel(session, input.approval);

@@ -4,7 +4,7 @@ Compare the exact product you want across sellers. Check whether the right model
 
 [Run locally](#run-it) · [Watch the demo](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
 
-> **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). On `main`, you can research products, build shortlists and compare quotes. The new interface and cross-border calculator are under review.
+> **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). This version compares prices in different currencies. The video also previews the upcoming import cost worksheet.
 
 ![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
 
@@ -64,6 +64,10 @@ Run `npm start` and open `http://127.0.0.1:3000/`. Loading a page makes no provi
 3. Select **Use as starting point** to switch to **Japan** and enter part number **ILCE-7M5**. Compare up to three configurations in the same tab. Check the seller’s model, price and fulfillment terms before relying on a listing.
 
 For a delivery deadline, [compare seller quotes](docs/tour.md#follow-the-demo). For a stage piano, [compare an import with a US price match](docs/tour.md#try-a-different-purchase). A proposed match still needs the retailer’s approval.
+
+### Compare prices across markets
+
+On `/discover`, choose **Compare prices across markets**. Select two current in-stock listings or enter your own prices. Use **Get reference rate** for a [dated European Central Bank rate](docs/api.md#reference-rates) or enter your card issuer’s rate. Check the regional edition, language and warranty before treating the items as equivalent.
 
 ## Compare a shortlist
 

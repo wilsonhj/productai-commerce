@@ -181,6 +181,14 @@ One approved search sends one request to Perplexity Search or the explicitly con
 
 Invalid input returns 400. Missing reader, origin mismatch or provider access denial returns 403. Disabled routes return 404. Stale approval returns 409. A busy search, exhausted allowance or provider limit returns 429. An unavailable search without seller results returns 502. Ten searches per process include failures. There is no automatic retry or example fallback.
 
+### Reference rates
+
+The **Get reference rate** button in [product discovery](#product-discovery) sends `POST /api/discovery/rates` with an empty JSON object. The same local live, origin and reader checks apply. Any field is a 400. The server makes one credential-free GET to the [ECB daily XML feed](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml), with no redirect or retry. No shopper, product or currency selection is sent. It shares concurrent requests, caches a valid response for up to one hour and pauses 30 seconds after failure. There is no product search charge for this operation.
+
+A 200 response contains an `asOf` UTC calendar date and a `rates` object with supported currency codes and units per euro, including `EUR: 1`. Rates may be up to four calendar days old to accommodate weekends and holidays. A missing pair needs manual input. Malformed, stale, future or unavailable tables return 502 with `{"error":"unavailable"}`. The browser clears a stale conversion. The [ECB publishes these rates for information](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). Your card issuer can quote a different rate.
+
+The [comparison](../src/reader/cross-border.js) multiplies the second price by the home rate and divides by the second rate. A manual rate is second-currency units per one home unit. Only the final home amount is rounded, to a whole yen or a hundredth of other currencies. Matching currencies need no rate. Manual amounts and product descriptions remain in the tab. An expired, superseded, sold-out or removed seller observation cannot supply a current price.
+
 ### `GET /shortlist`
 
 The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's selections and edits.
