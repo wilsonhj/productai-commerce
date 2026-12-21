@@ -289,10 +289,14 @@ export function createAllowance(store: Store, options: Options = {}): Allowance 
           const hold = response.status === 429 ? retryDelay(response.headers.get('retry-after')) ?? 30
             : await request.receive?.(response, signal);
           if (hold !== undefined) {
-            const until = now() + hold * 1000;
+            const at = now(), until = at + hold * 1000;
             holds.set(holdKey, Math.max(until, holds.get(holdKey) ?? 0));
-            await pool?.query(`UPDATE plugin_allowance SET held_until = greatest(held_until, $3)
-              WHERE account_hash = $1 AND provider = $2`, [account(actor), provider, until]);
+            // Midnight maintenance can remove yesterday's debit while the request
+            // is in flight. Restore only the hold and preserve any new day's usage.
+            await pool?.query(`INSERT INTO plugin_allowance AS a (account_hash, provider, usage_day, used, held_until)
+              VALUES ($1, $2, $3::bigint / 86400000, 0, $4)
+              ON CONFLICT (account_hash, provider) DO UPDATE
+                SET held_until = greatest(a.held_until, excluded.held_until)`, [account(actor), provider, at, until]);
             if (pool && holds.get(holdKey) === until) holds.delete(holdKey);
           }
           return response;
