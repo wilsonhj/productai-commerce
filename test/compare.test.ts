@@ -323,3 +323,21 @@ test('examples and alternatives stay out of confirmed same-item quotes', () => {
     assert.ok(result.includes(reason));
   }
 });
+
+test('an estimate accepts the listing currency as the seller writes it and refuses another currency', () => {
+  assert.deepEqual(summarizeEstimate({ currency: 'GBP', item: '£1,999.00', shipping: '£25', tax: '0', fees: '£ 0.5', duty: '0' }), {
+    subtotal: 'GBP\u00a02,024.50', missing: [],
+  });
+  // Thomann prints "1.999 €" and "9,90 €"; a page in this app prints "EUR 2,400.99".
+  assert.deepEqual(summarizeEstimate({ currency: 'EUR', item: '1.999 €', shipping: '9,90', tax: '€0', fees: '€1.234,5', duty: '2,400.99' }), {
+    subtotal: 'EUR\u00a05,644.39', missing: [],
+  });
+  assert.deepEqual(summarizeEstimate({ currency: 'EUR', item: '1.999.000', shipping: '1,99', tax: '12.5', fees: '1999', duty: '0' }), {
+    subtotal: 'EUR\u00a02,001,013.49', missing: [],
+  });
+  const refused = (currency: string, amount: string) =>
+    assert.deepEqual(summarizeEstimate({ currency, origin: 'us', item: '100', shipping: amount, tax: '0', fees: '0', duty: '0' }).missing, ['shipping'], currency + ' ' + amount);
+  for (const amount of ['$25', '€25', '25 €', 'US$25', 'GBP 25', '9,90', '1.999', '£25£', '£', '£-5', '1,99.5']) refused('GBP', amount);
+  for (const amount of ['$25', '£25', '25$', '1.999,00 $', '1,999,00', '1.999.00', '€ 1,99.0', '1.99.9', '12,345.6,7', '€€5']) refused('EUR', amount);
+  for (const amount of ['£25', '€25', '25 €', '9,90', '1.999']) refused('USD', amount);
+});

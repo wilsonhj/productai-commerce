@@ -4,13 +4,26 @@ import { onFollow, sendClick } from './client.js';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = cents => usd.format(cents / 100);
 
+const symbols = { USD: '$', GBP: '£', EUR: '€' };
+const pointDecimal = /^([0-9]{1,9}|[0-9]{1,3}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/;
+// A euro seller writes "1.999,00". A group of three after a separator is never a
+// fraction, so "1.999" and "1,999" both mean 1999 and "9,90" can only mean 9.90.
+const commaDecimal = /^([0-9]{1,9}|[0-9]{1,3}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
+
 // Accepts amounts written the way checkouts and this page print them: "2799.99",
-// "2,799.99" or "$2,799.99". Anything else is unknown, never zero.
-function cents(input) {
-  const amount = String(input ?? '').trim().replace(/^\$\s*/, '');
-  if (!/^([0-9]{1,9}|[0-9]{1,3}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/.test(amount)) return null;
-  const [dollars, fraction = ''] = amount.replaceAll(',', '').split('.');
-  return Number(dollars) * 100 + Number(fraction.padEnd(2, '0'));
+// "2,799.99" or "$2,799.99", with the currency's own symbol before or after the
+// number. Euro amounts may also use a decimal comma. Another currency's symbol, or
+// anything else, is unknown, never zero.
+function cents(input, currency = 'USD') {
+  const symbol = symbols[currency];
+  let amount = String(input ?? '').trim();
+  if (symbol && amount.startsWith(symbol)) amount = amount.slice(symbol.length).trimStart();
+  else if (symbol && amount.endsWith(symbol)) amount = amount.slice(0, -symbol.length).trimEnd();
+  let whole, fraction;
+  if (pointDecimal.test(amount)) [whole, fraction = ''] = amount.replaceAll(',', '').split('.');
+  else if (currency === 'EUR' && commaDecimal.test(amount)) [whole, fraction = ''] = amount.replaceAll('.', '').split(',');
+  else return null;
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
 const blank = value => !String(value ?? '').trim();
@@ -28,8 +41,7 @@ export function summarizeEstimate(estimate) {
   let known = false;
   for (const [field, label] of Object.entries(costs)) {
     if (field === 'duty' && !isImport(estimate)) continue;
-    const raw = estimate[field];
-    const amount = estimate.currency !== 'USD' && String(raw).includes('$') ? null : cents(raw);
+    const amount = cents(estimate[field], estimate.currency);
     if (amount === null || (field === 'item' && !amount)) missing.push(label);
     else {
       sum += amount;
