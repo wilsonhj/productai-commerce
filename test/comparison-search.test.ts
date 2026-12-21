@@ -387,3 +387,94 @@ test('a requested market limits actual outbound seller hosts and keeps postal da
     assert.ok(calls.every(q => q.country === 'US' || !q.terms.includes('01234')), prompt);
   }
 });
+
+// Review of #21: a country word, nationality adjective or unit in an ordinary
+// prompt cancelled the search or moved a US shopper to another storefront.
+const scarlett = cards.find(c => c.id === 'scarlett-2i2')!;
+const incidental = [
+  [sony, 'Sony a7 V with a 128 GB card, best price'],
+  [scarlett, 'Interface for recording Spanish guitar and vocals'],
+  [sony, 'I live in New Mexico and want a Sony a7 V'],
+  [nord, 'Does it have 1 GB of sample memory? Best price'],
+  [sony, 'Planning a trip to Japan, want a Sony a7 V'],
+  [sony, 'I am a photographer in Georgia, best price on a Sony a7 V'],
+  [scarlett, 'Recording wild turkey calls in the field'],
+  [scarlett, 'For my son Jordan, best price'],
+  [scarlett, 'Interface for recording French horn'],
+  [scarlett, 'Interface for recording Irish folk'],
+  [scarlett, 'Good for recording a china cymbal?'],
+  [scarlett, 'Does it have a de-esser?'],
+  [nord, 'Will it work with my laptop with 8 GB of RAM?'],
+  [scarlett, 'Compare Spanish guitar interfaces'],
+  [scarlett, 'I only want Spanish guitar strings'],
+  [scarlett, 'I don’t want an American-style mic'],
+] as const;
+
+test('ordinary prompt words, units and adjectives keep the US storefront', () => {
+  for (const [card, prompt] of incidental) {
+    assert.deepEqual(comparisonTargets(card, prompt).map(t => [t.card.id, t.country]), [[card.id, 'US']], prompt);
+  }
+});
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' prices ordinary prompts that mention a country, adjective or unit in the US market', async () => {
+    for (const [card, prompt] of incidental) {
+      const { compare, calls } = search(provider, () => [
+        { title: card.productName, source: 'Shop', link: 'https://shop.example/products/item', price: '$1,999.00' }]);
+      const result = await compare(card, { prompt });
+      assert.ok(calls.length > 0, prompt);
+      assert.deepEqual([...new Set(calls.map(c => c.country))], ['US'], prompt);
+      assert.equal(result.options.length, 1, prompt);
+      assert.equal(result.options[0].priceCents, 199900, prompt);
+    }
+  });
+}
+
+test('an explicit storefront phrase still selects or limits the market', () => {
+  for (const [card, prompt, expected] of [
+    [nord, 'UK store only', ['GB']],
+    [nord, 'From a German retailer', ['DE']],
+    [nord, 'Check amazon.de', ['DE']],
+    [nord, 'In the UK only', ['GB']],
+    [nord, 'Ship from Germany', ['DE']],
+    [nord, 'Recording Spanish guitar. Spanish stores only.', []],
+    [nord, '128 GB card. UK sellers only.', ['GB']],
+    [sony, 'Ship from Japan', []],
+    [sony, 'Sony a7 V from a Japanese retailer', []],
+    [sony, 'Only stores in New Mexico', ['US']],
+    [scarlett, 'French horn recording; French stores only', []],
+    [nord, 'UK', ['GB']],
+    [nord, 'Is it cheaper in the UK?', ['GB']],
+    [nord, 'Where is it cheapest, UK or Germany?', ['DE', 'GB']],
+    [nord, 'Cheapest in Europe?', ['DE', 'GB']],
+    [nord, 'I want to buy it in Germany', ['DE']],
+    [nord, 'Show me German deals', ['DE']],
+  ] as const) {
+    assert.deepEqual(comparisonTargets(card, prompt).map(t => t.country), expected, prompt);
+  }
+});
+
+test('"the new <camera>" means newly released, while an explicit new-condition request still filters', () => {
+  for (const prompt of ['Is the new Sony a7 V worth it?', 'I want the new Sony a7 V', 'Is this new Sony a7 V any good?',
+    'New Sony a7 V release: best price?']) {
+    const wanted = preferences({ prompt });
+    assert.ok(wanted.accepts(199900, 'unspecified'), prompt);
+    assert.ok(!wanted.unconfirmedNew('unspecified'), prompt);
+  }
+  for (const prompt of ['I want a new Sony a7 V', 'Compare new Sony a7 V body only', 'Sony a7 V, new only',
+    'Only new Sony a7 V', 'Is the new Sony a7 V worth it? New only.']) {
+    const wanted = preferences({ prompt });
+    assert.ok(!wanted.accepts(199900, 'unspecified'), prompt);
+    assert.ok(wanted.unconfirmedNew('unspecified'), prompt);
+    assert.ok(wanted.accepts(199900, 'new'), prompt);
+  }
+});
+
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' keeps prices for "Is the new Sony a7 V worth it?"', async () => {
+    const { compare } = search(provider, () => [
+      { title: sony.productName, source: 'Shop', link: 'https://shop.example/products/item', price: '$1,999.00' }]);
+    const result = await compare(sony, { prompt: 'Is the new Sony a7 V worth it?' });
+    assert.deepEqual(result.options.map(o => [o.relation, o.priceCents]), [['matching_title', 199900]]);
+  });
+}
