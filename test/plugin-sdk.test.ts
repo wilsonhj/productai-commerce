@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createCommerceClient } from '../src/plugin/sdk.ts';
 import { createRest } from '../src/plugin/rest.ts';
-import { PluginError, type Brief, type PluginApi, type Preview, type Research } from '../src/plugin/contract.ts';
+import { PluginError, type Brief, type CompareInput, type PluginApi, type Preview, type PreviewInput, type Research } from '../src/plugin/contract.ts';
 import type { Actor } from '../src/plugin/ports.ts';
 
 // Example data. Only the HTTP boundary is exercised, entirely in process.
@@ -35,8 +35,15 @@ const preview: Preview = { ...base, previewId, reviewUrl: origin + '/review/' + 
 const research: Research = { ...base, previewId, runId, state: 'partial', sources: [
   { key: 'seller', status: 'refused', observedAt: '2026-12-21T12:00:00Z', evidence: [], limitations: ['Blocked'] },
 ] };
+function listing(ref: typeof selections[number]): Brief['sources'][number] {
+  return { ref, item: preview.item, evidence: {
+    kind: 'seller', optionId: ref.optionId, source: 'Example data', destination: 'https://store.example/item',
+    observedAt: '2026-12-21T12:00:00Z', match: 'match', condition: 'new', stock: 'in_stock',
+    priceCents: 20000, currency: 'USD', basis: 'listed', limitations: [], nextCheck: 'Check delivery.',
+  } };
+}
 const decision: Brief = { ...base, comparisonId, baseline: selections[0], relation: 'unresolved',
-  decision: 'incomplete', reasons: ['Shipping unknown'], exclusions: [], sources: [],
+  decision: 'incomplete', reasons: ['Shipping unknown'], exclusions: [], sources: selections.map(listing),
   topUnknown: 'Shipping', nextCheck: 'Ask the seller.' };
 const api: PluginApi = {
   preview: async () => preview, research: async () => research,
@@ -252,4 +259,110 @@ test('SDK and REST reject a substituted product, research reference or compariso
   await assert.rejects(fake(await wrong.preview(actor, input)).preview(input), { code: 'invalid_output' });
   await assert.rejects(fake(await wrong.research(actor, { previewId })).research({ previewId }), { code: 'invalid_output' });
   await assert.rejects(fake(await wrong.compare(actor, { selections })).compare({ selections }), { code: 'invalid_output' });
+});
+
+test('duplicate or escaped market and merchant names fail before preview dispatch', async () => {
+  let calls = 0;
+  const rest = createRest({ ...api, async preview() { calls++; return preview; } }, identity);
+  const body = JSON.stringify(input);
+  for (const ambiguous of [
+    body.replace('"market"', '"market":"JP","market"'),
+    body.replace('"market"', '"market":"JP","mar\\u006bet"'),
+    body.replace('"sellers":true', '"merchant":{"domain":"one.example","verify":true},"merchant":{"domain":"two.example","verify":false}'),
+  ]) {
+    const response = await rest(post('/v1/previews', ambiguous));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'invalid_input' });
+  }
+  assert.equal(calls, 0);
+});
+
+test('SDK rejects ambiguous success and error JSON', async () => {
+  for (const [status, body] of [
+    [200, JSON.stringify(preview).replace('"market"', '"market":"JP","mar\\u006bet"')],
+    [410, '{"error":"pending","error":"expired"}'],
+  ] as const) {
+    const sdk = createCommerceClient(new URL(origin), token,
+      async () => new Response(body, { status, headers: { 'content-type': 'application/json' } }));
+    await assert.rejects(sdk.preview(input), { code: 'invalid_output', status: 502 });
+  }
+});
+
+async function checkResponse(request: PreviewInput | CompareInput, output: Preview | Brief, valid = false) {
+  const isPreview = 'item' in request;
+  const rest = createRest({ ...api, preview: async () => output as Preview, compare: async () => output as Brief }, identity);
+  const path = isPreview ? '/v1/previews' : '/v1/comparisons';
+  const response = await rest(post(path, JSON.stringify(request)));
+  const sdk = createCommerceClient(new URL(origin), token, async () => Response.json(output));
+  const read = () => isPreview ? sdk.preview(request) : sdk.compare(request);
+  if (valid) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), output);
+    assert.deepEqual(await read(), output);
+  } else {
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'invalid_output' });
+    await assert.rejects(read(), { code: 'invalid_output', status: 502 });
+  }
+}
+
+test('comparison preserves every requested reference in order and allows withdrawal evidence after them', async () => {
+  const [a, b] = decision.sources;
+  const c = listing({ ...selections[1], optionId: 'example_option_03' });
+  for (const sources of [[a, c], [a], [a, c, b], [a, { ...b, evidence: c.evidence }]]) {
+    await checkResponse({ selections }, { ...decision, sources });
+  }
+  await checkResponse({ selections: [...selections, c.ref] }, { ...decision, sources: [a, c, b] });
+  await checkResponse({ selections }, { ...decision, exclusions: [{ ref: a.ref, reason: 'sold_out' }],
+    sources: [a, b, { ...c, evidence: { ...c.evidence, observedAt: '2026-12-21T12:01:00Z', stock: 'out_of_stock' } }] }, true);
+});
+
+test('comparison binds priced and pending estimates to the exact charges, including explicit zeroes and rate refs', async () => {
+  const charges = { localShipping: 5000, localTax: 0, localOther: 0, importShipping: 0, importTax: 0, importOther: 0 };
+  const priced = { ...decision, estimate: { state: 'estimated', currency: 'USD', charges, local: 25000, imported: 20000,
+    difference: -5000, rate: null, fee: null, missing: [], invalid: [] } } satisfies Brief;
+  const request = { selections, estimate: charges };
+  await checkResponse(request, priced, true);
+  await checkResponse(request, { ...priced, sources: [decision.sources[0], listing({ runId, optionId: 'example_option_03' })] });
+  await checkResponse(request, { ...priced, estimate: { ...priced.estimate, local: 20000, difference: 0,
+    charges: { ...charges, localShipping: 0 } } });
+  await checkResponse(request, decision);
+  await checkResponse({ selections }, priced);
+  const rate = { source: 'ecb', ref: { runId, optionId: 'example_rate_0001' } } as const;
+  const pending = { ...decision, estimate: { state: 'pending', currency: 'USD', charges: { rate },
+    local: null, imported: null, difference: null, rate: null, fee: null, missing: ['localTax'], invalid: [] } } satisfies Brief;
+  await checkResponse({ selections, estimate: { rate } }, pending);
+  const withRate = { ...pending, sources: [...decision.sources, { ref: rate.ref, item: preview.item,
+    evidence: { ...decision.sources[0].evidence, kind: 'rate', optionId: rate.ref.optionId, stock: 'unknown',
+      currency: null, priceCents: null, basis: 'unknown' } }] } satisfies Brief;
+  await checkResponse({ selections, estimate: { rate } }, withRate, true);
+  await checkResponse({ selections, estimate: { rate, localTax: undefined } }, withRate, true);
+  await checkResponse({ selections, estimate: { rate, localTax: 0 } }, withRate);
+  await checkResponse({ selections, estimate: { rate: { ...rate, ref: { ...rate.ref, runId: runId + '2' } } } }, withRate);
+});
+
+test('preview binds requested actions, search market, guide criteria and disabled checks', async () => {
+  const request: PreviewInput = { item: { ...input.item, name: 'Coffee mug' }, criteria: ['price', 'warranty'],
+    sources: { search: true, merchant: { domain: 'store.example', verify: true } } };
+  const disabled = { ...preview.operations[0], method: 'POST', available: false, reason: 'Disabled', cap: 0 } as const;
+  const search = { ...disabled, provider: 'perplexity', action: 'search',
+    fields: { query: 'Coffee mug new buy online price united states USD', country: 'US', max_results: 10, max_tokens_per_page: 512 } } as const;
+  const merchant = { ...disabled, provider: 'simplycodes', action: 'merchant', fields: { merchant: 'store.example', limit: 3 } } as const;
+  const verify = { ...merchant, action: 'verification', fields: { merchant: 'store.example' } } as const;
+  const result: Preview = { ...preview, item: { ...request.item, currency: 'USD' }, criteria: request.criteria,
+    operations: [search, merchant, verify] };
+  await checkResponse({ ...input, sources: { search: true } }, preview);
+  await checkResponse(request, result, true);
+  await checkResponse(request, { ...result, setup: [{ provider: 'simplycodes', initialize: 1, initialized: 1,
+    stream: 1, discovery: 1, cleanup: 1 }] });
+  await checkResponse(request, { ...result, criteria: undefined });
+  await checkResponse(request, { ...result, criteria: ['warranty', 'price'] });
+  const bad: Preview['operations'][] = [
+    [search, merchant], [search, merchant, verify, verify], [search, merchant, verify, preview.operations[0]],
+    [{ ...search, fields: { ...search.fields, country: 'JP' } }, merchant, verify],
+    [search, { ...merchant, fields: { ...merchant.fields, merchant: 'other.example' } }, verify],
+    [search, merchant, { ...verify, fields: { merchant: 'other.example' } }],
+    [search, { ...merchant, provider: 'axioms' }, verify],
+  ];
+  for (const operations of bad) await checkResponse(request, { ...result, operations });
 });
