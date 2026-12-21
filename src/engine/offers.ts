@@ -252,6 +252,8 @@ const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting p
 const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
 // An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
 const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel})\s*[:,–—-]?\s*$`, 'i');
+// When the case asks for a lens kit, "28-70mm lens kit $2,799" is the item's own price, not an add-on.
+const requestedKitBefore = /\b(?:lens\s+)?kits?\s*[:,–—-]?\s*$/i;
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
@@ -304,7 +306,7 @@ function serviceCharge(before: string, after: string): boolean {
  * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
  * symbol alone would relabel it.
  */
-function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
+function singlePrice(title: string, snippet: string, symbol: string | null, currency: string, kitRequested = false) {
   if (!symbol) return null;
   if (symbol === '¥') {
     const priceCents = priceIn(snippet, symbol);
@@ -338,7 +340,7 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
     const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
     if (statesOtherCondition && !isNew) return null;
     labelledAsNew ||= isNew;
-    if (addOnBefore.test(ownLine(unmarked))) return null;
+    if (addOnBefore.test(ownLine(unmarked)) && !(kitRequested && requestedKitBefore.test(ownLine(unmarked)))) return null;
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
@@ -439,7 +441,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
         const ambiguous = table || snippet.length > 8192;
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
-        const price = singlePrice(title, snippet, symbol, currency);
+        const price = singlePrice(title, snippet, symbol, currency, !!requestedKit(text, partNumber));
         const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.

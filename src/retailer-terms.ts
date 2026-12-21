@@ -54,7 +54,9 @@ function restrictedDelivery(words: string) {
 const proseUse = /\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere|daily)\b(?! (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b/gi;
 const defect = String.raw`(?:broken|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
 // A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
-const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)${defect}\b`
+const part = String.raw`(?:units?|items?|camera|body|screen|display|lcd|monitor|viewfinder|shutter|sensor|lens|mount|housing|casing|battery(?: door)?|port|buttons?|dials?|keys?|keyboard|grip)`;
+const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)(?:\w+ly\s+)?${defect}\b`
+  + String.raw`|(?<!\b(?:covers?|covering|replaces?|replacing|repairs?|repairing|against|for|of|exchanges?|returns?)\s+(?:\w+\s+)?)\b${defect}\s+(?:\w+\s+)?${part}\b`
   + String.raw`|\b(?:is|are|was|were|arrives?|arrived|sold|has|have|unit|item|box|body|screen|shutter|sensor|lens)\s+(?:\w+\s+)?${defect}\b`
   + String.raw`|\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))`, 'i');
 // A bundle is the listing itself ("Bundle includes", "this bundle", "bundled with"), not a mention of a software bundle.

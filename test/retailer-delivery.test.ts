@@ -92,6 +92,7 @@ test('description prose disqualifies a listing only through a clear statement ab
     'Used in 3 weddings.', 'Sold as is.', 'As-is condition.', 'Damaged box.', 'Box damaged in transit.', 'Defective unit.',
     'This unit is defective.', 'Bundle includes a bag and two batteries.', 'This bundle adds a 64GB card.', 'Camera bundle with a bag.',
     'Not new.', 'Not brand new: opened once.', 'This is a grey market import.',
+    'Camera with a damaged screen.', 'Cosmetically damaged body.', 'Sold with a cracked LCD and a broken battery door.',
   ]) await both(ld(sold({ description })), false);
 });
 

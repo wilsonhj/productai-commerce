@@ -115,7 +115,9 @@ const regionPattern = [...marketNames].sort((a, b) => b.length - a.length)
 const foreignSellers = /(?:international|foreign|overseas)(?=\s+(?:markets?|sellers?|shops?|retailers?|stores?|only)\b)/;
 const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.source}|europe(?:an)?|eu|german|de|thomann\.de|uk|gb|british|britain|andertons|usa?|american|guitar center)\b`, 'gi');
 
-const sellerLabel = /^\s+(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?)\b/i;
+// "UK online stores", "UK authorized retailers": a seller noun may follow up to two words naming the kind of seller.
+const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|camera|music|electronics)\s+){0,2}`;
+const sellerLabel = new RegExp(String.raw`^\s+${sellerKind}(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?)\b`, 'i');
 // A trailing seller label can qualify several markets after an address,
 // as in "I live in the US, UK and German retailers only".
 function sellerList(after: string) {

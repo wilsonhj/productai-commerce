@@ -662,7 +662,9 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
-      const updates = answer.stockUpdates ?? answer.retailerObservations;
+      // Priced observations first: at the same check time the tracker keeps the first, so a copied listing
+      // sees the new price, while stock-only updates still reach listings whose price was filtered out.
+      const updates = [...(answer.retailerObservations ?? []), ...(answer.stockUpdates ?? [])];
       if (answer.mode === 'live' && updates?.length) refreshStock(updates);
       // Research may have waited for advice while a newer direct check completed.
       renderResearch(nextResults, answer, soldOut);

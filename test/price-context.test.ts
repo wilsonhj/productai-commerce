@@ -77,6 +77,13 @@ test('an accessory or a bid in an espresso machine snippet prices neither the ca
   for (const snippet of snippets) assert.equal(snippetPrice(title, '/products/item', snippet), undefined, snippet);
 });
 
+test('a requested camera kit keeps its own kit price, while an accessory kit still does not price a body', async () => {
+  const kit = 'Sony a7 V ILCE-7M5K 28-70mm lens kit';
+  assert.deepEqual(await casePrices('Sony a7 V ILCE-7M5K Mirrorless Camera with 28-70mm Lens Kit', ['Sony a7 V 28-70mm lens kit $2,799.00'],
+    { text: kit, partNumber: 'ILCE-7M5K' }), [279900]);
+  assert.deepEqual(await casePrices(camera, ['Sony a7 V Mirrorless Camera. Cleaning kit $19.99'], { text: camera }), [null]);
+});
+
 test('a plain camera price still prices the case lead, and the browser card when the price opens the snippet', async () => {
   const snippets = ['Sony a7 V Mirrorless Camera. In stock. $2,499.00', 'Price: $2,499.00. Free shipping', 'New: $2,499.00. Ships in 2 days',
     'US $2,499.00', '$2,499.00 with 30-day returns', 'Brand new $2,499.00. Refurbished units also listed.', 'Price: $2,499.00. Pay in 4 with PayPal at checkout',

@@ -478,3 +478,14 @@ for (const provider of ['perplexity', 'serper'] as const) {
     assert.deepEqual(result.options.map(o => [o.relation, o.priceCents]), [['matching_title', 199900]]);
   });
 }
+
+test('a storefront phrase may name the kind of seller between the market and the seller noun', () => {
+  const nord = cards.find(card => card.id === 'nord-electro-7-hp')!;
+  for (const prompt of ['UK online stores only', 'UK authorized retailers only', 'UK official online dealers only']) {
+    assert.deepEqual(comparisonTargets(nord, prompt).map(t => t.country), ['GB'], prompt);
+  }
+  // An unsupported market stays manual rather than falling back to the US storefront.
+  assert.deepEqual(comparisonTargets(nord, 'Compare Canadian online retailers'), []);
+  // A country word that is not a seller request still keeps the US storefront.
+  assert.deepEqual(comparisonTargets(nord, 'Interface for recording Spanish guitar and vocals').map(t => t.country), ['US']);
+});

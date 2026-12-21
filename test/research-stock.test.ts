@@ -70,3 +70,18 @@ test('the tracker keeps the newest priced or stock observation of each listing f
   assert.equal(tracker.latest(url)?.stock, 'out_of_stock');
   assert.equal(tracker.latest('https://shop.example/other'), undefined);
 });
+
+test('live research forwards priced retailer observations alongside stock-only updates, so a copied listing sees a new price', async () => {
+  const priced = { title: 'Model', merchant: 'Shop', url: 'https://shop.example/item', stock: 'in_stock',
+    priceCents: 289900, currency: 'USD', checkedAt: '2026-12-01T18:20:00Z', relation: 'matching_title' };
+  const stockOnly = { url: 'https://shop.example/item', stock: 'in_stock', checkedAt: '2026-12-01T18:20:00Z' };
+  const filtered = { url: 'https://shop.example/other', stock: 'out_of_stock', checkedAt: '2026-12-01T18:20:00Z' };
+  const calls: Record<string, unknown>[][] = [];
+  const answer = { mode: 'live', options: [], evidence: [], retailerObservations: [priced], stockUpdates: [stockOnly, filtered] };
+  await researchForm(async () => Response.json(answer), 'live', rows => calls.push(rows)).submit();
+  assert.equal(calls.length, 1);
+  const tracker = createStockTracker();
+  tracker.update(calls[0]);
+  assert.equal(tracker.latest('https://shop.example/item')?.priceCents, 289900);
+  assert.equal(tracker.soldOut('https://shop.example/other'), true);
+});
