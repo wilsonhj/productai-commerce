@@ -65,7 +65,7 @@ async function fixture(t, overrides = {}) {
   });
   const server = createServer(async (req, res) => {
     const body = await Array.fromAsync(req);
-    const response = await handle(new Request(new URL(req.url, url), {
+    const response = await handle(new Request(new URL(req.url, 'https://commerce.example'), {
       method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined,
     }));
     res.writeHead(response.status, Object.fromEntries(response.headers));
@@ -150,7 +150,7 @@ test('wire negotiation, challenge on every method, Origin and protocol rejection
   }
   for (const protocolVersion of ['2025-03-26', '2025-06-18', '2025-11-25', 'unsupported']) {
     const response = await post({ ...list, method: 'initialize', params: { protocolVersion, capabilities: {},
-      clientInfo: { name: 'example', version: '1' } } }, { origin: url.origin });
+      clientInfo: { name: 'example', version: '1' } } }, { origin: 'https://commerce.example' });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('mcp-session-id'), null);
@@ -247,4 +247,17 @@ test('duplicate RPC and nested product or merchant keys fail before dispatch', a
   const statuses = await Promise.all(ambiguous.map(async body => (await post(body)).status));
   assert.equal(calls.length, 0);
   assert.deepEqual(statuses, ambiguous.map(() => 400));
+});
+
+test('MCP refuses a changed market, selected product or cost in a well-formed response', async t => {
+  const { connect } = await fixture(t);
+  const client = await connect();
+  await client.listTools();
+  errorResult(await call(client, 'preview', { ...inputs.preview, item: { ...item, market: 'JP' } }), 'invalid_output');
+  errorResult(await call(client, 'compare', {
+    selections: [first, { ...second, optionId: 'example_option_03' }], estimate: {},
+  }), 'invalid_output');
+  errorResult(await call(client, 'compare', {
+    selections: [first, second], estimate: { localShipping: 5000 },
+  }), 'invalid_output');
 });

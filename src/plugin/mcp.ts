@@ -3,9 +3,10 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, ToolSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { parseResult } from './result.ts';
 import { readUniqueJson } from '../unique-json.ts';
 import {
-  inputSchemas, outputSchemas, parseInput, parseOutput, PluginError, scopes,
+  inputSchemas, outputSchemas, parseInput, PluginError, scopes,
   type ErrorCode as CommerceError, type Operation, type PluginApi,
 } from './contract.ts';
 import type { Actor, Identity } from './ports.ts';
@@ -66,8 +67,9 @@ async function invoke<K extends Operation>(api: PluginApi, actor: Actor, op: K, 
     return failure('forbidden', resource + ', error="insufficient_scope", error_description="Grant the required Commerce scope"');
   }
   try {
-    const result = await api[op](actor, parseInput(op, args));
-    const structuredContent = parseOutput(op, result);
+    const input = parseInput(op, args);
+    const result = await api[op](actor, input);
+    const structuredContent = parseResult(op, input, result, origin);
     return { content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }], structuredContent };
   } catch (error) {
     const code = error instanceof PluginError ? error.code : 'unavailable';

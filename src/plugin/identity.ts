@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as oidc from 'openid-client';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { readUniqueJson } from '../unique-json.ts';
 import { PluginError, scopes } from './contract.ts';
 import type { Actor, Identity, IdentityConfig, Scope } from './ports.ts';
 
@@ -260,7 +261,7 @@ export function createIdentity(config: IdentityConfig, pool: Pool): Identity {
       const expected = Buffer.from('Bearer ' + config.revocationSecret);
       const auth = Buffer.from(request.headers.get('authorization') ?? '');
       requireAuth(request.method === 'POST' && auth.length === expected.length && timingSafeEqual(auth, expected));
-      const parsed = grant.strict().safeParse(await request.json().catch(() => null));
+      const parsed = grant.strict().safeParse(await request.text().then(body => readUniqueJson(body)).catch(() => null));
       requireAuth(parsed.success && parsed.data.iss === config.issuer);
       const { tenant, sub, client_id, grant_version } = parsed.data;
       const found = await pool.query<Actor>(`SELECT ${actorFields} FROM plugin_grants WHERE ${grantWhere}`,
