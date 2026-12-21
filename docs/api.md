@@ -17,6 +17,7 @@ The routes are implemented in [`../src/app.ts`](../src/app.ts). The store respon
 | [`/cards/<id>`](#get-cardsid) | `GET`, `HEAD` | One card page | Open | Grant | Grant |
 | `/cards/<id>/compare` | `GET`, `HEAD` | Buying-options worksheet for one catalog card | Open | Grant | Grant |
 | [`/cases`, `/cases/<name>`, `/cases/<name>/counter/<path>`](#get-cases) | `GET`, `HEAD` | Local purchase-case pages | When `CASES_DIR` is set | Not served | Not served |
+| [`/photos/<id>.webp`](#static-assets) | `GET`, `HEAD` | Approved catalog photo | Open | Grant | Grant |
 | [`/style.css`, `/client.js`, `/compare.js`, `/stock.js`](#static-assets) | `GET`, `HEAD` | Static assets | Open | Grant | Grant |
 | [`/health`](#get-health) | `GET`, `HEAD` | Liveness | Open | Open | Open |
 | [`/api/offers/check`](#post-apiofferscheck) | `POST` | Run one store check | Open | Grant | Grant |
@@ -62,6 +63,8 @@ Cache-Control: no-store
 | `Referrer-Policy` | `no-referrer` | Every response except the host-check `403`. The pilot passphrase page uses `same-origin`. |
 | `Strict-Transport-Security` | `max-age=31536000` | Hosted and pilot profiles only |
 | `Cache-Control` | `no-store` | Every JSON response, every HTML page, every `204` and every `303` |
+| `Cache-Control` | `private, no-cache` | Photos and the font, including `304` responses |
+| `ETag` | Quoted content hash | Photos and the font, including `304` responses |
 | `Content-Type` | `application/json; charset=utf-8` or `text/html; charset=utf-8` | JSON responses and HTML pages |
 | `Allow` | `POST`, or `GET, HEAD` | `405` responses |
 | `Retry-After` | Whole seconds | `202` pending claim checks and `429` responses that carry `retryAfterSeconds` |
@@ -180,6 +183,16 @@ The result can include `sellers.listings` for the approved pages and `sellers.in
 One approved search sends one request to Perplexity Search or the explicitly configured Serper Shopping endpoint. The response has `item`, `provider`, `retrievedAt`, `remaining` and up to eight `leads` in provider order. Each lead includes `seller`, nullable `domain`, `title`, `url`, `condition`, `namesPartNumber`, optional `saleWarning`, `review` checks and nullable `priceCents`. Prices are search observations in hundredths of the item's currency. For Japan the browser keeps only .jp sources and displays 38900000 as JPY 389,000. A Japanese domain alone cannot confirm domestic warranty or stock. Review each link before relying on it. The server never opens those links or records a purchase path.
 
 Invalid input returns 400. Missing reader, origin mismatch or provider access denial returns 403. Disabled routes return 404. Stale approval returns 409. A busy search, exhausted allowance or provider limit returns 429. An unavailable search without seller results returns 502. Ten searches per process include failures. There is no automatic retry or example fallback.
+
+### Reference rates
+
+The **Get reference rate** button in [product discovery](#product-discovery) sends `POST /api/discovery/rates` with an empty JSON object. The same local live, origin and reader checks apply. Any field is a 400. The server makes one credential-free GET to the [ECB daily XML feed](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml), with no redirect or retry. No shopper, product or currency selection is sent. It shares concurrent requests, caches a valid response for up to one hour and pauses 30 seconds after failure. There is no product search charge for this operation.
+
+A 200 response contains an `asOf` UTC calendar date and a `rates` object with supported currency codes and units per euro, including `EUR: 1`. The normal cutoff is 00:00 UTC on day five after publication. The one exception covers the [TARGET closures on Good Friday and Easter Monday](https://www.ecb.europa.eu/ecb/contacts/working-hours/html/index.en.html). The preceding Thursday’s dated table remains usable until Tuesday at 15:00 UTC, around the [usual publication time](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). For example, the March 25, 2027 table expires on March 30 at 15:00 UTC. The [server and reader use the same cutoff](../src/reader/rate-window.js), even during the cache interval.
+
+If a selected currency is missing, the reader names it. A failed request keeps a manual rate for the same currencies. A later edit or currency change takes precedence over a pending request. Malformed, stale, future or unavailable tables return 502 with `{"error":"unavailable"}`. The browser clears a stale conversion. The [ECB publishes these rates for information](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). Your card issuer can quote a different rate.
+
+The [comparison](../src/reader/cross-border.js) multiplies the second price by the home rate and divides by the second rate. A manual rate is second-currency units per one home unit. Only the final home amount is rounded, to a whole yen or a hundredth of other currencies. Matching currencies need no rate. Manual amounts and product descriptions remain in the tab. An expired, superseded, sold-out or removed seller observation cannot supply a current price.
 
 ### `GET /shortlist`
 
@@ -361,10 +374,12 @@ Hosted and pilot access checks still run before this handler.
 
 ### Static assets
 
-**Purpose.** The stylesheet and the browser script.
+The app loads styles, scripts, a typeface and approved product photos from its own server. A missing or unrecognized photo path returns `404`.
 
 | Path | `Content-Type` | Source |
 |---|---|---|
+| `/photos/<id>.webp` | `image/webp` | [Product photos](product-rules.md#product-photos) |
+| `/jakarta.woff2` | `font/woff2` | [Local font license](../src/reader/jakarta-OFL.txt) |
 | `/style.css` | `text/css; charset=utf-8` | [`../src/reader/style.css`](../src/reader/style.css) |
 | `/stock.js` | `text/javascript; charset=utf-8` | [Shared stock history](../src/reader/stock.js) |
 | `/compare.js` | `text/javascript; charset=utf-8` | [Comparison script](../src/reader/compare.js) |
@@ -376,7 +391,7 @@ Hosted and pilot access checks still run before this handler.
 
 **Responses.** `200` with the file. `401` without a grant in the hosted and pilot profiles. `403` for a wrong `Host`. `405` for other methods.
 
-**Headers and cookies.** No `Cache-Control` header is set. No cookie is set. The files are read once when the server starts.
+**Revalidation.** Photos and the font carry `Cache-Control: private, no-cache` and a content-based `ETag`. The browser can keep a private copy and must revalidate before reuse. After the access checks, a matching `If-None-Match` on `GET` or `HEAD` returns `304` with no body. A changed file gets a new tag when the server restarts. Asset responses set no cookie.
 
 **Example.**
 

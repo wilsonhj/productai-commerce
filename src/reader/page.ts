@@ -1,45 +1,19 @@
 import type { Card, SourceMode } from '../contract.ts';
 import { cards as catalog } from '../cards.ts';
+import { photoFor } from './photos.ts';
 import { escapeHtml } from './client.js';
+
+// Each placement already names the model in adjacent text.
+function productPhoto(card: Card) {
+  const src = photoFor(card);
+  return src ? `<div class="product-photo"><img src="${src}" alt="" decoding="async"></div>` : '';
+}
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
 
 // Matches --canvas in each colour scheme, so the browser chrome blends with the masthead.
-const themeColor = '<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">\n  ' +
-  '<meta name="theme-color" content="#10151e" media="(prefers-color-scheme: dark)">';
-
-// A generic two-input desktop audio interface, drawn in the page's colours. Decorative only.
-const interfaceDrawing = `<svg class="interface-drawing" viewBox="0 64 520 200" focusable="false">
-  <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-    <path class="art-desk" d="M16 254h488"/>
-    <path class="art-top" d="M58 108 80 80h360l22 28z"/>
-    <rect class="art-body" x="40" y="106" width="440" height="128" rx="16"/>
-    <path d="M58 240v12M462 240v12" stroke-width="6"/>
-    <g class="art-socket">
-      <circle cx="104" cy="170" r="30"/><circle cx="104" cy="170" r="19"/>
-      <circle cx="104" cy="170" r="5" class="art-dot"/>
-      <circle cx="176" cy="170" r="30"/><circle cx="176" cy="170" r="19"/>
-      <circle cx="176" cy="170" r="5" class="art-dot"/>
-    </g>
-    <g class="art-knob">
-      <path class="art-ring" d="M233 186a21 21 0 1 1 30 0M291 186a21 21 0 1 1 30 0"/>
-      <circle cx="248" cy="171" r="13"/><path d="m248 171-6-9"/>
-      <circle cx="306" cy="171" r="13"/><path d="m306 171 7-8"/>
-    </g>
-    <g class="art-meter">
-      <rect x="346" y="134" width="10" height="8" rx="2"/><rect x="346" y="147" width="10" height="8" rx="2" class="art-lit"/>
-      <rect x="346" y="160" width="10" height="8" rx="2" class="art-lit"/><rect x="346" y="173" width="10" height="8" rx="2" class="art-lit"/>
-      <rect x="346" y="186" width="10" height="8" rx="2" class="art-lit"/><rect x="346" y="199" width="10" height="8" rx="2" class="art-lit"/>
-      <rect x="361" y="134" width="10" height="8" rx="2"/><rect x="361" y="147" width="10" height="8" rx="2"/>
-      <rect x="361" y="160" width="10" height="8" rx="2" class="art-lit"/><rect x="361" y="173" width="10" height="8" rx="2" class="art-lit"/>
-      <rect x="361" y="186" width="10" height="8" rx="2" class="art-lit"/><rect x="361" y="199" width="10" height="8" rx="2" class="art-lit"/>
-    </g>
-    <g class="art-knob">
-      <circle cx="420" cy="170" r="32"/><circle cx="420" cy="170" r="24"/><path d="M420 170v-17"/>
-    </g>
-    <path class="art-rule" d="M68 216h384" stroke-width="1.5" stroke-dasharray="2 7"/>
-  </g>
-</svg>`;
+const themeColor = '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">\n  ' +
+  '<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">';
 
 const cameraBodies = new Map([
   ['sony-a7-v', { model: 'ILCE-7M5/B', use: 'Follow fast action at up to 30 fps without viewfinder blackout.' }],
@@ -63,7 +37,7 @@ function buyingGuide(id: string, available: Card[]) {
           <p>${matchPolicies.get(id)} requires the identical item in stock at an authorized US dealer. A foreign offer alone cannot establish eligibility. Keep the dated ad and ask the store to verify the match.</p>
         </aside>`;
   const camera = cameraBodies.get(id);
-  if (!camera) return `<div class="hero-art" aria-hidden="true">${interfaceDrawing}</div>`;
+  if (!camera) return '';
   const alternatives = available.filter(card => cameraBodies.has(card.id) && card.id !== id);
   return `<aside class="buying-guide" aria-labelledby="guide-heading">
           <h2 id="guide-heading">Compare camera bodies</h2>
@@ -118,11 +92,11 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
           <h2>Why we picked it</h2>
           <p class="claim">${escapeHtml(claim)}</p>
           <div class="actions recommendation-actions">
-            <a class="action action-retailer" href="/cards/${encodeURIComponent(id)}/compare">Compare buying options</a>
+            <a class="action action-check" href="/cards/${encodeURIComponent(id)}/compare">Compare buying options</a>
             <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
           </div>
         </div>
-        ${buyingGuide(id, options.catalog ?? catalog)}
+        ${productPhoto(card)}
       </article>
 
       ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
@@ -152,6 +126,7 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
         <p class="status" id="check-status" role="status"></p>
         <div id="offer-results" aria-busy="false"></div>
       </section>
+      ${buyingGuide(id, options.catalog ?? catalog)}
     </main>
   </div>
 </body>
@@ -159,7 +134,13 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
 }
 
 // Lists the cards when the catalog holds more than one.
-export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlist?: boolean; discovery?: boolean } = {}): string {
+export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlist?: boolean; discovery?: boolean; claims?: boolean } = {}): string {
+  const featured = cards.find(card => card.id === 'nikon-z6-iii' && photoFor(card));
+  const categories = new Map<string, number>();
+  cards.forEach(({ id }, i) => {
+    const name = category(id).split(' · ')[0];
+    if (!categories.has(name)) categories.set(name, i);
+  });
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -171,28 +152,44 @@ export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlis
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="layout">
-    <header class="masthead">
-      ${wordmark}
-      ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
-    </header>
-    <main>
-      <div class="index-intro">
-        <h1 class="index-heading">Recommendations</h1>
-        <p>Choose a product to check its specifications, find store offers and compare checkout totals.</p>
-        ${options.discovery ? '<div class="recommendation-actions"><a class="action action-check" href="/discover">Research any product or model</a></div>' : ''}
-        ${options.shortlist ? `<a class="source" href="/shortlist">${mode === 'live' ? 'Compare products and check sellers' : 'Compare camera and MacBook configurations'}</a>` : ''}
+  <header class="layout masthead">
+    ${wordmark}
+    ${mode === 'live' && options.claims ? '<span class="claim-credit">Claim checks by Axioms.ai</span>' : ''}
+    ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
+    <nav class="catalog-nav" aria-label="Product categories">
+      ${Array.from(categories, ([name, i]) => `<a href="#pick-${i}">${name}</a>`).join('')}
+    </nav>
+    ${options.discovery ? '<a href="#recommendations" class="browse-link">Browse products</a>' : ''}
+  </header>
+  <main class="catalog">
+    <section class="intro" aria-labelledby="intro-title">
+      <div class="intro-copy">
+        <p class="eyebrow">Buying tools</p>
+        <p id="intro-title">Which offer is worth taking?</p>
+        <p>Check the exact model, look for store offers and compare what you’ll pay at checkout.</p>
+        <div class="actions">
+          ${options.discovery ? '<a class="action" href="/discover">Research any product or model</a>' : '<a class="action" href="#recommendations">Browse products</a>'}
+          ${options.shortlist ? `<a class="action" href="/shortlist">${mode === 'live' ? 'Compare products and check sellers' : 'Compare camera and MacBook configurations'}</a>` : ''}
+        </div>
       </div>
+      ${featured ? `<figure class="studio">
+        <img src="${photoFor(featured)}" alt="Nikon Z6 III camera body" fetchpriority="high">
+        <figcaption><span>Nikon Z6 III</span>Switching systems? Include the cost of replacing your lenses.</figcaption>
+      </figure>` : ''}
+    </section>
+    <div class="layout" id="recommendations">
+      <h1 class="index-heading">Recommendations</h1>
       <ul class="card-list">
-        ${cards.map((card) => `<li class="card-entry">
+        ${cards.map((card, i) => `<li class="card-entry" id="pick-${i}">
+          ${productPhoto(card)}
           <span class="category">${category(card.id)}</span>
           <h2><a href="/cards/${encodeURIComponent(card.id)}">${escapeHtml(card.productName)}</a></h2>
           <p class="card-claim">${escapeHtml(card.claim)}</p>
           <p class="card-store">Check savings at ${escapeHtml(card.merchant)}</p>
         </li>`).join('')}
       </ul>
-    </main>
-  </div>
+    </div>
+  </main>
 </body>
 </html>`;
 }
@@ -233,7 +230,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
         <p id="retailer-status" role="status"></p>
         <ul class="research-list" id="retailer-results"></ul>
       </section>` : ''}
-      <h2>Compare your checkout quotes</h2>` : '';
+      <h2 class="quote-heading">Compare your checkout quotes</h2>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -249,8 +246,13 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
     <header class="masthead">${wordmark}${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}</header>
     <main class="comparison">
       <nav class="index-nav"><a class="index-link" href="/cards/${encodeURIComponent(card.id)}">Back to recommendation</a></nav>
-      <h1>Compare buying options</h1>
-      <h2>${product}</h2>
+      <div class="worksheet-intro">
+        <div>
+          <h1>Compare buying options</h1>
+          <h2>${product}</h2>
+        </div>
+        ${productPhoto(card)}
+      </div>
       ${research}
       ${quoteGuide(card.id)}
       <p>Enter checkout quotes for this exact configuration and condition. Include tax, shipping and required fees in each total. Your quotes stay in this tab.</p>

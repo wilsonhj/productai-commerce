@@ -1,3 +1,4 @@
+import { referenceRates } from './reference-rates.ts';
 import type { SellerSettings } from './discovery-sellers.ts';
 import { createDiscovery } from './discovery.ts';
 import type { OfferSource } from './engine/offers.ts';
@@ -21,14 +22,24 @@ import { createShortlistChecks } from './shortlist/checks.ts';
 import { liveCatalog } from './shortlist/catalog.ts';
 import { assessQuotes } from './shortlist/quotes.ts';
 import { renderShortlist } from './reader/shortlist.ts';
+import { photoAssets } from './reader/photos.ts';
 import { renderCaseRequest } from './reader/case.ts';
 
 const assets = new Map([
+  ...photoAssets,
+  ['/jakarta.woff2', { type: 'font/woff2', data: readFileSync(new URL('./reader/jakarta.woff2', import.meta.url)) }],
   ['/style.css', { type: 'text/css', data: readFileSync(new URL('./reader/style.css', import.meta.url)) }],
   ['/stock.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/stock.js', import.meta.url)) }],
   ['/compare.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/compare.js', import.meta.url)) }],
   ['/client.js', { type: 'text/javascript', data: readFileSync(new URL('./reader/client.js', import.meta.url)) }],
 ]);
+// Hash the bytes once at startup so a replacement photo always has a new validator.
+const validators = new Map<string, string>();
+for (const [path, asset] of assets) {
+  if (photoAssets.has(path) || path === '/jakarta.woff2') {
+    validators.set(path, '"' + createHash('sha256').update(asset.data).digest('base64url') + '"');
+  }
+}
 // Use only these fixed paths. The browser loads the pure comparison model directly.
 const shortlistAssets = new Map([
   '/reader/shortlist-live.js', '/reader/shortlist-live.css', '/reader/stock.js',
@@ -38,7 +49,11 @@ const shortlistAssets = new Map([
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),
 }]));
-const discoveryAssets = new Map(['/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css'].map(path => [path, {
+const discoveryAssets = new Map([
+  '/reader/discovery.js', '/reader/discovery-stock.js', '/reader/discovery.css',
+  '/reader/cross-border.js', '/reader/cross-border.css', '/reader/rate-window.js',
+  '/reader/landed-costs.js', '/reader/landed-costs.css',
+].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),
 }]));
@@ -47,7 +62,7 @@ const clicks = new Set<string>(clickEvents);
 // Route to the operation name written to the log.
 const postRoutes = new Map([
   ['/api/discovery/preview', 'discovery_preview'], ['/api/discovery/search', 'discovery_search'],
-  ['/api/discovery/cancel', 'discovery_cancel'],
+  ['/api/discovery/cancel', 'discovery_cancel'], ['/api/discovery/rates', 'discovery_rates'],
   ['/api/shortlist/quotes', 'shortlist_quotes'],
   ['/api/shortlist/preview', 'shortlist_preview'], ['/api/shortlist/check', 'shortlist_check'],
   ['/api/shortlist/cancel', 'shortlist_cancel'],
@@ -112,6 +127,7 @@ export type LocalComparison = {
   lookup: ComparisonAdapter;
   offers?: OfferSource;
   sellers?: SellerSettings;
+  rateFetch?: typeof fetch;
   provider?: 'perplexity' | 'serper';
   snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
   recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
@@ -259,6 +275,7 @@ export function createApp(options: AppOptions) {
   }
   const discovery = mode === 'live' && comparison?.provider && comparison.offers
     ? createDiscovery(comparison.provider, comparison.offers, now, comparison.sellers) : undefined;
+  const getRates = referenceRates(now, comparison?.rateFetch);
   const { cases } = options;
   if (cases && (hosted || pilot)) throw new Error('Case pages run on a local server only');
   const caseFiles = cases && caseStore(cases.dir);
@@ -471,7 +488,7 @@ export function createApp(options: AppOptions) {
         const page = pageFor(path);
         if (page) {
           readerSession();
-          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist, discovery: Boolean(discovery) }));
+          if (page === 'index') return html(res, 200, renderIndex(cards, mode, { shortlist, discovery: Boolean(discovery), claims: Boolean(checkClaim) }));
           if (page.comparison) return html(res, 200, renderComparison(page.card, mode, {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
             retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
@@ -485,7 +502,7 @@ export function createApp(options: AppOptions) {
         if (discovery && path === '/discover') {
           res.setHeader('Content-Security-Policy', "default-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
           readerSession();
-          return html(res, 200, renderDiscovery(discovery.provider));
+          return html(res, 200, renderDiscovery(discovery.provider, shortlist));
         }
         if (shortlist && path === '/shortlist') {
           res.setHeader('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'");
@@ -495,8 +512,19 @@ export function createApp(options: AppOptions) {
         const allowed = checks ? path !== '/shortlist/examples.js' : !path.startsWith('/reader/shortlist-live.');
         const asset = assets.get(path) ?? (discovery && discoveryAssets.get(path)) ?? (shortlist && allowed ? shortlistAssets.get(path) : undefined);
         if (asset) {
+          const tag = validators.get(path);
+          if (tag) {
+            res.setHeader('Cache-Control', 'private, no-cache');
+            res.setHeader('ETag', tag);
+            const condition = req.headers['if-none-match'];
+            if (condition === '*' || condition?.split(',').some(value => value.trim().replace(/^W\//, '') === tag)) {
+              res.writeHead(304);
+              res.end();
+              return;
+            }
+          }
           if (shortlistAssets.has(path) || discoveryAssets.has(path)) res.setHeader('Cache-Control', 'no-store');
-          res.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8' });
+          res.writeHead(200, { 'Content-Type': asset.type.startsWith('text/') ? asset.type + '; charset=utf-8' : asset.type });
           res.end(asset.data);
           return;
         }
@@ -511,6 +539,11 @@ export function createApp(options: AppOptions) {
         if (!discovery) throw new InputError(404);
         if (!session) throw new InputError(403);
         const input = await readInput(req);
+        if (path === '/api/discovery/rates') {
+          if (Object.keys(input).length) throw new InputError(400);
+          const result = await getRates();
+          return typeof result === 'string' ? reply(502, { error: 'unavailable' }, result) : reply(200, result, 'ok');
+        }
         if (path === '/api/discovery/cancel') {
           if (Object.keys(input).length !== 1 || typeof input.approval !== 'string') throw new InputError(400);
           discovery.cancel(session, input.approval);

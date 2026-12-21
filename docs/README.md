@@ -17,6 +17,7 @@ With Node.js 24, run `npm ci` from the repository root. Choose a mode and open t
 | See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
 | Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
 | Compare an import with a US price match | [Try the Nord worksheet](tour.md#try-a-different-purchase) |
+| Add a photo of an exact model | [Check the source and match the card ID](product-rules.md#add-a-catalog-photo) |
 | Add a sourced recommendation | [Edit and verify a card](tour.md#add-a-recommendation) |
 | Call the store check from my app | [Run the local API example](tour.md#check-the-api-locally) and [trace the request](architecture.md#a-store-check) |
 | Change how the worksheet ranks quotes | [Read the comparison logic](../src/reader/compare.js) and [test the result](../test/compare.test.ts) |

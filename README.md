@@ -4,8 +4,6 @@ Compare the exact product you want across sellers. Check whether the right model
 
 [Run locally](#run-it) · [Watch the demo](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
 
-> **Redesign preview** · The screenshots and video show the running app in [PR #35](https://github.com/wilsonhj/productai-commerce/pull/35). On `main`, you can research products, build shortlists and compare quotes. The new interface and cross-border calculator are under review.
-
 ![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
 
 ## Watch the app in action
@@ -17,21 +15,14 @@ https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741
 [Download the MP4 · 4.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/51f9803ae93354171e0b7b3945d48a56124f62da/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
 
 <details>
-<summary>Read the walkthrough and try the preview locally</summary>
+<summary>Follow along with the example prices</summary>
 
 1. Open **Compare products and check sellers**. In **Camera bodies**, remove the Sony a7 V to compare the Canon EOS R6 Mark III and the Nikon Z6 III. Select **Pin baseline** under the Nikon.
 2. Choose **Research any product or model**. Enter **Nikon Z6 III**, **Body only**, **Japan** and **New**. Select **Compare prices across markets** and choose **Enter a price manually** on each side.
 3. Enter $2,500 in the US and ¥300,000 in Japan. At an illustrative ¥150 per dollar, the Japanese price converts to $2,000.
 4. Add $20 shipping and a 3% card fee ($60). For this example only, choose **Set blank charges to zero**. The import estimate is **$2,080**, or **$420 less**. For a real purchase, leave unknown charges blank and confirm taxes, duties, menu language and warranty coverage.
 
-To try this on a separate copy, run these commands from your clone. Follow the [live setup](#run-it) in the new directory to enable `/discover`. Entering prices and a rate by hand makes no provider requests.
-
-```sh
-git fetch origin pull/35/head
-git worktree add --detach ../commerce-preview FETCH_HEAD
-cd ../commerce-preview
-npm ci
-```
+Use the [live setup](#run-it) to enable `/discover`. Entering prices and a rate by hand makes no provider requests.
 
 </details>
 
@@ -65,6 +56,14 @@ Run `npm start` and open `http://127.0.0.1:3000/`. Loading a page makes no provi
 
 For a delivery deadline, [compare seller quotes](docs/tour.md#follow-the-demo). For a stage piano, [compare an import with a US price match](docs/tour.md#try-a-different-purchase). A proposed match still needs the retailer’s approval.
 
+### Compare prices across markets
+
+On `/discover`, choose **Compare prices across markets**. Select two current in-stock listings or enter your own prices. Use **Get reference rate** for a [dated European Central Bank rate](docs/api.md#reference-rates) or enter your card issuer’s rate. Check the regional edition, language and warranty before treating the items as equivalent.
+
+### Estimate the cost of importing
+
+Enter shipping, taxes, handling, duty and card fees in the [landed-cost worksheet](docs/merchant-inventory.md#estimate-landed-costs). It flags missing costs and shows how much extra expense would erase a price advantage. Enter zero only when a charge is free or already included.
+
 ## Compare a shortlist
 
 With live research configured, open `/shortlist` and choose **Camera bodies**. Pin a model to keep it in the first column. Check part numbers and lens mounts before you [preview seller checks](docs/shortlist.md#preview-a-live-check).
@@ -73,7 +72,7 @@ With live research configured, open `/shortlist` and choose **Camera bodies**. P
 
 [See the phone layout](docs/media/shortlist-bodies-mobile.png) · [Inspect the example import estimate](docs/media/landed-costs.png)
 
-The preview uses two bundled [CC0 camera photos](https://github.com/wilsonhj/productai-commerce/blob/5aa3ed478f340258fc47b0b63fa073b399f16397/docs/product-rules.md#product-photos). Products without a matching photo keep their names and specifications. The shortlist leaves out stock images for open-box units.
+The app includes two [CC0 camera photos](docs/product-rules.md#product-photos). Products without a matching photo keep their names and specifications. The shortlist leaves out stock images for open-box units.
 
 ### Try the offline examples
 

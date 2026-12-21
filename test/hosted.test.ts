@@ -687,3 +687,28 @@ test('C1 the server refuses to start a pilot or Vercel run it cannot keep safe',
     });
   })));
 });
+
+test('a private font or photo can revalidate only with a current grant', async t => {
+  const { get, grant, clock } = await startHosted(t);
+  const tags = new Set<string>();
+  for (const path of ['/photos/nikon-z6-iii.webp', '/photos/canon-r6-iii.webp', '/jakarta.woff2']) {
+    const { cookie } = await grant();
+    const original = await get(path, { Cookie: cookie });
+    assert.equal(original.status, 200);
+    assert.equal(original.headers['cache-control'], 'private, no-cache');
+    const tag = original.headers.etag;
+    assert.ok(tag && !tags.has(tag));
+    tags.add(tag);
+    const cached = { Cookie: cookie, 'If-None-Match': tag };
+    const same = await get(path, cached);
+    assert.equal(same.status, 304);
+    assert.equal(same.body, '');
+    assert.equal(same.headers.etag, tag);
+    assert.equal(same.headers['cache-control'], 'private, no-cache');
+    assert.equal((await get(path, { ...cached, 'If-None-Match': '"old"' })).status, 200);
+    assert.equal((await get(path, { ...cached, 'If-None-Match': '"old", W/' + tag })).status, 304);
+    assert.equal((await get(path, { 'If-None-Match': tag })).status, 401);
+    clock.time += 12 * hours;
+    assert.equal((await get(path, cached)).status, 401);
+  }
+});

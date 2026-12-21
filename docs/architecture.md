@@ -74,6 +74,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
 | [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`), `reader/stock.js` |
+| [Product photos](../src/reader/photos.ts) | Selects local WebP photos by reviewed model ID and name at startup. The catalog, product page, worksheet and live shortlist share the same files. Photos and the font use [private revalidation](api.md#static-assets) after the access gate. | [Photo sources and rules](product-rules.md#product-photos), [page templates](../src/reader/page.ts) |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
@@ -84,6 +85,8 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `cards.ts`, `listing.ts`, `models.ts`, `price-context.ts`, `engine/web-amounts.ts`, types from `case.ts` |
 | [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market descriptions (`saleIssue`). | `cards.ts`, `condition-labels.ts`, `model-families.ts` |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Selects approved storefronts, checks exact product pages and dates each observation using HTTP cache metadata. | `retailer-terms.ts`, `node:util`, `cards.ts`, `models.ts`, types from `contract.ts` |
+| [Cross-border comparison](../src/reader/cross-border.js) | Compares selected in-stock prices or manual amounts in the first currency. An explicit request reads the [ECB table](../src/reference-rates.ts). | [Rate contract](api.md#reference-rates), [offer retirement](../src/reader/discovery-stock.js) |
+| [Landed costs](../src/reader/landed-costs.js) | Estimates totals for one selected price pair using explicit local inputs. Retires totals with the underlying comparison. | [Cost assumptions](merchant-inventory.md#estimate-landed-costs), [regressions](../test/landed-costs.test.ts) |
 | [Discovery seller checks](../src/discovery-sellers.ts) | Binds previewed reads to the same item, matches [Japanese domestic units](../src/japan-camera.ts) separately and [retires stale evidence](../src/reader/discovery-stock.js). | [Local inventory contract](merchant-inventory.md), [file reader](../src/merchant-inventory.ts) |
 | [Direct merchant feeds](../src/merchant-feeds.ts) | Matches complete requests to reviewed domestic SKUs, including exact products without a publisher card. Preview and execution share the same selection. | `cards.ts`, `retailer-snapshots.ts` |
 | [Seller terms](../src/retailer-terms.ts) | Checks seller identity, restrictions and expiry, including referenced shipping terms. | `engine/schema.ts`, `price-context.ts` |
@@ -711,7 +714,7 @@ Listening on http://<address>:<port> (<mode>[, hosted as https://<PUBLIC_HOST>])
 
 | Field | Content |
 |---|---|
-| `operation` | `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
+| `operation` | `discovery_rates` for `/api/discovery/rates`, `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
 | `durationMs` | Whole milliseconds from the start of the handler to the reply |
 | `state` | The lookup state, claim status, receipt status or error code. `counted` for an accepted click. `ok` for successful research or a metrics read. |
 | `status` | The HTTP status |
@@ -725,6 +728,8 @@ Example lines:
 {"operation":"metrics","durationMs":0,"state":"ok","status":200}
 ```
 
+A failed reference-rate read uses a bounded `state` value. `rate_transport` covers a failed request or interrupted stream, `rate_response` a rejected HTTP response or size limit, `rate_invalid` malformed XML or invalid quotes, and `rate_date` an unusable publication date. The public reply stays generic.
+
 Refused API requests are logged the same way, with the error code as `state`, for example `invalid_request` with `403` or `access` with `401`.
 
 ### What is not logged
@@ -733,6 +738,8 @@ Refused API requests are logged the same way, with the error code as `state`, fo
 - A `405` on `/api/metrics` writes no line.
 - No line contains the card id, the store, the path, the query string, a request body or a provider response.
 - No line contains an IP address, a user agent, a cookie, a reader session id, a grant id, a feedback token, a code reference, the access token, the operator token or the provider key.
+
+At startup each rejected local photo override writes one fixed warning to standard error, `Ignored invalid product photo override.` A missing override is silent. The server tries the bundled photo in both cases.
 
 Startup failures are thrown errors that Node prints. Their messages name settings and never include a secret value.
 

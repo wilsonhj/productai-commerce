@@ -1,6 +1,6 @@
 .shortlist {
-  --baseline: #edf2da;
-  --subtle: #f7f9fc;
+  --baseline: #eaf3ff;
+  --subtle: var(--tint);
   --met-ink: #32552b;
   --met-surface: #e9f2df;
   --unmet-ink: #803427;
@@ -10,16 +10,16 @@
   max-width: 88rem;
 }
 
-.shortlist main { padding-block-start: clamp(1rem, 3vw, 2rem); }
+.shortlist main { padding-block-start: clamp(1.35rem, 3vw, 3rem); }
 
 .shortlist [hidden] { display: none !important; }
 
 .shortlist-intro {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(17rem, .53fr);
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, .85fr);
   align-items: center;
   gap: .9rem clamp(2rem, 6vw, 5rem);
-  padding-block-end: clamp(.95rem, 2vw, 1.6rem);
+  padding-block-end: clamp(1.35rem, 3vw, 2rem);
 }
 
 .shortlist-intro h1 {
@@ -36,9 +36,8 @@
 }
 
 .shortlist-examples {
-  padding: .65rem .85rem;
-  border-inline-start: .25rem solid var(--mark);
-  border-radius: 0 .35rem .35rem 0;
+  padding: 1.05rem 1.25rem;
+  border-radius: 1rem;
   background: var(--subtle);
 }
 
@@ -59,9 +58,9 @@
   min-height: 2.75rem;
   padding: .4rem .7rem;
   border: 1px solid var(--line);
-  border-radius: .35rem;
+  border-radius: 99px;
   background: var(--paper);
-  color: var(--blue);
+  color: var(--ink);
   font-size: .9rem;
   font-weight: 640;
   cursor: pointer;
@@ -73,7 +72,7 @@
   color: var(--paper);
 }
 
-.shortlist-example[aria-pressed="false"]:hover { background: var(--canvas); }
+.shortlist-example[aria-pressed="false"]:hover { border-color: var(--blue); color: var(--blue); }
 .shortlist-example:disabled { cursor: default; }
 
 .shortlist-privacy {
@@ -92,14 +91,14 @@
 .shortlist-panel {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: .8rem;
+  border-radius: 1rem;
   background: var(--paper);
 }
 
 .shortlist :is(.shortlist-panel, .shortlist-dialog) h2 {
   margin: 0;
-  font: 400 clamp(1.5rem, 3vw, 2rem)/1.12 Georgia, serif;
-  letter-spacing: -.02em;
+  font: 500 clamp(1.5rem, 2.4vw, 1.85rem)/1.2 var(--display);
+  letter-spacing: -.035em;
 }
 
 .shortlist-panel-header {
@@ -136,7 +135,12 @@
   font-size: .88rem;
 }
 
+.shortlist-requirements .source { display: none; }
+.shortlist-panel > .source { margin-top: .85rem; }
+.shortlist .source { text-decoration: none; }
+.shortlist .source:hover { text-decoration: underline; }
 .shortlist-switch {
+  cursor: pointer;
   display: flex;
   gap: .5rem;
   align-items: center;
@@ -170,7 +174,7 @@
   align-items: start;
   gap: .65rem;
   min-height: 2.75rem;
-  padding: .55rem .15rem;
+  padding: .7rem .15rem;
   border-block-start: 1px solid var(--line);
   font-size: .9rem;
   cursor: pointer;
@@ -182,7 +186,7 @@
   display: block;
   margin-block-start: .08rem;
   color: var(--muted);
-  font-size: .78rem;
+  font-size: .82rem;
   line-height: 1.35;
 }
 
@@ -200,7 +204,7 @@
   inline-size: 100%;
   min-height: 2.75rem;
   border: 1px solid var(--control-line);
-  border-radius: .35rem;
+  border-radius: .65rem;
   padding: .4rem .55rem;
   background: var(--paper);
   color: var(--ink);
@@ -270,7 +274,7 @@
   display: block;
   margin-top: .35rem;
   color: var(--muted);
-  font-size: .78rem;
+  font-size: .82rem;
   font-weight: 400;
 }
 
@@ -282,7 +286,7 @@
 .shortlist-column-role, .shortlist-part-number, .shortlist-condition, .shortlist-priority {
   display: block;
   color: var(--muted);
-  font-size: .76rem;
+  font-size: .8rem;
   line-height: 1.35;
 }
 
@@ -290,6 +294,17 @@
   margin-block-end: .35rem;
   color: var(--blue);
   font-weight: 700;
+}
+
+.shortlist-photo {
+  display: block;
+  width: 100%;
+  height: clamp(4rem, 8vw, 7rem);
+  margin-block: .65rem;
+  border-radius: .5rem;
+  background: white;
+  object-fit: contain;
+  padding: .35rem;
 }
 
 .shortlist-candidate-name {
@@ -301,7 +316,7 @@
 }
 
 .shortlist-part-number {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -358,7 +373,7 @@
   display: inline-block;
   padding: .13rem .45rem;
   border-radius: .3rem;
-  font-size: .73rem;
+  font-size: .78rem;
   font-weight: 720;
 }
 
@@ -370,8 +385,9 @@
   display: block;
   margin-block-start: .25rem;
   color: var(--blue);
-  font-weight: 650;
+  font-weight: 550;
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: .15em;
 }
 
@@ -381,7 +397,7 @@
   display: block;
   margin-block-start: .2rem;
   color: var(--muted);
-  font-size: .79rem;
+  font-size: .83rem;
   line-height: 1.35;
 }
 
@@ -391,7 +407,7 @@
 .shortlist-spec li + li { margin-block-start: .3rem; }
 
 .shortlist-empty, .shortlist-no-rows { margin: 0; padding: 1.3rem; }
-.shortlist-empty h3 { margin: 0 0 .35rem; font: 400 1.35rem/1.23 Georgia, serif; }
+.shortlist-empty h3 { margin: 0 0 .35rem; font: 400 1.35rem/1.23 var(--display); }
 .shortlist-empty p { margin: 0; color: var(--muted); }
 .shortlist-no-rows { border-block-end: 1px solid var(--line); color: var(--muted); }
 
@@ -439,7 +455,7 @@
 
 .shortlist :is(.shortlist-dialog-body, .shortlist-evidence-inline) h3 {
   margin: 0 0 .55rem;
-  font: 400 1.38rem/1.2 Georgia, serif;
+  font: 400 1.38rem/1.2 var(--display);
 }
 
 .shortlist .shortlist-evidence-candidate {
@@ -485,16 +501,20 @@
 
 @media (max-width: 63rem) {
   .shortlist-workspace { grid-template-columns: minmax(0, 1fr); }
+  .shortlist-requirements .source { display: inline-flex; }
   .shortlist-requirements > div { columns: 2; column-gap: 1rem; }
   .shortlist-requirements .shortlist-choice { break-inside: avoid; }
 }
 
 @media (max-width: 47.99rem) {
+  .shortlist .masthead { column-gap: .5rem; }
   .shortlist-intro { grid-template-columns: minmax(0, 1fr); }
-  .shortlist-examples { padding: .5rem .65rem; }
+  .shortlist-examples { padding: .85rem; }
+  .shortlist-example { padding-inline: .55rem; font-size: .85rem; }
+  .shortlist .masthead .source { max-width: 8rem; font-size: .82rem; line-height: 1.35; }
   .shortlist-label { margin-block-end: .35rem; }
   .shortlist-privacy { margin-block-start: .35rem; }
-  .shortlist-panel-header { padding: .65rem .8rem .35rem; }
+  .shortlist-panel-header { padding: 1rem .85rem .5rem; }
   .shortlist .shortlist-panel-header h2 { font-size: 1.36rem; }
   .shortlist-toolbar { gap: 0 .55rem; }
   .shortlist-toolbar .actions { display: flex; width: auto; gap: .45rem; }
@@ -525,8 +545,7 @@
 
 @media (prefers-color-scheme: dark) {
   .shortlist {
-    --baseline: #293320;
-    --subtle: #1d2838;
+    --baseline: #152a47;
     --met-ink: #b8dda5;
     --met-surface: #243a2c;
     --unmet-ink: #ffc1ad;
@@ -537,6 +556,7 @@
 }
 
 @media print {
+  .shortlist .source { display: none; }
   .shortlist-intro { display: block; padding-block-end: .7rem; }
   .shortlist-examples, .shortlist-toolbar, .shortlist-dialog, .shortlist-peer,
   .shortlist-candidate-actions, .shortlist-requirements, [data-action="close-inline"] { display: none; }

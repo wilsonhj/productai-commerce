@@ -8,8 +8,6 @@ The shortlist compares exact configurations for one buying decision. The compari
 
 With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
 
-The screenshots in this guide preview the redesign in [pull request #35](https://github.com/wilsonhj/productai-commerce/pull/35). You can follow the same steps on `main`.
-
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
 2. Choose **MacBook for AI**. Compare the 24 GB and 48 GB configurations, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile comparison](media/shortlist-macbooks.png).
 3. Change the requirements to match the decision. Removing the baseline selects the first remaining configuration. **Clear shortlist** empties just the current example. Choose **Add configurations** to rebuild the list.

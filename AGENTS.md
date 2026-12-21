@@ -19,6 +19,7 @@ This file is for anyone changing the code, including coding agents. The [README]
 
 ## Rules the code must keep
 
+- Prefer a real [photo of the exact product](docs/product-rules.md#product-photos) in the live app. If no approved photo matches, show the product name and specifications. Never substitute mockups, generated product art, SVG drawings or a similar model. Use an actual unit photo for open-box condition.
 - Make one merchant lookup on explicit shopper intent. Loading a page makes zero provider calls.
 - Use a server-side credential. For the publisher card and worksheet the browser sends only a card ID, or a feedback token and an outcome, or, for research, a card ID with the shopper's research prompt and an optional US ZIP.
 - Keep [written quotes](docs/api.md#post-apishortlistquotes) on the local server and in the tab. Send only the fields in the [approved live plan](docs/api.md#shortlist-research) to providers. The optional ZIP belongs only in the US pickup policy search.

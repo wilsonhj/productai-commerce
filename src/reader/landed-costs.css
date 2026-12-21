@@ -1,0 +1,43 @@
+#landed-costs {
+  border-top: 1px solid var(--line);
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  overflow-wrap: anywhere;
+}
+#landed-costs table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-block: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+#landed-costs :is(th, td) {
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  padding: .45rem .35rem;
+}
+#landed-costs th:first-child { text-align: left; width: 30%; padding-left: 0; }
+#landed-costs tr > :last-child { padding-right: 0; }
+#landed-costs tbody tr:first-child { vertical-align: top; }
+#landed-costs tbody tr:last-child { font-weight: 700; }
+#landed-costs input {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  max-width: 13rem;
+}
+#landed-costs .eu-shipment { display: flex; align-items: center; gap: .6rem; }
+#landed-costs .eu-shipment input { width: 1.2rem; min-height: 1.2rem; flex: none; }
+#landed-costs input[aria-invalid=true] { border: 2px dashed var(--ink); }
+#landed-costs .landed-result {
+  margin-block: 1rem .75rem;
+  padding: .75rem 1rem;
+  border-left: .25rem solid var(--mark);
+  background: var(--canvas);
+}
+@media (max-width: 36rem) {
+  #landed-costs table { font-size: .875rem; }
+  #landed-costs :is(th, td) { padding-inline: .18rem; }
+  #landed-costs input { font-size: 1rem; padding-inline: .25rem; }
+  #landed-costs input::placeholder { font-size: .8rem; }
+}
