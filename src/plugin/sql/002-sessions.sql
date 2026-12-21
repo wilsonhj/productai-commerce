@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS plugin_revocations (
 CREATE TABLE plugin_grants (
   tenant text NOT NULL, subject text NOT NULL, client_id text NOT NULL,
   grant_version bigint NOT NULL, host text NOT NULL, scopes text[] NOT NULL,
-  expires_at timestamptz NOT NULL, iv bytea, proof bytea,
+  issued_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, iv bytea, proof bytea,
   PRIMARY KEY (tenant, subject, client_id)
 );
 CREATE INDEX plugin_grants_expiration ON plugin_grants (expires_at) WHERE proof IS NOT NULL;

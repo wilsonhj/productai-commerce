@@ -66,6 +66,15 @@ async function transaction(pool: Pool, actor: Actor, write: (tx: PoolClient) => 
   }
 }
 
+// Session changes must share the exact generation lock used by retire and the ledger.
+// Keep issuer calls outside this transaction.
+export function withGrantLock(pool: Pool, actor: Actor, write: (tx: PoolClient) => Promise<void>) {
+  return transaction(pool, actor, async tx => {
+    await lock(tx, actor);
+    await write(tx);
+  });
+}
+
 function samePrivileges(a: Actor, b: Actor) {
   return a.host === b.host && a.scopes.length === b.scopes.length && a.scopes.every((s, i) => s === b.scopes[i]);
 }
@@ -149,10 +158,10 @@ export function createIdentity(config: IdentityConfig, pool: Pool): Identity {
       tenant: claims.tenant, subject: claims.sub, clientId: registration.clientId, host: registration.host,
       scopes: granted, grantVersion: claims.grant_version,
     };
-    return { actor, expires: claims.exp * 1000 };
+    return { actor, issued: claims.iat * 1000, expires: claims.exp * 1000 };
   }
 
-  async function remember(actor: Actor, token: string, expires: number) {
+  async function remember(actor: Actor, token: string, issued: number, expires: number) {
     // An independent replica must be able to re-introspect at browser confirmation.
     const iv = randomBytes(12);
     const encrypted = await crypto.subtle.encrypt(algorithm(actor, iv), await protection, Buffer.from(token));
@@ -169,12 +178,15 @@ export function createIdentity(config: IdentityConfig, pool: Pool): Identity {
       requireAuth(!(await tx.query(`SELECT 1 FROM plugin_revocations WHERE ${grantWhere}`, args)).rowCount);
       requireAuth(now() < expires);
       await tx.query(`INSERT INTO plugin_grants
-        (tenant,subject,client_id,grant_version,host,scopes,expires_at,iv,proof)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        (tenant,subject,client_id,grant_version,host,scopes,issued_at,expires_at,iv,proof)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
         ON CONFLICT (tenant,subject,client_id) DO UPDATE SET
           grant_version=excluded.grant_version, host=excluded.host, scopes=excluded.scopes,
-          expires_at=excluded.expires_at, iv=excluded.iv, proof=excluded.proof`,
-      [...args, actor.host, actor.scopes, new Date(expires), iv, Buffer.from(encrypted)]);
+          issued_at=excluded.issued_at, expires_at=excluded.expires_at, iv=excluded.iv, proof=excluded.proof
+        WHERE plugin_grants.proof IS NULL OR
+          (excluded.grant_version, excluded.issued_at, excluded.expires_at) >=
+          (plugin_grants.grant_version, plugin_grants.issued_at, plugin_grants.expires_at)`,
+      [...args, actor.host, actor.scopes, new Date(issued), new Date(expires), iv, Buffer.from(encrypted)]);
     });
   }
 
@@ -201,11 +213,11 @@ export function createIdentity(config: IdentityConfig, pool: Pool): Identity {
     async authenticate(request) {
       const match = /^Bearer ([a-z0-9._~+/-]+=*)$/i.exec(request.headers.get('authorization') ?? '');
       requireAuth(match && match[1].length <= 8192);
-      const { actor, expires } = await introspect(match[1], resource(request));
+      const { actor, issued, expires } = await introspect(match[1], resource(request));
       const needed = routes.get(new URL(request.url).pathname);
       // MCP checks the operation after decoding tools/call.
       if (needed && !actor.scopes.includes(needed)) throw new PluginError('forbidden');
-      await remember(actor, match[1], expires);
+      await remember(actor, match[1], issued, expires);
       return actor;
     },
     challenge(request) {
