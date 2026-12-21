@@ -11,6 +11,7 @@ With Node.js 24, run `npm ci` from the repository root. Choose a mode and open t
 
 | I want to… | Start here |
 |---|---|
+| Test the private Commerce plugin for cloud chat or REST | [Start with the offline SDK and comparison](plugin/README.md), then [check host eligibility](plugin/hosts.md) and [verify a candidate](plugin/validation.md) |
 | Bring live comparisons to guides and partner apps | [Read the rollout proposal and measurement plan](growth.md) |
 | Compare camera configurations and trade-in timing | [Try the shortlist examples](shortlist.md#try-the-two-examples) and [compare written quotes](shortlist.md#compare-written-quotes) |
 | Check seller prices and stock for an exact model | [Find supported listings](merchant-inventory.md) and [review the discovery API](api.md#product-discovery) |

@@ -4,6 +4,8 @@ Compare the exact product you want across sellers. Check whether the right model
 
 [Run locally](#run-it) · [Watch the demo](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
 
+**Private developer pilot** · [Try the Commerce plugin offline](docs/plugin/README.md) with the TypeScript SDK and compare two example seller observations. Real-chat verification is pending for all four assistants on both deployments.
+
 ![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
 
 ## Watch the app in action

@@ -6,6 +6,8 @@ The publisher card serves a sourced recommendation, a store-savings check and a 
 
 Read the [API reference](api.md) for routes and responses, the [configuration guide](configuration.md) for settings, the [deployment guide](deployment.md) for setup and the [product rules](product-rules.md) for shopper-facing guarantees.
 
+The [private Commerce plugin](plugin/README.md) runs as a separate HTTPS service with PostgreSQL state. See the [plugin module map](#private-commerce-service) for its request and consent boundaries. The publisher card's access profiles and in-memory limits apply only to the web application.
+
 ## Shopper flows
 
 Opening a page serves HTML and browser assets without contacting any provider. The [product shortlist](#local-configuration-comparison) compares configurations and written seller quotes. **Check store savings** sends the card ID to the server, which resolves the merchant and returns a store-level answer. **Compare buying options** opens a worksheet that calculates totals entirely in the browser.
@@ -105,6 +107,18 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/engine/postal.ts`](../src/engine/postal.ts) | How a postal code is found in text: its letters and digits, the three-character minimum, and which neighbouring characters make a match part of a longer token. The case server refuses text holding it; the case pages withhold it. | None |
 
 The runtime dependencies are `@modelcontextprotocol/sdk` for MCP and `tldts` for comparing sellers’ registrable domains with an offline copy of the Public Suffix List.
+
+### Private Commerce service
+
+The [startup adapter](../src/plugin/start.ts) accepts requests from one trusted TLS proxy. The [service](../src/plugin/service.ts) composes the same modules in managed and self-hosted installations. Only replicas of one deployment share a database, issuer configuration and Vault mount.
+
+| Shopper action | Request path and owner | State and boundary |
+|---|---|---|
+| Preview | [MCP](../src/plugin/mcp.ts) or [REST](../src/plugin/rest.ts) → [identity](../src/plugin/identity.ts) → [runs](../src/plugin/runs.ts) | Introspect the token and validate the [contract](../src/plugin/contract.ts). Bind fields, sources, permissions, policy and provider revisions to the account and client. |
+| Review or cancel | [Browser sessions](../src/plugin/sessions.ts) → [review](../src/plugin/review.ts) | Sign in through the issuer. Only a session-bound same-origin form can approve or cancel. No API can approve. |
+| Start a check | [Store](../src/plugin/store.ts) → [allowance](../src/plugin/allowance.ts) → [market](../src/plugin/market.ts) or [claims](../src/plugin/claims.ts) | One replica wins activation. Reserve each operation and debit its provider budget atomically before dispatch. A crash may consume a reservation. Never resend it. |
+| Read and compare | [Decision](../src/plugin/decision.ts) and [costs](../src/plugin/costs.ts) | Use normalized evidence in the same workspace. Save comparison inputs. Recompute the brief so a newer sellout can withdraw an estimate. |
+| Disconnect | [Links](../src/plugin/links.ts) → [Vault](../src/plugin/vault.ts) and PostgreSQL | Revoke the grant, purge evidence and queue deletion of linked credentials. [Retention and allowances](provider-access.md#private-commerce-plugin) have separate lifetimes. |
 
 ## Request lifecycle
 

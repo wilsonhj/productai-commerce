@@ -2,6 +2,24 @@
 
 Live store savings and product claim checks use separate Axioms.ai MCP sessions. Local buying research uses its own search credential.
 
+## Private Commerce plugin
+
+The [separate HTTPS service](plugin/README.md) uses individual provider links. Confirm usage and display rights before enabling any source. Never pool keys, forward a Commerce bearer token to an evidence provider or put credentials in chat. [Provider settings](configuration.md#provider-settings) specify the OAuth callback and the single-operator exception.
+
+| Approved source | Maximum research traffic for one preview |
+|---|---|
+| Perplexity | One search with the exact terms, requested market and displayed search filters and limits. Results are leads. |
+| Sellers | One anonymous GET per named approved page. A search result cannot authorize a new destination. |
+| Axioms | One category guidance request, atomic product claim or follow-up using its private check reference. A follow-up needs fresh approval after the wait. |
+| SimplyCodes | One lookup for the chosen domain and, only if separately listed, one verification. Requires explicit merchant, host and scope permission. Always disabled on Gemini. No feedback or checkout. |
+| ECB | One GET for the daily rates table with no shopper fields. |
+
+Each enabled Axioms or SimplyCodes session can also spend one initialization, one initialized notification, one stream request and one cleanup. SimplyCodes allows up to ten discovery requests. Every request counts toward its provider's daily ceiling, shared across clients for the account. Respect rate-limit holds. A local ceiling cannot establish the provider's remaining balance.
+
+PostgreSQL holds the plan, references, normalized evidence and comparison inputs. Unused previews last at most two minutes. The workspace ends 30 minutes after first activation. Reads never extend it. Access ends at expiry, with cleanup on startup and each minute. Encrypted grant proofs expire with access. Grant versions and revocation records prevent reuse. Daily counters survive disconnect, with active rate-limit holds retained as needed.
+
+Provider secrets in Vault can outlive a workspace. [Disconnect](plugin/README.md#link-and-disconnect) or an authenticated issuer notice to `POST /auth/revocation` revokes that grant and schedules permanent secret deletion. Cleanup retries on failure. Operator environment credentials and host chat history require separate controls. Keep only aggregate counts, error classes and timing in telemetry.
+
 ## What the application calls
 
 | Item | Value | Where |
