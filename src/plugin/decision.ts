@@ -36,24 +36,27 @@ function sellerRows(workspace: Workspace) {
 
 // The local reader retires prices in place. Compare copies, one pair at a time
 // so we can cite the observation that retired a selection without replacing it.
-function copyRow(e: Evidence) {
-  return { url: e.destination, sku: e.sku ?? e.destination, unitId: e.unitId, currency: e.currency,
+function copyRow(e: Evidence, url: string) {
+  return { url, sku: e.sku ?? e.destination, unitId: e.unitId, currency: e.currency,
     checkedAt: e.observedAt, stock: e.stock, priceCents: e.priceCents, superseded: false };
 }
 
 function superseding(selected: Evidence, rows: Source[]) {
-  if (!selected.destination) return;
+  const { destination, merchant, sku, unitId, currency } = selected;
+  if (!destination || !merchant) return;
   return rows.filter(({ evidence: other }) => {
-    if (selected === other || !other.destination || other.currency !== selected.currency) return false;
-    const row = copyRow(selected);
-    reconcileSellers([{ listings: [row, copyRow(other)] }]);
+    if (selected === other || !other.destination || other.currency !== currency
+      || other.merchant !== merchant || other.unitId !== unitId) return false;
+    const sameSku = sku && sku.toLowerCase() === other.sku?.toLowerCase();
+    if (!sameSku && stockKey(other.destination) !== stockKey(destination)) return false;
+    // The reader matches by host. Use a common page key for this merchant's
+    // SKU across subdomains, preserving both original URLs in the evidence.
+    const row = copyRow(selected, destination);
+    reconcileSellers([{ listings: [row, copyRow(other, destination)] }]);
     if (row.superseded) return true;
     // The worksheet detects tied stock and price conflicts. Here the same
     // page or SKU may also have contradictory condition or model evidence.
     return Date.parse(other.observedAt) === Date.parse(selected.observedAt)
-      && other.unitId === selected.unitId && other.merchant === selected.merchant
-      && (stockKey(other.destination) === stockKey(selected.destination)
-        || !!other.sku && other.sku.toLowerCase() === selected.sku?.toLowerCase())
       && (other.condition !== selected.condition || other.match !== selected.match
         || sellerRelation(selected, other) === 'alternative');
   }).sort((a, b) => Date.parse(b.evidence.observedAt) - Date.parse(a.evidence.observedAt)
