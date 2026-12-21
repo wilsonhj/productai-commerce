@@ -125,6 +125,8 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/landed-costs.test.ts` | 9 | none | Landed-cost arithmetic: each charge once, card fees and VAT deductions rounded half up once, blanks kept unknown, pasted amounts, and EU or domestic pairs without duty. |
+| `test/landed-costs-panel.test.ts` | 3 | none | The worksheet panel: a new rate keeps charges and asks for a recheck, a changed or withdrawn offer clears them, and error messages name the field type. |
 | `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
@@ -1315,14 +1317,16 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 
 ### Landed costs
 
-Run `node --test test/landed-costs.test.ts`. Both Chromium journeys also check the following scenarios.
+Run `node --test test/landed-costs.test.ts test/landed-costs-panel.test.ts`. The panel test drives the worksheet with a small fake document, so the keep and clear rules run in `npm test`. Both Chromium journeys also check the following scenarios.
 
 | Action | Expected behavior |
 |---|---|
 | Leave import duty blank | The import estimate stays incomplete. |
 | Set blank charges to zero on the example above and add USD 20 shipping plus 3% FX on USD 2,000 | The estimated difference falls from USD 500 to USD 420. |
 | Clear or refresh the rate | Hide the old estimate. Restore the entered charges only for the same price pair. |
-| Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty and FX. |
+| Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty, FX and VAT in the foreign price. For two EU offers, omit duty. |
+| Enter 20% under VAT in foreign price for a USD 120.00 converted item with a 2.75% card fee | The item before VAT is USD 100.00 and the card fee is USD 2.75. |
+| Change the rate for the same pair after entering charges | The charges stay, the item and card fee are recalculated, and a note asks to recheck tax, duty and fees. |
 
 ### Buying-options research
 
