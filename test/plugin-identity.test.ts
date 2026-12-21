@@ -8,7 +8,7 @@ import { Pool } from 'pg';
 import { createIdentity } from '../src/plugin/identity.ts';
 import { createSessions, sweepSessions } from '../src/plugin/sessions.ts';
 import { PluginError } from '../src/plugin/contract.ts';
-import type { Actor, IdentityConfig } from '../src/plugin/ports.ts';
+import type { Actor, IdentityConfig, Sessions } from '../src/plugin/ports.ts';
 
 // Example data. All protocol credentials are disposable and generated in memory.
 const random = () => randomBytes(32).toString('base64url');
@@ -37,6 +37,7 @@ async function fixture(t: TestContext) {
 
   const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const bearer = random();
+  const older = random();
   const now = Math.floor(Date.now() / 1000);
   const data = {
     claims: {} as Record<string, unknown>, subject: alice.subject, nonce: '', corrupt: false,
@@ -58,10 +59,12 @@ async function fixture(t: TestContext) {
     if (req.headers.authorization !== 'Basic ' + auth) return res.writeHead(401).end();
     if (req.url === '/introspect') {
       data.introspections++;
-      return json(form.get('token') === bearer ? {
+      const token = form.get('token');
+      return json(token === bearer || token === older ? {
         active: true, token_type: 'Bearer', iss: issuer, aud: origin + '/mcp',
         tenant: alice.tenant, sub: alice.subject, client_id: 'chat', scope: all.join(' '),
         grant_version: 1, iat: now, exp: now + 300, ...data.claims,
+        ...(token === older ? { iat: now - 120, exp: now + 180 } : {}),
       } : { active: false });
     }
     if (req.url !== '/token' || form.get('redirect_uri') !== config.redirectUri ||
@@ -89,7 +92,25 @@ async function fixture(t: TestContext) {
   const authenticate = (path = '/mcp') => identity.authenticate(new Request(origin + path, {
     headers: { authorization: 'Bearer ' + bearer, 'x-client-name': 'claude' },
   }));
-  return { data, config, pool, authenticate, identity };
+  function cookie(response: Response) {
+    const value = response.headers.getSetCookie().find(c => c.startsWith('__Host-') && !c.includes('Max-Age=0'))!;
+    assert.ok(value && ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/'].every(flag => value.includes(flag)));
+    return value.split(';')[0];
+  }
+  async function startLogin(sessions: Sessions, previous = '') {
+    const start = await sessions.signIn(request(login, previous));
+    const url = new URL(start.headers.get('location')!);
+    assert.equal(url.origin, config.issuer);
+    assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    assert.equal(url.searchParams.get('redirect_uri'), config.redirectUri);
+    data.challenge = url.searchParams.get('code_challenge')!;
+    data.nonce = url.searchParams.get('nonce')!;
+    data.code = random();
+    const route = callback + '?code=' + data.code + '&state=' + url.searchParams.get('state');
+    const cookies = [cookie(start), previous].filter(Boolean).join('; ');
+    return request(route, cookies);
+  }
+  return { data, config, pool, authenticate, identity, older, now, cookie, startLogin };
 }
 
 test('wrong resource or client', integration, async t => {
@@ -170,7 +191,7 @@ test('local revocation and live introspection protect dispatch on another replic
 });
 
 test('login binds the browser to the originating owner, client, grant and single-use state', integration, async t => {
-  const { data, pool, authenticate, identity, config } = await fixture(t);
+  const { data, pool, authenticate, identity, cookie, startLogin } = await fixture(t);
   const actor = await authenticate();
   let owner = actor;
   const sessions = createSessions(identity, pool, async (tenant, subject, id) => {
@@ -181,24 +202,7 @@ test('login binds the browser to the originating owner, client, grant and single
   await assert.rejects(sessions.signIn(request(login + '&returnTo=https://other.example')), PluginError);
   await assert.rejects(sessions.signIn(request('/auth/login?client_id=chat')), PluginError);
 
-  function cookie(response: Response) {
-    const value = response.headers.getSetCookie().find(c => c.startsWith('__Host-') && !c.includes('Max-Age=0'))!;
-    assert.ok(value && ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/'].every(flag => value.includes(flag)));
-    return value.split(';')[0];
-  }
-  async function begin(previous = '') {
-    const start = await sessions.signIn(request(login, previous));
-    const url = new URL(start.headers.get('location')!);
-    assert.equal(url.origin, config.issuer);
-    assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-    assert.equal(url.searchParams.get('redirect_uri'), config.redirectUri);
-    data.challenge = url.searchParams.get('code_challenge')!;
-    data.nonce = url.searchParams.get('nonce')!;
-    data.code = random();
-    const route = callback + '?code=' + data.code + '&state=' + url.searchParams.get('state');
-    const cookies = [cookie(start), previous].filter(Boolean).join('; ');
-    return request(route, cookies);
-  }
+  const begin = (previous = '') => startLogin(sessions, previous);
   const initial = await begin();
   await assert.rejects(sessions.callback(new Request(initial.url)), PluginError);
   const redirected = await begin();
@@ -271,4 +275,60 @@ test('issuer can withdraw the grant while the first introspection is in flight',
   const actor = await identity.revocation(notice);
   await identity.revoke(actor);
   await assert.rejects(authenticate(), { status: 401 });
+});
+
+test('a callback cannot recreate a session after revocation or expiry', integration, async t => {
+  const { pool, authenticate, identity, startLogin } = await fixture(t);
+  const actor = await authenticate();
+  const race = async (afterCheck: () => Promise<unknown>) => {
+    const sessions = createSessions({
+      ...identity,
+      async active(subject) {
+        assert.ok(await identity.active(subject));
+        await afterCheck();
+        return true;
+      },
+    }, pool, async () => actor);
+    await assert.rejects(sessions.callback(await startLogin(sessions)), { status: 401 });
+    assert.equal((await pool.query('SELECT 1 FROM plugin_sessions')).rowCount, 0);
+  };
+  await race(() => pool.query('UPDATE plugin_grants SET expires_at=clock_timestamp()'));
+  await authenticate();
+  await race(() => identity.revoke(actor));
+});
+
+test('a session terminated or rotated during introspection is no longer usable', integration, async t => {
+  const { pool, authenticate, identity, startLogin, cookie } = await fixture(t);
+  const actor = await authenticate();
+  const owner = async () => actor;
+  const peer = createSessions(identity, pool, owner);
+  const check = async (change: (browser: string) => Promise<unknown>) => {
+    const browser = cookie(await peer.callback(await startLogin(peer)));
+    const sessions = createSessions({
+      ...identity,
+      async active(subject) {
+        assert.ok(await identity.active(subject));
+        await change(browser);
+        return true;
+      },
+    }, pool, owner);
+    await assert.rejects(sessions.actor(request(path, browser)), { status: 401 });
+  };
+  await check(() => peer.terminate(actor));
+  await check(async browser => peer.callback(await startLogin(peer, browser)));
+});
+
+test('an older token finishing last cannot displace the fresh grant proof', integration, async t => {
+  const { pool, config, authenticate, older, now } = await fixture(t);
+  // Hold the first response while a second replica authenticates the newer token.
+  const slow = createIdentity({ ...config, fetch: async (url, init) => {
+    const response = await fetch(url, init);
+    if (String(url).endsWith('/introspect')) await authenticate();
+    return response;
+  } }, pool);
+  const actor = await slow.authenticate(new Request(origin + '/mcp', {
+    headers: { authorization: 'Bearer ' + older },
+  }));
+  const later = createIdentity({ ...config, now: () => (now + 200) * 1000 }, pool);
+  assert.equal(await later.active(actor), true);
 });

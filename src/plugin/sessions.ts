@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client';
 import type { Pool } from 'pg';
+import { withGrantLock } from './identity.ts';
 import { PluginError } from './contract.ts';
 import type { Actor, Identity, Login, ReviewOwner, Sessions } from './ports.ts';
 
@@ -35,6 +36,11 @@ export async function sweepSessions(pool: Pool) {
 }
 
 export function createSessions(identity: Identity, pool: Pool, owner: ReviewOwner): Sessions {
+  const grant = 'tenant=$1 AND subject=$2 AND client_id=$3 AND grant_version=$4';
+  const current = `${grant} AND host=$5 AND scopes=$6 AND proof IS NOT NULL AND expires_at > clock_timestamp()
+    AND NOT EXISTS (SELECT 1 FROM plugin_revocations WHERE ${grant})`;
+  const binding = (a: Actor) => [a.tenant, a.subject, a.clientId, a.grantVersion, a.host, a.scopes];
+
   async function session(request: Request) {
     const digest = read(request, sessionCookie);
     if (!digest) throw new PluginError('unauthorized');
@@ -44,6 +50,11 @@ export function createSessions(identity: Identity, pool: Pool, owner: ReviewOwne
     if (!rows.length) throw new PluginError('unauthorized');
     const { csrf, ...actor } = rows[0];
     if (!await identity.active(actor)) throw new PluginError('unauthorized');
+    // Rotation, termination or expiry may have happened while awaiting the issuer.
+    const valid = await pool.query(`SELECT 1 FROM plugin_sessions
+      WHERE cookie_hash=$7 AND expires_at > clock_timestamp() AND ${grant}
+        AND EXISTS (SELECT 1 FROM plugin_grants WHERE ${current})`, [...binding(actor), digest]);
+    if (!valid.rowCount) throw new PluginError('unauthorized');
     return { actor, csrf };
   }
 
@@ -83,11 +94,14 @@ export function createSessions(identity: Identity, pool: Pool, owner: ReviewOwne
       if (!await identity.active(actor)) throw new PluginError('unauthorized');
 
       const token = random();
-      await pool.query('DELETE FROM plugin_sessions WHERE cookie_hash=$1', [read(request, sessionCookie)]);
-      await pool.query(`INSERT INTO plugin_sessions
-        (cookie_hash, csrf, tenant, subject, client_id, host, scopes, grant_version, expires_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp() + interval '30 minutes')`,
-      [hash(token), random(), tenant, subject, actor.clientId, actor.host, actor.scopes, actor.grantVersion]);
+      await withGrantLock(pool, actor, async tx => {
+        await tx.query('DELETE FROM plugin_sessions WHERE cookie_hash=$1', [read(request, sessionCookie)]);
+        const inserted = await tx.query(`INSERT INTO plugin_sessions
+          (cookie_hash, csrf, tenant, subject, client_id, host, scopes, grant_version, expires_at)
+          SELECT $7, $8, tenant, subject, client_id, host, scopes, grant_version, clock_timestamp() + interval '30 minutes'
+          FROM plugin_grants WHERE ${current}`, [...binding(actor), hash(token), random()]);
+        if (!inserted.rowCount) throw new PluginError('unauthorized');
+      });
       return redirect('/review/' + login.preview, cookie(loginCookie, '', 0), cookie(sessionCookie, token, 1800));
     },
     async actor(request) {
@@ -112,9 +126,9 @@ export function createSessions(identity: Identity, pool: Pool, owner: ReviewOwne
       }
     },
     async terminate(actor) {
-      await pool.query(`DELETE FROM plugin_sessions
-        WHERE tenant=$1 AND subject=$2 AND client_id=$3 AND grant_version=$4`,
-      [actor.tenant, actor.subject, actor.clientId, actor.grantVersion]);
+      await withGrantLock(pool, actor, async tx => {
+        await tx.query(`DELETE FROM plugin_sessions WHERE ${grant}`, binding(actor).slice(0, 4));
+      });
     },
   };
 }
