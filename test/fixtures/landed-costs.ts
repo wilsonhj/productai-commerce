@@ -2,9 +2,10 @@
 class Node {
   children: Node[] = [];
   attributes: Record<string, string> = {};
-  private content = '';
-  get textContent() { return this.content; }
-  set textContent(text: string) { this.children = []; this.content = text; }
+  own = '';
+  // As in a real document, setting text replaces an element's children.
+  get textContent(): string { return this.own; }
+  set textContent(value: string) { this.own = value; this.children = []; }
   className = '';
   hidden = false;
   value = '';
@@ -15,7 +16,7 @@ class Node {
   tagName: string;
   constructor(tagName: string) { this.tagName = tagName; }
   append(...nodes: Node[]) { this.children.push(...nodes); }
-  replaceChildren(...nodes: Node[]) { this.children = nodes; this.content = ''; }
+  replaceChildren(...nodes: Node[]) { this.own = ''; this.children = nodes; }
   setAttribute(name: string, value: string) { this.attributes[name] = value; }
   createTHead() { const node = new Node('thead'); this.append(node); return node; }
   createTBody() { const node = new Node('tbody'); this.append(node); return node; }

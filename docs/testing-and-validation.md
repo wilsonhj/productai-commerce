@@ -1326,6 +1326,9 @@ Run `node --test test/landed-costs.test.ts test/landed-costs-panel.test.ts test/
 | Action | Expected behavior |
 |---|---|
 | Leave import duty blank | The import estimate stays incomplete. |
+| Leave every charge blank | Both totals read **Incomplete** and the status counts the unknown charges (9 for two currencies in different markets). |
+| Enter `12.345` as a charge, or `2.5.0` as a percentage | The field is marked invalid, its total reads **Incomplete**, and the status names only the wrong field type: amounts with up to two decimal places, or percentages from 0 to 100. Correcting the entry clears the mark. |
+| Blank one charge after a completed estimate | That side returns to **Incomplete** and the status reads **1 charge still unknown.** |
 | Set blank charges to zero on the example above and add USD 20 shipping plus 3% FX on USD 2,000 | The estimated difference falls from USD 500 to USD 420. |
 | Replace a valid charge with `1,000`, clear it, then enter `20,00` | Show format guidance and mark only the invalid field with `aria-invalid="true"`. A blank resets the flag and counts as unknown. Withhold the difference and break-even until a valid amount restores both. |
 | Clear or refresh the rate | Hide the estimate without a valid rate. Keep a manual comparison on failure. Restore entered charges only for the same price pair. |
