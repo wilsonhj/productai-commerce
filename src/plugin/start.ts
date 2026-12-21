@@ -30,7 +30,8 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
         const { method, url } = req;
         if (!url || url.length > 8192 || !/^\/(?!\/)/.test(url) || /[\\#]/.test(url) ||
             URL.parse(config.origin + url)?.href !== config.origin + url) return reject(400);
-        if (method !== 'GET' && method !== 'POST') return reject(405);
+        // Stateless MCP authenticates session deletion before replying with Allow: POST.
+        if (method !== 'GET' && method !== 'POST' && !(method === 'DELETE' && url === '/mcp')) return reject(405);
         if (Number(req.headers['content-length']) > maxRequestBytes) return reject(413);
         const chunks: Buffer[] = [];
         let size = 0;
@@ -39,7 +40,7 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
           if (size > maxRequestBytes) return reject(413);
           chunks.push(chunk);
         }
-        if (method === 'GET' && size) return reject(400);
+        if (method !== 'POST' && size) return reject(400);
         const headers = new Headers();
         for (const [key, values] of Object.entries(fields)) {
           if (values) for (const value of values) headers.append(key, value);
