@@ -132,7 +132,11 @@ function observation({ item }: Selection, row: Listing): Evidence | undefined {
   if (!merchant) return;
   const limitations = ['Check shipping, tax and warranty with the seller.'];
   if (!row.condition) limitations.push('The seller did not establish condition.');
-  if (row.priceCents === null) limitations.push('No current in-stock price.');
+  const identifiers = 'identifiers' in row ? row.identifiers : undefined;
+  const conflict = identifiers && 'conflict' in identifiers;
+  const priceCents = conflict ? null : row.priceCents;
+  if (conflict) limitations.push('The seller listed conflicting part numbers. Confirm the exact model and price.');
+  else if (priceCents === null) limitations.push('No current in-stock price.');
   const domestic = item.market === 'JP';
   if (domestic) limitations.push('Japan domestic model with Japanese-only menus. Confirm regional compatibility.');
   return {
@@ -141,10 +145,10 @@ function observation({ item }: Selection, row: Listing): Evidence | undefined {
     ...(item.variant && { variant: item.variant }),
     // The Japan reader validates these exact identifiers in the domestic storefront table.
     ...(domestic && { region: 'JP', mpn: 'ILCE-7M5', gtin: '4548736173774' }),
-    ...('identifiers' in row && row.identifiers),
-    condition: row.condition ?? 'unspecified', match: row.condition ? 'match' : 'unresolved',
-    stock: row.stock, priceCents: row.priceCents, currency: row.currency,
-    basis: row.priceCents === null ? 'unknown' : 'listed', limitations,
+    ...(!conflict && identifiers),
+    condition: row.condition ?? 'unspecified', match: row.condition && !conflict ? 'match' : 'unresolved',
+    stock: row.stock, priceCents, currency: row.currency,
+    basis: priceCents === null ? 'unknown' : 'listed', limitations,
     nextCheck: 'Confirm the exact unit, condition and delivered price with the seller.',
   };
 }
