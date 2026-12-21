@@ -1,5 +1,6 @@
-// Negating a condition does not establish another one.
-export const negatedNew = /\b(?:not|never|no(?:[\s-]+longer)?|nearly|almost|practically|isn['’]t)(?:[\s-]+(?:a|in))?[\s-]+[(\["“]?\s*(?:brand[\s-]+)?new\b/i;
+// Negating a condition does not establish another one. Whitespace may follow an opening bracket only, so no two
+// adjacent quantifiers can split one whitespace run: a long run then costs linear time, not quadratic.
+export const negatedNew = /\b(?:not|never|no(?:[\s-]+longer)?|nearly|almost|practically|isn['’]t)(?:[\s-]+(?:a|in))?[\s-]+(?:[(\["“]\s*)?(?:brand[\s-]+)?new\b/i;
 
 // Localized seller labels can qualify a price even outside the German storefront.
 export const germanUsed = /\b(?:gebraucht\w*|wie neu)\b/i;
@@ -9,15 +10,18 @@ export const germanCondition = new RegExp([germanUsed, germanOpenBox, germanRefu
   .map(label => label.source).join('|'), 'i');
 
 // A demo label identifies stock. A video demo describes the product page.
-export const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo|display) (?:units?|models?|items?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
+export const openBox = /\b(?:open(?:ed)?[- ]?box|(?:store|floor)[- ]demo|b[- ]?stock|ex[- ]?(?:display|demo)|scratch(?:ed)?[-\s]*(?:and|&|n)?[-\s]*dent(?:ed)?|(?:demo(?:nstration)?|display) (?:units?|models?|items?)|floor models?|(?<=[(\[])demo(?=[\])])|(?<=^|[.·:|–—-]\s*)demo(?=\s*(?:[.·|–—-]|:\s*(?:[$€£\d]|price\b)|!?$)))\b/i;
 
 export function demoLabel(title: string) {
   return /^demo\b(?![- ]video\b)|(?<!video[- ])\bdemo$|[([]demo[)\]]/i.test(title.trim());
 }
 
+// A title labels returned stock; a snippet's "customer returns" usually describes a return policy.
+const customerReturn = /\bcustomer[- ]return(?:ed)?\b/i;
+
 export type StatedCondition = 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
 
-export const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned)\b/i;
+export const refurbished = /\b(?:refurb(?:ished)?|renewed|reconditioned|recertified)\b/i;
 // Separate generic descriptions ("used on stage") from an owner, counted outings or a duration.
 const units = /(?:one|two|three|four|five|six|seven|eight|nine)/;
 const tens = /(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/;
@@ -34,7 +38,7 @@ export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on 
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
 // "As new" can label a unit or introduce a clause about a future update.
 const asNew = /as[- ]+[(\["“]?\s*new(?=\s*(?:$|[.,;:!?|·•"”\])–—-]|condition\b))/;
-export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|second[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
+export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|(?:second|2nd)[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
 export const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const statedNew = /\b(?:brand[- ]new|new in box|new condition)\b/i;
 const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;
@@ -45,7 +49,7 @@ const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;
  * instead ("Demo: how to…"), so a snippet is read for stated conditions only.
  */
 export function statedCondition(value: string, label = true): StatedCondition {
-  if (germanOpenBox.test(value) || openBox.test(value) || (label && demoLabel(value))) return 'open_box';
+  if (germanOpenBox.test(value) || openBox.test(value) || (label && (demoLabel(value) || customerReturn.test(value)))) return 'open_box';
   if (germanRefurbished.test(value) || refurbished.test(value)) return 'refurbished';
   if (germanUsed.test(value) || used.test(value) || grade.test(value)) return 'used';
   if (negatedNew.test(value)) return 'unspecified';

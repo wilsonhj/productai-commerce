@@ -79,6 +79,22 @@ test('descriptions distinguish restricted sales from ordinary product and shippi
   ]) await both(ld(sold({ description })), true);
 });
 
+test('description prose disqualifies a listing only through a clear statement about the unit', async () => {
+  for (const description of [
+    'The same autofocus system used in the flagship Alpha 1 II.', 'Commonly used in studios and on location.',
+    'One of the most widely used full-frame bodies among wedding shooters.', 'The most used audio interface in the world.',
+    'As is typical for the Alpha line, the grip is deep and comfortable.',
+    'Protects against damaged highlights with 15 stops of dynamic range.', 'Our one-year warranty covers defective units.',
+    'Includes the Hitmaker Expansion software bundle.', 'A new standard for hybrid shooters. Not new to video? You will feel at home.',
+    'Includes Sony USA warranty. This is not a grey market import.',
+  ]) await both(ld(sold({ description })), true);
+  for (const description of [
+    'Used in 3 weddings.', 'Sold as is.', 'As-is condition.', 'Damaged box.', 'Box damaged in transit.', 'Defective unit.',
+    'This unit is defective.', 'Bundle includes a bag and two batteries.', 'This bundle adds a 64GB card.', 'Camera bundle with a bag.',
+    'Not new.', 'Not brand new: opened once.', 'This is a grey market import.',
+  ]) await both(ld(sold({ description })), false);
+});
+
 test('contracted shipping refusals and destination limits do not establish delivery stock', async () => {
   for (const description of [
     "We don't ship this item.", 'We don’t ship this item.', "This item can't be shipped.",
@@ -92,6 +108,22 @@ test('contracted shipping refusals and destination limits do not establish deliv
     'No shipping fees.', 'We deliver to New York.', 'We ship to California and Oregon.',
     'We don’t charge for shipping.', 'We not only ship to California but also deliver nationwide.',
   ]) await both(ld(sold({ description })), true);
+});
+
+test('a shipping destination equal to the storefront market is not a restriction, while a foreign or partial one is', async () => {
+  const ship = (shippingDestination: unknown, type: object = { '@type': 'OfferShippingDetails' }) =>
+    ld(sold({ shippingDetails: { ...type, shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'USD' }, shippingDestination } }));
+  const region = (addressCountry: unknown, extra = {}) => ({ '@type': 'DefinedRegion', addressCountry, ...extra });
+  for (const page of [
+    ship(region('US')), ship(region('US'), {}), ship({ addressCountry: 'US' }), ship(region('us')), ship([region('US')]),
+    ship(region({ '@type': 'Country', name: 'US' })), ship([region('US'), region('CA')]),
+  ]) await both(page, true);
+  for (const page of [
+    ship(region('CA')), ship([region('CA')]), ship(region('US', { addressRegion: 'CA' })), ship(region('US', { postalCode: '00000' })),
+    ship([region('US', { addressRegion: 'CA' })]), ship(region({ '@type': 'Country', name: 'CA' })), ship(region(['US'])),
+    ship({ '@id': '#us', addressCountry: 'US' }), ship(region('US'), { '@type': 'ShippingRateSettings' }), ship([]),
+    ld(sold({ shippingDestination: region('US') })),
+  ]) await both(page, false);
 });
 
 test('a second definition anywhere in the page cannot change the seller or attached offer', async () => {
