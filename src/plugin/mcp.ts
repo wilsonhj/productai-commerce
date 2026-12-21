@@ -55,7 +55,16 @@ const summaries: Record<CommerceError, string> = {
   unavailable: 'Commerce is unavailable. Do not retry automatically.',
 };
 
-function failure(error: CommerceError, challenge?: string) {
+// Connected Apps handles terminal failures at the JSON-RPC level. Keep
+// recoverable input errors in tool content, and provider outcomes in evidence.
+// https://developers.google.com/connected-apps/mcp/server-optimization
+const terminal: Partial<Record<CommerceError, number>> = {
+  rate_limited: -32300, forbidden: -32302, unauthorized: -32302, invalid_output: -32400, unavailable: -32502,
+};
+
+function failure(actor: Actor, error: CommerceError, challenge?: string) {
+  const code = terminal[error];
+  if (actor.host === 'gemini' && code !== undefined) throw new McpError(code, summaries[error]);
   const text = JSON.stringify({ error, summary: summaries[error] });
   return { isError: true, content: [{ type: 'text' as const, text }],
     ...(challenge && { _meta: { 'mcp/www_authenticate': [challenge] } }) };
@@ -64,7 +73,7 @@ function failure(error: CommerceError, challenge?: string) {
 async function invoke<K extends Operation>(api: PluginApi, actor: Actor, op: K, args: unknown, origin: string) {
   const resource = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${scopes[op]}"`;
   if (!actor.scopes.includes(scopes[op])) {
-    return failure('forbidden', resource + ', error="insufficient_scope", error_description="Grant the required Commerce scope"');
+    return failure(actor, 'forbidden', resource + ', error="insufficient_scope", error_description="Grant the required Commerce scope"');
   }
   try {
     const input = parseInput(op, args);
@@ -74,9 +83,9 @@ async function invoke<K extends Operation>(api: PluginApi, actor: Actor, op: K, 
   } catch (error) {
     const code = error instanceof PluginError ? error.code : 'unavailable';
     if (code === 'unauthorized') {
-      return failure(code, resource + ', error="invalid_token", error_description="Sign in to Commerce again"');
+      return failure(actor, code, resource + ', error="invalid_token", error_description="Sign in to Commerce again"');
     }
-    return failure(code);
+    return failure(actor, code);
   }
 }
 

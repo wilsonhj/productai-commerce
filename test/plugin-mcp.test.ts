@@ -5,7 +5,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
-import { inputSchemas, outputSchemas, PluginError, scopes } from '../src/plugin/contract.ts';
+import { inputSchemas, outputSchemas, PluginError, scopes, type ErrorCode } from '../src/plugin/contract.ts';
 import { createMcp } from '../src/plugin/mcp.ts';
 
 // Example data. Only loopback traffic, with an offline issuer and Commerce API.
@@ -41,7 +41,7 @@ const inputs = { preview: { item, sources: { sellers: true } }, research: { prev
   compare: { selections: [first, second], estimate: {} }, brief: { comparisonId } };
 const results = { preview, research, compare: decision, brief: { ...decision, summary: 'Example data. Check duty.' } };
 const challenge = 'Bearer resource_metadata="https://commerce.example/.well-known/oauth-protected-resource/mcp", scope="commerce:preview commerce:compare commerce:read"';
-const actor = { subject: 'example', tenant: 'example', clientId: 'one', host: 'gemini',
+const actor = { subject: 'example', tenant: 'example', clientId: 'one', host: 'chatgpt',
   scopes: Object.values(scopes), grantVersion: 1 };
 const authorization = 'Bearer ' + crypto.randomUUID();
 const other = 'Bearer ' + crypto.randomUUID();
@@ -260,4 +260,22 @@ test('MCP refuses a changed market, selected product or cost in a well-formed re
   errorResult(await call(client, 'compare', {
     selections: [first, second], estimate: { localShipping: 5000 },
   }), 'invalid_output');
+});
+
+test('Gemini gets platform codes for terminal failures and actionable text for correctable input', async t => {
+  let error: ErrorCode = 'invalid_input';
+  const { connect, owner } = await fixture(t, {
+    research: async () => { throw new PluginError(error); },
+  });
+  owner.host = 'gemini';
+  const client = await connect();
+  errorResult(await call(client, 'research'), 'invalid_input');
+  for (const [reason, code] of Object.entries({
+    rate_limited: -32300, forbidden: -32302, unauthorized: -32302, invalid_output: -32400, unavailable: -32502,
+  })) {
+    error = reason as ErrorCode;
+    await assert.rejects(call(client, 'research'), { code });
+  }
+  owner.scopes = [];
+  await assert.rejects(call(client, 'preview'), { code: -32302 });
 });
