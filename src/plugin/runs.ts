@@ -210,7 +210,7 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
     return outcomes(deps, plan, responses.flat());
   }
 
-  async function inspect(actor: Actor, previewId: string) {
+  async function ownedPlan(actor: Actor, previewId: string) {
     await check(actor, 'preview');
     const plan = await store.inspect(actor, previewId);
     if (!isDeepStrictEqual(actor, plan.actor) || previewId !== plan.previewId) throw new PluginError('not_found');
@@ -225,13 +225,19 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       if (!actor.scopes.includes(scopes.preview)) throw new PluginError('forbidden');
       return store.put(actor, await build(actor, input, deps.id(), now() + 120_000));
     },
-    inspect,
+    async inspect(actor, previewId) {
+      const plan = await ownedPlan(actor, previewId);
+      const { state } = await store.status(actor, previewId);
+      if (state === 'expired' || now() >= plan.expiresAt) throw new PluginError('expired');
+      if (state !== 'awaiting_approval') throw new PluginError('conflict');
+      return plan;
+    },
     async cancel(actor, previewId) {
       await check(actor, 'preview');
       return store.cancel(actor, previewId);
     },
     async confirm(actor, previewId, version) {
-      const plan = await inspect(actor, previewId);
+      const plan = await ownedPlan(actor, previewId);
       if (plan.version !== version) throw new PluginError('conflict');
       const status = await store.status(actor, previewId);
       if (status.state !== 'awaiting_approval') return status;
