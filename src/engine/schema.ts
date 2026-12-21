@@ -80,7 +80,11 @@ export const itemSchema = obj({
   name: str(), 'mpn?': str('Manufacturer part number'), 'gtin?': str(), variant,
   shelf: obj({ slug: str('Truth Graph category slug, such as "laptops"'), status: choice('matched', 'unresolved') }),
 }, 'The item the shopper wants.');
-export const stockTime = instant('Stock decision time on purchaseOn with time zone. Defaults to the end of that UTC day.');
+// Real time zones run from UTC-12:00 to UTC+14:00; Date.parse accepts any offset up to 23:59.
+export const stockTime: Schema = {
+  ...instant('Stock decision time on purchaseOn with time zone, from -12:00 to +14:00. Defaults to the end of that UTC day.'),
+  pattern: '(?:[Zz]|[+-](?:0\\d|1[01]):[0-5]\\d|[+-]12:00|\\+1[23]:[0-5]\\d|\\+14:00)$',
+};
 export const contextSchema = obj({
   currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO currency code for every amount in the case' },
   purchaseOn: day('The date the shopper would buy, YYYY-MM-DD; eligibility rules are judged for this date'),
@@ -110,7 +114,9 @@ export const lineSchema = obj({
 const offered = obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.');
 const location = { method: choice('pickup', 'delivery'), 'place?': str() };
 export const pathSchema = obj({
-  id: str(), seller: str(), domain: str(), offered,
+  id: str(), seller: str(),
+  domain: str('The seller\'s own host name, such as "bestbuy.com": no scheme, path, port or trailing dot, and an international name in its xn-- form'),
+  offered,
   channel: choice('direct', 'education', 'price_match', 'import'), 'matches?': str('For a price match: the id of the path being matched'),
   eligibility: eligibilitySchema,
   fulfilment: obj({

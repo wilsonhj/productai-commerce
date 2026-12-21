@@ -244,6 +244,30 @@ test('trade-in credit is reported beside the cash total and never subtracted', (
   assert.equal(find(result, 'apple-education').creditCents, 65000);
 });
 
+test('a weakly supported credit paid later leaves a cheaper confirmed cash total first', () => {
+  // Alpha's cash lines are confirmed; only its later credit cites evidence that cannot confirm an amount.
+  const weak = {
+    'own-policy': { source: 'policy', url: 'https://www.alpha.example/promo/gift-card' },
+    'store-check': { source: 'simplycodes', url: null },
+  } as const;
+  const cases = [['own-policy', 'estimated'], ['own-policy', 'confirmed'], ['store-check', 'estimated'], ['store-check', 'confirmed']] as const;
+  for (const [[evidence, status], elsewhere] of cases.flatMap(entry => [[entry, false], [entry, true]] as const)) {
+    const alpha = path('alpha', 100000, 8000);
+    // A same-transaction credit redeemable only at another seller is no more taken at this checkout.
+    alpha.lines.push({ kind: 'credit', cents: 15000, status, evidence, ...(elsewhere ? { redeem: 'same_transaction', at: 'other.example' } : { redeem: 'later' }) });
+    const c = macbook([alpha, path('beta', 110000, 8800)]);
+    c.evidence[evidence] = { id: evidence, ...weak[evidence], observedAt: '2026-12-01T17:40:00Z', text: 'Gift card with purchase' };
+    const result = compareCase(c);
+    const label = `${evidence} ${status}${elsewhere ? ' elsewhere' : ''}`;
+    assert.deepEqual([result.first, result.fallback, result.savingCents], ['alpha', 'beta', 10800], label);
+    const credited = find(result, 'alpha');
+    assert.deepEqual([credited.totalCents, credited.reasons, credited.unconfirmed], [108000, [], ['credit']], label);
+    // The credit amount stays unknown; the amount at checkout is the cash total, since nothing is taken off it there.
+    assert.deepEqual([credited.creditCents, credited.outOfPocketCents], [null, 108000], label);
+    assert.match(credited.nextCheck!, /Confirm the credit and redemption terms/, label);
+  }
+});
+
 test('import paths and lines seen in another currency are not supported in the first release', () => {
   const imported = path('thomann', 280000, 25200, { channel: 'import' });
   const euros = path('euro-seller', 280000, 25200);
@@ -375,5 +399,17 @@ test('the comparison records the case instant and rejects an ambiguous or mismat
   for (const asOf of ['2026-12-01T18:00:00', '2026-12-01T18:00:00+25:00', '2026-12-02T18:00:00Z']) {
     c.context.asOf = asOf;
     assert.throws(() => compareCase(c), /asOf/);
+  }
+});
+
+test('a decision time needs a real time-zone offset, from -12:00 to +14:00', () => {
+  const c = macbook([microCenter()]);
+  for (const asOf of ['2026-12-01T23:59:59-23:59', '2026-12-01T00:00:00+23:59', '2026-12-01T12:00:00-12:01', '2026-12-01T12:00:00+14:01', '2026-12-01T12:00:00+05:60']) {
+    c.context.asOf = asOf;
+    assert.throws(() => compareCase(c), /asOf/, asOf);
+  }
+  for (const [asOf, instant] of [['2026-12-01T23:59:59-12:00', '2026-12-02T11:59:59Z'], ['2026-12-01T00:00:00+14:00', '2026-11-30T10:00:00Z'], ['2026-12-01T12:00:00-00:00', '2026-12-01T12:00:00Z']]) {
+    c.context.asOf = asOf;
+    assert.equal(new Date(Date.parse(compareCase(c).asOf)).toISOString().replace('.000', ''), instant, asOf);
   }
 });

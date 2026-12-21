@@ -260,13 +260,27 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
   const [first, fallback] = result.ranked;
   if (first) {
     lines.push(`Buy from ${seller(first.path)} for ${money(first.totalCents as number, currency)}.`);
+    let waits = '';
     if (fallback && result.savingCents != null) {
       lines.push(`Fallback: ${seller(fallback.path)} at ${money(fallback.totalCents as number, currency)}, ${money(result.savingCents, currency)} more.`);
     } else {
-      lines.push('No other total is confirmed, so there is no fallback yet.');
+      // A held row can still have a confirmed cash total: every cash line confirmed, none estimated.
+      const confirmed = result.unranked.filter(a => a.totalCents != null && !a.reasons.includes('estimated')
+        && !a.unconfirmed.some(kind => kind !== 'credit'));
+      lines.push(confirmed.length ? 'No other way to buy can be ranked yet, so there is no fallback.'
+        : 'No other total is confirmed, so there is no fallback yet.');
+      // Name the lowest such total that waits only on a stock recheck or a credit's terms, and that check.
+      const waiting = confirmed.filter(a => (a.totalCents as number) < (first.totalCents as number)
+        && a.reasons.every(reason => reason === 'unconfirmed_amount' || reason === 'unknown_stock' || reason === 'stale_stock' || reason === 'future_stock'))
+        .sort((a, b) => (a.totalCents as number) - (b.totalCents as number))[0];
+      if (waiting?.nextCheck) {
+        waits = `${seller(waiting.path)} has a lower confirmed total, ${money(waiting.totalCents as number, currency)}, but is not ranked yet. ${waiting.nextCheck}`;
+      }
     }
+    // The first choice's credit comes before any other row, so it cannot be read as that row's.
     const credit = creditText(first, pathOf(first.path), currency);
     if (credit) lines.push(`${credit}.`);
+    if (waits) lines.push(waits);
     return lines;
   }
   const leader = result.provisional[0];
