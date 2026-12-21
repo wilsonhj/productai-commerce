@@ -65,6 +65,31 @@ test('with confirmed totals the page leads with the first choice, the fallback a
   assert.ok(shown.indexOf('Decision') < shown.indexOf('Every way to buy'), 'the decision comes before the rows');
 });
 
+test('without a fallback the decision names what a lower confirmed total is waiting for', async t => {
+  const stale = fixture('espresso-example.json');
+  stale.evidence.old = { ...stale.evidence['e-quotes'], id: 'old', observedAt: '2026-12-13T17:00:00Z' };
+  stale.paths[0].fulfilment.evidence = 'old';
+  const credit = fixture('espresso-example.json');
+  credit.evidence.weak = { ...credit.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  credit.paths[0].lines.push({ kind: 'credit', cents: 49900, status: 'confirmed', redeem: 'same_transaction', evidence: 'weak' });
+  const alone = fixture('espresso-example.json');
+  alone.paths = alone.paths.filter((p: { id: string }) => p.id === 'maker-direct' || p.id === 'shop-c');
+  const app = await casesApp(t, { 'stale.json': stale, 'credit.json': credit, 'alone.json': alone });
+  const decision = async (id: string) => {
+    const shown = text((await page(app, `/cases/${id}`)).html);
+    return shown.slice(shown.indexOf('Decision'), shown.indexOf('Every way to buy'));
+  };
+  for (const [id, waits] of [['stale', /Recheck stock with the seller\. The observation is over 24 hours old\./], ['credit', /Confirm the credit and redemption terms with the seller\./]] as const) {
+    const shown = await decision(id);
+    assert.match(shown, /Buy from Maker direct for \$1,890\.27\. No other way to buy can be ranked yet, so there is no fallback\. \$200\.00 credit, paid later\. Kitchen A/, id);
+    assert.match(shown, /Kitchen A has a lower confirmed total, \$1,616\.95, but is not ranked yet\./, id);
+    assert.match(shown, waits, id);
+    assert.doesNotMatch(shown, /No other total is confirmed|Outlet|Club/, id);
+  }
+  // With no other confirmed total, the page still says so.
+  assert.match(await decision('alone'), /Buy from Maker direct for \$1,890\.27\. No other total is confirmed, so there is no fallback yet\./);
+});
+
 test('each path has one row with its total or the reason it is held back', async t => {
   const app = await casesApp(t, { 'espresso.json': fixture('espresso-example.json') });
   const shown = text((await page(app, '/cases/espresso')).html);
