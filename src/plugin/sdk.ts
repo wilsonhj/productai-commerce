@@ -1,8 +1,10 @@
+import { readUniqueJson } from '../unique-json.ts';
+import { parseResult } from './result.ts';
 import {
   errorStatus, outputSchemas, parseInput, PluginError,
   type CommerceClient, type ErrorCode, type Inputs, type Operation, type Outputs,
 } from './contract.ts';
-import { isJson, parseResult, routes } from './rest.ts';
+import { isJson, routes } from './rest.ts';
 
 export { PluginError, type CommerceClient } from './contract.ts';
 
@@ -33,23 +35,24 @@ export function createCommerceClient(baseUrl: URL, token: () => Promise<string>,
   }
 
   async function call<K extends Operation>(op: K, value: Inputs[K]): Promise<Outputs[K]> {
-    const input = parseInput(op, value);
+    const body = JSON.stringify(parseInput(op, value));
     const authorization = await bearer(token);
     const url = origin + routes[op];
     let response: Response;
     try {
       response = await send(url, {
         method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(input),
+        headers: { authorization, 'content-type': 'application/json' }, body,
       });
     } catch { throw new PluginError('unavailable'); }
     if (response.redirected || (response.url && response.url !== url) || !isJson(response)) {
       throw new PluginError('invalid_output');
     }
     let raw: unknown;
-    try { raw = await response.json(); } catch { throw new PluginError('invalid_output'); }
+    try { raw = readUniqueJson(await response.text()); } catch { throw new PluginError('invalid_output'); }
     if (response.status !== 200) throw new PluginError(errorCode(response.status, raw));
-    return parseResult(op, input, raw, origin);
+    // Bind to the actual wire input. Optional properties set to undefined are omitted by JSON.
+    return parseResult(op, JSON.parse(body), raw, origin);
   }
 
   return {
