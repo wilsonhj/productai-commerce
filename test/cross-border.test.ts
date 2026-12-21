@@ -67,6 +67,13 @@ test('a matching sellout revokes a selected observation even after removing the 
   assert.deepEqual(currentPrices(results, now), []);
 });
 
+test('direct price selectors lead with the amount even for a long seller name', () => {
+  const merchant = 'long-camera-store.example.com';
+  const listings = [{ ...row, merchant, priceCents: 38900000 }];
+  const [price] = currentPrices([{ item, sellers: { listings } }], now);
+  assert.match(price.label, /^JPY\s389,000 · JP · long-camera-store\.example\.com$/);
+});
+
 test('the browser uses a dated Easter fallback only until Tuesday publication time', () => {
   for (const [asOf, expires] of [
     ['2026-04-02', '2026-04-07T15:00:00Z'],

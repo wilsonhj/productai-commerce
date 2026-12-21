@@ -19,6 +19,20 @@ The original wording of these rules is in the [reader, server and provider contr
 | Example data is always labelled. | An illustration must never pass for a provider answer. | Fixture mode sets the **Example data** label and the wording "SimplyCodes demonstration with example data". | Any fixture page. |
 | Illustrative examples stay offline. | Example offers on a public address can be mistaken for real ones. | Fixture runs are local, on the Docker host's loopback address, or behind the access link or pilot passphrase for a rehearsal: the Docker preview is published on loopback only. The server refuses to start on Vercel (`VERCEL=1`). | Review any deployment plan against this rule before publishing. |
 
+## Product photos
+
+Prefer a genuine photo of the exact model, generation and configuration. Check the part number, included accessories and regional variant. A camera body sold alone should appear without a lens. A photo of a new product cannot show the condition of an individual used or open-box unit. Keep the name and specifications visible when there is no matching photo. Avoid mockups, generated product images, SVG substitutes and near matches.
+
+The [reader](../src/reader/photos.ts) serves approved WebP photos from the same origin. Shopper requests and search results cannot supply image URLs. An image establishes neither availability nor seller terms.
+
+### Add a catalog photo
+
+1. Match the product in [the catalog](../src/cards.ts) to its manufacturer or a documented photographer. Confirm that the image may be used in the intended distribution. Remove location and personal metadata.
+2. Save a static WebP up to 2 MB using the exact card ID as its filename. For example, `product-photos/sony-a7-v.webp` overrides the packaged photo on this installation. Git and the default Docker build exclude this directory. Only place photos here that you want the server to show to its visitors. Use regular files. The loader checks the [WebP container](https://developers.google.com/speed/webp/docs/riff_container) and frame headers at startup. A lossy photo must have a visible keyframe with nonzero width and height. For extended WebP, the canvas must match the still frame. If you see `Ignored invalid product photo override.`, check for animations, symbolic links, bad headers and oversized or unreadable files. The server tries the bundled photo if available. Check that the image decodes and shows the intended model in the browser.
+3. For a photo cleared for public redistribution, place it in [the bundled folder](../src/reader/photos/) and record its source, creator, license and any changes below. Restart the server and [check each placement](testing-and-validation.md#45-browser-walkthrough).
+
+The bundled [Canon EOS R6 Mark III](https://commons.wikimedia.org/wiki/File:Canon_EOS_R6_Mark_III_26_nov_2025d.jpg) and [Nikon Z6 III](https://commons.wikimedia.org/wiki/File:Nikon_Z6III_13_jul_2024d.jpg) photographs are by 昼落ち on Wikimedia Commons, published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They were resized, stripped of metadata and encoded as WebP. The reader keeps their original colors. These are display units. Any signs in the background are incidental and provide no evidence of a current offer.
+
 ## What a product claim check means
 
 - Only a local live server with an Axioms key offers **Check product claim**. The shopper sees the catalog statement and who receives it before choosing to send it. The browser supplies only the card ID.

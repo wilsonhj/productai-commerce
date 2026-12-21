@@ -125,7 +125,8 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
-| `test/cross-border.test.ts` | 6 | none | Manual entry, conversion, expiry, current observations and seller withdrawal. |
+| `test/discovery.test.ts` | 15 | none | Local access, preview and approval, exact product and market matching, provider failures, shortlist links and local reader assets. |
+| `test/cross-border.test.ts` | 7 | none | Manual entry, conversion, Easter expiry, amount-first seller labels, current observations and seller withdrawal. |
 | `test/reference-rates.test.ts` | 7 | none | Local access, anonymous GET, cache boundaries, Easter, invalid tables and bounded error logs. |
 | `test/landed-costs.test.ts` | 9 | none | Landed-cost arithmetic: each charge once, card fees and VAT deductions rounded half up once, blanks kept unknown, pasted amounts, and explicit confirmation of EU shipment. |
 | `test/landed-costs-panel.test.ts` | 3 | none | The worksheet panel: a new rate keeps charges and asks for a recheck, a changed or withdrawn offer clears them, and error messages name the field type. |
@@ -139,12 +140,13 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/comparison-perplexity.test.ts` | 10 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
 | `test/deals.test.ts` | 79 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
-| `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
+| `test/hosted.test.ts` | 26 | B6, C1, C2 | The hosted gate checks the host, origin, access link, grants and their 12-hour expiry, `Secure` cookies and startup refusals. Photo and font revalidation requires a current grant. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
-| `test/reader.test.ts` | 75 | none | Landed charge errors and recovery, EU shipment confirmation, page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/product-photos.test.ts` | 16 | none | Exact-model placement, local overrides, static WebP frame headers and dimensions, size and file type, rejected overrides and fallback. |
+| `test/reader.test.ts` | 77 | none | Landed charge errors and recovery, EU shipment confirmation, catalog attribution, page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 54 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
@@ -610,6 +612,8 @@ The script covers the local profile and the Docker preview. It does not cover th
 
 ### 4.5 Browser walkthrough
 
+Check each [product photo](product-rules.md#product-photos) at desktop and phone widths. Compare the catalog with the product page and worksheet. Confirm the part number and included items match. An item without an approved image should remain readable. The live shortlist shows model photos for new items only. Check the camera colors against the original files. With browser caching enabled, revisit a camera from the catalog and check that the font and photo revalidate with `304` when requested again. Check the Network panel for same-origin image requests and run `node --test test/product-photos.test.ts`.
+
 Open `http://127.0.0.1:3000/` with the fixture server running. The "Result" column records what the author ran in headless Chromium. Repeat it by hand in the browsers you support.
 
 Dates in the example data are fixed. From January 1, 2027 (UTC), "Example offer B" reads **Ended Dec 31, 2026**, its row is marked **Ended**, and the summary line becomes "The one current offer passed its last checkout test. 1 offer has ended." The expected text below is as observed on December 6, 2026.
@@ -618,7 +622,7 @@ At 1440x900, JavaScript on:
 
 | # | Do | Expect | Result |
 |---|---|---|---|
-| 1 | Open `/`. | Title "Recommendations \| Product.ai". The **Example data** label in the masthead. Two cards: Focusrite Scarlett 2i2 (4th Generation) and Focusrite Scarlett Solo (4th Generation). | Pass |
+| 1 | Open `/`. | Title "Recommendations \| Product.ai". The **Example data** label in the masthead. **Browse products** jumps to six recommendations. The desktop category links jump to the first matching product. The two Focusrite interfaces come first. | Pass |
 | 2 | Choose the Scarlett 2i2 card. | Its page at `/cards/scarlett-2i2`: the product name as the heading, "Why we picked it" with the claim, a **Manufacturer specifications** link, **Visit retailer**, and an enabled **Check store savings** button. Under "Store savings": "Preview a store-level offer check." The status line is empty. The **Example data** label is still shown. | Pass |
 | 3 | Choose **Check store savings**. | While waiting: the button reads "Checking…" and cannot be used, the status reads "Checking store savings…", and three placeholder rows show. | Pass (response delayed by 600 ms to observe it) |
 | 4 | Read the result. | Status: "2 code offers and 1 code-free store offer found." Then "SimplyCodes demonstration with example data" and "Savings checks cover the store. Confirm whether this product qualifies at checkout." Then "1 of 2 offers passed their last checkout test." and "Offer links open in a new tab." | Pass |
@@ -685,7 +689,7 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 
@@ -1269,6 +1273,8 @@ For a manual live check with your own key, open a local live recommendation. Rea
 
 | State | What to expect |
 |---|---|
+| Claim checks disabled | The catalog omits the Axioms credit and the reader omits the claim button. |
+| Claim checks enabled | The catalog credits Axioms and the reader offers **Check product claim**. Page views send no checks. |
 | Waiting | “Checking with Axioms…” appears and the button is disabled. |
 | `pending` | A wait in seconds appears. After the delay, **Check pending result** becomes usable. Only a new click sends another request. |
 | `graded` | Check each statement separately. Look for a verified, failed, inconclusive, uncheckable or uncovered finding, its conditions, qualifications, explanation and reuse deadline when supplied. An expired deadline carries a warning. |
@@ -1312,7 +1318,7 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 
 | Action | Expected behavior |
 |---|---|
-| Choose two current seller prices, or enter two manual prices | Search leads remain separate. Original currencies are visible. Matching currencies skip the rate field. |
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. |
 | Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | “Second item price is USD 500.00 lower” and “Item prices alone cannot establish checkout cost or savings.” A successful reference request shows 150 and the ECB date. |
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
 | Request a rate when the feed is unavailable | Keep a manual rate and the comparison. With no manual rate, invite entry. Name any missing currency in a valid table. |

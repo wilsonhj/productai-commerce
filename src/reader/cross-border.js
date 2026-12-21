@@ -58,7 +58,7 @@ export function currentPrices(candidates, now = Date.now()) {
       const seller = row.merchant ?? new URL(row.url).hostname;
       const model = [row.productName ?? item.name, item.partNumber, item.variant].filter(Boolean).join(' · ');
       const unit = row.unitId ? ' · Unit ' + row.unitId : '';
-      const label = item.market + ' · ' + seller + ' · ' + money(row.priceCents, item.currency);
+      const label = money(row.priceCents, item.currency) + ' · ' + item.market + ' · ' + seller;
       prices.push({ row, end, checked, label, model, unit, fromFile, market: item.market,
         currency: item.currency, cents: row.priceCents, condition: row.condition });
     }
@@ -112,7 +112,8 @@ function showDifference(out, home, foreign, converted) {
   const format = cents => money(cents, home.currency);
   const difference = converted - home.cents;
   const heading = document.createElement('strong');
-  heading.textContent = difference === 0 ? 'Same item price after conversion' :
+  const equal = home.currency === foreign.currency ? 'Same item price' : 'Same item price after conversion';
+  heading.textContent = difference === 0 ? equal :
     'Second item price is ' + format(Math.abs(difference)) + (difference > 0 ? ' higher' : ' lower');
   const checks = [];
   if (!home.condition || !foreign.condition) checks.push('Condition is unconfirmed.');

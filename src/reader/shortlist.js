@@ -24,14 +24,18 @@ function candidateName({ candidate, hardware }) {
   return candidate.condition === 'open-box' ? `${hardware.name} (${conditionLabel(candidate)})` : hardware.name;
 }
 
-function renderCandidate(entry, isBaseline) {
+function renderCandidate(entry, isBaseline, photos) {
   const { candidate, hardware, fit } = entry;
   const name = escapeHtml(candidateName(entry));
   const id = escapeHtml(candidate.id);
   const condition = escapeHtml(conditionLabel(candidate));
+  // Never imply that a catalog photo documents an individual open-box unit.
+  const src = candidate.condition === 'new' && photos?.[hardware.id];
+  const photo = src === '/photos/' + hardware.id + '.webp' && /^[a-z0-9-]+$/.test(hardware.id)
+    ? `<img class="shortlist-photo" src="${src}" alt="">` : '';
   return `<th scope="col"${isBaseline ? ' class="shortlist-baseline"' : ''}>
     <span class="shortlist-column-role">${isBaseline ? 'Baseline' : 'Candidate'}</span>
-    <strong class="shortlist-candidate-name" tabindex="-1" data-candidate-label="${id}">${escapeHtml(hardware.name)}</strong>
+    ${photo}<strong class="shortlist-candidate-name" tabindex="-1" data-candidate-label="${id}">${escapeHtml(hardware.name)}</strong>
     <span class="shortlist-part-number">${escapeHtml(hardware.partNumber)}</span>
     <span class="shortlist-condition">${condition}</span>
     <span class="shortlist-fit" data-fit="${fit}">${fitLabel[fit]}</span>
@@ -87,7 +91,7 @@ function renderIdentityRows(candidates, compact, onlyDifferences) {
   }).join('');
 }
 
-export function renderComparison(comparison, { compact = false, onlyDifferences = false } = {}) {
+export function renderComparison(comparison, { compact = false, onlyDifferences = false, photos } = {}) {
   if (comparison.state === 'empty') {
     return `<div class="shortlist-empty">
       <h3>Your shortlist is empty</h3>
@@ -96,7 +100,7 @@ export function renderComparison(comparison, { compact = false, onlyDifferences 
   }
   const { candidates, rows } = comparison;
   const names = new Map(candidates.map(entry => [entry.candidate.id, candidateName(entry)]));
-  const headers = candidates.map(entry => renderCandidate(entry, entry.candidate.id === comparison.baselineCandidateId));
+  const headers = candidates.map(entry => renderCandidate(entry, entry.candidate.id === comparison.baselineCandidateId, photos));
   const requirementRows = rows.map(({ requirement, cells }) => {
     const label = `${escapeHtml(requirement.label)} <span class="shortlist-priority">${priorityLabel[requirement.priority]}</span>`;
     const cellsHtml = cells.map(cell => renderCell(cell, names.get(cell.candidateId), requirement, compact)).join('');
@@ -233,7 +237,7 @@ function initShortlist(root, shortlistExamples, live) {
     comparison = compareShortlist(view.decision, {
       candidateIds, onlyDifferences: view.onlyDifferences, requirementIds: [...view.requirementIds],
     });
-    content.innerHTML = renderComparison(comparison, { compact: compact.matches, onlyDifferences: view.onlyDifferences });
+    content.innerHTML = renderComparison(comparison, { compact: compact.matches, onlyDifferences: view.onlyDifferences, photos: live?.photos });
     const scroller = content.querySelector('.shortlist-scroll');
     if (scroller) scroller.scrollLeft = scrollLeft;
 
@@ -429,9 +433,9 @@ const shortlist = typeof document !== 'undefined' ? document.querySelector('[dat
 if (shortlist) {
   const catalog = shortlist.querySelector('#reviewed-catalog');
   if (catalog) {
-    const { groups, stores } = JSON.parse(catalog.textContent);
+    const { groups, stores, photos } = JSON.parse(catalog.textContent);
     const { initResearch } = await import('./shortlist-live.js');
-    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, initResearch });
+    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, photos, initResearch });
   } else {
     const { shortlistExamples } = await import('../shortlist/examples.js');
     initShortlist(shortlist, shortlistExamples);

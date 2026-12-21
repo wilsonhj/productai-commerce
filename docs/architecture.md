@@ -74,6 +74,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
 | [`../src/reader/compare.js`](../src/reader/compare.js) | Reads worksheet inputs, ranks eligible quotes in integer cents, shows missing evidence and records retailer-link clicks. | `reader/client.js` (`onFollow`, `sendClick`), `reader/stock.js` |
+| [Product photos](../src/reader/photos.ts) | Selects local WebP photos by reviewed model ID and name at startup. The catalog, product page, worksheet and live shortlist share the same files. Photos and the font use [private revalidation](api.md#static-assets) after the access gate. | [Photo sources and rules](product-rules.md#product-photos), [page templates](../src/reader/page.ts) |
 | [`../src/reader/style.css`](../src/reader/style.css) | The stylesheet for the card, index and worksheet, with light and dark themes. | Nothing |
 | [`../src/claims.ts`](../src/claims.ts) | Limits claim checks, holds pending IDs by card and returns only findings and status. | `engine/truth.ts`, `contract.ts` |
 | [`../src/engine/truth.ts`](../src/engine/truth.ts) | Opens a separate Axioms MCP session and validates `axioms_check` answers. | MCP SDK, `deals/result.ts` |
@@ -737,6 +738,8 @@ Refused API requests are logged the same way, with the error code as `state`, fo
 - A `405` on `/api/metrics` writes no line.
 - No line contains the card id, the store, the path, the query string, a request body or a provider response.
 - No line contains an IP address, a user agent, a cookie, a reader session id, a grant id, a feedback token, a code reference, the access token, the operator token or the provider key.
+
+At startup each rejected local photo override writes one fixed warning to standard error, `Ignored invalid product photo override.` A missing override is silent. The server tries the bundled photo in both cases.
 
 Startup failures are thrown errors that Node prints. Their messages name settings and never include a secret value.
 

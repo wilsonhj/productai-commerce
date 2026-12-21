@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { cards } from '../src/cards.ts';
+import { fixtureDeals } from '../src/deals/fixture.ts';
+import { startApp } from './fixtures/http.ts';
 import { page as landedPage, pair as landedPair } from './fixtures/landed-costs.ts';
 import { renderLandedCosts } from '../src/reader/landed-costs.js';
 import type { Card, Deal, Lookup } from '../src/contract.ts';
@@ -533,6 +536,19 @@ test('the card index links each recommendation with its claim and escapes card t
   assert.doesNotMatch(renderIndex(cards, 'live'), /Example data/);
 });
 
+test('catalog navigation targets the first matching card and omits photos for unrecognized models', () => {
+  const html = renderIndex([card, { ...card, id: 'second' }, { ...card, id: 'sony-a7-v' }], 'fixture');
+  assert.match(html, /href="#pick-0">Recording gear/);
+  assert.match(html, /href="#pick-2">Full-frame camera/);
+  assert.doesNotMatch(html, /href="#pick-1"|href="\/discover"|<script/);
+  assert.match(html, /id="pick-2"/);
+  assert.doesNotMatch(html, /<img|<svg/);
+  assert.match(html, /href="#recommendations">Browse products/);
+  assert.doesNotMatch(html, /Claim checks by Axioms/);
+  assert.doesNotMatch(renderIndex([card], 'live'), /Claim checks by Axioms/);
+  assert.match(renderIndex([card], 'live', { claims: true }), /Claim checks by Axioms/);
+});
+
 test('the catalog shows a shortlist link only when the fixture server offers it', () => {
   assert.match(renderIndex([card], 'fixture', { shortlist: true }), /href="\/shortlist">Compare camera and MacBook configurations/);
   assert.doesNotMatch(renderIndex([card], 'fixture'), /href="\/shortlist"/);
@@ -981,6 +997,18 @@ test('live discovery links are explicit and the search form separates model, con
   assert.match(page, /Preview search[\s\S]+Approve and search/);
   for (const field of ['name', 'partNumber', 'variant', 'market', 'condition']) assert.ok(page.includes('name="' + field + '"'));
   assert.doesNotMatch(page, /name="(?:prompt|zip|url|quote)"|Example data/);
+});
+
+test('the live catalog credits Axioms only when the app offers claim checks', async t => {
+  for (const enabled of [false, true]) {
+    const claims = enabled ? { check: async () => { throw new Error('page views must not check claims'); } } : undefined;
+    const app = await startApp(t, { mode: 'live', cards, deals: fixtureDeals, claims });
+    const { html } = await app.visit();
+    assert.match(html, /id="recommendations"/);
+    assert.equal(html.includes('Claim checks by Axioms'), enabled);
+    const reader = await (await app.request('/cards/nikon-z6-iii')).text();
+    assert.equal(reader.includes('Check product claim'), enabled);
+  }
 });
 
 test('landed costs withdraw stale totals on invalid or blank charges and recover after correction', t => {

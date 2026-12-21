@@ -308,6 +308,11 @@ async function checkSellerPreview(page, local, dispatched) {
   await page.locator('#quote-results').getByText(/showed sold out/).waitFor();
   assert.equal(await retired.count(), 0);
 
+  const held = page.locator('.quote-row').filter({ has: page.locator('.quote-hold') });
+  const link = await held.getByRole('link', { name: /Review on/ }).boundingBox();
+  const hold = await held.locator('.quote-hold').boundingBox();
+  assert.ok(hold.y >= link.y + link.height, 'the hold starts below the seller link');
+
   await peerCompare.click();
   await peer.locator('#quote-results').getByText(/showed sold out/).waitFor();
   await peer.close();
@@ -750,6 +755,7 @@ async function compareAcrossMarkets(page) {
   await page.selectOption('#foreign-market', 'US');
   await page.fill('#foreign-price', '2500');
   assert.match(await gap.innerText(), /Same item price/);
+  assert.doesNotMatch(await gap.innerText(), /after conversion/);
   assert.match(await result.innerText(), /6 charges still unknown/);
   assert.equal(await landed.locator('[name=import-fx],[name=import-duty],[name=import-vat]').count(), 0);
   assert.equal(await page.locator('#rate-controls').isVisible(), false);
@@ -889,6 +895,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
     await page.clock.install();
+    await page.goto(local);
+    const photos = page.locator('.studio img, .product-photo img');
+    assert.ok(await photos.count() >= 3);
+    for (const photo of await photos.all()) {
+      assert.ok(await photo.evaluate(img => img.naturalWidth > 0 && getComputedStyle(img).mixBlendMode === 'normal'),
+        'catalog photos keep their original color');
+    }
     await compareProductSearches(page, local, searches);
     await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
