@@ -76,7 +76,9 @@ export function createLinks(
   const { pool, operator, axioms, origin, perplexityAllowed } = config;
   const now = config.now ?? Date.now;
   const requested = axioms ? [...new Set([...axioms.scopes, ...axioms.merchantScopes])] : [];
-  const grantScopes = (actor: Actor) => actor.host === 'gemini' ? axioms!.scopes : requested;
+  const promotions = new Set(config.promotions);
+  const merchantAllowed = (actor: Actor) => actor.host !== 'gemini' && promotions.has(actor.host);
+  const grantScopes = (actor: Actor) => merchantAllowed(actor) ? requested : axioms?.scopes ?? [];
   const env = operator?.credentials;
   if (new URL(origin).origin !== origin || !origin.startsWith('https://') ||
       (operator && (config.profile !== 'self-hosted' || !operator.subject || !operator.tenant)) ||
@@ -84,11 +86,19 @@ export function createLinks(
       (env?.axioms && !bearer.test(env.axioms)) ||
       (axioms && (new URL(axioms.issuer).protocol !== 'https:' || axioms.redirectUri !== origin + callback ||
         !axioms.clientId || !axioms.clientSecret || !axioms.scopes.length ||
+        axioms.merchantScopes.some(s => axioms.scopes.includes(s)) ||
         requested.some(s => !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(s))))) {
     throw new Error('Invalid provider settings');
   }
-  const policy = digest(origin, config.profile, perplexityAllowed, axioms?.issuer, axioms?.clientId,
-    axioms?.scopes, axioms?.merchantScopes, env?.axioms, env?.perplexity);
+  // Bind only the permissions effective for this registration. A change to
+  // merchant access requires a fresh Axioms grant, independent of search.
+  const searchPolicy = digest(origin, config.profile, perplexityAllowed, env?.perplexity);
+  const axiomsPolicy = (actor: Actor) => digest(origin, config.profile, axioms?.issuer, axioms?.clientId,
+    actor.host, axioms?.scopes, merchantAllowed(actor) ? axioms?.merchantScopes : [], env?.axioms);
+  function eligible(actor: Actor, link: Link) {
+    if (link.provider === 'perplexity') return link.policy === searchPolicy;
+    return link.policy === axiomsPolicy(actor) && link.scopes.every(s => grantScopes(actor).includes(s));
+  }
 
   // Require the active P03 generation as well as the authenticated caller.
   async function bound(actor: Actor, write: (tx: PoolClient) => Promise<void>) {
@@ -117,7 +127,7 @@ export function createLinks(
       if (!link && env?.[source]) return allowed;
       if (source === 'axioms' && !axioms) return denied('Axioms access is disabled on this deployment.');
       if (!link) return denied('Connect your account in provider settings.');
-      if (link.policy !== policy || link.status === 'failed') return denied('Authorization failed. Reconnect your account.');
+      if (!eligible(actor, link) || link.status === 'failed') return denied('Authorization failed. Reconnect your account.');
       if (link.expires_at && Number(link.expires_at) <= now()) return denied('Access expired. Renew or reconnect your account.');
       if (link.status !== 'ready') return denied('Finish connecting your account in provider settings.');
       if (source === 'axioms' && !axioms!.scopes.every(s => link.scopes.includes(s))) {
@@ -126,10 +136,10 @@ export function createLinks(
       return allowed;
     }
     const truth = available('axioms');
-    const merchant = truth.available && actor.host !== 'gemini' && axioms?.merchantScopes.length &&
+    const merchant = truth.available && merchantAllowed(actor) && axioms?.merchantScopes.length &&
       axioms.merchantScopes.every(s => records.axioms?.scopes.includes(s));
     const capabilities: Capabilities = {
-      revision: digest(policy, key(actor), actor.host, actor.scopes, records),
+      revision: digest(searchPolicy, axiomsPolicy(actor), key(actor), actor.host, actor.scopes, records),
       perplexity: available('perplexity'), axioms: truth,
       simplycodes: merchant ? allowed : denied('Store offers need separate permission and an eligible host.'),
     };
@@ -139,6 +149,7 @@ export function createLinks(
   // A new attempt invalidates the old preview immediately, including on denial.
   async function begin(actor: Actor, source: Source, login?: Authorization, previous?: string) {
     const revision = randomUUID();
+    const policy = source === 'axioms' ? axiomsPolicy(actor) : searchPolicy;
     await bound(actor, async tx => {
       const prior = await tx.query(`DELETE FROM plugin_provider_links WHERE ${grant} AND provider=$5
         RETURNING revision`, [...key(actor), source]);
@@ -220,7 +231,7 @@ export function createLinks(
     await bound(actor, async tx => {
       const result = await tx.query(`UPDATE plugin_provider_links SET status='pending', state_hash=NULL
         WHERE ${grant} AND provider='axioms' AND status='authorizing' AND policy=$5 AND state_hash=$6
-        AND expires_at > $7 RETURNING revision, verifier`, [...key(actor), policy, digest(csrf, state), now()]);
+        AND expires_at > $7 RETURNING revision, verifier`, [...key(actor), axiomsPolicy(actor), digest(csrf, state), now()]);
       if (!result.rowCount) throw new PluginError('forbidden');
       ({ revision, verifier } = result.rows[0]);
       await tx.query('UPDATE plugin_provider_links SET verifier=NULL WHERE revision=$1', [revision]);
@@ -291,7 +302,7 @@ export function createLinks(
       const { records, capabilities } = await snapshot(actor);
       if (request.method === 'GET') {
         return page(capabilities, await sessions.csrf(request), config,
-          !!records.axioms?.renewable && records.axioms.policy === policy);
+          !!records.axioms?.renewable && eligible(actor, records.axioms));
       }
       if (request.method !== 'POST' || request.headers.get('origin') !== origin ||
           request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
@@ -325,11 +336,13 @@ export function createLinks(
       }
       if (action === 'refresh') {
         const link = records.axioms;
-        if (!link?.renewable || link.policy !== policy) throw new PluginError('forbidden');
+        if (!link?.renewable || !eligible(actor, link)) throw new PluginError('forbidden');
         const previous = await vault.get(link.revision);
         const revision = await begin(actor, 'axioms', undefined, link.revision);
-        if (!previous?.refreshToken) return fail(revision);
-        return exchange(actor, revision, client => oauth.refreshTokenGrant(client, previous.refreshToken!), previous);
+        if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
+        return exchange(actor, revision, client => oauth.refreshTokenGrant(client, previous.refreshToken!, {
+          scope: link.scopes.join(' '),
+        }), previous);
       }
       throw new PluginError('forbidden');
     },

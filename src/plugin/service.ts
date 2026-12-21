@@ -38,7 +38,9 @@ export function createService(config: ServiceConfig, deps: ServiceDependencies) 
   const identity = createIdentity({ ...config.identity, now, fetch }, pool);
   const sessions = createSessions(identity, pool, store.owner);
   const vault = createVault({ ...config.vault, fetch });
-  const links = createLinks(sessions, store, vault, { ...providers, profile, pool, now, fetch, origin });
+  const links = createLinks(sessions, store, vault, {
+    ...providers, profile, pool, now, fetch, origin, promotions: policy.promotions,
+  });
   const allowance = createAllowance(store, { pool, identity, links, now, fetch });
   const dependencies = { origin, now, id, store, identity, links, allowance, policy, limits,
     market: createMarket(now), claims: createClaims(policy, now), decide, summarize };
