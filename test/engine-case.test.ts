@@ -428,3 +428,13 @@ test('a same-transaction credit cannot escape the evidence hold through a www al
     assert.equal(held.outOfPocketCents, null);
   }
 });
+
+test('a malformed redemption domain cannot turn a same-transaction credit into later value', () => {
+  for (const at of ['alpha.example.', 'https://www.alpha.example', 'www. alpha.example']) {
+    const alpha = path('alpha', 100000, 8000, { domain: 'alpha.example' });
+    alpha.lines.push({ kind: 'credit', cents: 15000, status: 'confirmed', evidence: 'weak', redeem: 'same_transaction', at });
+    const c = macbook([alpha]);
+    c.evidence.weak = { id: 'weak', source: 'simplycodes', url: null, observedAt: '2026-12-01T17:40:00Z', text: 'Gift card' };
+    assert.throws(() => compareCase(c), /credit.*domain/, at);
+  }
+});

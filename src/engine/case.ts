@@ -478,6 +478,9 @@ export function checkCase(c: PurchaseCase): string[] {
     if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
     for (const l of p.lines) {
       if (l.kind !== 'credit' && (l.redeem != null || l.at != null)) errors.push(`${p.id}: only a credit line can say how it is redeemed`);
+      if (l.kind === 'credit' && l.at != null && domainProblem(l.at)) {
+        errors.push(`${p.id}: credit redemption needs a valid seller domain`);
+      }
       if (l.cents != null && (!Number.isSafeInteger(l.cents) || l.cents < 0)) {
         errors.push(`${p.id}: ${l.kind} amount must be a nonnegative integer number of cents`);
       } else if ((l.cents == null) !== (l.status === 'unknown')) {

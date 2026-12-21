@@ -58,7 +58,7 @@ const useHistory = String.raw`(?<!\b(?:was|were|been|lightly|gently|barely|hardl
 const useDuration = String.raw`(?![^.!?]{0,100}?\bfor (?:about |over |nearly |just |only |the (?:past|last) )?(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|a few|a couple of) (?:days?|weeks?|months?|years?|hours?|seasons?|sessions?)\b)`;
 const proseUse = new RegExp(String.raw`\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?${useHistory}used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere)\b(?! (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))${useDuration}`
   + String.raw`|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b`, 'gi');
-const defect = String.raw`(?:broken|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
+const defect = String.raw`(?:broken|cracked|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
 // A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
 const part = String.raw`(?:units?|items?|camera|body|screen|display|lcd|monitor|viewfinder|shutter|sensor|lens|mount|housing|casing|battery(?: door)?|port|buttons?|dials?|keys?|keyboard|grip)`;
 const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)(?:\w+ly\s+)?${defect}\b`
@@ -66,7 +66,7 @@ const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)(?:\w+ly\s+)?$
   + String.raw`|\b(?:is|are|was|were|arrives?|arrived|sold|has|have|unit|item|box|body|screen|shutter|sensor|lens)\s+(?:\w+\s+)?${defect}\b`
   + String.raw`|\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))`, 'i');
 // A bundle is the listing itself ("Bundle includes", "this bundle", "bundled with"), not a mention of a software bundle.
-const softwareBundle = /\b(?:software bundles?|bundled with (?:[\w-]+ ){0,3}software)\b/gi;
+const softwareBundle = /\b(?:software bundles?|bundled with (?:(?!and |or |plus |lens |camera |tripod )[\w-]+ ){0,3}software)\b/gi;
 const bundleStatement = /(?:^|[.!?:;|]\s*)bundles?\b|\bbundles?\s*:|\bbundled with\b|\bbundles? (?:includes?|contains?|with|adds?|comes)\b|\b(?:this|our) (?:[\w-]+ ){0,3}bundles?\b|\b(?:lens|camera|body|accessory)[ -](?:kit|bundle)\b|\bkit (?:with|includes?|containing)\b/i;
 // "Not new to video?" addresses the reader. A negated grey-market label states that the unit is domestic.
 const negatedNewStatement = new RegExp(negatedNew.source + String.raw`(?![ \t]+to\b)`, 'i');
@@ -82,6 +82,7 @@ function restrictedDescription(text: string, words: string, country: string, pro
     || negatedNewStatement.test(text) || saleIssue(country, text.replace(negatedImport, ' '))) return true;
   if (bundleStatement.test(text.replace(softwareBundle, 'software')) || defectStatement.test(text)) return true;
   if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
+    || /(?<!\b(?:used|compatible|works?|tested) )(?:\bwith |\+\s*)(?:a |the )?(?:fe |rf |nikkor z )?\d+(?:\s*[-–—]\s*\d+)?\s*mm (?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(text)
     || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
   // A body label can contradict the SKU. Compatibility prose need not name the requested model.
   const body = /^([^.!?]{1,80})\bbody(?: only)?(?:[.!?]|$)/i.exec(text);

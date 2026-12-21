@@ -112,13 +112,17 @@ for (const first of alphabet) for (const second of alphabet) {
 }
 const regionPattern = [...marketNames].sort((a, b) => b.length - a.length)
   .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-const foreignSellers = /(?:international|foreign|overseas)(?=\s+(?:markets?|sellers?|shops?|retailers?|stores?|only)\b)/;
+const storeNoun = String.raw`(?:sellers?|shops?|stores?|storefronts?|retailers?|dealers?|merchants?|marketplaces?)`;
+const sellerNoun = String.raw`(?:${storeNoun}|offers?|prices?|markets?)`;
+// A country can qualify a store description without enumerating every product category.
+// Stop at another market, conjunction or address. "Spanish guitar prices" alone can describe a product.
+const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|certified|approved|specialist)\s+){0,3}`;
+const storeModifier = String.raw`(?!(?:and|or|but|in|for|from|to|with|at|near|only|my|want|shipping|address|delivery|residents?|customers?|buyers?|shoppers?|${regionPattern}|uk|usa?|eu|gb|de|german|british|american)\b)[a-z]+(?:-[a-z]+)*\s+`;
+const storeLabel = String.raw`(?:-based)?\s+(?:${sellerKind}${sellerNoun}|(?:${storeModifier}){1,4}${storeNoun})\b`;
+const sellerLabel = new RegExp('^' + storeLabel, 'i');
+const foreignSellers = new RegExp(String.raw`(?:international|foreign|overseas)(?=${storeLabel}|\s+only\b)`, 'i');
 const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.source}|europe(?:an)?|eu|german|de|thomann\.de|uk|gb|british|britain|andertons|usa?|american|guitar center)\b`, 'gi');
 
-const sellerNoun = String.raw`(?:sellers?|shops?|stores?|storefronts?|retailers?|dealers?|merchants?|offers?|prices?|markets?)`;
-// Require a seller noun after any modifiers. "Spanish guitar" still describes a product.
-const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|camera|music|electronics|certified|approved|instrument|photo|specialist)\s+){0,3}`;
-const sellerLabel = new RegExp(String.raw`^\s+${sellerKind}${sellerNoun}\b`, 'i');
 // A trailing seller label can qualify several markets after an address,
 // as in "I live in the US, UK and German retailers only".
 function sellerList(after: string) {
@@ -210,8 +214,7 @@ function usStorefront({ before, after }: Mention<MarketChoice>, next?: Mention<M
 function marketSelection(prompt: string) {
   // Pickup selects a storefront, just like "UK stores only". Shipping and
   // residence can name a destination independently of the requested seller.
-  prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only')
-    .replace(/-based(?=\s+(?:shops?|stores?|retailers?|sellers?)\b)/gi, '')
+  prompt = inclusiveLists(prompt).replace(/\bonline-only\b/gi, 'online').replace(/-only\b/gi, ' only')
     .replace(/\boutside(?: of)?(?= (?:the )?(?:us|u\.s|united states)\b)/gi, 'excluding')
     .replace(/\b(?:listings?|vendors?|suppliers?)\b/gi, 'sellers')
     .replace(/\b(?:(?:that offer|with) (?:in-store )?)?pick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
@@ -263,7 +266,8 @@ function marketSelection(prompt: string) {
     const sellerPrefix = prompt.slice(lastSeller, index).trim()
       .replace(/\b(?:(?:that )?ships?|shipping) from(?: the)?$/i, 'from')
       .replace(/\b(?:based|located) in(?: the)?$/i, 'in');
-    mentions.push({ before: sellerPrefix, after, values, region });
+    // Give selection the same seller phrase we recognized above, including a trailing “only”.
+    mentions.push({ before: sellerPrefix, after: after.replace(sellerLabel, ' sellers'), values, region });
     lastSeller = end;
   }
   const hasForeignMarket = mentions.some(m => !m.values.includes('US'));

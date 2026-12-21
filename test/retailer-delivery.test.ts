@@ -99,7 +99,7 @@ test('description prose disqualifies a listing only through a clear statement ab
 
 test('generic usage prose cannot mask counted outings or a statement of prior use', async () => {
   for (const description of [
-    'Used in 12 weddings.', 'One year old. Used in production.', 'Condition: Used in studio only.', 'Used daily for six months.', 'Previously used in a studio.', 'This unit was used daily.',
+    'Used in 12 weddings.', 'Used in twelve weddings.', 'One year old. Used in production.', 'Condition: Used in studio only.', 'Used daily for six months.', 'Previously used in a studio.', 'This unit was used daily.',
     'Commonly used in studios. Previously used at home.',
   ]) await both(ld(sold({ description })), false);
   for (const description of ['Used in studios.', 'Never previously used in a studio.', 'Can be used in 12 modes.']) {
@@ -109,16 +109,19 @@ test('generic usage prose cannot mask counted outings or a statement of prior us
 
 test('damage to the offered unit or an included part is distinct from warranty coverage', async () => {
   for (const description of [
-    'Camera with a damaged screen.', 'Sold with a defective sensor.', 'Includes a broken lens.',
+    'Camera with a damaged screen.', 'Screen is cracked.', 'Sold with a defective sensor.', 'Includes a broken lens.',
   ]) await both(ld(sold({ description })), false);
   await both(ld(sold({ description: 'Warranty covers units with a damaged screen.' })), true);
 });
 
 test('physical kits and bundles contradict the body SKU even without an itemized list', async () => {
-  for (const description of ['Sony a7 V 2-lens bundle.', 'Camera kit.', 'Sony a7 V accessory bundle.']) {
+  for (const description of ['Sony a7 V 2-lens bundle.', 'Camera kit.', 'Sony a7 V accessory bundle.',
+    'Bundled with a lens and software.', 'Sony a7 V with a 28-70mm lens.', 'Sony a7 V + 28–70mm lens.',
+    'Sold as a camera and lens bundle.', 'Camera and lens bundle.']) {
     await both(ld(sold({ description })), false);
   }
-  for (const description of ['This software bundle includes editing tools.', 'Bundled with editing software.']) {
+  for (const description of ['This software bundle includes editing tools.', 'Bundled with editing software.',
+    'Can be used with a 28-70mm lens.', 'Compatible with a 28-70mm lens.']) {
     await both(ld(sold({ description })), true);
   }
 });

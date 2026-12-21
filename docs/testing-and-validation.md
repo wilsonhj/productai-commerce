@@ -112,8 +112,8 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/comparison.test.ts` | 21 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-search.test.ts` | 23 | none | Named models, markets, filters and local pricing. A country, nationality or unit used as an ordinary word, or "the new <model>", changes neither the market nor the condition. |
-| `test/research-stock.test.ts` | 5 | none | Stock-only updates, out-of-order observations and timestamp ties. |
-| `test/research-retailers.test.ts` | 9 | none | Direct prices, stock, budgets, advisor scope and source failures. |
+| `test/research-stock.test.ts` | 6 | none | Stock updates, filtered price changes, out-of-order observations and timestamp ties. |
+| `test/research-retailers.test.ts` | 10 | none | Direct prices, stock, budgets, advisor scope and source failures. |
 | `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
 | `test/engine-postal.test.ts` | 4 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
@@ -121,13 +121,13 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/catalog-observations.test.ts` | 2 | none | Opt-in catalog checks scoped to the purchase case. |
 | `test/retailer-markets.test.ts` | 1 | none | Only requested seller markets receive requests. |
 | `test/competitor-price.test.ts` | 2 | none | Competitor prices must be confirmed before either ranking. |
-| `test/engine-case.test.ts` | 35 | none | Offline comparisons, eligibility and the decision time. |
+| `test/engine-case.test.ts` | 36 | none | Offline comparisons, eligibility and the decision time. |
 | `test/case-inventory.test.ts` | 13 | none | Stock across a seller's paths: sellouts, decision time, and later orderable observations that must not clear a sellout. |
 | `test/engine-server.test.ts` | 69 | none | The purchase-case MCP server (`src/engine/server.ts`) with stand-in sources: core case tools, stdio entry, validation, refusals before any outside call, store checks, policy search, code checks and outcome reporting. |
 | `test/engine-server-truth.test.ts` | 21 | none | Purchase-case Truth Graph tools (`case_consult`, `case_ground_shelf`, `case_check_claim` in `src/engine/server.ts`): previews and one-use approvals, personal-detail and link-query scrubbing, shelf confirmation, claim polling and allowances. |
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
-| `test/price-context.test.ts` | 10 | none | Split amounts, numeric policies, tables, breadcrumbs, requested lens kits and accessory prices. |
+| `test/price-context.test.ts` | 12 | none | Split amounts, numeric policies, tables, breadcrumbs, requested lens kits and accessory prices. |
 | `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
@@ -722,7 +722,7 @@ For the [research walkthrough](comparison-validation.md), enable fixture researc
 | Action | Expected worksheet state |
 |---|---|
 | Choose **Compare this listing** on a retailer result or research listing | Focus moves to the item price in an unused option. The model, source link, seller, original currency and amount, stock and any observed date stay visible. A link alone supplies no price. The checkout total stays blank. |
-| Repeat research or a direct check after a price change | The worksheet shows the old and new prices and keeps the shopper’s amounts. The quote leaves the ranking until the shopper confirms it again. A filtered sellout in the same response still puts its own quote on hold. |
+| Repeat research or a direct check after a price change | The worksheet shows the old and new prices and keeps the shopper’s amounts. The quote leaves the ranking until the shopper confirms it again. A filtered price change or sellout still puts its own quote on hold without displaying the excluded offer as a suggestion. |
 | Recheck the same listing after confirming a quote | If the retailer now lists it out of stock, all linked quotes leave the ranking and keep the original amounts. An inconclusive check keeps the last known stock status. Copying the same URL from an earlier search also puts that option on hold. If stock returns, confirm again. A listing first copied while sold out also becomes available for confirmation in the same row. Other URLs and manual quotes stay independent. A refresh uses the last committed total while the shopper is typing. |
 | Edit the estimate | **Known subtotal** adds only the entered amounts in the original currency. **Still needed** names missing costs. Enter zero for an included charge. The original listing stays unchanged by edits; only a newer retailer check of the same page updates its evidence line and listed price, and a changed listed price withdraws the confirmation. |
 | Compare a sample, unpriced search page, alternative or out-of-stock listing | The option says **Estimate only** and stays outside the ranking. **Clear this option** removes it without changing other options. |

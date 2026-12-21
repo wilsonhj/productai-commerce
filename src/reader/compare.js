@@ -607,6 +607,11 @@ function stockRows(value) {
     && typeof row.checkedAt === 'string' && Number.isFinite(Date.parse(row.checkedAt)));
 }
 
+function priceRows(value) {
+  return stockRows(value) && value.every(row => supportedCurrency(row.currency)
+    && Number.isSafeInteger(row.priceCents) && row.priceCents > 0);
+}
+
 export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}, soldOut = () => false) {
   const status = form.querySelector('.research-status');
   const results = form.querySelector('.research-results');
@@ -657,14 +662,15 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       }
       if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
           || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
+          || (answer.priceUpdates !== undefined && !priceRows(answer.priceUpdates))
           || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
         status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
-      // Priced observations first: at the same check time the tracker keeps the first, so a copied listing
-      // sees the new price, while stock-only updates still reach listings whose price was filtered out.
-      const updates = [...(answer.retailerObservations ?? []), ...(answer.stockUpdates ?? [])];
+      // The tracker keeps the first observation at a timestamp. Give it prices before stock-only rows.
+      // Filtered prices refresh copied quotes without adding listings to the research results.
+      const updates = [...(answer.retailerObservations ?? []), ...(answer.priceUpdates ?? []), ...(answer.stockUpdates ?? [])];
       if (answer.mode === 'live' && updates?.length) refreshStock(updates);
       // Research may have waited for advice while a newer direct check completed.
       renderResearch(nextResults, answer, soldOut);

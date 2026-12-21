@@ -3,8 +3,8 @@ import { preferences } from './comparison.ts';
 import { comparisonTargets, markets } from './comparison-search.ts';
 import { catalogSearch } from './models.ts';
 import type { ReadCatalog } from './retailer-snapshots.ts';
-import type { ResearchObservation, StockUpdate } from './contract.ts';
-export type { ResearchObservation, StockUpdate } from './contract.ts';
+import type { PriceUpdate, ResearchObservation, StockUpdate } from './contract.ts';
+export type { PriceUpdate, ResearchObservation, StockUpdate } from './contract.ts';
 
 // Keep seller observations separate from provider results. A search snippet and a seller
 // page can disagree about price, stock or condition. Neither is a checkout quote.
@@ -20,29 +20,36 @@ export function withRetailerObservations(search: ComparisonAdapter, read: ReadCa
       const currencies = countries.map(country => markets[country].currency);
       const rows = await read(product.id, { countries, includeExports: storefronts.some(t => t.includeExports) });
       const stockUpdates: StockUpdate[] = [];
+      const priceUpdates: PriceUpdate[] = [];
       const offers = rows.flatMap((row): ResearchObservation[] => {
         if (!currencies.includes(row.currency)) return [];
         // A filtered price must not leave an earlier quote eligible after a stock change.
-        const { url, checkedAt, stock } = row;
+        const { url, checkedAt, stock, currency, priceCents, exportFrom } = row;
         if (!row.reason && (stock === 'in_stock' || stock === 'out_of_stock')) {
           stockUpdates.push({ url, checkedAt, stock });
         }
-        if (intent.budgetCents !== null && row.currency !== 'USD') return [];
+        const foreignBudget = intent.budgetCents !== null && currency !== 'USD';
         // Keep the requested storefront visible during an outage. An unavailable
         // page is only a link, never evidence of price, stock or condition.
-        const unavailable = row.reason === 'unavailable' || row.reason === 'ambiguous';
-        if (unavailable) {
-          if (row.priceCents !== null || row.stock !== 'unknown' || row.condition) return [];
-        } else if (!Number.isSafeInteger(row.priceCents) || !row.priceCents || row.priceCents < 0
-          || !intent.accepts(row.priceCents, row.condition ?? 'unspecified')) return [];
+        if (row.reason) {
+          if (row.reason === 'manual' || foreignBudget || priceCents !== null || stock !== 'unknown' || row.condition) return [];
+        } else {
+          if (!Number.isSafeInteger(priceCents) || !priceCents || priceCents < 0) return [];
+          if (foreignBudget || !intent.accepts(priceCents, row.condition ?? 'unspecified')) {
+            // A copied listing still needs a price recheck even when it no longer fits this search.
+            priceUpdates.push({ url, checkedAt, currency, priceCents, stock, ...(exportFrom && { exportFrom }) });
+            return [];
+          }
+        }
         return [{ ...row, title: product.productName, relation: product.id === card.id ? 'matching_title' : 'alternative' }];
       });
-      return { offers, stockUpdates };
+      return { offers, stockUpdates, priceUpdates };
     })] as const);
     const checked = pages.flatMap(page => page.status === 'fulfilled' ? [page.value] : []);
     const retailerObservations = checked.flatMap(page => page.offers);
     const stockUpdates = checked.flatMap(page => page.stockUpdates);
-    if (!retailerObservations.length && !stockUpdates.length) {
+    const priceUpdates = checked.flatMap(page => page.priceUpdates);
+    if (!retailerObservations.length && !stockUpdates.length && !priceUpdates.length) {
       if (result.status === 'rejected') throw result.reason;
       return result.value;
     }
@@ -52,6 +59,7 @@ export function withRetailerObservations(search: ComparisonAdapter, read: ReadCa
     return { ...answer,
       ...(retailerObservations.length ? { retailerObservations } : {}),
       ...(stockUpdates.length ? { stockUpdates } : {}),
+      ...(priceUpdates.length ? { priceUpdates } : {}),
       notice: answer.notice.replace('No usable live listings were found.', 'Search returned no usable listings.') };
   };
 }

@@ -92,9 +92,12 @@ export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
   retailerObservations?: ResearchObservation[];
   stockUpdates?: StockUpdate[];
+  priceUpdates?: PriceUpdate[];
 };
 
 export type StockUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt'> & { stock: 'in_stock' | 'out_of_stock' };
+// Worksheet evidence for a filtered listing. It has no option ID or recommendation fields.
+export type PriceUpdate = Pick<RetailerSnapshot, 'url' | 'checkedAt' | 'currency' | 'stock' | 'exportFrom'> & { priceCents: number };
 
 export type ResearchObservation = RetailerSnapshot & {
   title: string;

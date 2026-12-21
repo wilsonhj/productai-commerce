@@ -31,6 +31,23 @@ test('live research forwards stock changes even without a displayed seller price
   assert.equal(calls.length, 1);
 });
 
+test('invalid or example price updates cannot change a copied listing', async () => {
+  const update = { url: 'https://shop.example/item', stock: 'in_stock', checkedAt: '2026-12-01T18:20:00Z',
+    currency: 'USD', priceCents: 12000 };
+  const calls: unknown[][] = [];
+  const submit = async (mode: string, priceUpdates: unknown) => {
+    const form = researchForm(async () => Response.json({ mode, options: [], evidence: [], priceUpdates }), mode, rows => calls.push(rows));
+    await form.submit();
+    return form.status.textContent;
+  };
+  await submit('fixture', [update]);
+  for (const invalid of [[null], [{ ...update, priceCents: 0 }], [{ ...update, priceCents: 1.25 }],
+    [{ ...update, currency: 'CAD' }], [{ ...update, checkedAt: 'invalid' }]]) {
+    assert.match(await submit('live', invalid), /response could not be read/);
+  }
+  assert.deepEqual(calls, []);
+});
+
 test('research and retailer replies apply the newest known stock per listing, with sold out winning ties', () => {
   const tracker = createStockTracker();
   const url = 'https://shop.example/item';

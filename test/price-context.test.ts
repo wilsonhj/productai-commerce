@@ -108,3 +108,15 @@ test('a matching kit can price its own lens kit but cannot borrow a different ad
   assert.deepEqual(await casePrices(title, snippets, { text: title, partNumber: 'ILCE-7M5K' }),
     [279900, 279900, null, null, null, null, null]);
 });
+
+test('separators and currency codes leave bid, membership, payment and add-on labels in force', async () => {
+  const snippets = ['Pay in 4 – US $624.75', 'Bid - $1,250.00', 'Members: US $2,499.00',
+    'Protection Plan for US $249.00', 'Pay in 4 | $624.75', 'Price – US $2,499.00'];
+  assert.deepEqual(await casePrices(camera, snippets, { text: camera }), [null, null, null, null, null, 249900]);
+});
+
+test('offering the same lens range as an optional extra does not price the whole camera kit', async () => {
+  const title = 'Sony a7 V ILCE-7M5K 28-70mm Lens Kit';
+  const snippets = ['Optional 28-70mm lens kit $199.00', 'Add a 28-70mm lens kit $199.00', 'Add-on: 28-70mm lens kit $199.00'];
+  assert.deepEqual(await casePrices(title, snippets, { text: title, partNumber: 'ILCE-7M5K' }), [null, null, null]);
+});

@@ -32,7 +32,7 @@ const duration = String.raw`${extent} (?:seconds?|minutes?|mins?|hours?|hrs?|day
 const outings = String.raw`${extent} (?:(?:(?:photo|video)[ -]?)?shoots?|photos?|weddings?|sessions?|events?|gigs?|shows?|jobs?|trips?)`;
 // Apply negation and compatibility to each occurrence, both in titles and when scanning prices.
 const use = /(?<!\b(?:be|when|never|not)[ \t]+)\bused/;
-export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})`
+export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on ${count} \w+|(?:in|at) ${count} (?:weddings?|shows?|events?|gigs?|sessions?|shoots?)|${outings}|(?:by (?:[\w-]+ ){1,5})?${duration})`
   + String.raw`|(?<!\b(?:never|not) )\b(?:previously (?:used|owned)|(?<!\bmodel )(?:was|has been) used (?:by|on|for))`
   + String.raw`|(?<!\bby )\b(?:one|single)[- ]owner)\b`, 'i');
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
