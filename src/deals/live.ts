@@ -5,7 +5,7 @@ import { CallToolResultSchema, ErrorCode, ListToolsResultSchema, McpError } from
 import { DealsError } from '../contract.ts';
 import type { StoreCheck } from '../contract.ts';
 import type { PilotBudget } from './budget.ts';
-import { decodeResult, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
+import { decodeResult, isTimestamp, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
 import type { MerchantDeals } from './result.ts';
 
 const endpoint = new URL('https://mcp.axioms.ai/mcp/deals');
@@ -28,11 +28,27 @@ function sessionLost(error: unknown): boolean {
     || (error instanceof McpError && error.code === ErrorCode.ConnectionClosed && error.message.endsWith(': Connection closed'));
 }
 
-export function createLiveDeals(
+type Options = { fetch?: typeof fetch; timeoutMs?: number; budget?: PilotBudget; now?: () => number };
+
+export function createLiveDeals(apiKey: string | undefined, options: Options = {}): MerchantDeals {
+  return createClient(apiKey, options, 'local');
+}
+
+// Remote callers approve two independent reads. They never need reporting privileges.
+export function createReadOnlyDeals(apiKey: string | undefined, options: Options & { fetch: typeof fetch }) {
+  const { lookupMerchant, checkStore, close } = createClient(apiKey, options, 'readOnly');
+  return { lookupMerchant, checkStore, close };
+}
+
+// Local store checks predate the plugin and have no separate evidence timestamp.
+export type DatedCheck = StoreCheck & { evidenceAt?: string | null };
+type ClientReads = Omit<MerchantDeals, 'checkStore'> & { checkStore(merchant: string): Promise<DatedCheck | null> };
+
+function createClient(
   apiKey: string | undefined,
-  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000, budget, now = Date.now }:
-    { fetch?: typeof fetch; timeoutMs?: number; budget?: PilotBudget; now?: () => number } = {},
-): MerchantDeals {
+  { fetch: fetchProvider = globalThis.fetch, timeoutMs = 10_000, budget, now = Date.now }: Options,
+  mode: 'local' | 'readOnly',
+): ClientReads {
   const credential = apiKey?.trim();
   // After the provider rate-limits a lookup, no lookup is sent before this time.
   let lookupsHeldUntil = 0;
@@ -128,7 +144,7 @@ export function createLiveDeals(
       }
       while (true) {
         await readPage(signal);
-        if (tools.has(lookupTool) && tools.has(reportTool)) break;
+        if (tools.has(lookupTool) && (mode === 'readOnly' || tools.has(reportTool))) break;
         if (!cursor) throw new DealsError(403, 'access');
       }
 
@@ -302,7 +318,7 @@ export function createLiveDeals(
   // Unlike verifyStore it opens the session itself, sends nothing when the provider does not list
   // the tool, and otherwise makes a required call that reports a rate limit, which starts the hold.
   // One deadline covers the open and the call.
-  async function checkStore(merchant: string): Promise<StoreCheck | null> {
+  async function checkStore(merchant: string): Promise<DatedCheck | null> {
     const held = lookupsHeldUntil - now();
     if (held > 0) throw new DealsError(429, 'rate_limited', Math.ceil(held / 1000));
     try {
@@ -312,7 +328,11 @@ export function createLiveDeals(
         // The provider can refuse inside the payload without marking the result as an error.
         const refused = refusal(result.payload);
         if (refused) throw refusalError(refused);
-        return mapVerification(merchant, result.payload, result.isError);
+        const check = mapVerification(merchant, result.payload, result.isError);
+        if (!check || mode === 'local') return check;
+        const { verified_at } = (result.payload as { meta: { verified_at?: unknown } }).meta;
+        if (verified_at != null && (typeof verified_at !== 'string' || !isTimestamp(verified_at))) return null;
+        return { ...check, evidenceAt: verified_at ?? null };
       });
     } catch (error) {
       holdFor(error);
@@ -327,13 +347,18 @@ export function createLiveDeals(
     // the answer only up to the checkout's own deadline. The checkout call is started first,
     // so its request goes out first. A checkout failure is reported at once.
     const checkout = call(lookupTool, { merchant, limit: 3 });
-    const store = verifyStore(merchant);
+    const store = mode === 'local' ? verifyStore(merchant) : null;
     let answer;
     try {
       // The provider reports a rate limit either as an HTTP 429 or as a refusal inside the tool
       // result, which mapCheckout raises. Both start the hold.
       const result = await checkout;
       answer = mapCheckout(merchant, result.payload, result.isError);
+      if (mode === 'readOnly' && answer.state !== 'unresolved') {
+        // mapCheckout validates both local serving modes. Only reveal is permitted remotely.
+        const { simplycodes } = result.payload as { simplycodes: { serving_mode: string } };
+        if (simplycodes.serving_mode !== 'reveal') throw new DealsError(403, 'access');
+      }
     } catch (error) {
       // Lookups for other stores can be in flight together and answer in any order: neither a
       // later success nor a later, shorter delay may end the hold early.
