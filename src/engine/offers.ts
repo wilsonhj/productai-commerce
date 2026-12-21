@@ -6,7 +6,7 @@ import { demoLabel } from '../condition-labels.ts';
 import { products } from '../cards.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
-import { isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
+import { addOnLabel, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
@@ -247,9 +247,12 @@ function memberPrice(before: string, after: string): boolean {
 
 // Other qualifiers describe the amount immediately following them.
 const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
-const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not a
+// comparison with new ("like new", "like brand new", "good as new").
+const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+// An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
+const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel})\s*[:,–—-]?\s*$`, 'i');
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
   // Staff assistance is a service, not a membership requirement.
@@ -264,10 +267,13 @@ function hasQualifierAfter(after: string): boolean {
 const prefixCurrency: Record<string, string> = {
   US: 'USD', C: 'CAD', CA: 'CAD', CAN: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', S: 'SGD', SG: 'SGD', HK: 'HKD', MX: 'MXN', MEX: 'MXN',
 };
+// Listings also space the mark from the symbol ("C $3,399.00", "AU $2,499.00"). Only a capitalised mark counts,
+// and not a lone A or S, which open ordinary sentences ("A $2,499 camera").
+const spacedPrefix = /(?<![\p{L}\d])(US|C|CA|CAN|AU|NZ|SG|HK|MX|MEX) $/u;
 const isoCodes = 'USD|CAD|AUD|NZD|SGD|HKD|MXN|EUR|GBP';
 /** The currency an amount is explicitly marked with, '?' for a mark this does not know, or null when unmarked. */
 function markedCurrency(before: string, after: string): string | null {
-  const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1];
+  const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1] ?? spacedPrefix.exec(before)?.[1];
   const prefix = joined ? prefixCurrency[joined.toUpperCase()] ?? '?'
     : new RegExp(`\\b(${isoCodes})\\s*$`, 'i').exec(before)?.[1].toUpperCase();
   const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
@@ -332,6 +338,7 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
     const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
     if (statesOtherCondition && !isNew) return null;
     labelledAsNew ||= isNew;
+    if (addOnBefore.test(ownLine(unmarked))) return null;
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;

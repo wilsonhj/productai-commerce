@@ -39,3 +39,50 @@ test('warranty and return periods can also start on a new line', () => {
   }
   assert.equal(snippetPrice('Example', '/item', 'Price: $149.99\n599.99'), undefined);
 });
+
+// The case search reads one amount anywhere in a snippet, the browser only an amount that opens it. Both must
+// still refuse an amount whose own label says it is not the item's price. Hosts are reserved example domains.
+async function casePrices(title: string, snippets: string[], query: { text: string; partNumber?: string }) {
+  const results = snippets.map((snippet, i) => ({ title, url: `https://shop${i}.example/products/item`, snippet, content: snippet }));
+  const prices = [];
+  for (const source of [createWebOfferSource, createPerplexityOfferSource]) {
+    const leads = await source('example-only', { fetch: async () => Response.json({ results }) })
+      .find({ ...query, country: 'US', currency: 'USD' });
+    assert.equal(leads.length, snippets.length, 'each page stays a lead');
+    prices.push(leads.map(lead => lead.priceCents));
+  }
+  assert.deepEqual(prices[0], prices[1], 'Tavily and Perplexity read a snippet alike');
+  return prices[0];
+}
+
+const camera = 'Sony a7 V Mirrorless Camera';
+
+test('an add-on, saving, instalment, rental rate, bid or foreign-dollar amount prices neither the case lead nor the browser card', async () => {
+  const snippets = [
+    'Sony a7 V Mirrorless Camera. In stock. 3-Year Protection Plan: $249.00', 'Sony a7 V Mirrorless Camera. $300.00 instant savings',
+    'Sony a7 V Mirrorless Camera. Pay in 4: $624.75', 'Sony a7 V Mirrorless Camera. $89.00 / 7 days',
+    'Sony a7 V Mirrorless Camera. Auction. Current bid $1,250.00', 'Buy It Now: C $3,399.00', 'AU $2,499.00',
+    'Refurbished. Like brand new: $1,999.00', 'Certified refurbished, good as new: $1,999.00',
+  ];
+  const prices = [];
+  for (let start = 0; start < snippets.length; start += 8) prices.push(...await casePrices(camera, snippets.slice(start, start + 8), { text: camera }));
+  assert.deepEqual(prices.map((cents, i) => [snippets[i], cents]), snippets.map(snippet => [snippet, null]));
+  for (const snippet of snippets) assert.equal(snippetPrice(camera, '/products/item', snippet), undefined, snippet);
+});
+
+test('an accessory or a bid in an espresso machine snippet prices neither the case lead nor the browser card', async () => {
+  const title = 'Dual-boiler espresso machine ESP-900XL';
+  const snippets = ['Descaler kit $19.99. Compatible with ESP-900XL.', 'Current bid: $349.00'];
+  assert.deepEqual(await casePrices(title, snippets, { text: title, partNumber: 'ESP-900XL' }), [null, null]);
+  for (const snippet of snippets) assert.equal(snippetPrice(title, '/products/item', snippet), undefined, snippet);
+});
+
+test('a plain camera price still prices the case lead, and the browser card when the price opens the snippet', async () => {
+  const snippets = ['Sony a7 V Mirrorless Camera. In stock. $2,499.00', 'Price: $2,499.00. Free shipping', 'New: $2,499.00. Ships in 2 days',
+    'US $2,499.00', '$2,499.00 with 30-day returns', 'Brand new $2,499.00. Refurbished units also listed.', 'Price: $2,499.00. Pay in 4 with PayPal at checkout',
+    '$2,499.00 / 30 days free returns', 'Price: $2,499.00. Not an auction'];
+  const prices = [];
+  for (let start = 0; start < snippets.length; start += 8) prices.push(...await casePrices(camera, snippets.slice(start, start + 8), { text: camera }));
+  assert.deepEqual(prices.map((cents, i) => [snippets[i], cents]), snippets.map(snippet => [snippet, 249900]));
+  assert.equal(snippetPrice(camera, '/products/item', 'Price: $2,499.00. Free shipping'), '$2,499.00');
+});
