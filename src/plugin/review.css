@@ -1,0 +1,76 @@
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("data:font/woff2;base64,JAKARTA_FONT") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --ink: #101216;
+  --muted: #525967;
+  --line: #dfe3ea;
+  --blue: #125ebd;
+  --tint: #f5f7fa;
+  color: var(--ink);
+  background: white;
+  font: 100%/1.55 "Plus Jakarta Sans", system-ui, sans-serif;
+  letter-spacing: -.012em;
+}
+
+body { max-width: 42rem; margin: auto; padding: 0 1.25rem 3rem; overflow-wrap: anywhere; }
+header {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 4rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -.065em;
+}
+header::before {
+  content: "";
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: .47rem;
+  background:
+    linear-gradient(white 0 0) 29% 50% / 14% 60%,
+    linear-gradient(white 0 0) 45% 24% / 31% 14%,
+    linear-gradient(white 0 0) 45% 55% / 31% 14%,
+    linear-gradient(white 0 0) 73% 37% / 14% 22%, #1a6bd6;
+  background-repeat: no-repeat;
+}
+h1, h2, h3 { line-height: 1.25; margin: 0; letter-spacing: -.035em; }
+h1 { margin-top: 2rem; font-size: clamp(1.85rem, 6vw, 2.6rem); }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.05rem; }
+p { margin: .55rem 0; }
+section { border-bottom: 1px solid var(--line); padding: 1.5rem 0 1rem; }
+ul { list-style: none; padding: 0; }
+li { padding: 1rem; background: var(--tint); margin-top: .75rem; border-radius: .8rem; }
+dl { display: grid; grid-template-columns: minmax(7rem, 28%) 1fr; gap: .35rem 1rem; font-size: .9375rem; }
+dt, .history, .limits { color: var(--muted); }
+dd { margin: 0; white-space: pre-wrap; }
+.notice { display: block; margin-top: .5rem; color: #823408; }
+.destination { font: .875rem/1.5 ui-monospace, monospace; }
+.limits, .history { font-size: .9rem; }
+.history { margin-top: 1.25rem; }
+form { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1.5rem; }
+button {
+  border: 1px solid var(--blue);
+  background: var(--blue);
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  padding: .75rem 1.25rem;
+  border-radius: 99px;
+  cursor: pointer;
+}
+a, button[value="cancel"] { color: var(--blue); background: white; text-underline-offset: .2em; }
+button:hover { text-decoration: underline; }
+:focus-visible { outline: 3px solid #1a6bd6; outline-offset: 4px; }
+@media (max-width: 30rem) {
+  dl { display: block; }
+  dt { margin-top: .6rem; }
+  button { width: 100%; }
+}
