@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createMarket } from '../src/plugin/market.ts';
+import { discoveryItem, parseInput, publicOperation, publicSource } from '../src/plugin/contract.ts';
+import { sellerPlan } from '../src/discovery-sellers.ts';
+import { html, ld, product, scopedPiano } from './fixtures/retailer-metadata.ts';
+
+// Example data. Only injected transports see the catalog and provider URLs.
+const sony = { name: 'Sony a7 V body only', market: 'US', condition: 'new' };
+const japan = { ...sony, market: 'JP', partNumber: 'ILCE-7M5' };
+const nord = { name: 'Nord Electro 7 HP', market: 'US', condition: 'new' };
+const market = createMarket(Date.now);
+
+function preview(item = sony, sources = { sellers: true }) {
+  const input = parseInput('preview', { item, sources });
+  const operations = market.plan(input);
+  operations.forEach(publicOperation);
+  return { item: discoveryItem(input.item), input, operations };
+}
+
+test('single-market evidence', async () => {
+  const plan = preview(japan, { search: true, sellers: true, rates: true });
+  const [search, page, rates] = plan.operations;
+  assert.deepEqual(plan.operations.map(op => op.key), ['search', 'seller:1', 'rates']);
+  const query = search.fields;
+  assert.equal(query.country, 'JP');
+  assert.match(query.query, /ILCE-7M5.*JPY/);
+  assert.ok(Object.isFrozen(query));
+  assert.equal(page.url, sellerPlan(plan.item, {}).pages[0].url);
+  const gets: string[] = [];
+  let searches = 0;
+  const sources = await market.read(plan, {
+    credential: provider => provider === 'perplexity' ? 'example' : undefined,
+    fetch: async (url, init) => {
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      assert.ok(init.signal);
+      const headers = new Headers(init.headers);
+      assert.equal(headers.has('cookie'), false);
+      if (init.method === 'POST') {
+        searches++;
+        assert.equal(url, search.url);
+        assert.deepEqual(JSON.parse(init.body), query);
+        assert.ok(headers.has('authorization'));
+        // Invented country domain exercises the domestic filter offline.
+        return Response.json({ results: [
+          { url: 'https://shop-example.jp/item', title: 'Sony a7 V body only ILCE-7M5 New' },
+          { url: 'https://other.example/item', title: 'Sony a7 V body only ILCE-7M5 New' },
+        ] });
+      }
+      gets.push(url);
+      assert.equal(init.method, 'GET');
+      assert.equal(init.body, undefined);
+      assert.deepEqual([...headers.keys()], ['accept']);
+      if (url === rates.url) return new Response(null, { status: 429 });
+      return pageJP();
+    },
+  });
+  assert.equal(searches, 1);
+  assert.equal(new Set(gets).size, gets.length);
+  assert.deepEqual(gets.sort(), [page.url, rates.url].sort());
+  sources.forEach(publicSource);
+  assert.deepEqual(sources.map(s => s.status), ['ok', 'ok', 'rate_limited']);
+  const [{ evidence: leads }, { evidence: [camera] }] = sources;
+  assert.equal(leads.length, 1);
+  assert.deepEqual([leads[0].kind, leads[0].stock, leads[0].match, leads[0].priceCents],
+    ['lead', 'unknown', 'unresolved', null]);
+  assert.deepEqual([camera.market, camera.currency, camera.priceCents, camera.stock, camera.condition, camera.match],
+    ['JP', 'JPY', 23456700, 'in_stock', 'unspecified', 'unresolved']);
+  assert.equal(camera.mpn, 'ILCE-7M5');
+  assert.match(camera.title, /Japan domestic, Japanese-only menus/);
+  assert.match(camera.limitations.join(' '), /warranty/);
+});
+
+test('seller stock survives missing price, unknown condition and cached observation time', async () => {
+  const plan = preview(nord);
+  const [{ sku }] = sellerPlan(plan.item, {}).pages;
+  const date = new Date(Date.now() - 120000).toUTCString();
+  const read = async fields => {
+    const [source] = await market.read(plan, { fetch: async () => {
+      const page = html(ld(product(sku, fields)));
+      page.headers.set('Date', date);
+      return page;
+    } });
+    return publicSource(source);
+  };
+  const { evidence: [stockOnly] } = await read({ price: undefined });
+  assert.equal(stockOnly.priceCents, null);
+  assert.equal(stockOnly.stock, 'in_stock');
+  assert.equal(stockOnly.sku, sku);
+  assert.equal(stockOnly.condition, 'unspecified');
+  assert.equal(stockOnly.match, 'unresolved');
+  assert.equal(stockOnly.observedAt, new Date(date).toISOString());
+  const { evidence: [priced] } = await read({ itemCondition: 'https://schema.org/NewCondition' });
+  assert.deepEqual([priced.priceCents, priced.condition, priced.match], [17995, 'new', 'match']);
+  assert.equal((await read({ priceCurrency: 'CAD' })).evidence.length, 0);
+  const [sold] = await market.read(preview({ ...nord, market: 'DE' }), { fetch: async () => html(scopedPiano('EUR')) });
+  assert.deepEqual([sold.evidence[0].stock, sold.evidence[0].priceCents], ['out_of_stock', null]);
+});
+
+test('separate failures on two approved pages, with no redirects or retries', async () => {
+  const plan = preview();
+  const [first, second] = plan.operations;
+  const calls = [];
+  const read = async (left, right) => {
+    const sources = await market.read(plan, { fetch: async url => {
+      calls.push(url);
+      return url === first.url ? left() : right();
+    } });
+    assert.deepEqual(calls.splice(0).sort(), [first.url, second.url].sort());
+    assert.ok(sources.every(source => !source.evidence.length));
+    return sources.map(source => source.status);
+  };
+  const status = code => () => new Response(null, { status: code });
+  assert.deepEqual(await read(status(403), status(429)), ['refused', 'rate_limited']);
+  assert.deepEqual(await read(() => { throw new DOMException('', 'TimeoutError'); }, status(302)), ['timeout', 'unavailable']);
+  assert.deepEqual(await read(() => html(''), status(503)), ['no_match', 'unavailable']);
+});
+
+test('unsupported or disabled checks make no requests and never switch markets', async () => {
+  assert.throws(() => preview({ ...sony, market: 'XX' }), { code: 'invalid_input' });
+  let calls = 0;
+  const io = { fetch: async () => { calls++; return html(''); }, credential: () => undefined };
+  for (const item of [{ ...nord, market: 'JP' }, { ...sony, condition: 'open-box' },
+    { name: 'ceramic pour-over dripper', condition: 'new', market: 'GB' }]) {
+    const plan = preview(item);
+    assert.equal(plan.operations[0].cap, 0);
+    assert.equal((await market.read(plan, io))[0].status, 'unsupported');
+  }
+  const plan = preview(sony, { search: true });
+  assert.equal((await market.read(plan, io))[0].status, 'disabled');
+  assert.equal(calls, 0);
+});
+
+test('a changed item, search body, seller page, method or duplicate fails before dispatch', async () => {
+  const plan = preview(sony, { search: true, sellers: true });
+  const [search, first, second] = plan.operations;
+  let calls = 0;
+  const io = { fetch: async () => { calls++; return html(''); }, credential: () => 'example' };
+  for (const change of [
+    { item: { ...plan.item, market: 'JP' } },
+    { operations: [{ ...search, fields: { ...search.fields, country: 'JP' } }, first, second] },
+    { operations: [search, first, { ...second, url: 'https://shop.example/item' }] },
+    { operations: [search, first, { ...second, method: 'POST' }] },
+    { operations: [search, first, second, first] },
+  ]) await assert.rejects(market.read({ ...plan, ...change }, io), { code: 'conflict' });
+  assert.equal(calls, 0);
+});
+
+test('search withholds wrong currency, unsafe links and unverified prices', async () => {
+  const plan = preview({ name: 'Orbit headphones', market: 'US', condition: 'new' }, { search: true });
+  const read = async results => (await market.read(plan, {
+    credential: () => 'example', fetch: async () => Response.json({ results }),
+  }))[0];
+  assert.equal((await read([])).status, 'no_match');
+  const title = 'Orbit headphones - New';
+  const { evidence } = await read([
+    { title, url: 'https://shop.example/item', snippet: 'Price: £149.95' },
+    { title, url: 'https://127.0.0.1/item' },
+    { title: 'Orbit headphones', url: 'https://second.example/item', snippet: 'Price: $99.99' },
+    { title, url: 'https://third.example/item', snippet: 'Price: $99.99' },
+  ]);
+  assert.deepEqual(evidence.map(row => row.priceCents), [null, null, 9999]);
+  assert.ok(evidence.every(row => row.stock === 'unknown' && row.match === 'unresolved'));
+});
+
+test('ECB gets its own request per approved run with no shared rate cache', async () => {
+  const rates = createMarket(() => Date.UTC(2026, 5, 15, 12));
+  const plan = preview(sony, { rates: true });
+  const table = `<?xml version="1.0" encoding="UTF-8"?>
+    <gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+    <gesmes:subject>Reference rates</gesmes:subject>
+    <gesmes:Sender><gesmes:name>European Central Bank</gesmes:name></gesmes:Sender>
+    <Cube><Cube time='2026-06-12'><Cube currency='USD' rate='1.20'/><Cube currency='JPY' rate='180'/></Cube></Cube></gesmes:Envelope>`;
+  let calls = 0;
+  const read = async text => (await rates.read(plan, { fetch: async () => {
+    calls++;
+    return new Response(text, { headers: { 'content-type': 'text/xml' } });
+  } }))[0];
+  const source = publicSource(await read(table));
+  assert.deepEqual(source.evidence[0].rateTable, { asOf: '2026-06-12', rates: { EUR: 1, USD: 1.2, JPY: 180 } });
+  assert.equal((await read(table.replace('2026-06-12', '2026-05-01'))).status, 'invalid_response');
+  assert.equal(calls, 2);
+});
+
+test('only available named seller pages spend, even when their peers are disabled', async () => {
+  const plan = preview(sony, { search: true, sellers: true, rates: true });
+  const [search, first, second, rates] = plan.operations;
+  const disable = op => ({ ...op, available: false, cap: 0, reason: 'Unavailable' });
+  const operations = [disable(search), disable(first), second, { ...rates, remaining: 0 }];
+  const calls = [];
+  const sku = sellerPlan(plan.item, {}).pages[1].sku;
+  const sources = await market.read({ ...plan, operations }, {
+    fetch: async url => {
+      calls.push(url);
+      return html(ld(product(sku)));
+    },
+  });
+  assert.deepEqual(calls, [second.url]);
+  assert.deepEqual(sources.map(row => row.status), ['disabled', 'disabled', 'ok', 'limit_reached']);
+  assert.equal(sources[2].evidence[0].sku, sku);
+});
+
+test('restricted search keeps transport errors separate from no results', async () => {
+  const plan = preview(nord, { search: true });
+  const read = async fetch => (await market.read(plan, { fetch, credential: () => 'example' }))[0];
+  for (const [code, status] of [[403, 'refused'], [429, 'rate_limited'], [402, 'limit_reached'], [302, 'unavailable']]) {
+    assert.equal((await read(async () => new Response(null, { status: code }))).status, status);
+  }
+  assert.equal((await read(async () => { throw new DOMException('', 'TimeoutError'); })).status, 'timeout');
+  assert.equal((await read(async () => Response.json({ error: true }))).status, 'invalid_response');
+});
+
+test('a stored search destination loses query and fragment without claiming a variant price', async () => {
+  const plan = preview({ name: 'Orbit headphones', market: 'US', condition: 'new' }, { search: true });
+  const page = new URL('https://shop.example/headphones');
+  page.searchParams.set('color', 'green');
+  page.hash = 'offer';
+  const [source] = await market.read(plan, {
+    credential: () => 'example',
+    fetch: async () => Response.json({ results: [
+      { title: 'Orbit headphones - New', url: page.href, snippet: 'Price: $55.00' },
+    ] }),
+  });
+  assert.equal(source.evidence[0].destination, 'https://shop.example/headphones');
+  assert.equal(source.evidence[0].priceCents, null);
+  assert.doesNotMatch(JSON.stringify(source), /green/);
+});
+
+// Same synthetic Shift_JIS storefront format as japan-camera.test.ts.
+const title = 'SONY（ソニー） ILCE-7M5 α7 V ボディ デジタル一眼カメラ Eマウント ブラック';
+const price = (text: string) => `<span class="price_">${text}</span>`;
+const row = (label: string, value: string) => `<tr><th>${label}</th><td>${value}</td></tr>`;
+// Synthetic storefront fields. The only request destination comes from the adapter.
+const fixture = `<title>家庭電化製品の店 「GIGA」～kakaku.web～${title}: カメラ</title>
+  <meta name="keywords" content="test,4548736173774,67145,camera">
+  <table><tr><td> ${title} </td></tr></table><p>商品は日本国内向けモデルです。 「日本語のみ」で、他言語への変更は非対応</p>
+  <table class="formdetail_ goodsspec_">
+    ${row('メーカー :', 'SONY（ソニー）')}
+    ${row('型番 :', 'ILCE-7M5-BODY')}
+    ${row('標準価格 :', 'オープン価格')}
+    ${row(price('特価 :'), price('￥234,567(税込)'))}
+    ${row('在庫 :', '○在庫あり')}
+    <tr><th>送料区分 :</th><td id="pclass">test</td></tr>
+  </table>
+  <input name="goods" type="hidden" value="67145">
+  <input type="checkbox" name="goods" value="99">${price('￥2,345')}`;
+// TextEncoder only emits UTF-8. Invert Node's two-byte decoder for the test alphabet.
+const bytes = new Map<string, number[]>();
+const decoder = new TextDecoder('shift_jis');
+for (let lead = 0x81; lead <= 0xef; lead++) {
+  if (lead > 0x9f && lead < 0xe0) continue;
+  for (let tail = 0x40; tail <= 0xfc; tail++) {
+    const pair = [lead, tail];
+    const char = decoder.decode(Uint8Array.from(pair));
+    if (char.length === 1 && char !== '\uFFFD') bytes.set(char, pair);
+  }
+}
+
+function pageJP(html = fixture, headers = {}) {
+  const body = Uint8Array.from([...html].flatMap(c => {
+    if (c.charCodeAt(0) < 128) return [c.charCodeAt(0)];
+    assert.ok(bytes.has(c), 'unencodable test character');
+    return bytes.get(c)!;
+  }));
+  return new Response(body, { headers: { 'Content-Type': 'text/html; charset=Shift_JIS', ...headers } });
+}
