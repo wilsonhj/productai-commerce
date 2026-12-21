@@ -31,7 +31,7 @@ const auth = { Authorization: 'Bearer ' + credentials.perplexity, 'Content-Type'
 const post = { method: 'POST', body: JSON.stringify(search.fields), headers: auth, redirect: 'error' } as const;
 
 function fixture() {
-  let time = start, active = true, revision = 'one', calls = 0;
+  let time = start, active = true, cancelled = false, revision = 'one', calls = 0;
   let stored: Plan, runId: string | undefined, result: RunResult | undefined;
   const workspace: Workspace = { expiresAt: start + 1_800_000, runs: [], comparisons: [] };
   const reservations = new Set<string>();
@@ -58,13 +58,13 @@ function fixture() {
       workspace.runs.push({ ...output, runId: runId!, previewId: stored.previewId, item: stored.item, input: stored.input });
     },
     async status() {
-      return { version: 1, previewId: stored.previewId, runId, state: result?.state ?? (runId ? 'running' : 'awaiting_approval'),
+      return { version: 1, previewId: stored.previewId, runId, state: result?.state ?? (runId ? 'running' : cancelled ? 'cancelled' : 'awaiting_approval'),
         summary: result?.summary ?? 'Example data', sources: result?.sources.map(publicSource) ?? [] };
     },
     async workspace() { return structuredClone(workspace); },
     async save(_actor, comparison) { workspace.comparisons.push(comparison); },
     async disconnect() { active = false; },
-    async owner() { return actor; }, async sweep() {}, async cancel() {},
+    async owner() { return actor; }, async sweep() {}, async cancel() { cancelled = true; },
   };
   const identity = { active: async () => active };
   const links = { capabilities: async () => ({ revision, perplexity: available, axioms: available, simplycodes: available }),
@@ -112,7 +112,8 @@ test('read a consumed preview', async () => {
   for (let i = 0; i < 10; i++) assert.deepEqual(await f.api.research(actor, { previewId }), answer);
   const callsAfterTenReads = f.calls();
   assert.equal(callsAfterTenReads, callsAfterApproval);
-  await restarted.confirm(actor, previewId, version);
+  await assert.rejects(restarted.inspect(actor, previewId), { code: 'conflict' });
+  assert.deepEqual(await restarted.confirm(actor, previewId, version), answer);
   const restartedAttempts = f.calls();
   assert.equal(restartedAttempts, 1);
   const selections = answer.sources[0].evidence.map(e => ({ runId: answer.runId!, optionId: e.optionId! }));
@@ -383,4 +384,18 @@ test('preview uses only verified local actor and capability snapshots', async ()
   const preview = await f.api.preview(actor, input);
   assert.equal(preview.operations[0].remaining, null);
   assert.equal(f.calls(), 0);
+});
+
+test('cancelled and expired reviews never display an actionable plan', async () => {
+  for (const cancel of [true, false]) {
+    const f = fixture();
+    const { previewId } = await f.api.preview(actor, input);
+    const { version } = await f.api.inspect(actor, previewId);
+    if (cancel) {
+      await f.api.cancel(actor, previewId);
+      assert.equal((await f.api.confirm(actor, previewId, version)).state, 'cancelled');
+    } else f.advance(120_000);
+    await assert.rejects(f.api.inspect(actor, previewId), { code: cancel ? 'conflict' : 'expired' });
+    assert.equal(f.calls(), 0);
+  }
 });
