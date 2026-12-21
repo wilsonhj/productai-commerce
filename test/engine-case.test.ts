@@ -401,3 +401,15 @@ test('the comparison records the case instant and rejects an ambiguous or mismat
     assert.throws(() => compareCase(c), /asOf/);
   }
 });
+
+test('a decision time needs a real time-zone offset, from -12:00 to +14:00', () => {
+  const c = macbook([microCenter()]);
+  for (const asOf of ['2026-12-01T23:59:59-23:59', '2026-12-01T00:00:00+23:59', '2026-12-01T12:00:00-12:01', '2026-12-01T12:00:00+14:01', '2026-12-01T12:00:00+05:60']) {
+    c.context.asOf = asOf;
+    assert.throws(() => compareCase(c), /asOf/, asOf);
+  }
+  for (const [asOf, instant] of [['2026-12-01T23:59:59-12:00', '2026-12-02T11:59:59Z'], ['2026-12-01T00:00:00+14:00', '2026-11-30T10:00:00Z'], ['2026-12-01T12:00:00-00:00', '2026-12-01T12:00:00Z']]) {
+    c.context.asOf = asOf;
+    assert.equal(new Date(Date.parse(compareCase(c).asOf)).toISOString().replace('.000', ''), instant, asOf);
+  }
+});

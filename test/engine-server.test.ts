@@ -124,6 +124,14 @@ test('a destination country must be a two-letter ISO code, so searches and price
   assert.ok((await call('case_open', { item, context: { ...context, destination: { country: 'CA' } } })).data.caseId);
 });
 
+test('a decision time with an offset no time zone uses is refused when the case is opened', async () => {
+  const { call } = await connect();
+  const refused = await call('case_open', { item, context: { ...context, asOf: '2026-12-01T23:59:59-23:59' } });
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /context\.asOf/);
+  assert.ok((await call('case_open', { item, context: { ...context, asOf: '2026-12-01T23:59:59-12:00' } })).data.caseId);
+});
+
 test('an evidence link that is not http or https is rejected', async () => {
   const { call, caseId } = await opened();
   const bad = offer('micro-center', 280000, 25200);
