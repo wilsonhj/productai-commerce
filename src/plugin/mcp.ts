@@ -3,6 +3,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, ToolSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { readUniqueJson } from '../unique-json.ts';
 import {
   inputSchemas, outputSchemas, parseInput, parseOutput, PluginError, scopes,
   type ErrorCode as CommerceError, type Operation, type PluginApi,
@@ -77,6 +78,13 @@ async function invoke<K extends Operation>(api: PluginApi, actor: Actor, op: K, 
   }
 }
 
+// readUniqueJson's visitor skips single-key objects. Check those too before
+// the SDK can silently drop a prototype key from a record.
+function hasPrototypeKey(value: unknown): boolean {
+  return value !== null && typeof value === 'object'
+    && (Object.hasOwn(value, '__proto__') || Object.values(value).some(hasPrototypeKey));
+}
+
 export function createMcp(api: PluginApi, identity: Pick<Identity, 'authenticate' | 'challenge'>) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -93,16 +101,13 @@ export function createMcp(api: PluginApi, identity: Pick<Identity, 'authenticate
     }
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
 
-    // Bound the body before decoding. Reject batches and keys the SDK's record
-    // parser would silently strip before the strict Commerce schema sees them.
+    // Require one unambiguous message before SDK parsing and tool dispatch.
     let parsedBody: unknown;
     try {
       const body = await readRequestBody(request, 64 * 1024);
       if (body.tooLarge) return new Response(null, { status: 413 });
-      parsedBody = JSON.parse(body.text, (key, value) => {
-        if (key === '__proto__') throw new PluginError('invalid_input');
-        return value;
-      });
+      parsedBody = readUniqueJson(body.text);
+      if (parsedBody === undefined || hasPrototypeKey(parsedBody)) throw new PluginError('invalid_input');
     } catch {
       return Response.json({ jsonrpc: '2.0', id: null,
         error: { code: ErrorCode.ParseError, message: 'Invalid request body' } }, { status: 400 });
