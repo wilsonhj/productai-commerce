@@ -278,3 +278,55 @@ test('a pending claim cannot qualify and unrelated source failure leaves a selle
   ws.runs[0].sources[0].evidence[0].kind = 'claim';
   assert.throws(() => compare(ws, { selections }), { code: 'pending' });
 });
+
+test('brief follows a merchant SKU across subdomains only for the same merchant and unit', () => {
+  const selected = { ...home, unitId: 'unit-A', destination: 'https://shop.home.example/model' };
+  const sellout = { ...selected, destination: 'https://stock.home.example/item', sku: 'ITEM',
+    observedAt: time(), stock: 'out_of_stock', priceCents: null, basis: 'unknown' };
+  for (const changes of [
+    { merchant: 'elsewhere.example', destination: 'https://stock.elsewhere.example/item' },
+    { unitId: 'unit-B' }, { sku: 'another' }, { sku: undefined },
+  ]) {
+    const ws = workspace(selected);
+    ws.runs.push(run(third, { ...sellout, ...changes }));
+    assert.equal(summarize(ws, comparisonId, now).estimate.difference, -50000);
+  }
+  const ws = workspace(selected);
+  ws.runs.push(run(third, sellout));
+  const result = parseOutput('brief', summarize(ws, comparisonId, now));
+  assert.equal(result.estimate.difference, null);
+  assert.ok(result.reasons.includes('sold_out'));
+  assert.equal(result.sources.at(-1).evidence.destination, sellout.destination);
+});
+
+test('brief rejects a simultaneous identifier conflict despite one missing variant or region', () => {
+  for (const field of ['variant', 'region']) {
+    for (const id of ['mpn', 'gtin']) {
+      for (const extraOnSelected of [false, true]) {
+        const extra = { [field]: 'silver' };
+        const a = { ...home, gtin: '123456789012', ...(extraOnSelected && extra) };
+        const b = { ...foreign, gtin: a.gtin, ...(extraOnSelected && extra) };
+        const ws = workspace(a, b);
+        assert.equal(summarize(ws, comparisonId, now).estimate.difference, -50000);
+        ws.runs.push(run(third, { ...home, gtin: a.gtin, [id]: '123456789013', ...(!extraOnSelected && extra) }));
+        const result = summarize(ws, comparisonId, now);
+        assert.equal(result.estimate.difference, null);
+        assert.ok(result.reasons.includes('conflict'));
+      }
+    }
+  }
+});
+
+test('a shared MacBook MPN cannot override hyphenated RAM and SSD conflicts in either order', () => {
+  for (const specs of ['48-GB 1TB', '24GB 2-TB', '48‑GB 1TB', '24GB 512–GB']) {
+    const a = { ...home, title: 'MacBook Pro M5 Pro 24GB 1TB', mpn: 'MGDN4LL/A' };
+    const b = { ...foreign, title: 'MacBook Pro M5 Pro ' + specs, mpn: a.mpn, market: 'US', currency: 'USD' };
+    for (const order of [selections, [second, first]]) {
+      const ws = workspace(a, b);
+      ws.comparisons[0].input = { selections: order, estimate: charges };
+      const result = summarize(ws, comparisonId, now);
+      assert.equal(result.relation, 'alternative');
+      assert.equal(result.estimate.difference, null);
+    }
+  }
+});

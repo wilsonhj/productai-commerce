@@ -26,7 +26,8 @@ export function sellerHolds(e: Evidence, now: number) {
 
 // A shared identifier cannot resolve contradictory chip, RAM or SSD labels.
 function conflictingSpecs(a: Evidence, b: Evidence) {
-  const text = [a.title, a.variant, b.title, b.variant].join(' ').normalize('NFKC').toUpperCase();
+  const text = [a.title, a.variant, b.title, b.variant].join(' ').normalize('NFKC').toUpperCase()
+    .replace(/[\p{Dash_Punctuation}_]+/gu, ' ');
   if (!/\b(?:MACBOOK|M\d+)\b/.test(text)) return false;
   const chips = new Set<string>(), memory = new Set<string>(), storage = new Set<string>();
   for (const [chip] of text.matchAll(/\bM\d+(?:[ -]?(?:PRO|MAX|ULTRA))?\b/g)) chips.add(chip.replace(/[ -]/g, ''));
@@ -42,12 +43,14 @@ export function sellerRelation(a: Evidence, b: Evidence): Relation {
   if (a.condition === 'unspecified' || b.condition === 'unspecified') return 'unresolved';
   if (a.condition !== b.condition) return 'alternative';
   if (a.match !== 'match' || b.match !== 'match' || !(a.mpn && b.mpn || a.gtin && b.gtin)) return 'unresolved';
-  if (!!a.variant !== !!b.variant || !!a.region !== !!b.region) return 'unresolved';
   const variant = (e: Evidence) => ({ condition: e.condition, configuration: e.variant, region: e.region });
-  return relationOf({
+  const relation = relationOf({
     name: a.title ?? a.source, mpn: a.mpn, gtin: a.gtin, variant: variant(a),
     shelf: { slug: 'product', status: 'unresolved' },
   }, { mpn: b.mpn, gtin: b.gtin, variant: variant(b), evidence: b.optionId ?? b.source });
+  // A missing description can prevent a match, but cannot erase a conflicting identifier.
+  if (relation === 'match' && (!!a.variant !== !!b.variant || !!a.region !== !!b.region)) return 'unresolved';
+  return relation;
 }
 
 const fields = {
