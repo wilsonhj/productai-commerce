@@ -304,7 +304,7 @@ Send exactly `{"cardId":"nord-electro-7-hp"}` from the same origin with local li
 
 A `200` response contains `mode: "live"` and a `retailers` array in catalog order. Each row has a merchant domain, HTTPS `url`, `currency` (USD, GBP or EUR), nullable integer `priceCents`, `stock` (`in_stock`, `out_of_stock` or `unknown`) and an ISO `checkedAt` timestamp. A dated observation uses the earliest of request start, HTTP `Date` and the time implied by `Age`. A catalog export also carries `exportFrom`, the two-letter origin country. A USD price does not remove its import requirements. The UI shows the time only for observed data. Link-only rows, failed reads and ambiguous product or offer metadata leave both price and availability unconfirmed. A page can report one without the other. Confirm delivery and final pricing separately.
 
-A seller response must match the approved product page and SKU. The reader checks nested offers and shipping references. Conflicting seller identities, unresolved references, pickup restrictions and expired terms leave the item for manual review. Observations at least 24 hours old are discarded.
+A seller response must match the approved product page and SKU. The reader checks nested offers and shipping references. A sold-out or discontinued offer reports `out_of_stock`. Conflicting seller identities, unresolved references, pickup restrictions, in-store-only availability and expired terms leave the item for manual review. Observations at least 24 hours old are discarded.
 
 A row with observed price or stock may include `condition: "new"` when the matching product or offer explicitly declares schema.org `NewCondition`. A missing condition leaves the item’s condition unverified. The SKU alone cannot establish it.
 

@@ -532,10 +532,17 @@ function cents(price: unknown): number | null {
   return (Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))) || null;
 }
 
+// A sold-out or discontinued offer cannot be ordered, so it holds the listing like any other missing stock.
+// Only a full schema.org identifier establishes stock; a bare name can still withhold it.
 function stockStatus(availability: unknown): RetailerSnapshot['stock'] {
   return availability === 'https://schema.org/InStock' || availability === 'http://schema.org/InStock'
-    ? 'in_stock' : availability === 'https://schema.org/OutOfStock' || availability === 'http://schema.org/OutOfStock'
+    ? 'in_stock' : typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?(?:OutOfStock|SoldOut|Discontinued)$/.test(availability)
     ? 'out_of_stock' : 'unknown';
+}
+
+// An in-store-only offer is not an online sale, like a pickup-only delivery method. Leave it for manual review.
+function inStoreOnly(availability: unknown) {
+  return typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?InStoreOnly$/.test(availability);
 }
 
 // Both formats must prove a single matching offer in the configured currency.
@@ -545,7 +552,7 @@ function observation(html: string, product: MerchantProduct, source: Source, win
   try {
     const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window)
       : jsonLdOffer(html, product, source, window);
-    if (offer?.priceCurrency !== source.currency) return;
+    if (offer?.priceCurrency !== source.currency || inStoreOnly(offer.availability)) return;
     const priceCents = cents(offer.price);
     const stock = stockStatus(offer.availability);
     if (priceCents || stock !== 'unknown') return { priceCents, stock, ...(offer.isNew === true && { condition: 'new' }),
