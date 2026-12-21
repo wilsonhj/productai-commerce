@@ -1,5 +1,4 @@
 import { readUniqueJson } from './unique-json.ts';
-import { isDeepStrictEqual } from 'node:util';
 import { products, type SellerTarget } from './cards.ts';
 import type { MerchantProduct } from './merchant-feeds.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
@@ -508,9 +507,10 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
       || contradicts(expected, source, offer, stock, placeholder ? 'name' : undefined)
       || (item && contradicts(expected, source, item, stock))) return;
     isNew ||= product.itemCondition !== undefined || offer.itemCondition !== undefined;
+    // Compare what the copies mean, not how they are written. conflictingLinks has already required each copy's
+    // seller and offeredBy to name this storefront or be absent, so the copies cannot disagree on the seller.
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
-      || !isDeepStrictEqual(result.seller, offer.seller) || !isDeepStrictEqual(result.offeredBy, offer.offeredBy)
-      || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
+      || result.priceCurrency !== offer.priceCurrency || availabilityState(result.availability) !== availabilityState(offer.availability))) return;
     result = offer;
   }
   // JSON-LD merges all definitions of an ID, even under an unrelated key.
@@ -543,6 +543,10 @@ function stockStatus(availability: unknown): RetailerSnapshot['stock'] {
 // An in-store-only offer is not an online sale, like a pickup-only delivery method. Leave it for manual review.
 function inStoreOnly(availability: unknown) {
   return typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?InStoreOnly$/.test(availability);
+}
+
+function availabilityState(availability: unknown) {
+  return inStoreOnly(availability) ? 'in_store_only' : stockStatus(availability);
 }
 
 // Both formats must prove a single matching offer in the configured currency.

@@ -315,9 +315,28 @@ test('a related JSON-LD node may contradict the SKU without being a top-level pr
   ]) {
     assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, node])), [null, 'unknown', 'ambiguous']);
   }
-  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store B')])), [null, 'unknown', 'ambiguous']);
+  // Each repeated copy must name this store on its own; copies that agree may write it differently.
+  for (const [first, second] of [[{ name: 'PROCAM' }, { name: 'Store B' }], [{ name: 'Store B' }, { name: 'PROCAM' }], [undefined, { name: 'Store B' }]]) {
+    for (const key of ['seller', 'offeredBy']) {
+      assert.deepEqual(await procam(ld([product(sonySku, { [key]: first }), product(sonySku, { [key]: second })])), [null, 'unknown', 'ambiguous']);
+    }
+  }
   assert.deepEqual(await procam(ld([seller('Store A'), seller('Store A')])), [null, 'unknown', 'ambiguous']);
   assert.deepEqual(await procam(ld([seller('PROCAM'), seller('PROCAM')])), [17995, 'in_stock', undefined]);
+  for (const [first, second] of [
+    [undefined, { '@type': 'Organization', name: 'PROCAM' }], ['PROCAM', { name: 'PROCAM' }],
+    [{ name: 'PROCAM' }, { '@type': 'Organization', name: 'PROCAM' }], [{ name: 'PROCAM' }, { url: 'https://procam.com/' }],
+  ]) {
+    for (const key of ['seller', 'offeredBy']) {
+      assert.deepEqual(await procam(ld([product(sonySku, { [key]: first }), product(sonySku, { [key]: second })])),
+        [17995, 'in_stock', undefined], JSON.stringify([key, first, second]));
+    }
+  }
+  assert.deepEqual(await procam(ld([product(sonySku), product(sonySku, { availability: 'http://schema.org/InStock' })])),
+    [17995, 'in_stock', undefined]);
+  for (const availability of ['https://schema.org/OutOfStock', 'https://schema.org/InStoreOnly', 'https://schema.org/PreOrder']) {
+    assert.deepEqual(await procam(ld([product(sonySku), product(sonySku, { availability })])), [null, 'unknown', 'ambiguous'], availability);
+  }
   assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, { mainEntity: { '@id': '#camera' } }])),
     [17995, 'in_stock', undefined]);
   assert.deepEqual(await procam(ld([sonyBody, { hasVariant: [other] }])), [17995, 'in_stock', undefined]);
