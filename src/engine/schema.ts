@@ -110,7 +110,9 @@ export const lineSchema = obj({
 const offered = obj({ 'mpn?': str(), 'gtin?': str(), variant, evidence: str('Id of an evidence entry') }, 'What this seller actually lists.');
 const location = { method: choice('pickup', 'delivery'), 'place?': str() };
 export const pathSchema = obj({
-  id: str(), seller: str(), domain: str(), offered,
+  id: str(), seller: str(),
+  domain: str('The seller\'s own host name, such as "bestbuy.com": no scheme, path, port or trailing dot, and an international name in its xn-- form'),
+  offered,
   channel: choice('direct', 'education', 'price_match', 'import'), 'matches?': str('For a price match: the id of the path being matched'),
   eligibility: eligibilitySchema,
   fulfilment: obj({

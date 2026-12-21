@@ -220,8 +220,21 @@ function decisionTime(context: PurchaseCase['context']): string {
   return context.asOf ?? context.purchaseOn + 'T23:59:59.999Z';
 }
 
+// Evidence links are matched against this host. Case and a leading www do not matter; a scheme,
+// path, port, trailing dot or non-ASCII name would make every link miss, so case_record_offer refuses them.
+function hostOf(domain: string): string | null {
+  return sellerHost(domain.trim().replace(/^www\./i, ''));
+}
+
 function listingHost(p: StockListing): string | null {
-  return sellerHost(p.domain.trim().replace(/^www\./i, ''));
+  return hostOf(p.domain);
+}
+
+/** Why a seller domain cannot be matched to its pages, or null when it is a host name such as "bestbuy.com". */
+export function domainProblem(domain: string): string | null {
+  // The value is not repeated: a domain written as a full address can carry a private query.
+  return hostOf(domain) ? null
+    : 'domain must be the seller\'s own host name, such as "bestbuy.com", with no scheme, path, port or trailing dot; write an international name in its xn-- form';
 }
 
 // A shopper may record a direct observation without a link. When a page or policy
