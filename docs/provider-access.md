@@ -13,6 +13,7 @@ Live store savings and product claim checks use separate Axioms.ai MCP sessions.
 | Feedback tool | `report_code_outcome`, called only for a shopper-stated outcome | `src/deals/live.ts` |
 | Credential | `Authorization: Bearer <key>` from `AXIOMS_API_KEY` | server environment only |
 | Local product claim | `axioms_check` at `https://mcp.axioms.ai/mcp` with the same server-side Axioms key | `src/engine/truth.ts`, `src/claims.ts` |
+| Local reference rates | One anonymous GET to the [ECB daily XML feed](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) on request. No credentials, shopper data, currency selection or search allowance. [Cache and expiry](api.md#reference-rates) | `src/reference-rates.ts` |
 | Local research, default | Perplexity Search at `https://api.perplexity.ai/search` with `PERPLEXITY_API_KEY` | `src/comparison.ts`, `src/perplexity.ts` |
 | Local research, optional | Set `COMPARISON_PROVIDER=serper` to use `https://google.serper.dev/shopping` and `https://google.serper.dev/search` with `SERPER_API_KEY` | `src/comparison-settings.ts` |
 

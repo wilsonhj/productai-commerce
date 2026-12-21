@@ -125,6 +125,11 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/price-context.test.ts` | 4 | none | Split amounts, numeric policies, tables and breadcrumbs. |
+| `test/discovery.test.ts` | 15 | none | Local access, preview and approval, exact product and market matching, provider failures, shortlist links and local reader assets. |
+| `test/cross-border.test.ts` | 7 | none | Manual entry, conversion, Easter expiry, amount-first seller labels, current observations and seller withdrawal. |
+| `test/reference-rates.test.ts` | 7 | none | Local access, anonymous GET, cache boundaries, Easter, invalid tables and bounded error logs. |
+| `test/landed-costs.test.ts` | 9 | none | Landed-cost arithmetic: each charge once, card fees and VAT deductions rounded half up once, blanks kept unknown, pasted amounts, and explicit confirmation of EU shipment. |
+| `test/landed-costs-panel.test.ts` | 3 | none | The worksheet panel: a new rate keeps charges and asks for a recheck, a changed or withdrawn offer clears them, and error messages name the field type. |
 | `test/listing-reading.test.ts` | 7 | none | Listing text that must not withhold a price (currency-like words, mentions of members, deposits or optional trade-ins, counts with units after a price), shopping and comparison snippets that confirm or contradict a title's condition, and postal codes withheld without touching amounts or relaxing a note for a link elsewhere. |
 | `test/search-boundaries.test.ts` | 4 | none | Rentals and imports, condition labels and unpriced product links. |
 | `test/engine-policy.test.ts` | 11 | none | The seller policy search (`src/engine/policy.ts`). |
@@ -135,13 +140,13 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/comparison-perplexity.test.ts` | 10 | none | Search selection, prompt privacy, price evidence, product links, unconfirmed condition under “new only”, rentals and malformed responses. |
 | `test/deals.test.ts` | 79 | B2, B3 | The live MCP client and answer mapping (`src/deals/live.ts`, `src/deals/result.ts`) through a stubbed transport: tool discovery, the lookup request, verdict-to-state mapping, rejection of malformed answers, accepted spellings of the store domain, error codes without retries, the hold after a rate limit, the single deadline with no cancellation request after it, the pilot request allowance, the wait for a feedback place, feedback receipts, offer terms and code-free store offers. |
 | `test/feedback.test.ts` | 4 | none | Feedback tokens (`src/feedback.ts`): bound to one reader, expire after 30 minutes, at most one provider write, replayed and conflicting submissions. |
-| `test/hosted.test.ts` | 25 | B6, C1, C2 | The hosted gate: host and origin checks, the access link, grants and their 12-hour expiry, `Secure` cookies, startup refusals. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
+| `test/hosted.test.ts` | 26 | B6, C1, C2 | The hosted gate checks the host, origin, access link, grants and their 12-hour expiry, `Secure` cookies and startup refusals. Photo and font revalidation requires a current grant. The pilot profile: passphrase form, a repeated passphrase from an admitted browser, a `GET` of the entry address, grant limit, operator-only metrics, per-grant write limit, feedback ceiling. The startup refusals include every run with `VERCEL=1`. |
 | `test/http.test.ts` | 8 | A1, A6, B5 | Routes and methods, rejection of bad input before any lookup, the 4096-byte body limit, cross-origin refusal, the card index and card pages. |
 | `test/metrics.test.ts` | 7 | B4 | Per-card counts for checks, reuse, feedback and clicks, validation of click events, the log line format, and that no shopper identifier reaches the counts or the log. |
 | `test/milestone.test.ts` | 20 | A3, A4, A5, A7, A8 | End-to-end acceptance over HTTP with a stubbed adapter: offer order and links, every evidence state, error codes staying in live mode, token scope, and exactly one write per confirmed outcome. |
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
 | `test/product-photos.test.ts` | 7 | none | Exact-model placement, local overrides, static WebP checks, size and file type, rejected overrides and fallback. |
-| `test/reader.test.ts` | 70 | none | Page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
+| `test/reader.test.ts` | 77 | none | Landed charge errors and recovery, EU shipment confirmation, catalog attribution, page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
 | `test/compare.test.ts` | 25 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing estimate costs, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 54 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
@@ -684,7 +689,7 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. At phone width, both price selectors in product discovery should start each seller choice with its currency and amount. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 
@@ -1309,25 +1314,33 @@ Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-came
 
 ### Comparing markets
 
-Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The two Chromium journeys also exercise manual conversion and reference-rate failure offline.
+Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The two Chromium journeys also exercise manual conversion, reference-rate success, expiry and failure offline.
 
 | Action | Expected behavior |
 |---|---|
-| Choose two current seller prices, or enter two manual prices | Search leads remain separate. Original currencies are visible. Matching currencies skip the rate field. |
-| Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | The second item costs USD 500 less before additional charges. |
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. |
+| Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | “Second item price is USD 500.00 lower” and “Item prices alone cannot establish checkout cost or savings.” A successful reference request shows 150 and the ECB date. |
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
-| Request a rate when the feed is unavailable | No example conversion appears. A manual rate is still possible. |
+| Request a rate when the feed is unavailable | Keep a manual rate and the comparison. With no manual rate, invite entry. Name any missing currency in a valid table. |
+| Edit the rate or change currencies while waiting | A late response cannot overwrite the edit or restore a cleared rate. |
+| Reach [the UTC cutoff](api.md#reference-rates) | Clear the ECB rate and both comparisons. A failed retry cannot restore it. |
 
 ### Landed costs
 
-Run `node --test test/landed-costs.test.ts`. Both Chromium journeys also check the following scenarios.
+Run `node --test test/landed-costs.test.ts test/landed-costs-panel.test.ts test/reader.test.ts`. The panel test drives the worksheet with a small fake document, so the keep and clear rules run in `npm test`. Both Chromium journeys also check the following scenarios.
 
 | Action | Expected behavior |
 |---|---|
 | Leave import duty blank | The import estimate stays incomplete. |
+| Leave every charge blank | Both totals read **Incomplete** and the status counts the unknown charges (9 for two currencies in different markets). |
+| Enter `12.345` as a charge, or `2.5.0` as a percentage | The field is marked invalid, its total reads **Incomplete**, and the status names only the wrong field type: amounts with up to two decimal places, or percentages from 0 to 100. Correcting the entry clears the mark. |
+| Blank one charge after a completed estimate | That side returns to **Incomplete** and the status reads **1 charge still unknown.** |
 | Set blank charges to zero on the example above and add USD 20 shipping plus 3% FX on USD 2,000 | The estimated difference falls from USD 500 to USD 420. |
-| Clear or refresh the rate | Hide the old estimate. Restore the entered charges only for the same price pair. |
-| Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty and FX. |
+| Replace a valid charge with `1,000`, clear it, then enter `20,00` | Show format guidance and mark only the invalid field with `aria-invalid="true"`. A blank resets the flag and counts as unknown. Withhold the difference and break-even until a valid amount restores both. |
+| Clear or refresh the rate | Hide the estimate without a valid rate. Keep a manual comparison on failure. Restore entered charges only for the same price pair. |
+| Change a price or select another offer | Start with blank charges. For two domestic offers, omit duty, FX and VAT in the foreign price. For different EU markets, keep duty editable until the shopper confirms intra-EU shipment and free circulation. Clearing the worksheet also clears confirmation. |
+| Enter 20% under VAT in foreign price for a USD 120.00 converted item with a 2.75% card fee | The item before VAT is USD 100.00 and the card fee is USD 2.75. |
+| Change the rate for the same pair after entering charges | The charges stay, the item and card fee are recalculated, and a note asks to recheck tax, duty and fees. |
 
 ### Buying-options research
 

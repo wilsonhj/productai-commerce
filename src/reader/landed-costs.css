@@ -26,6 +26,8 @@
   font-variant-numeric: tabular-nums;
   max-width: 13rem;
 }
+#landed-costs .eu-shipment { display: flex; align-items: center; gap: .6rem; }
+#landed-costs .eu-shipment input { width: 1.2rem; min-height: 1.2rem; flex: none; }
 #landed-costs input[aria-invalid=true] { border: 2px dashed var(--ink); }
 #landed-costs .landed-result {
   margin-block: 1rem .75rem;

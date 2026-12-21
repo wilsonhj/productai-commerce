@@ -714,7 +714,7 @@ Listening on http://<address>:<port> (<mode>[, hosted as https://<PUBLIC_HOST>])
 
 | Field | Content |
 |---|---|
-| `operation` | `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
+| `operation` | `discovery_rates` for `/api/discovery/rates`, `lookup` for `/api/offers/check`, `claim` for `/api/claims/check`, `comparison` for `/api/comparison`, `feedback` for `/api/outcomes`, `event` for `/api/events`, `metrics` for `/api/metrics` |
 | `durationMs` | Whole milliseconds from the start of the handler to the reply |
 | `state` | The lookup state, claim status, receipt status or error code. `counted` for an accepted click. `ok` for successful research or a metrics read. |
 | `status` | The HTTP status |
@@ -727,6 +727,8 @@ Example lines:
 {"operation":"event","durationMs":0,"state":"counted","status":204}
 {"operation":"metrics","durationMs":0,"state":"ok","status":200}
 ```
+
+A failed reference-rate read uses a bounded `state` value. `rate_transport` covers a failed request or interrupted stream, `rate_response` a rejected HTTP response or size limit, `rate_invalid` malformed XML or invalid quotes, and `rate_date` an unusable publication date. The public reply stays generic.
 
 Refused API requests are logged the same way, with the error code as `state`, for example `invalid_request` with `403` or `access` with `401`.
 
