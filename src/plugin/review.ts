@@ -173,6 +173,9 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
       const result = await review.confirm(actor, previewId, plan.version);
       if (result.state === 'expired') throw new PluginError('expired');
       if (result.state === 'cancelled' || result.state === 'awaiting_approval') throw new PluginError('conflict');
+      if (result.sources.some(source => source.status === 'pending')) {
+        return page('Claim check pending', 'Return to chat for results and the wait time. A follow-up needs a new approval.');
+      }
       if (result.state === 'unavailable') return page('Checks unavailable', 'Return to chat to see which checks failed.');
       return page('Checks started', 'Return to chat and ask for the results. Reading them will not repeat the checks.');
     } catch (error) {

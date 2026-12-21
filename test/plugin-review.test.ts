@@ -195,3 +195,17 @@ test('a corrupt stored operation fails closed without echoing invalid data', asy
   assert.equal(result.status, 503);
   assert.doesNotMatch(await result.text(), /Example client|<form/);
 });
+
+test('a pending grade explains the wait and requires a fresh approval without exposing handles', async () => {
+  const f = fixture();
+  f.actions.confirm = async () => ({
+    version: 1, state: 'unavailable', previewId, runId: randomUUID(), summary: 'Example data',
+    sources: [{ key: 'private-marker', status: 'pending', observedAt: null, evidence: [], limitations: [] }],
+  });
+  const result = await f.post();
+  assert.equal(result.status, 200);
+  const html = await result.text();
+  assert.match(html, /pending/i);
+  assert.match(html, /new approval/i);
+  assert.doesNotMatch(html, /failed|private-marker|<form/);
+});
