@@ -1,0 +1,35 @@
+name: Commerce consent ledger
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    env:
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/commerce_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: commerce_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d commerce_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node --test test/plugin-store.test.ts
+      - run: node --test scripts/validation/plugin-postgres.mjs
+      - run: npm test
