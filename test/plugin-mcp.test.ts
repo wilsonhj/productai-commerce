@@ -85,7 +85,7 @@ async function fixture(t, overrides = {}) {
   }
   const post = (message, headers = {}) => fetch(url, { method: 'POST', headers: { authorization,
     accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(message) });
+    body: typeof message === 'string' ? message : JSON.stringify(message) });
   return { connect, post, url, calls, owner };
 }
 
@@ -230,4 +230,21 @@ test('a grant lost during tool execution returns a safe relinking hint', async t
   const reply = await call(await connect(), 'research');
   errorResult(reply, 'unauthorized');
   assert.match(reply._meta['mcp/www_authenticate'][0], /error="invalid_token"/);
+});
+
+test('duplicate RPC and nested product or merchant keys fail before dispatch', async t => {
+  const { post, calls } = await fixture(t);
+  const valid = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: { name: 'commerce_preview', arguments: inputs.preview } });
+  const ambiguous = [
+    valid.replace('"method"', '"method":"tools/list","method"'),
+    valid.replace('"market"', '"market":"JP","market"'),
+    valid.replace('"market"', String.raw`"mar\u006bet":"JP","market"`),
+    valid.replace('"sellers":true', String.raw`"merchant":{"domain":"one.example","verify":false},
+      "merch\u0061nt":{"domain":"two.example","verify":true}`),
+    valid.replace('"arguments"', String.raw`"_meta":{"\u005f_proto__":true},"arguments"`),
+  ];
+  const statuses = await Promise.all(ambiguous.map(async body => (await post(body)).status));
+  assert.equal(calls.length, 0);
+  assert.deepEqual(statuses, ambiguous.map(() => 400));
 });
