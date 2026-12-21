@@ -387,6 +387,15 @@ test('retailer condition and import labels disqualify an otherwise matching body
   assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V (No import fees)' })), [17995, 'in_stock', undefined]);
 });
 
+test('a product name reads condition labels with the shared condition reader', async () => {
+  for (const label of ['Previously Owned', 'Display Item', 'Factory Recertified', '2nd Hand', 'Demonstration Unit', 'Customer Return']) {
+    assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V ' + label })), [null, 'unknown', 'ambiguous'], label);
+  }
+  for (const name of ['Sony a7 V Mirrorless Camera', 'Sony a7 V - New']) {
+    assert.deepEqual(await procam(ld({ ...sonyBody, name })), [17995, 'in_stock', undefined], name);
+  }
+});
+
 test('camera UPC aliases apply only to the reviewed seller, body and product field', async () => {
   for (const [id, merchant, sku, name, mpn] of [
     ['sony-a7-v', 'procam.com', sonySku, 'Sony a7 V', '027242934061'],

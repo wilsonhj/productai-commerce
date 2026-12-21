@@ -1,5 +1,5 @@
 import { cameraFamily, otherKeyboard, otherNord } from './model-families.ts';
-import { germanCondition, negatedNew } from './condition-labels.ts';
+import { germanCondition, negatedNew, statedCondition } from './condition-labels.ts';
 import { products, type Product } from './cards.ts';
 
 // A model name is stronger evidence than word overlap for short names such as a7 V.
@@ -64,6 +64,9 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
     if (/gen(?:eration)?(?:\d+|[ivx]+)?\b/i.test(remainder) || /\b(?:brackets?|skins?|stickers?)\b/i.test(text)) return true;
   }
   if (germanCondition.test(name) || negatedNew.test(name)) return true;
+  // A name is a listing label: the shared reader decides whether it states a condition other than new.
+  const condition = statedCondition(name);
+  if (condition !== 'unspecified' && condition !== 'new') return true;
   // Condition labels are normalized to words, including hyphens and ampersands.
   if (/\b(?:used|pre ?owned|second ?hand|refurb(?:ished)?|renewed|reconditioned|like new|as new|(?:one|single) owner)\b/i.test(text)
     || /\b(?:open(?:ed)? ?box|demo|display (?:units?|models?)|floor models?|ex ?(?:display|demo)|b ?stock)\b/i.test(text)
