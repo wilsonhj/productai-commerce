@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, summarizeEstimate } from '../src/reader/compare.js';
+import {
+  bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, statusAfterEdit, summarizeEstimate,
+} from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
 import { researchForm, ResearchNode } from './fixtures/research-form.ts';
@@ -322,6 +324,15 @@ test('examples and alternatives stay out of confirmed same-item quotes', () => {
     assert.match(result, /^Delivery is the only confirmed/);
     assert.ok(result.includes(reason));
   }
+});
+
+test('editing a copied listing or a match withdraws a confirmation but keeps the shopper exclusion', () => {
+  for (const status of ['pending', 'unavailable', 'different', 'excluded']) {
+    assert.equal(statusAfterEdit(status, true), status);
+  }
+  assert.equal(statusAfterEdit('confirmed', true), 'pending');
+  // A manual quote without a match keeps its status, as it always has.
+  assert.equal(statusAfterEdit('confirmed', false), 'confirmed');
 });
 
 test('an estimate accepts the listing currency as the seller writes it and refuses another currency', () => {

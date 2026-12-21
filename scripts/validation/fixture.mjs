@@ -535,6 +535,15 @@ async function compareNordListings(page, rows, decision) {
   await eu.getByLabel('Duty').blur();
   assert.equal(await eu.locator('[name="importConfirmed"]').isChecked(), false);
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  // An edit keeps a status that excludes the offer, and the result still agrees with it.
+  await eu.getByLabel('Offer status').selectOption('different');
+  await eu.getByLabel('Shipping').press('End');
+  await eu.getByLabel('Shipping').press('1');
+  await eu.getByLabel('Shipping').press('Backspace');
+  await eu.getByLabel('Shipping').blur();
+  assert.equal(await eu.getByLabel('Offer status').inputValue(), 'different');
+  assert.match(await decision.innerText(), /example\.org: different configuration/);
+  await eu.getByLabel('Offer status').selectOption('pending');
 
   await us.locator('[name="match"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');

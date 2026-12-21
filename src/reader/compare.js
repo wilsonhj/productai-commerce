@@ -161,6 +161,12 @@ function resetApprovals(fields) {
   if (fields.importConfirmed) fields.importConfirmed.checked = false;
 }
 
+// An edit to a copied listing or a proposed match withdraws a confirmation. A status
+// the shopper chose to exclude the offer stays, as it does on any other quote.
+export function statusAfterEdit(status, tracked) {
+  return tracked && status === 'confirmed' ? 'pending' : status;
+}
+
 function updateEstimate(row) {
   const estimate = readEstimate(row);
   const imported = isImport(estimate);
@@ -276,12 +282,10 @@ function initComparison(form, stock) {
     const name = event.target.name;
     if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
       resetApprovals(fields);
-      if (row.dataset.currency || readMatch(fields).match || name === 'match') {
-        const wasConfirmed = fields.eligibility.value === 'confirmed';
-        fields.eligibility.value = 'pending';
-        // An edit followed by undo may never fire change. Withdraw the prior quote immediately.
-        if (wasConfirmed && result.textContent) updateResult({ keepCommitted: true });
-      }
+      const status = fields.eligibility.value;
+      fields.eligibility.value = statusAfterEdit(status, row.dataset.currency || readMatch(fields).match || name === 'match');
+      // An edit followed by undo may never fire change. Withdraw the prior quote immediately.
+      if (fields.eligibility.value !== status && result.textContent) updateResult({ keepCommitted: true });
     }
   });
   grid.addEventListener('change', event => {
