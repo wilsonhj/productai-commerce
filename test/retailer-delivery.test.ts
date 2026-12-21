@@ -86,6 +86,7 @@ test('description prose disqualifies a listing only through a clear statement ab
     'As is typical for the Alpha line, the grip is deep and comfortable.',
     'Protects against damaged highlights with 15 stops of dynamic range.', 'Our one-year warranty covers defective units.',
     'Includes the Hitmaker Expansion software bundle.', 'A new standard for hybrid shooters. Not new to video? You will feel at home.',
+    'Comes with a plug-in bundle and bundled software.',
     'Includes Sony USA warranty. This is not a grey market import.',
   ]) await both(ld(sold({ description })), true);
   for (const description of [
@@ -94,6 +95,7 @@ test('description prose disqualifies a listing only through a clear statement ab
     'Not new.', 'Not brand new: opened once.', 'This is a grey market import.',
     'Camera with a damaged screen.', 'Cosmetically damaged body.', 'Sold with a cracked LCD and a broken battery door.',
     'This camera was used daily.', 'Used in a studio for two years.', 'Lightly used in a home studio.', 'It was used at weddings for six months.',
+    'Sold as a camera and lens bundle.', 'Camera and lens bundle.', 'Holiday bundle with a spare battery.', 'Bundled: charger and strap.',
   ]) await both(ld(sold({ description })), false);
 });
 
@@ -116,8 +118,7 @@ test('damage to the offered unit or an included part is distinct from warranty c
 
 test('physical kits and bundles contradict the body SKU even without an itemized list', async () => {
   for (const description of ['Sony a7 V 2-lens bundle.', 'Camera kit.', 'Sony a7 V accessory bundle.',
-    'Bundled with a lens and software.', 'Sony a7 V with a 28-70mm lens.', 'Sony a7 V + 28–70mm lens.',
-    'Sold as a camera and lens bundle.', 'Camera and lens bundle.']) {
+    'Bundled with a lens and software.', 'Sony a7 V with a 28-70mm lens.', 'Sony a7 V + 28–70mm lens.']) {
     await both(ld(sold({ description })), false);
   }
   for (const description of ['This software bundle includes editing tools.', 'Bundled with editing software.',

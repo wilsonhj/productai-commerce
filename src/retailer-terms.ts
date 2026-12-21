@@ -58,16 +58,16 @@ const useHistory = String.raw`(?<!\b(?:was|were|been|lightly|gently|barely|hardl
 const useDuration = String.raw`(?![^.!?]{0,100}?\bfor (?:about |over |nearly |just |only |the (?:past|last) )?(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|a few|a couple of) (?:days?|weeks?|months?|years?|hours?|seasons?|sessions?)\b)`;
 const proseUse = new RegExp(String.raw`\b(?:(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) )?${useHistory}used(?= (?:in|at|across|among|throughout|inside|within|alongside|together|during|when|where|worldwide|everywhere)\b(?! (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple|several|only|just|a single)\b))${useDuration}`
   + String.raw`|\b(?:most|widely|commonly|often|frequently|typically|generally|extensively|popularly|universally) used\b`, 'gi');
-const defect = String.raw`(?:broken|cracked|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))`;
-// A defect opens a sentence or field, or is said of the unit. "Covers defective units" describes a warranty.
-const part = String.raw`(?:units?|items?|camera|body|screen|display|lcd|monitor|viewfinder|shutter|sensor|lens|mount|housing|casing|battery(?: door)?|port|buttons?|dials?|keys?|keyboard|grip)`;
-const defectStatement = new RegExp(String.raw`(?:^|[.!?:;|(\[]\s*)(?:\w+ly\s+)?${defect}\b`
-  + String.raw`|(?<!\b(?:covers?|covering|replaces?|replacing|repairs?|repairing|against|for|of|exchanges?|returns?)\s+(?:(?:units?|items?|products?)\s+with\s+(?:an?\s+)?|\w+\s+)?)\b${defect}\s+(?:\w+\s+)?${part}\b`
-  + String.raw`|\b(?:is|are|was|were|arrives?|arrived|sold|has|have|unit|item|box|body|screen|shutter|sensor|lens)\s+(?:\w+\s+)?${defect}\b`
-  + String.raw`|\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))`, 'i');
-// A bundle is the listing itself ("Bundle includes", "this bundle", "bundled with"), not a mention of a software bundle.
-const softwareBundle = /\b(?:software bundles?|bundled with (?:(?!and |or |plus |lens |camera |tripod )[\w-]+ ){0,3}software)\b/gi;
-const bundleStatement = /(?:^|[.!?:;|]\s*)bundles?\b|\bbundles?\s*:|\bbundled with\b|\bbundles? (?:includes?|contains?|with|adds?|comes)\b|\b(?:this|our) (?:[\w-]+ ){0,3}bundles?\b|\b(?:lens|camera|body|accessory)[ -](?:kit|bundle)\b|\bkit (?:with|includes?|containing)\b/i;
+// Any damage word in a description withholds the offer, as on main, except where a warranty or protection covers it
+// ("Our one-year warranty covers defective units", "Protects against damaged highlights").
+const defectWord = /\b(?:broken|cracked|defective|damaged|faulty|(?:non[ -]?|not[ -])(?:working|functional))\b/i;
+const coveredDefect = /\b(?:cover(?:s|ed|ing)?|replace(?:s|d|ment of)?|replacing|repair(?:s|ed|ing)?|against|prevents?|in case of)\s+(?:(?:units?|items?|products?)\s+with\s+(?:an?\s+)?|(?:[\w-]+\s+){0,2}?)(?:broken|cracked|defective|damaged|faulty)\b/gi;
+// "As is typical for the line" is prose; "sold as is" and "as-is condition" describe the unit.
+const asIs = /\bsold as[ -]is\b|\bas-is\b|\bas is(?=\s*(?:$|[.,;:!?)\]]|condition\b))/i;
+// Any bundle or kit in a description withholds the offer, as on main, except a bundle of software or content, which
+// comes with the unit ("Includes the Hitmaker Expansion software bundle", "plug-in bundle", "bundled software").
+const softwareBundle = /\b(?:software|plug-?ins?|expansions?|sounds?|samples?|content|creative|production|apps?|music|presets?|effects?)(?:[\s-]+[\w-]+){0,1}?[\s-]+bundles?\b|\bbundled[\s-]+(?:with (?:(?!and |or |plus |lens |camera |tripod )[\w-]+ ){0,3})?(?:software|apps?|plug-?ins?|content)\b/gi;
+const bundleStatement = /\b(?:bundles?|bundled|(?:lens|camera|body|accessory)[ -]kit|kit (?:with|includes?|containing))\b/i;
 // "Not new to video?" addresses the reader. A negated grey-market label states that the unit is domestic.
 const negatedNewStatement = new RegExp(negatedNew.source + String.raw`(?![ \t]+to\b)`, 'i');
 const negatedImport = /\b(?:not|never|no|isn['’]t)\s+(?:an?\s+)?(?:(?:grey|gray)[\s-]+market(?:[\s-]+(?:imports?|units?|items?|products?|models?|versions?))?|(?:parallel[\s-]+)?imports?|imported)\b/gi;
@@ -80,7 +80,7 @@ function restrictedDescription(text: string, words: string, country: string, pro
   const condition = statedCondition(text.replace(proseUse, 'employed'), false);
   if ((condition !== 'unspecified' && condition !== 'new') || germanCondition.test(text)
     || negatedNewStatement.test(text) || saleIssue(country, text.replace(negatedImport, ' '))) return true;
-  if (bundleStatement.test(text.replace(softwareBundle, 'software')) || defectStatement.test(text)) return true;
+  if (bundleStatement.test(text.replace(softwareBundle, ' ')) || defectWord.test(text.replace(coveredDefect, ' ')) || asIs.test(text)) return true;
   if (/(?<!\bnot )\b(?:includes?|comes with|body with) (?:(?:a|the) )?(?:(?:fe |rf |nikkor z )?(?:\d+ )?\d+ ?mm )?(?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(words)
     || /(?<!\b(?:used|compatible|works?|tested) )(?:\bwith |\+\s*)(?:a |the )?(?:fe |rf |nikkor z )?\d+(?:\s*[-–—]\s*\d+)?\s*mm (?:kit )?lens\b(?! (?:cap|adapter|hood|filter)\b)/i.test(text)
     || /\bbody\s*\+\s*lens\b/i.test(text) || /(?<!\bused )\bwith lens\s*$/i.test(words)) return true;
