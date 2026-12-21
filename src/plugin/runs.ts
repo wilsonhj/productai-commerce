@@ -58,9 +58,10 @@ function eligible(deps: RunDependencies, actor: Actor, caps: Capabilities, input
 
 // P05 receives only the private handle and the original statement it must grade.
 // A second pending response links back through the earlier approved reference.
-function resolveClaim(workspace: Workspace, item: Plan['item'], ref: Ref, at: number) {
+async function resolveClaim(workspace: Workspace, item: Plan['item'], ref: Ref, at: number,
+  revision: string, inspect: (previewId: string) => Promise<Plan>) {
   const seen = new Set<string>();
-  let followUp: Plan['followUp'];
+  let followUp: Plan['followUp'], child: string | undefined;
   while (!seen.has(ref.runId)) {
     seen.add(ref.runId);
     const prior = workspace.runs.find(r => r.runId === ref.runId);
@@ -72,8 +73,22 @@ function resolveClaim(workspace: Workspace, item: Plan['item'], ref: Ref, at: nu
         || !isDeepStrictEqual(discoveryItem(prior.input.item), item)
         || !handle.checkId || !Number.isSafeInteger(handle.readyAt)
         || followUp && followUp.checkId !== handle.checkId) throw new PluginError('not_found');
+    // Follow only a single chain. An earlier reference cannot bypass a newer
+    // wait or grade, even if the superseding result arrived after preview.
+    const superseded = workspace.runs.some(run => {
+      const next = run.input.sources.truth;
+      return run.runId !== child && next?.kind === 'follow_up' && isDeepStrictEqual(next.ref, ref)
+        && run.sources.some(s => s.key === 'follow_up' && ['pending', 'ok', 'unsupported'].includes(s.status));
+    });
+    if (superseded) throw new PluginError('not_found');
+    const origin = await inspect(prior.previewId);
+    if (origin.linkRevision !== revision) throw new PluginError('conflict');
+    if (origin.previewId !== prior.previewId || !isDeepStrictEqual(origin.input, prior.input)) {
+      throw new PluginError('not_found');
+    }
     if (at < handle.readyAt) throw new PluginError('pending');
     followUp ??= handle;
+    child = prior.runId;
     if (truth?.kind === 'claim') return { followUp, expectedClaim: atomicClaim(prior.input) };
     if (truth?.kind !== 'follow_up') break;
     ref = truth.ref;
@@ -140,13 +155,13 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
   async function build(actor: Actor, input: PreviewInput, previewId: string, expiresAt: number): Promise<Plan> {
     const item = discoveryItem(input.item);
     const truth = input.sources.truth;
-    let claim: ReturnType<typeof resolveClaim> | undefined;
+    const caps = await links.capabilities(actor);
+    let claim: Awaited<ReturnType<typeof resolveClaim>> | undefined;
     if (truth?.kind === 'follow_up') {
       const workspace = await store.workspace(actor);
-      claim = resolveClaim(workspace, item, truth.ref, now());
+      claim = await resolveClaim(workspace, item, truth.ref, now(), caps.revision, id => store.inspect(actor, id));
       expiresAt = Math.min(expiresAt, workspace.expiresAt);
     }
-    const caps = await links.capabilities(actor);
     const operations = eligible(deps, actor, caps, input);
     const setup = deps.limits.setup.filter(s => operations.some(op => op.provider === s.provider && op.available));
     const plan = {

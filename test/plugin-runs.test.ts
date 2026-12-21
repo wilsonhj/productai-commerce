@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
 import { createRuns } from '../src/plugin/runs.ts';
-import { createAllowance } from '../src/plugin/allowance.ts';
+import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
 import { discoveryItem, publicOperation, publicSource } from '../src/plugin/contract.ts';
 import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
 
@@ -171,7 +171,7 @@ test('timeout after dispatch is terminal, preserve useful independent evidence',
   assert.equal(f.calls(), 1);
 });
 
-test('follow-up resolves only the ready private handle for the same item and workspace', async () => {
+function pendingClaim() {
   const f = fixture();
   const pending = { optionId: randomUUID(), checkId: randomUUID(), readyAt: start + 10_000 };
   const ref = { runId: randomUUID(), optionId: pending.optionId };
@@ -184,7 +184,74 @@ test('follow-up resolves only the ready private handle for the same item and wor
         priceCents: null, currency: null, basis: 'unknown', limitations: [], nextCheck: 'Wait.',
       }] }] });
   const follow = { item: input.item, sources: { truth: { kind: 'follow_up', ref } } } as const;
-  f.deps.claims.plan = () => [{ ...search, key: 'follow_up', action: 'follow_up', provider: 'axioms', url: truth, fields: { ref } }];
+  f.deps.claims.plan = (_actor, value) => [{
+    ...search, key: 'follow_up', action: 'follow_up', provider: 'axioms', url: truth,
+    fields: { ref: value.sources.truth?.kind === 'follow_up' ? value.sources.truth.ref : ref },
+  }];
+  const revisions = new Map([[f.workspace.runs[0].previewId, 'one']]);
+  const inspect = f.store.inspect;
+  f.store.inspect = async (owner, previewId) => {
+    const run = f.workspace.runs.find(row => row.previewId === previewId);
+    if (!run) return inspect(owner, previewId);
+    return {
+      actor, previewId, item: run.item, input: run.input, linkRevision: revisions.get(previewId)!,
+      version: 'original', expiresAt: start + 120_000, reviewUrl: origin + '/review/' + previewId,
+      limits, policyRevision: policy.revision, operations: [],
+    };
+  };
+  function successor() {
+    const second = structuredClone(f.workspace.runs[0]);
+    second.previewId = randomUUID();
+    second.runId = randomUUID();
+    second.input = follow;
+    second.sources[0].key = 'follow_up';
+    second.sources[0].pending!.optionId = second.sources[0].evidence[0].optionId = randomUUID();
+    f.workspace.runs.push(second);
+    revisions.set(second.previewId, 'one');
+    const nextRef = { runId: second.runId, optionId: second.sources[0].pending!.optionId };
+    const next = { item: input.item, sources: { truth: { kind: 'follow_up', ref: nextRef } } } as const;
+    return { second, next };
+  }
+  return { f, prior, pending, follow, successor, revisions };
+}
+
+test('relinking blocks pending handles from any previous provider binding in the chain', async () => {
+  const { f, follow, successor, revisions } = pendingClaim();
+  f.advance(10_000);
+  f.change();
+  await assert.rejects(f.api.preview(actor, follow), { code: 'conflict' });
+  const { second, next } = successor();
+  revisions.set(second.previewId, 'two');
+  await assert.rejects(f.api.preview(actor, next), { code: 'conflict' });
+  assert.equal(f.calls(), 0);
+});
+
+test('only the latest pending result permits a follow-up, including at confirmation', async () => {
+  const { f, follow, successor } = pendingClaim();
+  f.advance(10_000);
+  const old = await f.api.preview(actor, follow);
+  const { second, next } = successor();
+  second.sources[0].pending!.readyAt = start + 30_000;
+  await assert.rejects(f.api.preview(actor, follow), { code: 'not_found' });
+  await assert.rejects(f.api.confirm(actor, old.previewId, f.plan().version), { code: 'not_found' });
+  await assert.rejects(f.api.preview(actor, next), { code: 'pending' });
+  f.advance(20_000);
+  await f.api.preview(actor, next);
+  const completed = structuredClone(second);
+  completed.previewId = randomUUID();
+  completed.runId = randomUUID();
+  completed.input = next;
+  completed.state = 'complete';
+  completed.sources[0].status = 'ok';
+  delete completed.sources[0].pending;
+  f.workspace.runs.unshift(completed);
+  await assert.rejects(f.api.preview(actor, follow), { code: 'not_found' });
+  await assert.rejects(f.api.preview(actor, next), { code: 'not_found' });
+  assert.equal(f.calls(), 0);
+});
+
+test('follow-up resolves only the ready private handle for the same item and workspace', async () => {
+  const { f, follow, prior, pending, successor } = pendingClaim();
   await assert.rejects(f.api.preview(actor, follow), { code: 'pending' });
   f.advance(1_700_000);
   await assert.rejects(f.api.preview(actor, { ...follow, item: { ...input.item, market: 'JP' } }));
@@ -193,17 +260,7 @@ test('follow-up resolves only the ready private handle for the same item and wor
   assert.deepEqual(f.plan().followUp, pending);
   assert.equal(f.plan().expectedClaim, 'MacBook Pro has 8GB of memory.');
   assert.ok(!JSON.stringify(preview).includes(pending.checkId));
-  const second = structuredClone(f.workspace.runs[0]);
-  second.runId = randomUUID();
-  second.input = follow;
-  second.sources[0].key = 'follow_up';
-  second.sources[0].pending!.optionId = second.sources[0].evidence[0].optionId = randomUUID();
-  f.workspace.runs.push(second);
-  const next = structuredClone(follow);
-  next.sources.truth.ref.runId = second.runId;
-  next.sources.truth.ref.optionId = second.sources[0].pending!.optionId;
-  f.deps.claims.plan = () => [{ ...search, key: 'follow_up', action: 'follow_up', provider: 'axioms', url: truth,
-    fields: { ref: next.sources.truth.ref } }];
+  const { second, next } = successor();
   await f.api.preview(actor, next);
   assert.equal(f.plan().expectedClaim, 'MacBook Pro has 8GB of memory.');
   second.sources[0].pending!.checkId = 'different';
@@ -322,7 +379,12 @@ if (process.env.TEST_DATABASE_URL) {
       const plan = { ...f.plan(), actor: owner, limits: { ...limits, daily: { ...daily, perplexity: max } } };
       const io = createAllowance(f.store, { pool, now: f.deps.now, fetch: async () => {
         attempts++;
-        return attempts === 2 ? new Response(null, { status: 429, headers: { 'retry-after': '90' } }) : Response.json({});
+        if (attempts === 4) {
+          // Replica A sent immediately before UTC midnight. Maintenance ran before its 429 arrived.
+          f.advance(1);
+          await sweepAllowance(pool, f.deps.now);
+        }
+        return [2, 4].includes(attempts) ? new Response(null, { status: 429, headers: { 'retry-after': '90' } }) : Response.json({});
       }}).authorize(owner, randomUUID(), plan, credentials);
       return io.fetch(search.url!, post);
     };
@@ -336,12 +398,18 @@ if (process.env.TEST_DATABASE_URL) {
     assert.equal(attempts, 2);
     f.advance(1);
     assert.equal((await send('another', 5)).status, 200);
-    const { sweepAllowance } = await import('../src/plugin/allowance.ts');
     await sweepAllowance(pool, f.deps.now);
     assert.equal((await pool.query('SELECT 1 FROM plugin_allowance')).rowCount, 1);
     f.advance(86_400_000);
     await sweepAllowance(pool, f.deps.now);
     assert.equal((await pool.query('SELECT 1 FROM plugin_allowance')).rowCount, 0);
+    f.advance(86_400_000 - f.deps.now() % 86_400_000 - 1);
+    assert.equal((await send('app')).status, 429);
+    assert.equal((await send('another')).status, 429);
+    assert.equal(attempts, 4);
+    f.advance(90_000);
+    assert.equal((await send('another')).status, 200);
+    assert.equal(attempts, 5);
   });
 }
 
