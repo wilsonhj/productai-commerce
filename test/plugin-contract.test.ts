@@ -237,6 +237,7 @@ test('same-currency estimates apply only relevant charges and require whole yen 
 test('postal screening keeps typed configurations, Apple model identifiers and lens designations', () => {
   for (const fields of [
     { name: 'MacBook Pro', partNumber: 'MHWX4LL/A', variant: 'M6 24GB 1TB' },
+    { name: 'MacBook Pro', partNumber: 'MHWX4LL/A', variant: 'M6 24 GB 1 TB' },
     { name: 'MacBook Pro', partNumber: 'MJ2W4LL/A', variant: 'M5 Pro 24GB 1TB' },
     { name: 'Lens 18-55mm IS STM' },
   ]) {
@@ -245,4 +246,5 @@ test('postal screening keeps typed configurations, Apple model identifiers and l
   }
   rejectSearchAndClaim({ name: 'Camera 1 Main', partNumber: 'X-1', variant: 'Drive' });
   rejectSearchAndClaim({ name: 'Camera SW1A-1AA A' });
+  rejectSearchAndClaim({ name: 'Camera M6 2AB', variant: '24 GB' });
 });

@@ -58,6 +58,8 @@ function postalDetail(value: string) {
   // Preserve the Apple regional suffix and measurement exceptions used by discovery.
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '')
     .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ')
+    // Keep spaced memory units only within an explicit chip, memory and storage sequence.
+    .replace(/\b(M[1-9](?: (?:Pro|Max|Ultra))? \d{1,3}) GB(?= \d+ ?(?:GB|TB)\b)/gi, '$1GB')
     .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')
     .replace(/[^a-z0-9]+/gi, ' ');
   const digits = /\b(?:\d ?){4,6}\d\b(?! (?:mm|gb|tb)\b)/i;

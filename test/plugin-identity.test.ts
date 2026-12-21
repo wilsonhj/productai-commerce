@@ -332,3 +332,15 @@ test('an older token finishing last cannot displace the fresh grant proof', inte
   const later = createIdentity({ ...config, now: () => (now + 200) * 1000 }, pool);
   assert.equal(await later.active(actor), true);
 });
+
+test('a current token can replace an expired newer proof before the next sweep', integration, async t => {
+  const { pool, config, authenticate, data, older, now } = await fixture(t);
+  data.claims.exp = now + 60;
+  const actor = await authenticate();
+  const later = createIdentity({ ...config, now: () => (now + 90) * 1000 }, pool);
+  assert.equal(await later.active(actor), false);
+  await later.authenticate(new Request(origin + '/mcp', {
+    headers: { authorization: 'Bearer ' + older },
+  }));
+  assert.equal(await later.active(actor), true);
+});

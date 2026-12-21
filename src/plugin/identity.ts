@@ -176,17 +176,18 @@ export function createIdentity(config: IdentityConfig, pool: Pool): Identity {
       }
       await lock(tx, actor);
       requireAuth(!(await tx.query(`SELECT 1 FROM plugin_revocations WHERE ${grantWhere}`, args)).rowCount);
-      requireAuth(now() < expires);
+      const checkedAt = now();
+      requireAuth(checkedAt < expires);
       await tx.query(`INSERT INTO plugin_grants
         (tenant,subject,client_id,grant_version,host,scopes,issued_at,expires_at,iv,proof)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
         ON CONFLICT (tenant,subject,client_id) DO UPDATE SET
           grant_version=excluded.grant_version, host=excluded.host, scopes=excluded.scopes,
           issued_at=excluded.issued_at, expires_at=excluded.expires_at, iv=excluded.iv, proof=excluded.proof
-        WHERE plugin_grants.proof IS NULL OR
+        WHERE plugin_grants.proof IS NULL OR plugin_grants.expires_at <= $11 OR
           (excluded.grant_version, excluded.issued_at, excluded.expires_at) >=
           (plugin_grants.grant_version, plugin_grants.issued_at, plugin_grants.expires_at)`,
-      [...args, actor.host, actor.scopes, new Date(issued), new Date(expires), iv, Buffer.from(encrypted)]);
+      [...args, actor.host, actor.scopes, new Date(issued), new Date(expires), iv, Buffer.from(encrypted), new Date(checkedAt)]);
     });
   }
 
