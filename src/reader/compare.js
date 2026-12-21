@@ -180,21 +180,47 @@ export function updateEstimate(row) {
   if (row.elements.match) row.querySelector('.match-fields').hidden = imported && !row.elements.match.checked;
 }
 
+const listedAmount = (currency, priceCents) => new Intl.NumberFormat('en-US', {
+  style: 'currency', currency, currencyDisplay: 'code',
+}).format(priceCents / 100);
+
+// Printed the way the retailer results print it, so the copy reads the same as its source.
+export function listedText(currency, priceCents) {
+  return priceCents > 0 ? 'Listed at ' + listedAmount(currency, priceCents) : 'Price unconfirmed';
+}
+
+// A newer retailer check of a copied listing replaces its evidence line, and its listed price
+// when the check read one in the listing currency. An older, same-time or other-currency check
+// changes nothing. previousCents is set only when a known listed price changed.
+export function listingObservation(listing, observation) {
+  if (!observation || observation.time <= listing.observedAt) return;
+  if (observation.currency !== undefined && observation.currency !== listing.currency) return;
+  const read = observation.currency === listing.currency && Number.isSafeInteger(observation.priceCents) && observation.priceCents > 0;
+  const priceCents = read ? observation.priceCents : listing.priceCents;
+  const changed = listing.priceCents > 0 && priceCents !== listing.priceCents;
+  return {
+    observedAt: observation.time, evidence: retailerEvidence(observation), priceCents,
+    previousCents: changed ? listing.priceCents : undefined,
+  };
+}
+
 function showListing(row, listing) {
   const doc = row.ownerDocument;
   const estimate = doc.querySelector('#listing-estimate').content.firstElementChild.cloneNode(true);
-  const { seller, url, title, evidence, currency, price, estimateOnly } = listing;
+  const { seller, url, title, evidence, currency, price, priceCents, observedAt, estimateOnly } = listing;
   const source = researchLink(doc, url, 'View listing at ' + seller);
   if (!source) return;
   row.dataset.listingUrl = source.href;
   row.dataset.currency = currency;
   row.dataset.estimateOnly = estimateOnly;
+  row.dataset.observedAt = Date.parse(observedAt);
+  row.dataset.priceCents = priceCents;
   row.querySelector('legend').after(estimate);
   if (title && title !== estimate.querySelector('.model').textContent) {
     estimate.querySelector('.listing-title').textContent = title;
   }
   estimate.querySelector('.evidence').textContent = evidence;
-  estimate.querySelector('.original').textContent = price ? 'Listed at ' + currency + ' ' + price : 'Price unconfirmed';
+  estimate.querySelector('.original').textContent = listedText(currency, priceCents);
   estimate.querySelector('.original').append(' · ', source);
   estimate.querySelector('.currency').textContent = currency;
   estimate.querySelector('.fx').hidden = currency === 'USD';
@@ -267,6 +293,7 @@ function initComparison(form, stock) {
     const row = empty || addRow();
     showListing(row, event.detail);
     // A sold-out observation is reversible. Only the listing type is permanent.
+    applyObservation(row);
     applyStock(row, true);
     if (result.textContent) updateResult();
   });
@@ -295,6 +322,7 @@ function initComparison(form, stock) {
     if (event.target === fields.eligibility && fields.eligibility.value === 'confirmed'
         && row.dataset.listingUrl && !row.dataset.estimateOnly && !row.dataset.stockHold) {
       row.querySelector('.estimate-only').textContent = '';
+      row.querySelector('.price-change')?.remove();
     }
   });
   // Enter can submit a text input before the browser emits its change event.
@@ -303,6 +331,38 @@ function initComparison(form, stock) {
   });
   bindResultUpdates(form, result, updateResult);
   form.hidden = false;
+
+  // A copied listing follows the newest retailer check of its page. A different listed
+  // price withdraws a confirmation, which was given against the earlier price.
+  function applyObservation(row) {
+    if (!row.dataset.listingUrl) return;
+    const { currency } = row.dataset;
+    const listing = { observedAt: Number(row.dataset.observedAt), currency, priceCents: Number(row.dataset.priceCents) || 0 };
+    const update = listingObservation(listing, stock.latest(row.dataset.listingUrl));
+    if (!update) return;
+    row.dataset.observedAt = update.observedAt;
+    row.querySelector('.evidence').textContent = update.evidence;
+    if (update.priceCents === listing.priceCents) return;
+    row.dataset.priceCents = update.priceCents;
+    const original = row.querySelector('.original');
+    original.firstChild.textContent = listedText(currency, update.priceCents);
+    const fields = row.elements;
+    // Only a prefilled or blank price follows the listing. An amount the shopper typed stays.
+    const item = fields.namedItem('item');
+    const prefilled = listing.priceCents ? cents(item.value, currency) === listing.priceCents : blank(item.value);
+    if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
+    updateEstimate(row);
+    if (update.previousCents === undefined) return;
+    let note = row.querySelector('.price-change');
+    if (!note) {
+      note = researchElement(row.ownerDocument, 'p', 'price-change');
+      original.after(note);
+    }
+    note.textContent = 'Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
+      + listedAmount(currency, update.priceCents) + '.' + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
+    fields.eligibility.value = statusAfterEdit(fields.eligibility.value, true);
+    resetApprovals(fields);
+  }
 
   // A shopper can still copy an earlier search result after a retailer recheck.
   // Keep the latest known stock for this page, including URLs with no quote yet.
@@ -335,7 +395,10 @@ function initComparison(form, stock) {
       }
       if (!picks.childElementCount) picks.closest('.research-decision').remove();
     }
-    for (const row of grid.children) applyStock(row);
+    for (const row of grid.children) {
+      applyObservation(row);
+      applyStock(row);
+    }
     if (result.textContent) updateResult({ keepCommitted: true });
   };
 }
@@ -423,6 +486,8 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly, exportFrom: row.exportFrom,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
+      priceCents: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? row.priceCents : 0,
+      observedAt: mode === 'fixture' ? undefined : retailer ? row.checkedAt : row.observedAt,
       evidence: [listingSource(row, mode, retailer), stock, condition].filter(Boolean).join(' · '),
     };
     button.dispatchEvent(new CustomEvent('compare-listing', { bubbles: true, detail }));
@@ -620,6 +685,16 @@ const retailerReasons = new Map([
   ['ambiguous', 'Could not verify a single offer for this model. Check the seller’s page.'],
 ]);
 
+function retailerStock(row) {
+  const availability = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
+  return row.exportFrom ? availability + ' · Import from ' + row.exportFrom : availability;
+}
+
+// The evidence line a retailer check gives a copied listing: when it was checked and what it said.
+function retailerEvidence(row) {
+  return listingSource(row, 'live', true) + ' · ' + retailerStock(row);
+}
+
 // Prices here are observations only. Never fill a checkout quote or confirm eligibility.
 export function renderRetailers(list, rows) {
   const doc = list.ownerDocument;
@@ -628,10 +703,9 @@ export function renderRetailers(list, rows) {
   for (const row of [...rows].sort((a, b) => Number(observed(b)) - Number(observed(a)))) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
-    const availability = row.stock === 'in_stock' ? 'Listed in stock' : row.stock === 'out_of_stock' ? 'Listed out of stock' : 'Stock unconfirmed';
-    const stock = row.exportFrom ? availability + ' · Import from ' + row.exportFrom : availability;
+    const stock = retailerStock(row);
     const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency, currencyDisplay: 'code' }).format(row.priceCents / 100)
+      ? listedAmount(row.currency, row.priceCents)
       : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));

@@ -49,3 +49,24 @@ test('research and retailer replies apply the newest known stock per listing, wi
   tracker.update([{ ...sold, checkedAt: '2026-12-01T18:21:00Z' }]);
   assert.equal(tracker.soldOut(url), true);
 });
+
+test('the tracker keeps the newest priced or stock observation of each listing for copied worksheet rows', () => {
+  const tracker = createStockTracker();
+  const url = 'https://shop.example/item';
+  const checked = { url, stock: 'in_stock', currency: 'USD', priceCents: 259900, exportFrom: 'DE', checkedAt: '2026-12-01T18:20:00Z' };
+  tracker.update([checked]);
+  assert.deepEqual(tracker.latest('https://www.shop.example/item/'), { ...checked, time: Date.parse(checked.checkedAt) });
+  // An older, same-time, undated or inconclusive reply never replaces it.
+  for (const update of [{ ...checked, priceCents: 1, checkedAt: '2026-12-01T18:19:00Z' }, { ...checked, priceCents: 1 },
+    { ...checked, priceCents: 1, checkedAt: 'invalid' }, { url, stock: 'unknown', checkedAt: '2026-12-01T18:30:00Z' }]) {
+    tracker.update([update]);
+    assert.equal(tracker.latest(url)?.priceCents, 259900);
+  }
+  tracker.update([{ url, stock: 'unknown', currency: 'USD', priceCents: 289900, checkedAt: '2026-12-01T18:31:00Z' }]);
+  assert.equal(tracker.latest(url)?.priceCents, 289900);
+  assert.equal(tracker.latest(url)?.exportFrom, undefined);
+  assert.equal(tracker.soldOut(url), false);
+  tracker.update([{ url, stock: 'out_of_stock', checkedAt: '2026-12-01T18:32:00Z' }]);
+  assert.equal(tracker.latest(url)?.stock, 'out_of_stock');
+  assert.equal(tracker.latest('https://shop.example/other'), undefined);
+});

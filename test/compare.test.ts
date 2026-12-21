@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, statusAfterEdit, summarizeEstimate, updateEstimate,
+  bindResultUpdates, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
+  updateEstimate,
 } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
@@ -386,4 +387,32 @@ test('an estimate accepts the listing currency as the seller writes it and refus
   for (const amount of ['$25', '€25', '25 €', 'US$25', 'GBP 25', '9,90', '1.999', '£25£', '£', '£-5', '1,99.5']) refused('GBP', amount);
   for (const amount of ['$25', '£25', '25$', '1.999,00 $', '1,999,00', '1.999.00', '€ 1,99.0', '1.99.9', '12,345.6,7', '€€5']) refused('EUR', amount);
   for (const amount of ['£25', '€25', '25 €', '9,90', '1.999']) refused('USD', amount);
+});
+
+test('a newer retailer observation of a copied listing replaces its evidence and listed price', () => {
+  const listing = { observedAt: Date.parse('2026-12-20T10:00:00Z'), currency: 'USD', priceCents: 259900 };
+  const seen = (changes: object) => ({ url: 'https://shop.example/item', stock: 'in_stock', currency: 'USD', priceCents: 289900,
+    checkedAt: '2026-12-20T10:05:00Z', time: Date.parse('2026-12-20T10:05:00Z'), ...changes });
+  const changed = listingObservation(listing, seen({}));
+  assert.equal(changed?.priceCents, 289900);
+  assert.equal(changed?.previousCents, 259900);
+  assert.match(changed?.evidence ?? '', /^Checked .*2026.* · Listed in stock$/);
+  assert.equal(listedText('USD', 259900), 'Listed at USD\u00a02,599.00');
+  assert.equal(listedText('EUR', 0), 'Price unconfirmed');
+  // The same price, a stock-only check or a check without a price follows the evidence but changes no price.
+  for (const changes of [{ priceCents: 259900 }, { priceCents: undefined, currency: undefined, stock: 'out_of_stock' }]) {
+    const update = listingObservation(listing, seen(changes));
+    assert.equal(update?.priceCents, 259900);
+    assert.equal(update?.previousCents, undefined);
+  }
+  assert.match(listingObservation(listing, seen({ stock: 'out_of_stock', exportFrom: 'DE' }))?.evidence ?? '', /Listed out of stock · Import from DE$/);
+  // An older or same-time check, or one in another currency, leaves the copied listing alone.
+  for (const changes of [{ time: listing.observedAt }, { time: listing.observedAt - 1 }, { currency: 'EUR' }]) {
+    assert.equal(listingObservation(listing, seen(changes)), undefined);
+  }
+  assert.equal(listingObservation(listing, undefined), undefined);
+  // A listing copied without a date follows any dated check, and a first known price is not a change.
+  const undated = listingObservation({ ...listing, observedAt: NaN, priceCents: 0 }, seen({}));
+  assert.equal(undated?.priceCents, 289900);
+  assert.equal(undated?.previousCents, undefined);
 });

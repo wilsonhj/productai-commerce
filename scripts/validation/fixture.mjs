@@ -622,7 +622,11 @@ async function compareNordListings(page, rows, decision) {
   await refresh();
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
   assert.match(await decision.innerText(), /last known status is out of stock/i);
+  // The next check also lists the euro offer at a new price.
+  await eu.getByLabel('Offer status').selectOption('confirmed');
   await refresh();
+  assert.equal(await eu.getByLabel('Offer status').inputValue(), 'pending');
+  assert.match(await eu.innerText(), /Listed at EUR\s2,450\.00[\s\S]*Listed price changed from EUR\s2,400\.00 to EUR\s2,450\.00\. Confirm the quote again/);
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
@@ -755,7 +759,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           const checkedAt = new Date(Date.UTC(2026, 0, 1, reads)).toISOString();
           return [
             { merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
-              priceCents: 240000, stock: 'in_stock', checkedAt },
+              priceCents: reads >= 5 ? 245000 : 240000, stock: 'in_stock', checkedAt },
             { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
               priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : reads === 4 ? 'unknown' : 'in_stock', checkedAt },
             { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD', exportFrom: 'DE',
