@@ -1,5 +1,5 @@
 import { mixedModels } from './models.ts';
-import { hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
+import { addOnLabel, hasQualifiedPurchaseTerms, hasUnexpectedCurrencyCode, isTablePrice, splitAmount, withoutUnrelatedTerms } from './price-context.ts';
 
 // Search snippets are unstructured. A retailer page can be useful even when
 // the snippet cannot establish a price for the item in its title.
@@ -25,6 +25,9 @@ export function standalone(title: string, path: string): boolean {
     && !/\+|\$|\b(?:with|includes?|plus|vs|or|accessor(?:y|ies)|reviews?|comparison|guide|best of|top \d+|scarlett (?:2i2|solo) studio)\b/i.test(item);
 }
 
+// The case search shares the add-on vocabulary; a charge is a service, not the item.
+const labelBeforePrice = new RegExp(String.raw`\b(?:${addOnLabel}|shipping|delivery|fees?)\b`, 'i');
+
 // Require one isolated dollar amount at the start of a field. For example,
 // "Save $50", "From $50", "$50/mo" and "Was $50" never qualify.
 export function snippetPrice(title: string, path: string, snippet: string): string | undefined {
@@ -43,7 +46,7 @@ export function snippetPrice(title: string, path: string, snippet: string): stri
   // A price separated from its label could be an accessory, fee or free-shipping threshold.
   const field = snippet.split(/[|·•;\n]|\.\s/).find(part => part.includes('$'))?.trim();
   if (!field || (!snippet.trimStart().startsWith(field) && !/^(?:(?:our|your|sale|current) )?price\b/i.test(field))) return undefined;
-  if (/\b(?:warranty|cables?|accessor(?:y|ies)|shipping|delivery|fees?)\b/i.test(snippet.slice(0, snippet.indexOf('$')))) return undefined;
+  if (labelBeforePrice.test(snippet.slice(0, snippet.indexOf('$')))) return undefined;
   const price = /^(?:(?:(?:our|your|sale|current) )?price\s*:?\s*)?((?:US\s*)?\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s*USD)?)(?:\s+(?:in stock|add to cart|free shipping))?(?:\s*\.)?$/i.exec(field)?.[1];
   if (!price) return undefined;
   // A field boundary may itself be a misplaced thousands separator.

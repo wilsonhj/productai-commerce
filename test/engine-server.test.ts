@@ -44,6 +44,32 @@ test('a refused call names the argument that is wrong', async () => {
   assert.match(result.data.message, /item\.variant\.condition/);
 });
 
+test('a seller domain its pages could never match is refused when recorded, without repeating it', async () => {
+  const { call, caseId } = await opened();
+  const sellerPage = (domain: string) => ({ ...offer('alpha', 280000, 25200, { domain }), evidence: [evidence('e1', 'https://www.alpha.example/p/1')] });
+  // The international name is invented, under the reserved .example suffix, and never contacted.
+  for (const domain of ['https://www.alpha.example', 'alpha.example/', 'alpha.example.', 'alpha.example:443', 'müller.example', 'Alpha Store',
+    // Private suffixes are needed to exercise the offline suffix list. No host is contacted.
+    'github.io', 'pages.dev', 'www. alpha.example']) {
+    const { isError, data } = await call('case_record_offer', { caseId, ...sellerPage(domain) });
+    assert.equal(isError, true, domain);
+    assert.equal(data.error, 'invalid_input', domain);
+    assert.match(data.message, /path\.domain must be the seller's own host name, such as "bestbuy\.com"/, domain);
+    assert.ok(!data.message.includes(domain), domain);
+  }
+  assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);
+  // A tenant under that private suffix can own evidence. This origin is invented and never contacted.
+  const tenant = 'example-shop.github.io';
+  const accepted = { ...sellerPage(tenant), evidence: [evidence('e1', 'https://' + tenant + '/p/1')] };
+  const separate = await opened();
+  assert.equal((await separate.call('case_record_offer', { caseId: separate.caseId, ...accepted })).data.relation, 'match');
+  // Capitals and a leading www still name the seller whose pages they cite.
+  for (const domain of ['WWW.Alpha.Example', 'www.alpha.example', 'alpha.example']) {
+    assert.equal((await call('case_record_offer', { caseId, ...sellerPage(domain) })).data.relation, 'match', domain);
+    assert.equal((await call('case_compare', { caseId })).data.first, 'alpha', domain);
+  }
+});
+
 test('recorded offers are compared and the lowest confirmed total comes first', async () => {
   const { call, caseId } = await opened();
   assert.equal(caseId, 'case-1');
@@ -103,6 +129,14 @@ test('a destination country must be a two-letter ISO code, so searches and price
     assert.match(data.message, /destination\.country/, country);
   }
   assert.ok((await call('case_open', { item, context: { ...context, destination: { country: 'CA' } } })).data.caseId);
+});
+
+test('a decision time with an offset no time zone uses is refused when the case is opened', async () => {
+  const { call } = await connect();
+  const refused = await call('case_open', { item, context: { ...context, asOf: '2026-12-01T23:59:59-23:59' } });
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /context\.asOf/);
+  assert.ok((await call('case_open', { item, context: { ...context, asOf: '2026-12-01T23:59:59-12:00' } })).data.caseId);
 });
 
 test('an evidence link that is not http or https is rejected', async () => {
@@ -240,15 +274,14 @@ async function withSellers(stores: Stores, ...sellers: string[]) {
   return session;
 }
 
-test('a store check refuses a path whose domain is not a seller host, before sending any request', async () => {
+test('a path whose domain is not a seller host never reaches a store check', async () => {
   const sent: string[] = [];
   const stores = { checkStore: async (domain: string) => { sent.push(domain); return working; } };
   const { call, caseId } = await withSellers(stores, 'best-buy');
-  await call('case_record_offer', { caseId, ...offer('odd', 280000, 25200, { domain: 'https://retailer.example/product?session=example-only' }) });
-  const { data } = await call('case_check_stores', { caseId, pathIds: ['best-buy', 'odd'] });
-  assert.equal(data.error, 'invalid_input');
-  assert.match(data.message, /path "odd" has a domain that is not a seller's own host name/);
-  assert.doesNotMatch(data.message, /session/);
+  const refused = (await call('case_record_offer', { caseId, ...offer('odd', 280000, 25200, { domain: 'https://retailer.example/product?session=example-only' }) })).data;
+  assert.equal(refused.error, 'invalid_input');
+  assert.doesNotMatch(refused.message, /session/);
+  assert.equal((await call('case_check_stores', { caseId, pathIds: ['best-buy', 'odd'] })).data.error, 'not_found');
   assert.deepEqual(sent, []);
 });
 
@@ -323,20 +356,19 @@ async function withPolicy(policy: PolicySource, limit?: number) {
   await session.call('case_record_offer', { caseId: data.caseId, ...offer('best-buy', 300000, 24000) });
   return { ...session, caseId: data.caseId as string };
 }
-test('a policy search or code check refused for a non-host domain does not repeat the domain', async () => {
+test('a non-host domain is refused without repeating it, so no policy search or code check can send it', async () => {
   const policy: PolicySource = { async find() { throw new Error('must not search'); } };
   const odd = { domain: 'https://retailer.example/product?session=example-only' };
   const searched = await withPolicy(policy);
-  await searched.call('case_record_offer', { caseId: searched.caseId, ...offer('odd', 280000, 25200, odd) });
-  const refusedPolicy = (await searched.call('case_find_policy', { caseId: searched.caseId, pathId: 'odd', topic: 'price_match' })).data;
   const coded = await withCheckout(checkoutStub());
-  await coded.call('case_record_offer', { caseId: coded.caseId, ...offer('odd', 280000, 25200, odd) });
-  const refusedCodes = (await coded.call('case_check_codes', { caseId: coded.caseId, pathId: 'odd' })).data;
-  for (const refused of [refusedPolicy, refusedCodes]) {
+  for (const session of [searched, coded]) {
+    const refused = (await session.call('case_record_offer', { caseId: session.caseId, ...offer('odd', 280000, 25200, odd) })).data;
     assert.equal(refused.error, 'invalid_input');
-    assert.match(refused.message, /path "odd" has a domain that is not a seller's own host name/);
+    assert.match(refused.message, /path\.domain must be the seller's own host name/);
     assert.doesNotMatch(refused.message, /session|retailer\.example/);
   }
+  assert.equal((await searched.call('case_find_policy', { caseId: searched.caseId, pathId: 'odd', topic: 'price_match' })).data.error, 'not_found');
+  assert.equal((await coded.call('case_check_codes', { caseId: coded.caseId, pathId: 'odd' })).data.error, 'not_found');
 });
 
 const policyPage = { url: 'https://www.best-buy.example/help/price-match', title: 'Price Match Guarantee', text: 'We match qualified competitors.' };
@@ -394,11 +426,11 @@ test('a seller name that is not a host is refused before the search and does not
   let sent = 0;
   const session = await connect(undefined, { find: async () => { sent++; return [policyPage]; } }, 1);
   const { data } = await session.call('case_open', { item, context });
-  await session.call('case_record_offer', { caseId: data.caseId, ...offer('named', 1, 1, { domain: 'Best Buy' }) });
+  assert.equal((await session.call('case_record_offer', { caseId: data.caseId, ...offer('named', 1, 1, { domain: 'Best Buy' }) })).data.error, 'invalid_input');
   await session.call('case_record_offer', { caseId: data.caseId, ...offer('best-buy', 300000, 24000) });
   for (let i = 0; i < 2; i++) {
     const refused = await session.call('case_find_policy', { caseId: data.caseId, pathId: 'named', topic: 'returns' });
-    assert.equal(refused.data.error, 'invalid_input');
+    assert.equal(refused.data.error, 'not_found');
   }
   assert.equal(sent, 0);
   assert.equal((await session.call('case_find_policy', { caseId: data.caseId, pathId: 'best-buy', topic: 'returns' })).isError, false);
@@ -666,8 +698,8 @@ test('code checks stop at the allowance, count failures, and send nothing when r
   let fail = true;
   const stub = checkoutStub(() => { if (fail) throw new DealsError(429, 'rate_limited', 45); return codesFound(); });
   const { call, caseId } = await withCheckout(stub, { checkoutLimit: 2 });
-  await call('case_record_offer', { caseId, ...offer('odd', 300000, 24000, { domain: 'not a host' }) });
-  assert.equal((await call('case_check_codes', { caseId, pathId: 'odd' })).data.error, 'invalid_input');
+  assert.equal((await call('case_record_offer', { caseId, ...offer('odd', 300000, 24000, { domain: 'not a host' }) })).data.error, 'invalid_input');
+  assert.equal((await call('case_check_codes', { caseId, pathId: 'odd' })).data.error, 'not_found');
   assert.equal((await call('case_check_codes', { caseId, pathId: 'nowhere' })).data.error, 'not_found');
   assert.deepEqual(stub.lookups, []);
   const limited = (await call('case_check_codes', { caseId, pathId: 'best-buy' })).data;
@@ -762,10 +794,11 @@ test('validate every seller host before any store check', async () => {
   const { call } = await connect({ checkStore: async domain => { asked.push(domain); return null; } });
   const caseId = (await call('case_open', { item, context: postalContext })).data.caseId;
   await call('case_record_offer', { caseId, ...offer('a', 200, 5) });
-  for (const domain of ['not a seller', '00000.shop.example']) {
-    await call('case_record_offer', { caseId, ...offer('b', 200, 5, { domain }) });
-    assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'b'] })).data.error, 'invalid_input');
-  }
+  assert.equal((await call('case_record_offer', { caseId, ...offer('b', 200, 5, { domain: 'not a seller' }) })).data.error, 'invalid_input');
+  assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'b'] })).data.error, 'not_found');
+  // A host that carries the destination's postal code is recorded but never sent.
+  await call('case_record_offer', { caseId, ...offer('b', 200, 5, { domain: '00000.shop.example' }) });
+  assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'b'] })).data.error, 'invalid_input');
   assert.deepEqual(asked, []);
 });
 

@@ -123,7 +123,10 @@ function same(a: string | undefined, b: string | undefined): boolean {
 
 /** Whether a credit line is taken at checkout on this path: redeemed in the same transaction, at this seller when `at` names one. */
 export function takenAtCheckout(line: CostLine, p: Path): boolean {
-  return line.redeem === 'same_transaction' && (line.at == null || same(line.at, p.domain));
+  if (line.redeem !== 'same_transaction') return false;
+  if (line.at == null || same(line.at, p.domain)) return true;
+  const seller = hostOf(p.domain);
+  return seller !== null && seller === hostOf(line.at);
 }
 
 // Only standard GTIN widths are interchangeable through zero padding.
@@ -220,8 +223,23 @@ function decisionTime(context: PurchaseCase['context']): string {
   return context.asOf ?? context.purchaseOn + 'T23:59:59.999Z';
 }
 
+// Evidence links are matched against this host. Case and a leading www do not matter; a scheme,
+// path, port, trailing dot or non-ASCII name would make every link miss, so case_record_offer refuses them.
+function hostOf(domain: string): string | null {
+  const host = sellerHost(domain);
+  return host ? sellerHost(host.replace(/^www\./, '')) : null;
+}
+
 function listingHost(p: StockListing): string | null {
-  return sellerHost(p.domain.trim().replace(/^www\./i, ''));
+  return hostOf(p.domain);
+}
+
+/** Why a seller domain cannot be matched to its pages, or null when it is a host name such as "bestbuy.com". */
+export function domainProblem(domain: string): string | null {
+  // The value is not repeated: a domain written as a full address can carry a private query.
+  const host = hostOf(domain);
+  return host && sellerDomain(host) ? null
+    : 'domain must be the seller\'s own host name, such as "bestbuy.com", with no scheme, path, port or trailing dot; write an international name in its xn-- form';
 }
 
 // A shopper may record a direct observation without a link. When a page or policy
@@ -353,8 +371,12 @@ function assess(c: PurchaseCase, p: Path, asOf: string, stockUpdate?: Assessment
   const relevantLines = p.lines.filter(line => line.kind !== 'plan' || c.context.withProtection);
   const unsupportedEstimates = new Set(relevantLines.filter(line => line.status === 'estimated'
     && !supports(c, p, line.evidence, 'estimate')));
-  const unconfirmed = [...new Set(relevantLines.filter(line => unsupportedEstimates.has(line)
-    || (line.status === 'confirmed' && !supports(c, p, line.evidence, 'amount'))).map(line => line.kind))];
+  const unsupportedLines = relevantLines.filter(line => unsupportedEstimates.has(line)
+    || (line.status === 'confirmed' && !supports(c, p, line.evidence, 'amount')));
+  const unconfirmed = [...new Set(unsupportedLines.map(line => line.kind))];
+  // A credit not taken at this checkout never changes the cash total or the amount paid there,
+  // so an unsupported one is named for confirmation without holding the path.
+  const unsupportedCash = unsupportedLines.filter(line => line.kind !== 'credit' || takenAtCheckout(line, p));
   const creditCents = unconfirmed.includes('credit') || credits.some(l => l.cents == null)
     ? null : sum(credits.map(l => l.cents as number));
   // Imports and foreign-currency lines have no comparable total. The page still displays stock.
@@ -375,7 +397,7 @@ function assess(c: PurchaseCase, p: Path, asOf: string, stockUpdate?: Assessment
       || !supports(c, p, p.eligibility.evidence, 'eligibility')) reasons.push('unknown_eligibility');
   }
   if (stock && stock !== 'sold_out') reasons.push(stock);
-  if (unconfirmed.length) reasons.push('unconfirmed_amount');
+  if (unsupportedCash.length) reasons.push('unconfirmed_amount');
   if (total.missing.length) reasons.push('missing_line');
   if (total.estimated.length) reasons.push('estimated');
   const nextCheck = [
@@ -387,7 +409,7 @@ function assess(c: PurchaseCase, p: Path, asOf: string, stockUpdate?: Assessment
   ].filter(Boolean).join(' ');
   const atCheckout = credits.filter(l => takenAtCheckout(l, p));
   // Only a confirmed credit gives an amount left to pay; an estimated one is named instead.
-  const outOfPocketCents = unconfirmed.length || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
+  const outOfPocketCents = unsupportedCash.length || total.cents == null || atCheckout.some(l => l.status !== 'confirmed') ? null
     : Math.max(0, total.cents - sum(atCheckout.map(l => l.cents as number)));
   const estimated = credits.some(l => l.status === 'estimated' && !unsupportedEstimates.has(l)) ? [...total.estimated, 'credit' as const] : total.estimated;
   return {
@@ -456,6 +478,9 @@ export function checkCase(c: PurchaseCase): string[] {
     if (p.matches != null && !ids.has(p.matches)) errors.push(`${p.id}: matches unknown path "${p.matches}"`);
     for (const l of p.lines) {
       if (l.kind !== 'credit' && (l.redeem != null || l.at != null)) errors.push(`${p.id}: only a credit line can say how it is redeemed`);
+      if (l.kind === 'credit' && l.at != null && domainProblem(l.at)) {
+        errors.push(`${p.id}: credit redemption needs a valid seller domain`);
+      }
       if (l.cents != null && (!Number.isSafeInteger(l.cents) || l.cents < 0)) {
         errors.push(`${p.id}: ${l.kind} amount must be a nonnegative integer number of cents`);
       } else if ((l.cents == null) !== (l.status === 'unknown')) {

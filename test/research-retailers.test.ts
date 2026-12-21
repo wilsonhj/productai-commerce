@@ -6,6 +6,8 @@ import { cards } from '../src/cards.ts';
 import { createComparisonAdvisor } from '../src/comparison-ai.ts';
 import type { ComparisonAdapter } from '../src/comparison.ts';
 import { withRetailerObservations } from '../src/research-retailers.ts';
+import { listingObservation } from '../src/reader/compare.js';
+import { createStockTracker } from '../src/reader/stock.js';
 import { researchForm } from './fixtures/research-form.ts';
 
 const sony = cards.find(row => row.id === 'sony-a7-v')!;
@@ -101,6 +103,26 @@ test('selected markets refresh stock independently of missing, over-budget and w
   assert.deepEqual(result.stockUpdates, ['', '-expensive', '-unspecified', '-de'].map(suffix => ({
     url: row.url + suffix, stock: suffix === '-de' ? 'in_stock' : 'out_of_stock', checkedAt: row.checkedAt,
   })));
+  assert.deepEqual(result.priceUpdates?.map(o => [o.url, o.currency, o.priceCents]), [
+    [row.url + '-expensive', 'USD', 19000], [row.url + '-unspecified', 'USD', 9000],
+    [row.url + '-de', 'EUR', 19000], [row.url, 'USD', 19000],
+  ]);
+});
+
+test('a hidden price change invalidates a copied quote without creating a research listing', async () => {
+  const copied = { priceCents: 10000, currency: 'USD', observedAt: Date.parse('2026-12-01T18:00:00Z') };
+  for (const [prompt, stock] of [['Sony a7 V under $110', 'in_stock'], ['Sony a7 V new only', 'unknown']] as const) {
+    const lookup = withRetailerObservations(search, async () => [{ ...row, priceCents: 12000, stock }]);
+    const answer = await lookup(sony, { prompt });
+    const tracker = createStockTracker();
+    const form = researchForm(async () => Response.json(answer), 'live', updates => tracker.update(updates));
+    await form.submit();
+    const change = listingObservation(copied, tracker.latest(row.url));
+    assert.deepEqual([change?.previousCents, change?.priceCents], [10000, 12000], prompt);
+    assert.equal(answer.retailerObservations, undefined);
+    assert.deepEqual(answer.options, []);
+    assert.ok(!form.results.descendants.some(node => node.tag === 'a' || node.tag === 'button'));
+  }
 });
 
 test('a stock-only observation survives search failure', async () => {
@@ -132,7 +154,7 @@ test('the advisor never receives or selects a sold-out listing, even if its pric
   ] }), undefined);
 });
 
-test('the comparison route returns stock without disclosing a filtered offer or recommending it', async t => {
+test('the comparison route keeps filtered observations separate from listings and recommendations', async t => {
   const listing = { id: 'lead', url: row.url, title: nord.productName, currency: row.currency, merchant: row.merchant,
     condition: 'new' as const, relation: 'matching_title' as const, observedAt: row.checkedAt, priceCents: 9000 };
   const lookup = withRetailerObservations(async (card, input) => ({
@@ -148,6 +170,8 @@ test('the comparison route returns stock without disclosing a filtered offer or 
   });
   const result = await readJson(await app.post('/api/comparison', { cardId: nord.id, prompt: 'under $100' }), 200);
   assert.deepEqual(result.stockUpdates, [{ url: row.url, stock: 'out_of_stock', checkedAt: row.checkedAt }]);
+  assert.deepEqual(result.priceUpdates, [{ url: row.url, stock: 'out_of_stock', checkedAt: row.checkedAt,
+    currency: 'USD', priceCents: 19000 }]);
   assert.equal(result.retailerObservations, undefined);
   assert.equal(result.decision, undefined);
   assert.deepEqual(result.options, [listing]);

@@ -315,12 +315,43 @@ test('a related JSON-LD node may contradict the SKU without being a top-level pr
   ]) {
     assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, node])), [null, 'unknown', 'ambiguous']);
   }
-  assert.deepEqual(await procam(ld([seller('Store A'), seller('Store B')])), [null, 'unknown', 'ambiguous']);
+  // Each repeated copy must name this store on its own; copies that agree may write it differently.
+  for (const [first, second] of [[{ name: 'PROCAM' }, { name: 'Store B' }], [{ name: 'Store B' }, { name: 'PROCAM' }], [undefined, { name: 'Store B' }]]) {
+    for (const key of ['seller', 'offeredBy']) {
+      assert.deepEqual(await procam(ld([product(sonySku, { [key]: first }), product(sonySku, { [key]: second })])), [null, 'unknown', 'ambiguous']);
+    }
+  }
   assert.deepEqual(await procam(ld([seller('Store A'), seller('Store A')])), [null, 'unknown', 'ambiguous']);
   assert.deepEqual(await procam(ld([seller('PROCAM'), seller('PROCAM')])), [17995, 'in_stock', undefined]);
+  for (const [first, second] of [
+    [undefined, { '@type': 'Organization', name: 'PROCAM' }], ['PROCAM', { name: 'PROCAM' }],
+    [{ name: 'PROCAM' }, { '@type': 'Organization', name: 'PROCAM' }], [{ name: 'PROCAM' }, { url: 'https://procam.com/' }],
+  ]) {
+    for (const key of ['seller', 'offeredBy']) {
+      assert.deepEqual(await procam(ld([product(sonySku, { [key]: first }), product(sonySku, { [key]: second })])),
+        [17995, 'in_stock', undefined], JSON.stringify([key, first, second]));
+    }
+  }
+  assert.deepEqual(await procam(ld([product(sonySku), product(sonySku, { availability: 'http://schema.org/InStock' })])),
+    [17995, 'in_stock', undefined]);
+  for (const availability of ['https://schema.org/OutOfStock', 'https://schema.org/InStoreOnly', 'https://schema.org/PreOrder']) {
+    assert.deepEqual(await procam(ld([product(sonySku), product(sonySku, { availability })])), [null, 'unknown', 'ambiguous'], availability);
+  }
   assert.deepEqual(await procam(ld([{ ...sonyBody, '@id': '#camera' }, { mainEntity: { '@id': '#camera' } }])),
     [17995, 'in_stock', undefined]);
   assert.deepEqual(await procam(ld([sonyBody, { hasVariant: [other] }])), [17995, 'in_stock', undefined]);
+});
+
+test('repeated offers must agree even when availability cannot establish stock', async () => {
+  const repeated = (first: string, second?: string) =>
+    procam(ld([first, second].map(availability => product(sonySku, { availability }))));
+  const preorder = 'https://schema.org/PreOrder';
+  for (const other of ['https://schema.org/BackOrder', 'https://schema.org/LimitedAvailability', undefined]) {
+    assert.deepEqual(await repeated(preorder, other), [null, 'unknown', 'ambiguous']);
+  }
+  assert.deepEqual(await repeated(preorder, preorder), [17995, 'unknown', undefined]);
+  assert.deepEqual(await repeated('SoldOut', 'https://schema.org/OutOfStock'), [17995, 'out_of_stock', undefined]);
+  assert.deepEqual(await repeated('in_stock', 'https://schema.org/InStock'), [null, 'unknown', 'ambiguous']);
 });
 
 test('inert HTML cannot supply or contradict the active JSON-LD', async () => {
@@ -385,6 +416,15 @@ test('retailer condition and import labels disqualify an otherwise matching body
     assert.deepEqual(await procam(ld({ ...sonyBody, name })), [null, 'unknown', 'ambiguous'], label);
   }
   assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V (No import fees)' })), [17995, 'in_stock', undefined]);
+});
+
+test('a product name reads condition labels with the shared condition reader', async () => {
+  for (const label of ['Previously Owned', 'Display Item', 'Factory Recertified', '2nd Hand', 'Demonstration Unit', 'Customer Return']) {
+    assert.deepEqual(await procam(ld({ ...sonyBody, name: 'Sony a7 V ' + label })), [null, 'unknown', 'ambiguous'], label);
+  }
+  for (const name of ['Sony a7 V Mirrorless Camera', 'Sony a7 V - New']) {
+    assert.deepEqual(await procam(ld({ ...sonyBody, name })), [17995, 'in_stock', undefined], name);
+  }
 });
 
 test('camera UPC aliases apply only to the reviewed seller, body and product field', async () => {

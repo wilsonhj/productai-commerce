@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindResultUpdates, bindRetailerClicks, compareQuotes, renderRetailers, summarizeEstimate } from '../src/reader/compare.js';
+import {
+  bindResultUpdates, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
+  updateEstimate,
+} from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
 import { researchForm, ResearchNode } from './fixtures/research-form.ts';
@@ -322,4 +325,94 @@ test('examples and alternatives stay out of confirmed same-item quotes', () => {
     assert.match(result, /^Delivery is the only confirmed/);
     assert.ok(result.includes(reason));
   }
+});
+
+// A copied listing row as updateEstimate reads it: its fields, the hidden parts and the totals.
+function listingRow({ currency = 'USD', origin = 'us', match = false, ...amounts }: Record<string, any>) {
+  const part = () => ({ textContent: '', hidden: false });
+  const parts: Record<string, { textContent: string, hidden: boolean }> = {
+    '.subtotal': part(), '.missing': part(), '.duty': part(), '.import-checks': part(), '.match-fields': part(),
+  };
+  const fields: Record<string, any> = {
+    origin: { value: origin }, importConfirmed: { checked: false }, match: { checked: match }, approved: { checked: false },
+  };
+  for (const name of ['item', 'shipping', 'tax', 'fees', 'duty']) fields[name] = { value: amounts[name] ?? '' };
+  fields.namedItem = (name: string) => fields[name];
+  return { dataset: { currency }, elements: fields, querySelector: (selector: string) => parts[selector], parts };
+}
+
+test('a proposed match survives a Fulfillment change and an import shows why it cannot rank', () => {
+  const row = listingRow({ match: true, item: '2599', shipping: '0', tax: '0', fees: '0', duty: '0' });
+  const quote = (approved = false) => ({
+    seller: 'shop.example', base: '1900', plan: '', eligibility: 'confirmed', match: row.elements.match.checked, approved,
+    estimate: { currency: 'USD', origin: row.elements.origin.value, item: '2599', shipping: '0', tax: '0', fees: '0', duty: '0' },
+  });
+  row.elements.origin.value = 'import';
+  updateEstimate(row);
+  assert.equal(row.elements.match.checked, true, 'switching to import must not drop the proposed match');
+  assert.equal(row.parts['.match-fields'].hidden, false, 'a checked match stays visible so the shopper can clear it');
+  assert.match(compareQuotes([delivery, quote()], false), /^Delivery is the only confirmed.*\nshop\.example: enter a US price match as a separate offer\.$/);
+  row.elements.origin.value = 'us';
+  updateEstimate(row);
+  assert.equal(row.elements.match.checked, true);
+  assert.match(compareQuotes([delivery, quote()], false), /^Delivery is the only confirmed.*\nshop\.example: confirm the US seller approved/);
+  // An import without a proposed match never offers one.
+  const imported = listingRow({ origin: 'import' });
+  updateEstimate(imported);
+  assert.equal(imported.parts['.match-fields'].hidden, true);
+});
+
+test('editing a copied listing or a match withdraws a confirmation but keeps the shopper exclusion', () => {
+  for (const status of ['pending', 'unavailable', 'different', 'excluded']) {
+    assert.equal(statusAfterEdit(status, true), status);
+  }
+  assert.equal(statusAfterEdit('confirmed', true), 'pending');
+  // A manual quote without a match keeps its status, as it always has.
+  assert.equal(statusAfterEdit('confirmed', false), 'confirmed');
+});
+
+test('an estimate accepts the listing currency as the seller writes it and refuses another currency', () => {
+  assert.deepEqual(summarizeEstimate({ currency: 'GBP', item: '£1,999.00', shipping: '£25', tax: '0', fees: '£ 0.5', duty: '0' }), {
+    subtotal: 'GBP\u00a02,024.50', missing: [],
+  });
+  // Thomann prints "1.999 €" and "9,90 €"; a page in this app prints "EUR 2,400.99".
+  assert.deepEqual(summarizeEstimate({ currency: 'EUR', item: '1.999 €', shipping: '9,90', tax: '€0', fees: '€1.234,5', duty: '2,400.99' }), {
+    subtotal: 'EUR\u00a05,644.39', missing: [],
+  });
+  assert.deepEqual(summarizeEstimate({ currency: 'EUR', item: '1.999.000', shipping: '1,99', tax: '12.5', fees: '1999', duty: '0' }), {
+    subtotal: 'EUR\u00a02,001,013.49', missing: [],
+  });
+  const refused = (currency: string, amount: string) =>
+    assert.deepEqual(summarizeEstimate({ currency, origin: 'us', item: '100', shipping: amount, tax: '0', fees: '0', duty: '0' }).missing, ['shipping'], currency + ' ' + amount);
+  for (const amount of ['$25', '€25', '25 €', 'US$25', 'GBP 25', '9,90', '1.999', '£25£', '£', '£-5', '1,99.5']) refused('GBP', amount);
+  for (const amount of ['$25', '£25', '25$', '1.999,00 $', '1,999,00', '1.999.00', '€ 1,99.0', '1.99.9', '12,345.6,7', '€€5']) refused('EUR', amount);
+  for (const amount of ['£25', '€25', '25 €', '9,90', '1.999']) refused('USD', amount);
+});
+
+test('a newer retailer observation of a copied listing replaces its evidence and listed price', () => {
+  const listing = { observedAt: Date.parse('2026-12-20T10:00:00Z'), currency: 'USD', priceCents: 259900 };
+  const seen = (changes: object) => ({ url: 'https://shop.example/item', stock: 'in_stock', currency: 'USD', priceCents: 289900,
+    checkedAt: '2026-12-20T10:05:00Z', time: Date.parse('2026-12-20T10:05:00Z'), ...changes });
+  const changed = listingObservation(listing, seen({}));
+  assert.equal(changed?.priceCents, 289900);
+  assert.equal(changed?.previousCents, 259900);
+  assert.match(changed?.evidence ?? '', /^Checked .*2026.* · Listed in stock$/);
+  assert.equal(listedText('USD', 259900), 'Listed at USD\u00a02,599.00');
+  assert.equal(listedText('EUR', 0), 'Price unconfirmed');
+  // The same price, a stock-only check or a check without a price follows the evidence but changes no price.
+  for (const changes of [{ priceCents: 259900 }, { priceCents: undefined, currency: undefined, stock: 'out_of_stock' }]) {
+    const update = listingObservation(listing, seen(changes));
+    assert.equal(update?.priceCents, 259900);
+    assert.equal(update?.previousCents, undefined);
+  }
+  assert.match(listingObservation(listing, seen({ stock: 'out_of_stock', exportFrom: 'DE' }))?.evidence ?? '', /Listed out of stock · Import from DE$/);
+  // An older or same-time check, or one in another currency, leaves the copied listing alone.
+  for (const changes of [{ time: listing.observedAt }, { time: listing.observedAt - 1 }, { currency: 'EUR' }]) {
+    assert.equal(listingObservation(listing, seen(changes)), undefined);
+  }
+  assert.equal(listingObservation(listing, undefined), undefined);
+  // A listing copied without a date follows any dated check, and a first known price is not a change.
+  const undated = listingObservation({ ...listing, observedAt: NaN, priceCents: 0 }, seen({}));
+  assert.equal(undated?.priceCents, 289900);
+  assert.equal(undated?.previousCents, undefined);
 });

@@ -1,5 +1,4 @@
 import { readUniqueJson } from './unique-json.ts';
-import { isDeepStrictEqual } from 'node:util';
 import { products, type SellerTarget } from './cards.ts';
 import type { MerchantProduct } from './merchant-feeds.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
@@ -508,9 +507,10 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
       || contradicts(expected, source, offer, stock, placeholder ? 'name' : undefined)
       || (item && contradicts(expected, source, item, stock))) return;
     isNew ||= product.itemCondition !== undefined || offer.itemCondition !== undefined;
+    // Compare what the copies mean, not how they are written. conflictingLinks has already required each copy's
+    // seller and offeredBy to name this storefront or be absent, so the copies cannot disagree on the seller.
     if (result && (cents(result.price) === null || cents(result.price) !== cents(offer.price)
-      || !isDeepStrictEqual(result.seller, offer.seller) || !isDeepStrictEqual(result.offeredBy, offer.offeredBy)
-      || result.priceCurrency !== offer.priceCurrency || result.availability !== offer.availability)) return;
+      || result.priceCurrency !== offer.priceCurrency || !sameAvailability(result.availability, offer.availability))) return;
     result = offer;
   }
   // JSON-LD merges all definitions of an ID, even under an unrelated key.
@@ -532,10 +532,23 @@ function cents(price: unknown): number | null {
   return (Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))) || null;
 }
 
+// A sold-out or discontinued offer cannot be ordered, so it holds the listing like any other missing stock.
+// Only a full schema.org identifier establishes stock; a bare name can still withhold it.
 function stockStatus(availability: unknown): RetailerSnapshot['stock'] {
   return availability === 'https://schema.org/InStock' || availability === 'http://schema.org/InStock'
-    ? 'in_stock' : availability === 'https://schema.org/OutOfStock' || availability === 'http://schema.org/OutOfStock'
+    ? 'in_stock' : typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?(?:OutOfStock|SoldOut|Discontinued)$/.test(availability)
     ? 'out_of_stock' : 'unknown';
+}
+
+// An in-store-only offer is not an online sale, like a pickup-only delivery method. Leave it for manual review.
+function inStoreOnly(availability: unknown) {
+  return typeof availability === 'string' && /^(?:https?:\/\/schema\.org\/)?InStoreOnly$/.test(availability);
+}
+
+// Unknown is a display state. Two unresolved values (e.g. PreOrder and BackOrder) must still agree.
+function sameAvailability(first: unknown, second: unknown) {
+  const stock = stockStatus(first);
+  return stock === 'unknown' ? first === second : stock === stockStatus(second);
 }
 
 // Both formats must prove a single matching offer in the configured currency.
@@ -545,7 +558,7 @@ function observation(html: string, product: MerchantProduct, source: Source, win
   try {
     const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window)
       : jsonLdOffer(html, product, source, window);
-    if (offer?.priceCurrency !== source.currency) return;
+    if (offer?.priceCurrency !== source.currency || inStoreOnly(offer.availability)) return;
     const priceCents = cents(offer.price);
     const stock = stockStatus(offer.availability);
     if (priceCents || stock !== 'unknown') return { priceCents, stock, ...(offer.isNew === true && { condition: 'new' }),

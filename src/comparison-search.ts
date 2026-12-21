@@ -79,7 +79,9 @@ export function cameraMentions(prompt: string) {
   const mentions = matches.map(({ id, match }) => {
     const before = text.slice(end, match.index).trim();
     end = match.index + match[0].length;
-    if (/(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(before)) newModels.add(id);
+    // "The new Sony a7 V" and "new Sony a7 V release" name a recent model, not a condition.
+    const novelty = /\b(?:the|this|that)\s+new$/i.test(before) || /^\s*(?:release|launch|announcement)\b/i.test(text.slice(end));
+    if (!novelty && /(?<!\b(?:like|prefer|not|no) )\bnew(?: body only)?$/i.test(before)) newModels.add(id);
     return { before, after: text.slice(end), values: [id] };
   });
   const { requested, excluded, exclusive } = selection(mentions);
@@ -110,10 +112,17 @@ for (const first of alphabet) for (const second of alphabet) {
 }
 const regionPattern = [...marketNames].sort((a, b) => b.length - a.length)
   .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-const foreignSellers = /(?:international|foreign|overseas)(?=\s+(?:markets?|sellers?|shops?|retailers?|stores?|only)\b)/;
+const storeNoun = String.raw`(?:sellers?|shops?|stores?|storefronts?|retailers?|dealers?|merchants?|marketplaces?)`;
+const sellerNoun = String.raw`(?:${storeNoun}|offers?|prices?|markets?)`;
+// A country can qualify a store description without enumerating every product category.
+// Stop at another market, conjunction or address. "Spanish guitar prices" alone can describe a product.
+const sellerKind = String.raw`(?:(?:online|authori[sz]ed|official|local|physical|brick[- ]and[- ]mortar|retail|independent|reputable|trusted|domestic|major|big[- ]box|certified|approved|specialist)\s+){0,3}`;
+const storeModifier = String.raw`(?!(?:and|or|but|in|for|from|to|with|at|near|only|my|want|shipping|address|delivery|residents?|customers?|buyers?|shoppers?|${regionPattern}|uk|usa?|eu|gb|de|german|british|american)\b)[a-z]+(?:-[a-z]+)*\s+`;
+const storeLabel = String.raw`(?:-based)?\s+(?:${sellerKind}${sellerNoun}|(?:${storeModifier}){1,4}${storeNoun})\b`;
+const sellerLabel = new RegExp('^' + storeLabel, 'i');
+const foreignSellers = new RegExp(String.raw`(?:international|foreign|overseas)(?=${storeLabel}|\s+only\b)`, 'i');
 const regions = new RegExp(String.raw`\b(?:${regionPattern}|${foreignSellers.source}|europe(?:an)?|eu|german|de|thomann\.de|uk|gb|british|britain|andertons|usa?|american|guitar center)\b`, 'gi');
 
-const sellerLabel = /^\s+(?:sellers?|shops?|retailers?|stores?|storefronts?|dealers?|offers?|prices?|markets?)\b/i;
 // A trailing seller label can qualify several markets after an address,
 // as in "I live in the US, UK and German retailers only".
 function sellerList(after: string) {
@@ -158,6 +167,40 @@ function shopperLocation(before: string, after: string, prefix: string) {
   return !origin.test(before) && /^\s+(?:delivery|shipment|shipping)\b/i.test(after);
 }
 
+// Only an explicit storefront phrase may change the market (product rules).
+// A bare country word, adjective or unit in an ordinary prompt ("Spanish
+// guitar", "trip to Japan", "my son Jordan", "de-esser") is not one.
+const sellerWord = new RegExp(String.raw`\b${sellerNoun}\b`, 'i');
+const sellerOrigin = new RegExp(String.raw`\b(?:${sellerNoun}(?:\s+(?:located|based))?|sold|ship(?:s|ped|ping)?|(?:(?:buy(?:ing)?|order(?:ing)?|purchas(?:e|ing))(?:\s+(?:it|one|them|this))?)|shop(?:ping)?|cheap(?:er|est)|available|availability|deals?)\s+(?:in|from)(?:\s+the)?$`, 'i');
+const marketVerb = /\b(?:compare|check|search|include|show|find|use|consider|try|look(?:ing)?\s+(?:at|in|for)|cheap(?:er|est)\s*[,:]|(?:best|lowest) price\s*[,:])(?:\s+(?:only|also|just|the|both|either))*$/i;
+const marketNegation = /\b(?:no|not|exclud(?:e|ing)|excl\.?|except|ignor(?:e|ing)|skip(?:ping)?|avoid(?:ing)?|without|omit|leave out|rule out|never)(?:\s+(?:check(?:ing)?|includ(?:e|ing)|search(?:ing)?|show(?:ing)?|us(?:e|ing)|consider(?:ing)?|any|the))*$/i;
+// After a verb the market must be the object, not a modifier ("Compare Spanish guitar interfaces").
+const standsAlone = /^\s*(?:$|[,;.!?()]|(?:and|or|nor|vs\.?|versus|but|only|exclusively|too|instead|please)\b)/i;
+const controlWord = /\b(?:only|exclusively|and|or|nor|vs|versus|the|excl|excluding|exclude|except|no|not|but|also|please|compare|check|search|show|find|ignore|skip|avoid)\b/i;
+const controlWords = new RegExp(controlWord.source, 'gi');
+
+function storefrontPhrase(prompt: string, index: number, region: string, before: string, after: string) {
+  if (/^(?:thomann\.de|andertons|guitar center)$/i.test(region)) return true;
+  // A country domain such as amazon.de or amazon.co.uk names a storefront.
+  if (/[a-z\d]\.$/i.test(prompt.slice(0, index))) return true;
+  if (sellerLabel.test(after) || /^\s+(?:deals?|pricing)\b/i.test(after) || sellerList(after) || onlyAfter.test(after)) return true;
+  if (sellerOrigin.test(before)) return true;
+  if (/\b(?:located|based)\s+in(?:\s+the)?$/i.test(before)
+    && sellerWord.test(currentClause(prompt.slice(0, index)))) return true;
+  // "Germany shipping to the US" names the origin; "Germany or the UK has better prices".
+  if (/^\s+(?:(?:that|which|who)\s+)?(?:ship(?:s|ping)?|deliver(?:s|ing)?|send(?:s|ing)?)\s+to\b/i.test(after)
+    || /^\s+(?:ha(?:s|ve)|offers?|sells?|gets?)\s+(?:the\s+)?(?:better|best|lower|lowest|cheaper|cheapest)\s+(?:prices?|deals?|offers?)\b/i.test(after)) return true;
+  if (standsAlone.test(after) && (marketVerb.test(before) || marketNegation.test(before) || onlyBefore.test(before))) return true;
+  // A prompt or sentence made only of markets and list or scope words ("UK", "E.U. and U.S.A.", "US and Europe excl UK").
+  const start = Math.max(...[...prompt.slice(0, index).matchAll(/[.;!?](?:\s|$)/g)].map(m => m.index + 1), 0);
+  const stop = /[.;!?](?:\s|$)/.exec(prompt.slice(index))?.index;
+  const sentence = prompt.slice(start, stop === undefined ? undefined : index + stop);
+  const markets = sentence.match(regions)?.length ?? 0;
+  const rest = sentence.replace(regions, ' ').replace(controlWords, ' ');
+  return !/[\p{L}\p{N}]/u.test(rest)
+    && (markets > 1 || controlWord.test(sentence.replace(regions, ' ')) || sentence.trim() === prompt.trim());
+}
+
 // When another market is named, an incidental US reference must not opt
 // the shopper into a US pickup query. Accept explicit storefront language,
 // named sellers and coordinated markets in either order.
@@ -171,15 +214,13 @@ function usStorefront({ before, after }: Mention<MarketChoice>, next?: Mention<M
 function marketSelection(prompt: string) {
   // Pickup selects a storefront, just like "UK stores only". Shipping and
   // residence can name a destination independently of the requested seller.
-  prompt = inclusiveLists(prompt).replace(/-only\b/gi, ' only')
-    .replace(/-based(?=\s+(?:shops?|stores?|retailers?|sellers?)\b)/gi, '')
+  prompt = inclusiveLists(prompt).replace(/\bonline-only\b/gi, 'online').replace(/-only\b/gi, ' only')
     .replace(/\boutside(?: of)?(?= (?:the )?(?:us|u\.s|united states)\b)/gi, 'excluding')
     .replace(/\b(?:listings?|vendors?|suppliers?)\b/gi, 'sellers')
     .replace(/\b(?:(?:that offer|with) (?:in-store )?)?pick[- ]?up(?:\s+(?:stores?|locations?|options?))?\b/gi, 'stores')
     .replace(/\b(?:u\.s(?:\.a)?|u\.k|e\.u|g\.b)\b\.?/gi, name => name.replaceAll('.', '').toUpperCase());
-  const mentions: (Mention<MarketChoice> & { region: string })[] = [];
+  const candidates: { index: number; end: number; region: string; after: string; explicit: boolean }[] = [];
   let end = 0;
-  let lastSeller = 0;
   let inLocationList = false;
   for (const match of prompt.matchAll(regions)) {
     const before = prompt.slice(end, match.index).trim();
@@ -188,25 +229,45 @@ function marketSelection(prompt: string) {
     // Leave US state names in the address when matching the country that follows.
     if ((/^georgia$/i.test(match[0]) || (location && /^de$/i.test(match[0])))
       && /^(?:,|\s*\()\s*(?:usa?|united states)\b/i.test(after)) continue;
-    if (/^(?:jersey|england)$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
+    if (/^(?:jersey|england|mexico)$/i.test(match[0]) && /\bnew$/i.test(before)) continue;
+    // "128 GB" is a size, never a storefront.
+    if (/^gb$/i.test(match[0]) && /\d$/.test(prompt.slice(0, match.index).trimEnd())) continue;
     end = match.index + match[0].length;
     if (match[0] === 'us' && /\b(?:show|find|give|tell|get|help|let|send|for)\b$/i.test(before)) continue;
     // A single shipping direction covers all the destinations in a list.
     // An explicit seller label starts a new request, as does a trailing
     // market restriction after an address ("Delivery to Boston, US, UK only").
     inLocationList = location || (inLocationList && listJoin.test(before)
-      && !sellerList(after) && !(lastSeller === 0 && onlyAfter.test(after)));
+      && !sellerList(after) && !(candidates.length === 0 && onlyAfter.test(after)));
     if (inLocationList) continue;
-    const region = match[0];
+    candidates.push({ index: match.index, end, region: match[0], after,
+      explicit: storefrontPhrase(prompt, match.index, match[0], before, after) });
+  }
+  // A coordinated list shares its storefront phrase: "Germany or the UK has
+  // better prices", "Canadian and US stores", "check Germany but also the UK".
+  let group: typeof candidates = [];
+  for (const [i, candidate] of [...candidates, undefined].entries()) {
+    const between = candidate && i > 0 ? prompt.slice(candidates[i - 1].end, candidate.index).trim() : '';
+    if (!candidate || !(listJoin.test(between) || /^(?:,?\s*but\s+)?also(?:\s+the)?$/i.test(between))) {
+      if (group.some(member => member.explicit)) for (const member of group) member.explicit = true;
+      group = [];
+    }
+    if (candidate) group.push(candidate);
+  }
+  const mentions: (Mention<MarketChoice> & { region: string })[] = [];
+  let lastSeller = 0;
+  for (const { index, end, region, after, explicit } of candidates) {
+    if (!explicit) continue;
     const values: MarketChoice[] = /^europe(?:an)?$/i.test(region) ? ['DE', 'GB']
       : /^(?:eu|european union|germany?|de|thomann\.de)$/i.test(region) ? ['DE']
       : /^(?:uk|gb|british|britain|united kingdom|andertons)$/i.test(region) ? ['GB']
       : /^(?:usa?|united states|american|guitar center)$/i.test(region) ? ['US'] : ['unsupported'];
     // Preserve the negation in "no US shipping or American retailers".
-    const sellerPrefix = prompt.slice(lastSeller, match.index).trim()
+    const sellerPrefix = prompt.slice(lastSeller, index).trim()
       .replace(/\b(?:(?:that )?ships?|shipping) from(?: the)?$/i, 'from')
       .replace(/\b(?:based|located) in(?: the)?$/i, 'in');
-    mentions.push({ before: sellerPrefix, after, values, region });
+    // Give selection the same seller phrase we recognized above, including a trailing “only”.
+    mentions.push({ before: sellerPrefix, after: after.replace(sellerLabel, ' sellers'), values, region });
     lastSeller = end;
   }
   const hasForeignMarket = mentions.some(m => !m.values.includes('US'));

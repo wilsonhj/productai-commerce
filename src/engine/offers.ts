@@ -6,7 +6,7 @@ import { demoLabel } from '../condition-labels.ts';
 import { products } from '../cards.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
-import { isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
+import { addOnLabel, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
 
@@ -247,9 +247,12 @@ function memberPrice(before: string, after: string): boolean {
 
 // Other qualifiers describe the amount immediately following them.
 const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
-// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not "like new".
-const labelledNew = /(?<!\blike[\s-]+)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|in savings|savings|rebate|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+// An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not a
+// comparison with new ("like new", "like brand new", "good as new").
+const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+// An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
+const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel})(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
+const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
   // Staff assistance is a service, not a membership requirement.
@@ -264,10 +267,13 @@ function hasQualifierAfter(after: string): boolean {
 const prefixCurrency: Record<string, string> = {
   US: 'USD', C: 'CAD', CA: 'CAD', CAN: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', S: 'SGD', SG: 'SGD', HK: 'HKD', MX: 'MXN', MEX: 'MXN',
 };
+// Listings also space the mark from the symbol ("C $3,399.00", "AU $2,499.00"). Only a capitalised mark counts,
+// and not a lone A or S, which open ordinary sentences ("A $2,499 camera").
+const spacedPrefix = /(?<![\p{L}\d])(US|C|CA|CAN|AU|NZ|SG|HK|MX|MEX) $/u;
 const isoCodes = 'USD|CAD|AUD|NZD|SGD|HKD|MXN|EUR|GBP';
 /** The currency an amount is explicitly marked with, '?' for a mark this does not know, or null when unmarked. */
 function markedCurrency(before: string, after: string): string | null {
-  const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1];
+  const joined = /([A-Za-z]{1,3})$/.exec(before)?.[1] ?? spacedPrefix.exec(before)?.[1];
   const prefix = joined ? prefixCurrency[joined.toUpperCase()] ?? '?'
     : new RegExp(`\\b(${isoCodes})\\s*$`, 'i').exec(before)?.[1].toUpperCase();
   const suffix = new RegExp(`^\\s*(${isoCodes})\\b`, 'i').exec(after)?.[1].toUpperCase();
@@ -298,7 +304,7 @@ function serviceCharge(before: string, after: string): boolean {
  * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
  * symbol alone would relabel it.
  */
-function singlePrice(title: string, snippet: string, symbol: string | null, currency: string) {
+function singlePrice(title: string, snippet: string, symbol: string | null, currency: string, kitLabel?: RegExp) {
   if (!symbol) return null;
   if (symbol === '¥') {
     const priceCents = priceIn(snippet, symbol);
@@ -316,7 +322,7 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
   let labelledAsNew = false;
   for (const { before, after, whole, fraction } of webAmounts(text, symbol, currency)) {
     // A currency mark between a qualifier and the amount ("From US$", "Starting at USD $") must not hide it.
-    const unmarked = before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
+    const unmarked = spacedPrefix.test(before) ? before.replace(spacedPrefix, '') : before.replace(new RegExp(`(?:\\b(?:${isoCodes})\\s*|[A-Za-z]{1,3})$`, 'i'), '');
     // Likewise after it: "$1,499.00 USD per month" is an instalment, whatever the code between.
     const unmarkedAfter = after.replace(new RegExp(`^\\s*(?:${isoCodes})\\b`, 'i'), '');
     // A fee or discount label can span title and snippet. Only a new-condition
@@ -332,6 +338,11 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
     const isNew = labelledNew.test(ownLine(before)) || labelledNew.test(ownLine(unmarked));
     if (statesOtherCondition && !isNew) return null;
     labelledAsNew ||= isNew;
+    const label = ownLine(unmarked);
+    if (addOnBefore.test(label)) {
+      const kit = kitLabel?.exec(label);
+      if (!kit || /\b(?:optional|add(?:[- ]on)?|extra|additional)(?:\s+an?)?\s*[:–—-]?\s*$/i.test(label.slice(0, kit.index))) return null;
+    }
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
     if (marked !== null && marked !== currency) return null;
@@ -418,6 +429,9 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
       if (!Array.isArray(rows) || (data as { error?: unknown }).error != null) throw unavailable();
 
       const wanted = partNumber ? alphanumeric(partNumber) : '';
+      // A lens kit can price its own focal range. A cleaning or travel kit is still an add-on.
+      const kit = requestedKit(text, partNumber);
+      const kitLabel = kit && new RegExp(kit.lens.source + String.raw`\s+(?:lens\s+)?kit\s*[:,–—-]?\s*$`, 'i');
       const observations: LeadObservation[] = [];
       for (const row of rows.slice(0, 20)) {
         if (typeof row !== 'object' || row === null) continue;
@@ -432,7 +446,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
         const ambiguous = table || snippet.length > 8192;
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
-        const price = singlePrice(title, snippet, symbol, currency);
+        const price = singlePrice(title, snippet, symbol, currency, kitLabel);
         const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.

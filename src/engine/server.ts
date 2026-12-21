@@ -13,7 +13,7 @@ import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
 import { BriefError, checkoutBrief, codeSummary, pathOf, storeScope } from './brief.ts';
-import { compareCase, listingRelation, recordPath } from './case.ts';
+import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
@@ -281,6 +281,9 @@ export function createCaseServer(options: {
     },
     case_record_offer(args) {
       const { caseId, path, evidence } = need(args, 'case_record_offer');
+      // A domain the evidence links cannot be matched to would silently discard every seller page it cites.
+      const domain = domainProblem(path.domain);
+      if (domain) throw invalid(`case_record_offer: path.${domain}`);
       const c = caseOf(caseId);
       const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
       commit(next);

@@ -540,6 +540,15 @@ async function compareNordListings(page, rows, decision) {
   await eu.getByLabel('Duty').blur();
   assert.equal(await eu.locator('[name="importConfirmed"]').isChecked(), false);
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  // An edit keeps a status that excludes the offer, and the result still agrees with it.
+  await eu.getByLabel('Offer status').selectOption('different');
+  await eu.getByLabel('Shipping').press('End');
+  await eu.getByLabel('Shipping').press('1');
+  await eu.getByLabel('Shipping').press('Backspace');
+  await eu.getByLabel('Shipping').blur();
+  assert.equal(await eu.getByLabel('Offer status').inputValue(), 'different');
+  assert.match(await decision.innerText(), /example\.org: different configuration/);
+  await eu.getByLabel('Offer status').selectOption('pending');
 
   await us.locator('[name="match"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');
@@ -550,6 +559,14 @@ async function compareNordListings(page, rows, decision) {
   await us.getByLabel('Checkout total').blur();
   assert.equal(await us.locator('[name="approved"]').isChecked(), false);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+  // A Fulfillment slip keeps the proposed match, so its amount never ranks unapproved.
+  await us.locator('[name="origin"]').selectOption('import');
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com: enter a US price match as a separate offer/);
+  await us.locator('[name="origin"]').selectOption('us');
+  assert.equal(await us.locator('[name="match"]').isChecked(), true);
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com: confirm the US seller approved/);
 
   await add.last().click();
   assert.equal(await rows.nth(2).getByLabel('Checkout total').isVisible(), false);
@@ -610,7 +627,11 @@ async function compareNordListings(page, rows, decision) {
   await refresh();
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
   assert.match(await decision.innerText(), /last known status is out of stock/i);
+  // The next check also lists the euro offer at a new price.
+  await eu.getByLabel('Offer status').selectOption('confirmed');
   await refresh();
+  assert.equal(await eu.getByLabel('Offer status').inputValue(), 'pending');
+  assert.match(await eu.innerText(), /Listed at EUR\s2,450\.00[\s\S]*Listed price changed from EUR\s2,400\.00 to EUR\s2,450\.00\. Confirm the quote again/);
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
@@ -644,6 +665,20 @@ async function compareNordListings(page, rows, decision) {
   assert.doesNotMatch(await decision.innerText(), /G: confirm/);
   await seller.blur();
   assert.match(await decision.innerText(), /G: confirm/);
+
+  // Research can include both a newly priced observation and a filtered stock-only update.
+  const seen = { url: 'https://example.com/product', stock: 'in_stock', checkedAt: '2026-01-03T02:00:00Z' };
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', options: [], evidence: [], stockUpdates: [seen],
+    retailerObservations: [{ ...seen, merchant: 'example.com', title: 'Nord', currency: 'USD', priceCents: 290000 }],
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.locator('[name="approved"]').isChecked(), false);
+  assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
+  assert.match(await us.innerText(), /Listed price changed from USD\s2,800\.00 to USD\s2,900\.00/);
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
 }
 
 async function compareAcrossMarkets(page) {
@@ -872,7 +907,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           const checkedAt = new Date(Date.UTC(2026, 0, 1, reads)).toISOString();
           return [
             { merchant: 'example.org', url: 'https://example.org/product', currency: 'EUR',
-              priceCents: 240000, stock: 'in_stock', checkedAt },
+              priceCents: reads >= 5 ? 245000 : 240000, stock: 'in_stock', checkedAt },
             { merchant: 'example.com', url: 'https://example.com/product', currency: 'USD',
               priceCents: 280000, stock: reads === 3 ? 'out_of_stock' : reads === 4 ? 'unknown' : 'in_stock', checkedAt },
             { merchant: 'example.net', url: 'https://example.net/product', currency: 'USD', exportFrom: 'DE',

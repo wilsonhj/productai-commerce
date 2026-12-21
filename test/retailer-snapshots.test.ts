@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { products } from '../src/cards.ts';
 import { retailerSnapshots } from '../src/retailer-snapshots.ts';
 import { html, ld, nord, product, thomann } from './fixtures/retailer-metadata.ts';
 
@@ -179,4 +180,47 @@ test('camera sellers require the body SKU and repeated single offers must agree 
     const kit = await retailerSnapshots(id, async () => html(ld(product(body + '-KIT'))));
     assert.ok(kit.every(r => r.priceCents === null));
   }
+});
+
+test('a long whitespace run after a negation cannot stall the page reader', async () => {
+  const catalog = [{ ...products.find(row => row.id === 'nikon-z6-iii')!,
+    targets: [{ url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const] }];
+  const description = 'Great camera. Not' + ' '.repeat(1024 * 1024) + 'sold with a lens.';
+  const started = performance.now();
+  const [row] = await retailerSnapshots('nikon-z6-iii', async () => html(ld({ ...product('1890'), name: 'Nikon Z6 III', description })), catalog);
+  assert.ok(performance.now() - started < 1000, `read took ${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
+});
+
+test('a long description full of usage prose is still read in linear time', async () => {
+  const catalog = [{ ...products.find(row => row.id === 'nikon-z6-iii')!,
+    targets: [{ url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const] }];
+  const description = 'Commonly used in studios. ' + 'used in '.repeat(64 * 1024);
+  const started = performance.now();
+  const [row] = await retailerSnapshots('nikon-z6-iii', async () => html(ld({ ...product('1890'), name: 'Nikon Z6 III', description })), catalog);
+  assert.ok(performance.now() - started < 1000, `read took ${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual([row.priceCents, row.stock], [17995, 'in_stock']);
+});
+
+test('sold-out and discontinued offers report no stock, and in-store-only offers stay manual', async () => {
+  const z6 = products.find(row => row.id === 'nikon-z6-iii')!;
+  const catalog = [{ ...z6, targets: [{ url: 'https://photo.example/products/z6iii', format: 'json-ld', currency: 'USD', sku: '1890' } as const] }];
+  const read = async (availability: string) =>
+    (await retailerSnapshots(z6.id, async () => html(ld(product('1890', { availability }))), catalog))[0];
+  const forms = (value: string) => ['https://schema.org/', 'http://schema.org/', ''].map(prefix => prefix + value);
+  for (const availability of ['OutOfStock', 'SoldOut', 'Discontinued'].flatMap(forms)) {
+    const row = await read(availability);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [17995, 'out_of_stock', undefined], availability);
+  }
+  for (const availability of forms('InStoreOnly')) {
+    const row = await read(availability);
+    assert.deepEqual([row.priceCents, row.stock, row.reason], [null, 'unknown', 'ambiguous'], availability);
+  }
+  const thomannRow = async (availability: string) => (await retailerSnapshots(nord, async url => html(
+    new URL(String(url)).hostname === 'www.thomann.de' ? thomann('EUR').replace('https://schema.org/OutOfStock', availability) : '')))
+    .find(row => row.merchant === 'thomann.de')!;
+  assert.deepEqual([(await thomannRow('https://schema.org/SoldOut')).stock, (await thomannRow('http://schema.org/Discontinued')).stock],
+    ['out_of_stock', 'out_of_stock']);
+  assert.deepEqual([(await thomannRow('https://schema.org/InStoreOnly')).reason, (await thomannRow('https://schema.org/InStoreOnly')).priceCents],
+    ['ambiguous', null]);
 });
