@@ -128,6 +128,22 @@ test('a sellout wins a time tie in either order and only a newly checked quote c
   assert.ok(renderCounter('book', c, match.id));
 });
 
+test('a later orderable observation from another path does not clear a sellout on the quote', () => {
+  const c = withSellout();
+  const [competitor] = c.paths;
+  const orderable = structuredClone(c.paths[2]);
+  orderable.id = orderable.fulfilment.evidence = 'orderable';
+  orderable.fulfilment.stock = 'orderable';
+  c.evidence.orderable = { ...c.evidence.latest, id: 'orderable', observedAt: '2026-12-12T18:00:00Z' };
+  c.paths.push(orderable);
+  // Either order: the sellout seen first, or the orderable observation seen first.
+  for (const paths of [c.paths, c.paths.toReversed()]) {
+    const held = compareCase({ ...c, paths }).unranked.find(a => a.path === competitor.id);
+    assert.equal(held?.reason, 'sold_out');
+    assert.deepEqual(held.stockUpdate, { stock: 'sold_out', evidence: 'latest' });
+  }
+});
+
 test('a different location, method, item, unit, seller or unsupported observation cannot withdraw a match', () => {
   const changes: Record<string, (p: Path, c: ReturnType<typeof offers>) => void> = {
     store: p => { p.fulfilment.place = 'Santa Clara'; },
