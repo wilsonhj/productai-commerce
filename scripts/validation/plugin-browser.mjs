@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { createServer } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { sellerPlan } from '../../src/discovery-sellers.ts';
 import { createService } from '../../src/plugin/service.ts';
+import { createProxyServer } from '../../src/plugin/start.ts';
 import { pluginFixture } from '../../test/fixtures/plugin-service.ts';
 import { html, ld, product } from '../../test/fixtures/retailer-metadata.ts';
 
@@ -18,27 +20,44 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const item = { name: 'Sony a7 V body only', market: 'US', condition: 'new' };
 const pages = sellerPlan({ ...item, currency: 'USD' }, {}).pages;
 
-async function launch(t, handler) {
+async function launch(t, f, serve, posts, link) {
   const dir = mkdtempSync(join(tmpdir(), 'pilot-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'key.pem');
   const cert = execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
     '-subj', '/CN=commerce.example', '-days', '1', '-keyout', file], { stdio: ['ignore', 'pipe', 'ignore'] });
-  const server = createServer({ key: readFileSync(file), cert }, async (req, res) => {
-    try {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const response = await handler(new Request('https://' + req.headers.host + req.url, {
-        headers: req.headers, method: req.method, body: chunks.length ? Buffer.concat(chunks) : undefined,
-      }));
-      const headers = Object.fromEntries(response.headers);
-      const cookies = response.headers.getSetCookie();
-      if (cookies.length) headers['set-cookie'] = cookies;
-      res.writeHead(response.status, headers);
-      res.end(Buffer.from(await response.arrayBuffer()));
-    } catch {
-      res.writeHead(500).end();
+  const upstream = createProxyServer(f.config, serve);
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  const server = createServer({ key: readFileSync(file), cert }, (req, res) => {
+    const url = new URL('https://' + req.headers.host + req.url);
+    if (url.pathname === '/favicon.ico') return res.writeHead(204).end();
+    if (url.origin === 'https://chat.example') {
+      return res.writeHead(200, { 'Content-Type': 'text/html' })
+        .end('<p>Example data</p><a target="_blank" rel="noreferrer" href="' + link() + '">Review</a>');
     }
+    if (url.origin === f.config.identity.issuer && url.pathname === '/authorize') {
+      assert.ok(!req.headers.referer);
+      f.state.nonce = url.searchParams.get('nonce');
+      const params = new URLSearchParams({ state: url.searchParams.get('state'), code: f.code });
+      return res.writeHead(303, { location: f.origin + '/auth/callback?' + params }).end();
+    }
+    assert.equal(url.origin, f.origin);
+    if (req.method === 'POST') {
+      assert.ok(req.headers.referer === f.origin + '/');
+      assert.equal(req.headers.origin, f.origin);
+      posts.push(url.pathname.startsWith('/review/') ? 'review' : 'settings');
+    }
+    const proxy = request({
+      host: '127.0.0.1', port: upstream.address().port, path: req.url, method: req.method,
+      headers: { ...req.headers, 'x-forwarded-proto': 'https' },
+    }, response => {
+      res.writeHead(response.statusCode, response.headers);
+      response.pipe(res);
+    });
+    proxy.on('error', () => res.writeHead(502).end());
+    req.pipe(proxy);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -61,27 +80,7 @@ for (const profile of ['managed', 'self-hosted']) {
     };
     let link;
     const posts = [];
-    const context = await launch(t, async req => {
-      const url = new URL(req.url);
-      if (url.pathname === '/favicon.ico') return new Response(null, { status: 204 });
-      if (url.origin === 'https://chat.example') {
-        return html('<p>Example data</p><a target="_blank" rel="noreferrer" href="' + link + '">Review</a>');
-      }
-      if (url.origin === f.config.identity.issuer && url.pathname === '/authorize') {
-        assert.ok(!req.headers.has('referer'));
-        f.state.nonce = url.searchParams.get('nonce');
-        return Response.redirect(f.origin + '/auth/callback?' + new URLSearchParams({
-          state: url.searchParams.get('state'), code: f.code,
-        }), 303);
-      }
-      assert.equal(url.origin, f.origin);
-      if (req.method === 'POST') {
-        assert.ok(req.headers.get('referer') === f.origin + '/');
-        assert.equal(req.headers.get('origin'), f.origin);
-        posts.push(url.pathname.startsWith('/review/') ? 'review' : 'settings');
-      }
-      return serve(req);
-    });
+    const context = await launch(t, f, serve, posts, () => link);
     const call = async (name, args) => {
       const res = await serve(f.rpc('tools/call', { name: 'commerce_' + name, arguments: args }));
       assert.equal(res.status, 200);
