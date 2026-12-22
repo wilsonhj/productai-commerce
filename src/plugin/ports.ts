@@ -128,9 +128,13 @@ export interface Vault {
   get(path: string): Promise<Secret | null>;
   destroy(path: string): Promise<void>;
 }
+// The upstream OAuth registration is independent of the confidential browser client.
+type ProviderClient = (OAuthClient & { tokenAuthMethod?: 'client_secret_basic'; resource?: never })
+  | (Omit<OAuthClient, 'clientSecret'> & { tokenAuthMethod: 'none'; clientSecret?: never; resource: string });
+
 export type ProviderSettings = {
   perplexityAllowed: boolean;
-  axioms?: OAuthClient & { scopes: readonly string[]; merchantScopes: readonly string[] };
+  axioms?: ProviderClient & { scopes: readonly string[]; merchantScopes: readonly string[] };
   operator?: Account & { credentials: Credentials };
 };
 export type LinkConfig = ProviderSettings & {

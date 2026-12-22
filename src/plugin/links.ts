@@ -52,8 +52,10 @@ export async function sweepLinks(pool: Pool, vault: Vault) {
 async function provider(config: LinkConfig) {
   const client = config.axioms!;
   const issuer = new URL(client.issuer);
-  const discovered = await oauth.discovery(issuer, client.clientId, client.clientSecret,
-    oauth.ClientSecretBasic(client.clientSecret), {
+  const method = client.tokenAuthMethod ?? 'client_secret_basic';
+  const auth = client.tokenAuthMethod === 'none' ? oauth.None() : oauth.ClientSecretBasic(client.clientSecret);
+  const discovered = await oauth.discovery(issuer, client.clientId, { token_endpoint_auth_method: method },
+    auth, {
       algorithm: 'oauth2', timeout: 5,
       [oauth.customFetch]: (url, init) => {
         if (new URL(url).origin !== issuer.origin) throw new PluginError('forbidden');
@@ -62,7 +64,9 @@ async function provider(config: LinkConfig) {
       },
     });
   const metadata = discovered.serverMetadata();
-  if (metadata.issuer !== client.issuer || !metadata.authorization_endpoint ||
+  const methods = metadata.token_endpoint_auth_methods_supported ?? ['client_secret_basic'];
+  if (!Array.isArray(methods) || !methods.includes(method) || metadata.issuer !== client.issuer ||
+      !metadata.authorization_endpoint || !metadata.token_endpoint || new URL(metadata.token_endpoint).origin !== issuer.origin ||
       new URL(metadata.authorization_endpoint).origin !== issuer.origin || !metadata.supportsPKCE('S256')) {
     throw new PluginError('unavailable');
   }
@@ -75,6 +79,7 @@ export function createLinks(
 ): Links {
   const { pool, operator, axioms, origin, perplexityAllowed } = config;
   const now = config.now ?? Date.now;
+  const resource: Record<string, string> = axioms?.tokenAuthMethod === 'none' ? { resource: axioms.resource } : {};
   const requested = axioms ? [...new Set([...axioms.scopes, ...axioms.merchantScopes])] : [];
   const promotions = new Set(config.promotions);
   const merchantAllowed = (actor: Actor) => actor.host !== 'gemini' && promotions.has(actor.host);
@@ -85,7 +90,11 @@ export function createLinks(
       (env?.perplexity && (!perplexityAllowed || !keyFormat.test(env.perplexity))) ||
       (env?.axioms && !bearer.test(env.axioms)) ||
       (axioms && (new URL(axioms.issuer).protocol !== 'https:' || axioms.redirectUri !== origin + callback ||
-        !axioms.clientId || !axioms.clientSecret || !axioms.scopes.length ||
+        !axioms.clientId || !axioms.scopes.length ||
+        (axioms.tokenAuthMethod === 'none'
+          ? axioms.clientSecret !== undefined || !axioms.resource?.startsWith('https://') ||
+            URL.parse(axioms.resource)?.origin !== axioms.resource
+          : !axioms.clientSecret) ||
         axioms.merchantScopes.some(s => axioms.scopes.includes(s)) ||
         requested.some(s => !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(s))))) {
     throw new Error('Invalid provider settings');
@@ -94,7 +103,8 @@ export function createLinks(
   // merchant access requires a fresh Axioms grant, independent of search.
   const searchPolicy = digest(origin, config.profile, perplexityAllowed, env?.perplexity);
   const axiomsPolicy = (actor: Actor) => digest(origin, config.profile, axioms?.issuer, axioms?.clientId,
-    actor.host, axioms?.scopes, merchantAllowed(actor) ? axioms?.merchantScopes : [], env?.axioms);
+    actor.host, axioms?.scopes, merchantAllowed(actor) ? axioms?.merchantScopes : [], env?.axioms,
+    ...('resource' in resource ? [resource.resource] : []));
   function eligible(actor: Actor, link: Link) {
     if (link.provider === 'perplexity') return link.policy === searchPolicy;
     return link.policy === axiomsPolicy(actor) && link.scopes.every(s => grantScopes(actor).includes(s));
@@ -241,7 +251,7 @@ export function createLinks(
       await tx.query('UPDATE plugin_provider_links SET verifier=NULL WHERE revision=$1', [revision]);
     });
     return exchange(actor, revision, client => oauth.authorizationCodeGrant(client, url,
-      { expectedState: state, pkceCodeVerifier: verifier }));
+      { expectedState: state, pkceCodeVerifier: verifier }, resource));
   }
 
   async function unlink(actor: Actor) {
@@ -351,7 +361,7 @@ export function createLinks(
         try {
           const client = await provider(config);
           return redirect(oauth.buildAuthorizationUrl(client, {
-            redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
+            ...resource, redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
             code_challenge_method: 'S256', code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
           }).href);
         } catch { return fail(revision); }
@@ -363,7 +373,7 @@ export function createLinks(
         const revision = await begin(actor, 'axioms', undefined, link.revision);
         if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
         return exchange(actor, revision, client => oauth.refreshTokenGrant(client, previous.refreshToken!, {
-          scope: link.scopes.join(' '),
+          ...resource, scope: link.scopes.join(' '),
         }), previous);
       }
       throw new PluginError('forbidden');

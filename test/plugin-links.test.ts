@@ -22,7 +22,8 @@ const alice: Actor = {
 const database = process.env.TEST_DATABASE_URL;
 const integration = { skip: !database && 'requires loopback TEST_DATABASE_URL' };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, publicClient = false) {
+  const providerIssuer = publicClient ? issuer + '/api/auth' : issuer;
   const url = new URL(database!);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && !url.search);
   const schema = 'links_' + randomBytes(10).toString('hex');
@@ -38,7 +39,7 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
-    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), afterRead: async () => {},
+    methods: publicClient ? ['none'] : undefined, requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), afterRead: async () => {},
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -64,20 +65,28 @@ async function fixture(t: TestContext) {
   const config: LinkConfig = {
     pool, origin, profile: 'managed', promotions: ['claude'], now: () => state.time, perplexityAllowed: true,
     axioms: {
-      clientId: 'provider', clientSecret: random(), redirectUri: callback, issuer,
+      clientId: 'provider', redirectUri: callback, issuer: providerIssuer,
+      ...(publicClient ? { tokenAuthMethod: 'none' as const, resource: 'https://mcp.example' } : { clientSecret: random() }),
       scopes: ['truth'], merchantScopes: ['store'],
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
-      if (String(url) === issuer + '/.well-known/oauth-authorization-server') {
-        return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
-          code_challenge_methods_supported: ['S256'] });
+      if (String(url) === issuer + '/.well-known/oauth-authorization-server' + (publicClient ? '/api/auth' : '')) {
+        return Response.json({ issuer: providerIssuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods });
       }
       assert.equal(String(url), issuer + '/token');
-      assert.ok(new Headers(init?.headers).get('authorization') === 'Basic ' +
-        Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
       state.authCalls++;
       const form = new URLSearchParams(String(init?.body));
+      const auth = new Headers(init?.headers).get('authorization');
+      if (publicClient) {
+        assert.equal(auth, null);
+        assert.equal(form.has('client_secret'), false);
+        assert.deepEqual(form.getAll('client_id'), ['provider']);
+        assert.deepEqual(form.getAll('resource'), ['https://mcp.example']);
+      } else {
+        assert.ok(auth === 'Basic ' + Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
+      }
       if (form.get('grant_type') === 'refresh_token') {
         state.refreshed = form.get('scope') ?? '';
         assert.ok(form.get('refresh_token') === state.refresh);
@@ -109,6 +118,7 @@ async function fixture(t: TestContext) {
     assert.equal(url.origin, issuer);
     assert.equal(url.searchParams.get('redirect_uri'), callback);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    if (publicClient) assert.deepEqual(url.searchParams.getAll('resource'), ['https://mcp.example']);
     state.requested = url.searchParams.get('scope')!;
     state.challenge = url.searchParams.get('code_challenge')!;
     state.code = random();
@@ -520,4 +530,26 @@ test('final dispatch requires the active run, unexpired proof and original links
   await post('perplexity', { key: 'pplx-' + random() });
   await assert.rejects(dispatch(), PluginError);
   assert.equal(state.reads, 0);
+});
+
+test('public OAuth binds S256, token exchange and refresh to the same MCP resource without a secret', integration, async t => {
+  const { links, state, start, post, plan } = await fixture(t, true);
+  const callback = await start();
+  await links.settings(callback);
+  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  await assert.rejects(links.settings(callback), PluginError);
+  state.access = random();
+  await post('refresh');
+  assert.equal(state.authCalls, 2);
+  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+});
+
+test('a provider method mismatch never triggers an authentication fallback', integration, async t => {
+  for (const publicClient of [true, false]) {
+    const { post, state } = await fixture(t, publicClient);
+    state.methods = publicClient ? ['client_secret_basic'] : ['none'];
+    const res = await post('axioms');
+    assert.equal(res.headers.get('location'), '/settings/providers');
+    assert.equal(state.authCalls, 0);
+  }
 });

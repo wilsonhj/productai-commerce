@@ -224,3 +224,20 @@ if (process.env.TEST_DATABASE_URL) test('the proxy preserves authentication befo
   assert.equal(authenticated.headers.allow, 'POST');
   assert.equal(f.state.external, 0);
 });
+
+test('public Axioms registration must be explicit, resource-bound and separate from browser OAuth', () => {
+  const env = { ...settings(), COMMERCE_AXIOMS_ISSUER: 'https://provider.example/api/auth',
+    COMMERCE_AXIOMS_CLIENT_ID: 'linked', COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: 'none',
+    COMMERCE_AXIOMS_SCOPES: 'fact_checking', COMMERCE_AXIOMS_RESOURCE: 'https://mcp.example' };
+  const config = pluginSettings(env);
+  assert.equal(config.providers.axioms?.clientSecret, undefined);
+  assert.equal(config.providers.axioms?.tokenAuthMethod, 'none');
+  assert.equal(config.providers.axioms?.resource, 'https://mcp.example');
+  assert.ok(config.identity.clientSecret);
+  for (const bad of [
+    { COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: undefined }, { COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: 'auto' },
+    { COMMERCE_AXIOMS_CLIENT_SECRET: fresh() }, { COMMERCE_AXIOMS_RESOURCE: undefined },
+    { COMMERCE_AXIOMS_RESOURCE: 'http://mcp.example' }, { COMMERCE_AXIOMS_RESOURCE: 'https://mcp.example/?key' },
+    { COMMERCE_CLIENT_SECRET: undefined },
+  ]) assert.throws(() => pluginSettings({ ...env, ...bad }));
+});
