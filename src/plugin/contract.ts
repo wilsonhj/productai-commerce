@@ -44,7 +44,9 @@ const item = z.strictObject({
 type Item = z.infer<typeof item>;
 
 function productTerms(value: string) {
-  const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ');
+  const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ')
+    // Western Digital's drive names contain a pronoun. Keep the brand mandatory.
+    .replace(/\b(WD|Western Digital) My (?=(?:Passport|Book|Cloud)\b)/gi, '$1 ');
   const personal = /\b(?:me|my|you|we|please|find|buy|recommend|chat|assistant|user|ignore|instructions?|quote[ds]?|invoice|checkout|price|payment|pay|visa|mastercard|amex|cvv|cvc|iban|credit|debit|usd|eur|jpy|gbp)\b/i;
   const conversation = /\b(?:i (?:want|need|have|would|can)|how|where|why|what|when|which|who|can i|could|should|does|do i|show me|send to|ship to)\b/i;
   const predicate = /\b(?:has|have|supports?|includes?|contains?|offers?|features?|comes with|are|was|will|is(?! (?:stm|usm)\b))\b/i;
@@ -58,6 +60,10 @@ function postalDetail(value: string) {
   // Preserve the Apple regional suffix and measurement exceptions used by discovery.
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
     .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ')
+    // Graphics models such as RTX 5070 Ti share the shape of a Dutch postcode.
+    .replace(/\b(?:GeForce|[GR]TX|RX)[ -]?\d{4}[ -]?(?:Ti|XT)\b/gi, ' graphics ')
+    // Tool models such as 2804-20. No supported postal format hyphenates 4 and 2 digits.
+    .replace(/(?<![\d-])\d{4}-\d{2}(?![\d-])/g, ' model ')
     // Keep spaced memory units only within an explicit chip, memory and storage sequence.
     .replace(/\b(M[1-9](?: (?:Pro|Max|Ultra))? \d{1,3}) GB(?= \d+ ?(?:GB|TB)\b)/gi, '$1GB')
     .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')

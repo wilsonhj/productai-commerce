@@ -89,6 +89,8 @@ async function lock(tx: PoolClient, actor: Actor) {
 }
 
 const workspaceLifetime = 1_800_000;
+// Three minutes for research, plus one to read it, before the shared deadline.
+export const minimumRunWindow = 240_000;
 export function createStore(pool: Pool, now: Clock = Date.now,
   onComparison?: (first: boolean, elapsedMs: number) => void): Store {
   // Date.now selects database time. An injected clock advances deterministic offline tests.
@@ -195,6 +197,9 @@ export function createStore(pool: Pool, now: Clock = Date.now,
       return preview(actor, id, async (row, tx, at) => {
         if (row.cancelled || row.plan.version !== version) throw new PluginError('conflict');
         if (row.run_id) return { winner: false, runId: row.run_id };
+        // A run near the shared deadline would spend its calls and then expire.
+        const current = await workspace(tx, actor, at);
+        if (current.expiresAt > at && current.expiresAt - at < minimumRunWindow) throw new PluginError('conflict');
         const runId = randomUUID();
         // Reuse the first run's deadline. A later preview never extends its predecessors.
         await tx.query(`UPDATE plugin_previews SET run_id = $7, run_deadline = $8::bigint + 300000,

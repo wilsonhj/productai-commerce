@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicClaim, discoveryItem, parseInput, parseOutput, PluginError, publicOperation, publicSource, scopes } from './contract.ts';
+import { minimumRunWindow } from './store.ts';
 import type { Operation, PluginApi, PreviewInput, Ref } from './contract.ts';
 import type {
   Actor, AuthorizedIO, Capabilities, Credentials, OperationSpec, Plan, ReviewActions, RunDependencies,
@@ -279,6 +280,12 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       if (state !== 'awaiting_approval') throw new PluginError('conflict');
       return plan;
     },
+    async workspace(actor) {
+      await check(actor, 'preview');
+      const { expiresAt } = await store.workspace(actor);
+      const remaining = expiresAt - await ledgerTime();
+      return remaining > 0 ? { expiresAt, open: remaining >= minimumRunWindow } : null;
+    },
     async cancel(actor, previewId) {
       await check(actor, 'preview');
       return store.cancel(actor, previewId);
@@ -303,8 +310,10 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         let output: RunResult;
         try { output = await execute(actor, runId, plan, credentials); }
         catch { output = outcomes(deps, plan, []); }
-        await check(actor, 'preview');
+        // The calls are already spent. Save first, even if access lapsed meanwhile.
+        // The ledger refuses revoked grants, and every read checks access again.
         await store.finish(actor, runId, visible(actor, output, plan.input.sources.merchant?.domain));
+        await check(actor, 'preview');
       }
       return visible(actor, await store.status(actor, previewId), plan.input.sources.merchant?.domain);
     },

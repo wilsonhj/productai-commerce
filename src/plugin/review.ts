@@ -47,7 +47,6 @@ function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: 
 }
 
 function details({ item, actor, input, expiresAt, operations, limits, expectedClaim }: Plan) {
-  const expiry = new Date(expiresAt).toISOString();
   const merchant = input.sources.merchant;
   const offers = operations.some(op => op.action === 'merchant' && op.available);
   return `<section>
@@ -60,7 +59,7 @@ function details({ item, actor, input, expiresAt, operations, limits, expectedCl
       ${merchant ? `<dt>Merchant</dt><dd>${escape(merchant.domain)}</dd>` : ''}
       <dt>Client</dt><dd>${escape(actor.clientId)} (${escape(actor.host)})</dd>
       <dt>Permissions</dt><dd>${escape(actor.scopes.join(', '))}</dd>
-      <dt>Expires</dt><dd><time datetime="${expiry}">${expiry.slice(0, 10)} at ${expiry.slice(11, 19)} UTC</time></dd>
+      <dt>Expires</dt><dd>${clock(expiresAt)}</dd>
     </dl>
   </section>
   <section>
@@ -78,9 +77,20 @@ function details({ item, actor, input, expiresAt, operations, limits, expectedCl
   </section>`;
 }
 
-function controls(plan: Plan, csrf: string) {
+const clock = (at: number) => {
+  const iso = new Date(at).toISOString();
+  return `<time datetime="${iso}">${iso.slice(0, 10)} at ${iso.slice(11, 19)} UTC</time>`;
+};
+
+type Window = Awaited<ReturnType<ReviewActions['workspace']>>;
+function closing(window: NonNullable<Window>, summary: string, status = 200) {
+  return page('Workspace closing', `Too little time remains for more checks. No calls were made. Read your earlier results in chat before ${clock(window.expiresAt)}, then ask for a new preview.`, status, summary);
+}
+
+function controls(plan: Plan, csrf: string, window: Window) {
   if (!csrf) throw new PluginError('forbidden');
   return `
+    ${window ? `<p>These checks join your current research. All results expire on ${clock(window.expiresAt)}.</p>` : ''}
     <p>Approval is for one run. Changes, retries and follow-ups need a new preview.</p>
     <form method="post" action="/review/${escape(plan.previewId)}">
       <input type="hidden" name="csrf" value="${escape(csrf)}">
@@ -159,7 +169,9 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
       if (await now() >= plan.expiresAt) throw new PluginError('expired');
       summary = details(plan);
       if (!fields) {
-        const form = controls(plan, await sessions.csrf(request));
+        const window = await review.workspace(actor);
+        if (window && !window.open) return closing(window, summary);
+        const form = controls(plan, await sessions.csrf(request), window);
         if (await now() >= plan.expiresAt) throw new PluginError('expired');
         return page('Review your checks', 'Check the product and what each source will receive.', 200, summary, form);
       }
@@ -172,6 +184,8 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
         await review.cancel(actor, previewId);
         return page('Checks cancelled', 'No checks started. Return to chat to request a new preview.');
       }
+      const window = await review.workspace(actor);
+      if (window && !window.open) return closing(window, summary, 409);
       const result = await review.confirm(actor, previewId, plan.version);
       if (result.state === 'expired') throw new PluginError('expired');
       if (result.state === 'cancelled' || result.state === 'awaiting_approval') throw new PluginError('conflict');

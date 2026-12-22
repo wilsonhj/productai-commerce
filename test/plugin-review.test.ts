@@ -51,6 +51,7 @@ function fixture(stored = plan) {
     async actor() { throw Error(); }, async terminate() { throw Error(); },
   };
   const actions: ReviewActions = {
+    async workspace() { return null; },
     async inspect(who, id) {
       assert.deepEqual([who, id], [actor, previewId]);
       if (calls || cancellations) throw new PluginError('conflict');
@@ -149,6 +150,20 @@ test('reject changed or duplicate form values, redisplaying only the stored plan
   assert((await f.post(undefined, {}, reviewUrl + '?action=confirm')).status >= 400);
   assert.equal(f.calls(), 0);
   assert.equal(f.cancellations(), 0);
+});
+
+test('disclose an inherited deadline and refuse approval when too little time remains', async () => {
+  const f = fixture();
+  f.actions.workspace = async () => ({ expiresAt: 600_000, open: true });
+  assert.match(await (await f.get()).text(), /All results expire on <time datetime="1970-01-01T00:10:00.000Z">/);
+  f.actions.workspace = async () => ({ expiresAt: 100_000, open: false });
+  const page = await f.get();
+  const html = await page.text();
+  assert.match(html, /1970-01-01T00:01:40.000Z/);
+  assert.doesNotMatch(html, /<form/);
+  assert.equal((await f.post()).status, 409);
+  assert.equal(f.calls(), 0);
+  assert.equal((await f.post(new URLSearchParams({ ...f.form, action: 'cancel' }))).status, 200);
 });
 
 test('expiry and replay cannot start a new run', async () => {
