@@ -45,7 +45,7 @@ test('claim follow-ups send only the card ID after a click and never poll automa
   const elements = { '#check-claim': button, '#claim-status': { textContent: '' }, '#claim-results': { innerHTML: '' } };
   const answers = [
     Response.json({ mode: 'live', status: 'pending', retryAfterSeconds: 3 }, { status: 202 }),
-    Response.json({ mode: 'live', status: 'graded', claims: [{ ...finding, state: 'verified' }] }),
+    Response.json({ mode: 'live', status: 'graded', unresolved: 1, claims: [{ ...finding, state: 'verified' }] }),
     Response.json({ mode: 'live', status: 'refused', reason: 'private' }),
     Response.json({ mode: 'live', error: 'allowance_used' }, { status: 429 }),
   ];
@@ -66,6 +66,7 @@ test('claim follow-ups send only the card ID after a click and never poll automa
   click();
   await nextTurn();
   assert.match(elements['#claim-results'].innerHTML, /Axioms marked this statement as verified/);
+  assert.match(elements['#claim-results'].innerHTML, /could not grade 1 more statement/);
   click();
   await nextTurn();
   assert.equal(elements['#claim-results'].innerHTML, '');

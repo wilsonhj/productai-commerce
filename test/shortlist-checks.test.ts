@@ -260,6 +260,20 @@ test('a statement not covered for want of a product record explains itself on th
   assert.doesNotMatch(page, /not covered|product_record|product_url/);
 });
 
+test('a saved claim answer is neither charged against the run allowance nor blocked by it', async () => {
+  const checks = createShortlistChecks({ ...offline, checkClaim: createClaimCheck({ check: async () => ({ status: 'graded', checkId: null,
+    claims: [{ index: 0, text: 'Statement', state: 'verified', plainTruth: null, whatWouldChange: null, condition: null,
+      qualifier: null, reason: null, reuseUntil: '2099-01-01T00:00:00Z' }] }) }) });
+  const claim = { ...scope, providers: ['claim'] };
+  const search = { ...scope, providers: ['search'] };
+  const run = async (input: typeof scope) => assert.ok(!('error' in await checks.execute('reader', approve(checks, input))));
+  await run(claim); // Asks the provider, so it spends one of 20.
+  await run(claim); // Saved, so it spends none and 19 searches remain.
+  for (let n = 1; n < 20; n++) await run(search);
+  assert.deepEqual(checks.preview('reader', search), { error: 'allowance_used' });
+  await run(claim);
+});
+
 test('deadline returns partial results and a late claim cannot authorize a retry', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const delayed = Promise.withResolvers<ClaimAnswer>();

@@ -248,6 +248,7 @@ test('a page that does not declare one condition for one offer stays an ambiguou
     'one copy silent about another kind': offered({ itemCondition: 'UsedCondition' }) + offered({ itemCondition: 'RefurbishedCondition' }),
     'an unknown value': offered({ itemCondition: 'Good' }),
     'another product': ld(product('OTHER', { itemCondition: 'UsedCondition' })),
+    'a copy without one offer': offered({ itemCondition: 'UsedCondition' }) + ld({ ...two, offers: [two.offers, two.offers] }),
   };
   for (const [name, body] of Object.entries(bodies)) {
     const read = procamPage(body);
