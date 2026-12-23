@@ -5,10 +5,11 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' 
 const money = cents => usd.format(cents / 100);
 
 const symbols = { USD: '$', GBP: '£', EUR: '€' };
-const pointDecimal = /^([0-9]{1,9}|[0-9]{1,3}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/;
+// A group never starts with 0: "0,950" is not 950.
+const pointDecimal = /^([0-9]{1,9}|[1-9][0-9]{0,2}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/;
 // A euro seller writes "1.999,00". A group of three after a separator is never a
 // fraction, so "1.999" and "1,999" both mean 1999 and "9,90" can only mean 9.90.
-const commaDecimal = /^([0-9]{1,9}|[0-9]{1,3}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
+const commaDecimal = /^([0-9]{1,9}|[1-9][0-9]{0,2}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
 
 // Accepts amounts written the way checkouts and this page print them: "2799.99",
 // "2,799.99" or "$2,799.99", with the currency's own symbol before or after the

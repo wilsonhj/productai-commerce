@@ -61,7 +61,9 @@ test('totals written the way checkouts print them are ranked, and malformed ones
 
 test('a typed total that cannot be read is named as unreadable, never as missing, zero or a guess', () => {
   for (const base of ['3,05.00', '$', '30,52', '219,50', '1,234,567,890.00', '-3052', '3052.001', 'N/A',
-    '219 EUR', '£219', 'C$219', 'USD', 'US$219,50', '219 USD USD']) {
+    '219 EUR', '£219', 'C$219', 'USD', 'US$219,50', '219 USD USD',
+    // A thousands group never starts with 0: "0,950" is not 950.
+    '0,950', '$0,950.00', '00,500']) {
     const result = compareQuotes([{ ...pickup, base }, delivery], false);
     const [headline, ...notes] = result.split('\n');
     assert.equal(headline, 'One entry could not be read and is left out. Delivery is the only confirmed total at $3,105.00.', base);
@@ -475,7 +477,8 @@ test('an estimate accepts the listing currency as the seller writes it and refus
     assert.deepEqual(summarizeEstimate({ currency, origin: 'us', item: '100', shipping: amount, tax: '0', fees: '0', duty: '0' }).missing, ['shipping'], currency + ' ' + amount);
   for (const amount of ['$25', '€25', '25 €', 'US$25', 'GBP 25', '9,90', '1.999', '£25£', '£', '£-5', '1,99.5']) refused('GBP', amount);
   for (const amount of ['$25', '£25', '25$', '1.999,00 $', '1,999,00', '1.999.00', '€ 1,99.0', '1.99.9', '12,345.6,7', '€€5']) refused('EUR', amount);
-  for (const amount of ['£25', '€25', '25 €', '9,90', '1.999']) refused('USD', amount);
+  for (const amount of ['£25', '€25', '25 €', '9,90', '1.999', '0,950']) refused('USD', amount);
+  for (const amount of ['0.950', '0,950']) refused('EUR', amount);
 });
 
 test('a newer retailer observation of a copied listing replaces its evidence and listed price', () => {
