@@ -12,7 +12,7 @@ import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
-import { BriefError, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
+import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
@@ -106,10 +106,10 @@ function checkoutEvidence(host: string, check: CodeCheckRecord, offers: Provider
   const date = observed ? `SimplyCodes evidence dated ${observed}.` : 'SimplyCodes gave no evidence date.';
   const stale = check.freshness === 'stale';
   const scoped = check.state === 'scoped_negative' && !stale && channels.length > 0;
-  const finding = scoped ? 'No offers in the channels listed below. That does not mean no code exists.' : summary;
+  const finding = scoped ? `No offers in the channels listed below. That does not mean no code exists.${check.regional ? ` ${regionalStoreNote}` : ''}` : summary;
   const entries = [record(evidence, `SimplyCodes checkout lookup for ${host}. ${finding} ${date}`)];
   // The complete list of up to ten 40-character names fits in a separate entry.
-  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channels.join(', ')}.`));
+  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channelList(channels)}.`));
   // Preserve only typed terms and test facts in provider order. Free-form titles can contain codes.
   const status = { green: 'Last test worked', yellow: 'Mixed or uncertain test results', red: 'Last test failed', untested: 'No checkout test on record' };
   offers.forEach((offer, i) => {
@@ -427,7 +427,8 @@ export function createCaseServer(options: {
     const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
     // The case keeps the dated result, never a link or a code reference. It is read again: it may have changed during the call.
     const current = caseOf(caseId);
-    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
+    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt,
+      ...(shown.caveats.includes('regional_storefront') && { regional: true }) };
     const summary = codeSummary(codeCheck);
     const recorded: PurchaseCase = {
       ...current, evidence: withEvidence(current, checkoutEvidence(host, codeCheck, shown.offers, summary)),
@@ -440,7 +441,6 @@ export function createCaseServer(options: {
       summary, offers, deals, checkoutLink: shown.checkoutLink, store: shown.store ?? null,
       scope: storeScope,
       note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied.'
-        + (shown.caveats.includes('regional_storefront') ? ` ${regionalStoreNote}` : '')
         + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : ''),
     };
   };

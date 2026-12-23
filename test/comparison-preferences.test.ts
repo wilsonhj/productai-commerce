@@ -332,7 +332,7 @@ test('"no new" excludes new only when it is about the condition', () => {
     'no new features needed', "I'm not new to this", 'nothing new to report, just find the best price',
     'no new gimmicks, just reliable', 'I want to avoid the new year rush',
   ]) assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
-  for (const prompt of ['No new.', 'no new ones', 'no new or refurbished', 'not new, open box']) {
+  for (const prompt of ['No new.', 'no new ones for me', 'avoid new items altogether', 'not new - refurbished is fine', 'not new (used is fine)', 'no new/open box', 'no new ones', 'no new or refurbished', 'not new, open box']) {
     assert.ok(!acceptedBy(prompt).includes('new'), prompt);
   }
 });
@@ -340,9 +340,12 @@ test('"no new" excludes new only when it is about the condition', () => {
 test('a saving, a delivery cost or an instalment is not the budget', () => {
   for (const prompt of [
     'save up to $200', 'up to $100 off', 'shipping under $10', 'monthly payments under $50', 'under $50 a month',
-    'a $300 budget laptop',
+    'a $300 budget laptop', '$50 savings', 'up to $50 discount', 'up to $40 rebate', 'under $10 shipping', 'up to $20 delivery',
+    'I have $50 budget for a bag', 'laptop, $20 budget for shipping',
   ]) assert.equal(preferences({ prompt }).budgetCents, null, prompt);
-  for (const prompt of ['$2,000 budget', 'camera, $2,000 budget for the body', 'under $2,000 with free shipping']) {
+  for (const prompt of ['$2,000 budget', 'camera, $2,000 budget, body only', 'under $2,000 with free shipping',
+    'under $2,000 shipping included', 'max $2,000 delivery included', 'I need fast delivery under $2,000', 'No hidden fees under $2,000',
+    'under $2,000 off-brand is fine', 'under $2,000 off-camera flash']) {
     assert.equal(preferences({ prompt }).budgetCents, 200_000, prompt);
   }
 });

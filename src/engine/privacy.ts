@@ -6,7 +6,7 @@ const nationalPhone = /\b0[17]\d{3} (?:\d{6}|\d{3} \d{3})\b|\b04\d{2} \d{3} \d{3
 // Street forms whose street word is not an ordinary English word. A house number is required.
 const streets = [
   // A house number with a letter: "221B Baker Street", not "700c Aksium Road wheel" or "2C USB flash drive".
-  /\b\d{1,4}[a-c]\s+(?:[a-z.'’-]+\s+){1,3}(?:street|st|avenue|ave|road(?!\s+(?:wheel(?:set)?s?|ty(?:re|ire)s?)\b)|rd|boulevard|blvd|lane|ln|court|ct|(?<!\b(?:flash|hard|usb|thumb|dvd|cd|ray)\s+)drive(?!\s+sticks\b)|dr)\b/i,
+  /\b\d{1,4}[a-c]\s+(?:[a-z.'’-]+\s+){1,3}(?:street|st|avenue|ave|road(?!\s+(?:wheel(?:set)?s?|ty(?:re|ire)s?)\b)|rd|boulevard|blvd|lane|ln|court|ct|(?<!\b(?:flash|hard|usb|thumb|dvd|cd|blu[- ]?ray)\s+)drive(?!\s+sticks\b)|dr)\b/i,
   /\b(?:p\.\s*o\.\s*|po\s+|post\s+office\s+)box\s*#?\s*\d+|\bpostfach\s+\d+/i,
   // German: "Hauptstraße 5", "Berliner Straße 12", "Karl-Marx-Allee 90".
   /(?:\p{L}{2,}(?:straße|strasse|str\.|gasse)|\p{L}{3,}(?:allee|weg|platz)|\p{L}-(?:straße|strasse|str\.|gasse|allee|weg|platz)|\p{L}{2,}(?:er|e)\s+(?:straße|strasse|str\.|gasse|allee))\s+\d{1,4}[a-z]?(?![\p{L}\d])/iu,
@@ -38,8 +38,8 @@ export function personalDetail(text: string, postalCode: string | undefined): st
   if (/\d{7,}|\b(?:\d{4}[ _/]+){3}\d{4}\b/.test(phone)) return 'an account, order or other long number';
   if (/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|court|ct|apt|suite)\b/i.test(text)) return 'a street address';
   if (/\b\d{1,6}\s+(?!(?:GB|TB|inch|inches)\b)(?:[A-Za-z.'-]+\s+){1,4}(?:drive|dr)\b/i.test(text)) return 'a street address';
-  // "31 Rue Cambon" is a Chanel perfume named after its shop. Only that spelling, with no postcode.
-  const unnamed = plain.replace(/\b31 (?:Rue Cambon|RUE CAMBON)\b(?!,?\s*\d{5})/, 'perfume');
+  // "31 Rue Cambon" is a Chanel perfume named after its shop. Only that spelling, with no postcode after it.
+  const unnamed = plain.replace(/\b31 (?:Rue Cambon|RUE CAMBON)\b(?!.*\d{5})/, 'perfume');
   if (streets.some(pattern => pattern.test(unnamed))) return 'a street address';
   // Some brand names look like a titled person. Only this check skips them.
   const unbranded = text.replace(/\b(?:Dr\.? (?:Martens|Dre|Scholl['’]?s)|Mr\.? (?:Coffee|Heater|Clean))\b/g, 'brand');

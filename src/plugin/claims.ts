@@ -5,7 +5,7 @@ import type { DatedCheck } from '../deals/live.ts';
 import { createReadOnlyDeals } from '../deals/live.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { codeSummary, regionalStoreNote, storeScope } from '../engine/brief.ts';
+import { codeSummary, storeScope } from '../engine/brief.ts';
 import { checkIdPattern, claimReason, createLiveTruth, TruthError } from '../engine/truth.ts';
 import type { ClaimAnswer, ShelfAnswer } from '../engine/truth.ts';
 import { display, displayable } from './display.ts';
@@ -161,12 +161,11 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   const stale = shown.freshness === 'stale' || shown.caveats.includes('stale_upstream')
     || (providerExpiry !== undefined && providerExpiry <= Date.parse(observedAt));
   const summary = codeSummary({ state: shown.state, channels, freshness: stale ? 'stale' : shown.freshness,
-    offers: shown.offers.length });
+    offers: shown.offers.length, ...(shown.caveats.includes('regional_storefront') && { regional: true }) });
   const limitations = [storeScope, commission, summary];
   if (shown.state === 'unresolved' || shown.state === 'withheld') {
     return { status: shown.state === 'unresolved' ? 'no_match' : 'refused', limitations, evidence: [] };
   }
-  if (shown.caveats.includes('regional_storefront')) limitations.push(regionalStoreNote);
   const common = { evidenceAt: shown.evidenceAt, stale };
   // Titles may contain literal codes, private references or ad copy. Keep the
   // ordered, structured terms and the original permitted reveal destination.

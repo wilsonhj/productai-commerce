@@ -51,7 +51,7 @@ test('wheel sizes, drive names and one perfume named after its shop are product 
   }
   for (const value of [
     '700c Aksium Road', '12a Abbey Road, wheel', '2C Harbour Drive', '31 rue Cambon', '31 Rue Cambon 75001 Paris',
-    '31 rue Cambon, 75 ml', '5 rue de la Paix 75 ml', '5 rue Monge Paris 50 ml', '12 Rue Cambon 75 ml', '2C Harbour USB Lane', 'deliver to 5 rue Monge and add a 75 ml sample',
+    '31 rue Cambon, 75 ml', '5 rue de la Paix 75 ml', '5 rue Monge Paris 50 ml', '12 Rue Cambon 75 ml', '31 Rue Cambon, Paris 75001', '31 Rue Cambon - 75001', '12a Ray Drive', '4b Sugar Ray Drive', '2C Harbour USB Lane', 'deliver to 5 rue Monge and add a 75 ml sample',
   ]) {
     assert.equal(personalDetail(value, undefined), 'a street address', value);
   }

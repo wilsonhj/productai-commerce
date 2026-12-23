@@ -443,7 +443,7 @@ The SDK starts request 3 without waiting for it, so it can overlap request 4. Th
 **Result mapping.** `mapCheckout` in [`../src/deals/result.ts`](../src/deals/result.ts) validates the provider's envelope and fails closed. A result that does not match the expected contract becomes `502 unavailable`. It never becomes a partial answer.
 
 - The envelope must have `contract: "axioms/1"`, `price: null` and `price_status: "no_live_price_source"`.
-- The returned merchant domain must be a reviewed spelling of the card's merchant: an optional `http://` or `https://`, an optional `www.`, the domain, an optional regional start page such as `/en-au`, an optional single trailing `/`. A regional page adds the caveat `regional_storefront`, because a code may be for another country.
+- The returned merchant domain must be a reviewed spelling of the card's merchant: an optional `http://` or `https://`, an optional `www.`, the domain, an optional regional start page such as `/en-au`, an optional single trailing `/`. A regional page adds the caveat `regional_storefront`, because a code may be for another country. The separate store check accepts no regional page: it has no place for that warning.
 - The verdict sets the state: `VERIFIED_OK` gives `offers` or, with no offers, `empty`. `CONFIDENT_NO` gives `scoped_negative` and must name at least one channel. `UNTESTED` gives `untested`. `WITHHELD` gives `withheld`. Any other verdict is refused.
 - A merchant the provider does not know gives the state `unresolved`.
 - Named access refusals become `403 access`. Named rate refusals become `429 rate_limited`.

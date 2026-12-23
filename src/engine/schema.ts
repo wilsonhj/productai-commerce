@@ -144,6 +144,7 @@ const lookupRecordSchema = obj({
   offers: { type: 'number' }, channels: list({ type: 'string', maxLength: 40 }, 10),
   checkedAt: instant('ISO date and time of the check'), evidence: str('Id of the evidence entry the check wrote'),
   'freshness?': choice('measured', 'stale', 'unmeasured'), 'evidenceAt?': nullable(providerTime('Date, or date and time, of the provider\'s evidence')),
+  'regional?': { type: 'boolean' },
 });
 /** The most ways to buy one case file holds. */
 export const maxPaths = 40;

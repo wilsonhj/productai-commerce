@@ -44,10 +44,15 @@ export class BriefError extends Error {
 export const storeScope = 'Savings checks cover the store. Confirm whether this product qualifies at checkout.';
 // Channel names the provider uses, in words for the shopper. Any other name is shown as given.
 const channelNames = new Map([['scssl_catalog', 'the SimplyCodes catalog'], ['shopper_extension', 'its browser extension'], ['expert_verification', 'expert review']]);
+export const channelList = (channels: string[]) => channels.map(name => channelNames.get(name) ?? name).join(', ');
 const noClaim = 'SimplyCodes has no claim either way for this store.';
 export const regionalStoreNote = 'SimplyCodes recorded this store under a regional page, so check that a code applies in the shopper\'s country.';
 /** What a code check found, in words that claim no more than SimplyCodes did. */
-export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers'>): string {
+export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers' | 'regional'>): string {
+  const found = codeFinding(shown);
+  return shown.regional && found !== noClaim ? `${found} ${regionalStoreNote}` : found;
+}
+function codeFinding(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers'>): string {
   const stale = shown.freshness === 'stale';
   if (!shown.freshness && (shown.state === 'scoped_negative' || shown.state === 'empty')) return noClaim;
   switch (shown.state) {
@@ -58,7 +63,7 @@ export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' |
     // An out-of-date negative is no claim at all.
     case 'empty': return stale ? noClaim : 'SimplyCodes lists no code offers for this store right now.';
     case 'scoped_negative': return stale || !shown.channels.length ? noClaim
-      : `SimplyCodes found no offers in the channels it checked: ${shown.channels.map(name => channelNames.get(name) ?? name).join(', ')}. That does not mean no code exists.`;
+      : `SimplyCodes found no offers in the channels it checked: ${channelList(shown.channels)}. That does not mean no code exists.`;
     default: { const unhandled: never = shown.state; throw new Error(`no summary for code check state ${String(unhandled)}`); }
   }
 }

@@ -58,6 +58,8 @@ export type CodeCheckRecord = {
   state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId;
   // How fresh the provider said its answer was, and the date of its evidence: an out-of-date negative is no claim.
   freshness?: 'measured' | 'stale' | 'unmeasured'; evidenceAt?: string | null;
+  /** The provider's record names a regional page of the store, so a code may be for another country. */
+  regional?: boolean;
 };
 export type PurchaseCase = {
   id: string;

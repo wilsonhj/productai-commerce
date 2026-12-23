@@ -103,7 +103,7 @@ function related(title: string, productName: string): boolean {
 }
 
 const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
-const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?\b|or less\b|budget(?=\s*(?:$|[.,;:!?)]|(?:for|and|but|max)\b)))/giu;
+const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?\b|or less\b|budget(?=\s*(?:$|[.,;:!?)]|(?:and|but|max)\b)))/giu;
 // An amount in another currency is left unread rather than taken for dollars.
 const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|quid|yen|jpy|chf|francs?|(?:dollars\s+)?(?:canadian|australian)|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
 const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|fps|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
@@ -116,9 +116,10 @@ const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|up
 const floorBefore = /(?:\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)|n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)|n[’']t\s+want\s+anything)\s+$/i;
 // An amount the shopper once paid is not what they will pay now.
 const pastAmount = /\b(?:paid|sold|was|were|got|had|cost\w*|last|ago)\b/i;
-// A saving, a delivery cost or an instalment is not the price of the item.
-const otherAmountBefore = /\b(?:sav(?:e|es|ing|ings)|shipping|delivery|payments?|instal?lments?|fees?)(?:\s+(?:is|of|at))?\s+$/i;
-const otherAmountAfter = /^\s*(?:off|savings?|discount|rebate|shipping|delivery|monthly|(?:a|per)\s+month)\b/i;
+// A saving, a delivery cost or an instalment is not the price of the item. "Fast delivery under $500" is.
+const otherAmountBefore = /\b(?:sav(?:e|es|ing|ings)|payments?|instal?lments?)(?:\s+(?:is|of|at))?\s+$/i;
+const deliveryBefore = /\b(?:shipping|delivery|fees?)(?:\s+(?:is|of|at))?\s+$/i;
+const otherAmountAfter = /^\s*(?:off(?![- ]?(?:brand|camera|white|road|grid))|savings?|discount|rebate|(?:shipping|delivery)(?!\s+(?:is\s+)?included)|monthly|(?:a|per)\s+month)\b/i;
 // "Less than $900" counts on its own or after words about spending, not in "a lens costs less than $300".
 const spendFrame = /^\s*(?:(?:and|so|but|ideally|preferably|please)\s+)?(?:(?:I|we|looking|hoping)\b[^]*\b(?:spend|pay)|(?:spend|pay)(?:ing)?|(?:(?:my|our)\s+)?budget(?:\s+is)?:?|keep it)?\s*$/i;
 
@@ -131,6 +132,7 @@ function maximum(prompt: string, match: RegExpExecArray): number | null {
   const clause = before.split(/[.;!?,]/).at(-1)!;
   const loose = /^(?:less than|<)/i.test(written);
   if (otherAmountBefore.test(before) || otherAmountAfter.test(after)) return null;
+  if (deliveryBefore.test(before) && !thousands && Number(number!.replaceAll(',', '')) < 100) return null;
   if (foreignAmount.test(after) || floorBefore.test(before) || ((loose || thousands) && pastAmount.test(clause))
     || (loose && !spendFrame.test(clause))) return null;
   if (!dollar && !thousands && (/^\d{5,}$/.test(number!) || measure.test(after))) return null;
@@ -236,7 +238,7 @@ const notNeeded = /^(?:(?:is|are)\s+)?(?:not|isn[’']?t|aren[’']?t)\s+(?:(?:a
 const clauseBreak = /[.;!?,]|(?<!\b(?:any|every|no)thing )\bbut\b|\band\s+(?=only\b)/i;
 
 // "I hate used gear" refuses used; "I hate used car salesmen" does not.
-const endsPhrase = /^(?:\s+(?:gear|stuff|units?|items?|listings?|options?|ones?))?\s*(?:$|[.,;:!?)]|(?:or|and|nor|but|please|thanks|either)\b)/i;
+const endsPhrase = /^(?:\s+(?:gear|stuff|units?|items?|listings?|options?|ones?))?\s*(?:$|[.,;:!?()/&]|[-–—]\s|(?:or|and|nor|but|please|thanks|either|altogether|at all|for me)\b)/i;
 
 type Polarity = 'excluded' | 'required' | 'welcomed' | 'optional' | 'stated';
 

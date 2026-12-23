@@ -608,7 +608,10 @@ test('a code check sends one lookup for the one seller and returns the offers in
 test('a store recorded under a regional page comes with a warning about the country', async () => {
   const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ caveats: ['regional_storefront'] })));
   const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
-  assert.match(String(data.note), /regional page, so check that a code applies in the shopper's country/);
+  assert.match(String(data.summary), /regional page, so check that a code applies in the shopper's country/);
+  // The warning stays with the saved check, so a later brief and a reopened case repeat it.
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.match(JSON.stringify(brief.codeCheck), /regional page/);
 });
 
 test('a channel name the provider uses internally is written in plain words', async () => {

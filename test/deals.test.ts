@@ -7,7 +7,7 @@ import { PilotBudget } from '../src/deals/budget.ts';
 import { cachedDeals } from '../src/deals/cache.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
-import { mapCheckout } from '../src/deals/result.ts';
+import { mapCheckout, mapVerification } from '../src/deals/result.ts';
 import { Feedback } from '../src/feedback.ts';
 import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl, verificationRecord } from './fixtures/checkout.ts';
 
@@ -359,6 +359,10 @@ test('accepts a regional start page of the same store and says the record is reg
     'https://evil.example/en-au', 'https://example.com.evil.example/en-au', 'https://example.com//en-au', 'https://shop.example.com/en-au']) {
     assert.throws(() => read(domain), failure(502, 'unavailable'), domain);
   }
+  // The store check has no place for the warning, so it keeps to the store's own address.
+  const verified = (domain: string) => mapVerification('example.com', { ...verificationRecord, merchant: { ...verificationRecord.merchant, domain } }, false);
+  assert.equal(verified('https://www.example.com/')?.verdict, 'VERIFIED_OK');
+  assert.equal(verified('https://www.example.com/en-au'), null);
 });
 
 test('rejects incomplete checkout envelopes and malformed required evidence', async () => {
