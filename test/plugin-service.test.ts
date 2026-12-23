@@ -35,6 +35,8 @@ test('plugin startup pins eligibility and rejects insecure or ambiguous settings
     { COMMERCE_ORIGIN: 'https://commerce.internal' }, { COMMERCE_ORIGIN: 'https://commerce.example:9443' },
     { COMMERCE_ISSUER: 'http://127.0.0.1' }, { COMMERCE_VAULT_ORIGIN: 'https://vault.example/path' },
     { COMMERCE_DATABASE_URL: 'postgresql://db.example/plugin' }, { COMMERCE_TRUSTED_PROXY: '*' },
+    // The comparison ignores zone ids, so one would also trust the address on another interface.
+    { COMMERCE_TRUSTED_PROXY: 'fe80::1%eth0' },
     { COMMERCE_GRANT_KEY: 'short' }, { COMMERCE_REVOCATION_SECRET: env.COMMERCE_CLIENT_SECRET },
     { COMMERCE_CLIENTS: JSON.stringify([registration, registration]) },
     { COMMERCE_CLIENTS: JSON.stringify([{ ...registration, scopes: ['commerce:admin'] }]) },

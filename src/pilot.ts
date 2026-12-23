@@ -107,7 +107,7 @@ export function pluginSettings(env: NodeJS.ProcessEnv): ServiceConfig {
   const profile = read('PROFILE', z.enum(['managed', 'self-hosted']));
   const origin = read('ORIGIN', endpoint.refine(s => outputSchemas.preview.shape.reviewUrl.safeParse(s).success));
   const issuer = read('ISSUER', https);
-  const trustedProxy = read('TRUSTED_PROXY', z.string().refine(ip => !!isIP(ip) && !['0.0.0.0', '::'].includes(ip)));
+  const trustedProxy = read('TRUSTED_PROXY', z.string().refine(ip => !!isIP(ip) && !ip.includes('%') && !['0.0.0.0', '::'].includes(ip)));
   const members = json('MEMBERS', z.array(account).min(1));
   const clients = json('CLIENTS', z.array(registration).min(1));
   const clientId = read('CLIENT_ID', identifier);
