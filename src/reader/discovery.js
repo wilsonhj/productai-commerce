@@ -20,7 +20,7 @@ function node(tag, text, className) {
 }
 
 const errors = {
-  invalid: 'Check your product terms. Remove personal details, long numbers, links or special characters.',
+  invalid: 'Check your product terms. Remove addresses, postal codes, phone numbers, personal details, links and symbols like ! or #. If a five-digit set or model number was refused, enter just that number in Part number.',
   expired: 'This preview has expired. Preview the search again.',
   allowance_used: 'All ten searches have been used for this server run.',
   busy: 'Another search is running. Preview again when it finishes.',
