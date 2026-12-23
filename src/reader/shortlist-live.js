@@ -56,14 +56,16 @@ export function renderPreview({ requests, manual, expiresAt }) {
 const day = 86_400_000;
 const observation = row => Date.parse(row.listing.observedAt ?? row.listing.checkedAt);
 
+// Said of one statement, or of a whole answer that graded none for this reason.
+const noRecord = 'Not graded: Axioms did not read a product record for this statement. This says nothing against it.';
+
 function finding(item, now) {
   const conditions = [item.text, item.plainTruth, item.condition, item.qualifier, item.whatWouldChange].filter(Boolean);
   const expiry = Date.parse(item.reuseUntil);
   const expired = expiry <= now;
   const validity = !Number.isFinite(expiry) ? 'No reuse date supplied' :
     `${expired ? 'Expired' : 'Reuse until'} · ${when(item.reuseUntil)}`;
-  const grade = item.needs === 'product_record'
-    ? 'Not graded: Axioms did not read a product record for this statement. This says nothing against it.' : text(item.state);
+  const grade = item.needs === 'product_record' ? noRecord : text(item.state);
   return `<p><strong>${expired ? 'Recheck this claim' : grade}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
 }
 
@@ -85,6 +87,8 @@ export function renderEvidence(result, now = Date.now(), outdated = false) {
       <p>Page evidence as of ${when(observation(result))}. The seller’s last inventory update is unknown. Call to confirm pickup.</p>`;
   } else if (claim?.claims) {
     detail = claim.claims.map(item => finding(item, now)).join('') + ungraded(claim.unresolved);
+  } else if (claim?.needs === 'product_record') {
+    detail = `<p>${noRecord}</p>`;
   } else if (leads) {
     detail = leads.length ? `<p>Leads to verify · ${leads.map(url => link(url)).join(' · ')}</p>` :
       '<p>No matching reviewed links. Check the seller directly.</p>';

@@ -249,6 +249,17 @@ test('a saved claim answer is disclosed as such, sends nothing and spends no run
   assert.equal(calls, 1);
 });
 
+test('a statement not covered for want of a product record explains itself on the shortlist as on the card', async () => {
+  const checks = createShortlistChecks({ checkClaim: createClaimCheck({ check: async () =>
+    ({ status: 'not_covered', reason: 'record not fetched: pass product_url' }) }) });
+  const result = await checks.execute('reader', approve(checks, { ...scope, providers: ['claim'] }));
+  assert.ok(!('error' in result));
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const page = renderEvidence(result.results[0]);
+  assert.match(page, /Not graded: Axioms did not read a product record for this statement\. This says nothing against it/);
+  assert.doesNotMatch(page, /not covered|product_record|product_url/);
+});
+
 test('deadline returns partial results and a late claim cannot authorize a retry', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const delayed = Promise.withResolvers<ClaimAnswer>();
