@@ -522,3 +522,23 @@ test('a matching seller SKU cannot turn an older generation, accessory, rental o
     'Scarlett Solo Parts Only', 'Scarlett Solo (non-working)', 'Scarlett Solo rental', 'Scarlett Solo Gray Market', 'Scarlett Solo 4th Gen (Import)',
   ]) assert.equal(await stock(name), undefined, name);
 });
+
+test('a page that loaded without a stock statement is never reported like one that failed to load', async () => {
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const offer = (fields: object) => ({ ...sony, offers: { ...sony.offers, availability: undefined, ...fields } });
+  for (const [reply, page, message] of [
+    [() => new Response('', { status: 503 }), 'not_loaded', /Could not get a current copy of the seller page/],
+    [() => htmlPage(offer({})), 'not_stated', /loaded but did not state whether it is in stock/],
+    [() => htmlPage(offer({ itemCondition: 'UsedCondition' })), 'unconfirmed', /loaded, but stock could not be confirmed/],
+  ] as const) {
+    const checks = createShortlistChecks({ fetch: async url => new URL(String(url)).hostname === 'procam.com'
+      ? reply() : new Response('', { status: 503 }) });
+    const answer = await checks.execute('reader', approve(checks, cameraInput));
+    assert.ok(!('error' in answer));
+    const [sale] = answer.results;
+    assert.deepEqual([sale.status, sale.page, sale.listing], ['unavailable', page, undefined]);
+    const shown = renderEvidence(sale);
+    assert.match(shown, message);
+    assert.doesNotMatch(shown, /unavailable/i);
+  }
+});

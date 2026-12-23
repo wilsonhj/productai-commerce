@@ -756,7 +756,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
       refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
-        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+        : 'No price or stock could be read from these pages. Check the seller pages directly.';
     } catch {
       status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
     } finally {

@@ -8,6 +8,13 @@ const errors = {
   allowance_used: 'The check allowance has been used. Continue with a written quote.',
 };
 
+// A seller page that gave no stock observation. None of these means the item is out of stock.
+const misses = {
+  not_loaded: 'Could not get a current copy of the seller page.',
+  not_stated: 'The page loaded but did not state whether it is in stock.',
+  unconfirmed: 'The page loaded, but stock could not be confirmed for this model.',
+};
+
 function text(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
@@ -76,8 +83,11 @@ export function renderEvidence(result, now = Date.now(), outdated = false) {
       '<p>No matching reviewed links. Check the seller directly.</p>';
   } else if (result.status === 'pending') {
     detail = `<p>Pending. Preview again after ${Number(claim.retryAfterSeconds)} seconds to request an update.</p>`;
+  } else if (Object.hasOwn(misses, result.page)) {
+    detail = `<p>${misses[result.page]} Check with the seller.</p>`;
   } else {
-    detail = `<p>Unverified · ${text(result.status.replaceAll('_', ' '))}. Check the source directly.</p>`;
+    const why = result.status === 'unavailable' ? 'the check could not be completed' : result.status.replaceAll('_', ' ');
+    detail = `<p>Unverified · ${text(why)}. Check the source directly.</p>`;
   }
   return `<article><strong>${providers[provider]}</strong> · ${scopes[scope]}
     ${provider === 'retailers' ? ' · ' + link(result.url) : ''}

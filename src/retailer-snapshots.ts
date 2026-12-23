@@ -616,16 +616,24 @@ export async function retailerSnapshots(cardId: string, fetchProvider = globalTh
   return Promise.all(targets.map(source => snapshot(product, source, fetchProvider, Date.now(), Date.now, includeIdentifiers)));
 }
 
+// Why an approved page gave no stock observation: no current copy was read, the page stated
+// no stock, or its data did not identify a single offer for this model.
+export type StockMiss = 'not_loaded' | 'not_stated' | 'unconfirmed';
+
 // Approval belongs to the caller. A single approved page must still match its
 // catalog SKU, can never redirect, and supplies no price or condition claim.
-export async function deliverySnapshot(cardId: string, url: string, sku: string, fetchProvider: typeof fetch, now: () => number) {
+export async function deliverySnapshot(cardId: string, url: string, sku: string, fetchProvider: typeof fetch, now: () => number,
+  missed?: (why: StockMiss) => void) {
   const product = products.find(row => row.id === cardId);
   const source = product?.targets.find(target => target.format !== 'manual' && target.url === url
     && target.sku === sku && !target.exportFrom && validTarget(target));
   if (!product || !source) return;
   const started = now();
   const row = await snapshot(product, source, fetchProvider, started, now);
-  if (row.stock === 'unknown') return;
+  if (row.stock === 'unknown') {
+    missed?.(row.reason === 'unavailable' ? 'not_loaded' : row.reason ? 'unconfirmed' : 'not_stated');
+    return;
+  }
   const { merchant, currency, stock } = row;
   return { merchant, url, currency, stock, priceCents: null, checkedAt: new Date(started).toISOString(), observedAt: row.checkedAt };
 }

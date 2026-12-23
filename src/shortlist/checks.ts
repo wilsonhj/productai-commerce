@@ -3,6 +3,7 @@ import { cards } from '../cards.ts';
 import { claimStatement, type createClaimCheck } from '../claims.ts';
 import { boundedJson } from '../comparison.ts';
 import { perplexitySearch } from '../perplexity.ts';
+import type { StockMiss } from '../retailer-snapshots.ts';
 import { onlineStock, targets } from './check-targets.ts';
 import { createStockHistory } from './stock.ts';
 
@@ -152,8 +153,9 @@ export function createShortlistChecks({
         return searchLinks(response, request, selection);
       }
       case 'retailers': {
-        const listing = await onlineStock(selection.cardId, request.url, send, signal, now, request.sku);
-        return listing ? { status: 'ok', listing } : { status: 'unavailable' };
+        let page: StockMiss | undefined;
+        const listing = await onlineStock(selection.cardId, request.url, send, signal, now, request.sku, why => { page = why; });
+        return listing ? { status: 'ok', listing } : { status: 'unavailable', page };
       }
     }
   }
