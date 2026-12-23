@@ -1002,8 +1002,11 @@ test('the pending match row explains why the competitor needs a stock recheck', 
 
 test('after the purchase date the page asks for a recheck beside the decision, and nothing else changes', async t => {
   const dated = fixture('espresso-example.json');
-  const zoned = { ...dated, context: { ...dated.context, asOf: '2026-12-15T10:00:00+09:00' } };
-  const dir = caseDir(t, { 'espresso.json': dated, 'tokyo.json': zoned });
+  const zoned = (asOf: string) => ({ ...dated, context: { ...dated.context, asOf } });
+  const dir = caseDir(t, {
+    'espresso.json': dated, 'tokyo.json': zoned('2026-12-15T10:00:00+09:00'),
+    'utc.json': zoned('2026-12-15T18:00:00Z'), 'offset-zero.json': zoned('2026-12-15T18:00:00+00:00'),
+  });
   const at = async (instant: string, path: string) => {
     const app = await startApp(t, { mode: 'fixture', deals: noProvider, cases: { dir }, now: () => Date.parse(instant) });
     return (await app.request(path)).text();
@@ -1020,6 +1023,12 @@ test('after the purchase date the page asks for a recheck beside the decision, a
   // A decision time carries the shopper's offset, so the date ends at their midnight.
   assert.doesNotMatch(await at('2026-12-15T14:59:59Z', '/cases/tokyo'), /has passed/);
   assert.match(await at('2026-12-15T15:00:00Z', '/cases/tokyo'), /has passed/);
+
+  // A UTC time says nothing about where the shopper is, so it waits like a file with none.
+  for (const path of ['/cases/utc', '/cases/offset-zero']) {
+    assert.doesNotMatch(await at('2026-12-16T11:59:59Z', path), /has passed/, path);
+    assert.match(await at('2026-12-16T12:00:00Z', path), /has passed/, path);
+  }
 });
 
 test('the case list links an unreadable file to its reason, and neither page shows the file', async t => {

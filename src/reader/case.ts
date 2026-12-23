@@ -90,12 +90,13 @@ function stockAssessment(c: PurchaseCase, asOf: string): string {
 }
 
 /**
- * Said beside the decision once the purchase date is over. The file's decision time carries the
- * shopper's offset. Without one, wait until the date has ended everywhere, at UTC-12, so the
- * page never calls a date past while the shopper may still be on it.
+ * Said beside the decision once the purchase date is over. A decision time with an offset other
+ * than UTC carries the shopper's zone. UTC, or no decision time, says nothing about where they
+ * are, so wait until the date has ended everywhere, at UTC-12: the page never calls a date past
+ * while the shopper may still be on it.
  */
 function pastPurchase(c: PurchaseCase, now: number): string {
-  const offset = /(?:Z|[+-]\d\d:\d\d)$/.exec(c.context.asOf ?? '')?.[0] ?? '-12:00';
+  const offset = /[+-](?!00:00)\d\d:\d\d$/.exec(c.context.asOf ?? '')?.[0] ?? '-12:00';
   if (!(now > Date.parse(`${c.context.purchaseOn}T23:59:59.999${offset}`))) return '';
   return `\n        <p><strong>The purchase date, ${escapeHtml(day(c.context.purchaseOn))}, has passed.</strong> Recheck totals and stock with each seller before buying.</p>`;
 }
