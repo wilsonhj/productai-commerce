@@ -348,7 +348,7 @@ test('discovery holds a unit, part number or set number to the same place checks
   for (const fields of [
     { name: '55 rue Saint Honore 75001 lm' }, { name: 'Deliver to Jane Doe, Damrak 70 Amsterdam 10115 Wh' },
     { name: '14 Elm Grove, apt 4, CA 90210 Wh' }, { name: 'Austin Texas 78701 lumens' }, { name: 'Tel 030 90182 Wh' },
-    { name: '14 Elm Grove 10100 lb' }, { name: 'Jane Doe Berlin 10100 mAh' },
+    { name: '14 Elm Grove 10100 lb' }, { name: 'Jane Doe Berlin 10100 mAh' }, { name: 'Camera Berlin 10,115 Wh' },
     { name: 'Jane Doe 14 Elm Grove', partNumber: '02134' }, { name: 'LEGO John Smith 14 Elm Grove 10001' },
     { name: 'LEGO City 60380 Elm Way' }, { name: 'LEGO 10294 set 01 42 68' }, { name: 'LEGO 10294 set', variant: 'NY' },
     { name: 'LEGO City 10294 black' }, { name: 'NY Camera', partNumber: '10294' },
@@ -381,4 +381,17 @@ test('discovery keeps a telephone number or a spaced-out house number beside a s
     // Lowercase state codes, beside the number or ending another field.
     { name: 'LEGO Titanic ny 10001' }, { name: 'LEGO Titanic 10001', variant: 'ny' },
   ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+});
+
+test('discovery refuses postal codes that its five-digit check does not see', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const [market, name] of [
+    ['US', 'Camera 90,210'], ['GB', 'Camera M18  1AA'], ['AU', 'Camera NSW 2000'], ['US', 'Camera NSW 2000'],
+    ['NL', 'Camera 1012 AB'],
+  ]) assert.deepEqual(discovery.preview('reader', { market, condition: 'new', name }), { error: 'invalid' }, `${market} ${name}`);
+  for (const [market, name] of [
+    ['NL', 'ASUS Dual RTX 4060 OC'], ['NL', 'Shimano Stradic 2500 FM'], ['NL', 'Sennheiser HD 600 EU plug'],
+    ['NL', 'MSI RTX 4070 Ti'], ['NL', 'MSI RTX 4070 TI'], ['NL', 'AMD Radeon RX 9070 XT'], ['NL', 'Sabrent Rocket 4 Plus 7000 MB'], ['NL', 'Seagate 2000 GB portable drive'], ['NL', 'Ricoh SP 3710DN'], ['NL', 'Coway AP-1512HH'], ['NL', 'Miele G 7000 EU plug'],
+    ['US', 'Sony 1012 AB'],
+  ]) assert.ok(!('error' in discovery.preview('reader', { market, condition: 'new', name })), `${market} ${name}`);
 });

@@ -32,7 +32,7 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   const text = [name, partNumber, variant].filter(Boolean).join(' ').normalize('NFKC');
   // Restrict post town prefixes and skip the Apple /A regional suffix. A
   // loose UK postcode pattern would reject laptop codes such as MJ2W4LL/A.
-  const ukPostcode = /\b(?:gir ?0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? ?\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
+  const ukPostcode = /\b(?:gir *0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? *\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
   // A split ZIP can span fields. Keep measurements such as 24-105 mm and 16/512 GB.
   const splitZip = /\b(?:\d[ ./_-]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
   // Only the five-digit checks skip proven product numbers, such as LEGO 10294 or 15000 BTU.
@@ -40,8 +40,13 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   const digits = [masked.name, masked.partNumber, masked.variant].filter(Boolean).join(' ');
   // An underscore is a word character to the boundary checks, so read it as a space too.
   const spellings = [digits, digits.replace(/_/g, ' ')];
-  if (personalDetail(text, undefined) || ukPostcode.test(text)
-      || spellings.some(value => splitZip.test(value) || /\b\d{5,6}\b/.test(value))
+  const australian = /\b(?:NSW|VIC|QLD|ACT|SA|WA|NT|TAS) ?\d{4}\b/i;
+  // Two capitals after four digits are a Dutch postcode, but not in product wording such as "RTX 4060 OC".
+  const dutch = /(?<![\p{L}\d-])[1-9]\d{3} ?(?!GB|MB|(?:EU|UK|US) (?:plug|version))[A-Z]{2}(?![\p{L}\d])/u;
+  const worded = /\b(?:(?:RX|[GR]TX) ?\d{4} (?:XT|TI|OC)|Stradic \d{4} FM|SP \d{4}DN)\b/g;
+  if (personalDetail(text, undefined) || ukPostcode.test(text) || australian.test(text)
+      || (market.market === 'NL' && dutch.test(text.replace(worded, ' model ')))
+      || spellings.some(value => splitZip.test(value) || /\b(?:\d{5,6}|\d{2},\d{3})\b/.test(value))
       || /\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };
