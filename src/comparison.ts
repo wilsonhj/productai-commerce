@@ -102,14 +102,14 @@ function related(title: string, productName: string): boolean {
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
 }
 
-const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
+const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of| is(?=\s*\$|\s*\d[\d,.]*k\b))?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
 const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less|budget)\b/giu;
 const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
 // "2k" without a dollar sign is money only when the clause ends there or goes on like a price,
 // not in "under 4k monitor", "under 2k euros" or "records video up to 4k".
-const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
-const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*)\b[^.;!?,]*$/i;
+const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|body|on\s+(?:it|this|that)|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
+const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*|support\w*|handl\w*|display\w*|output\w*|play\w*|stream\w*|goes|does)\b[^.;!?,]*$/i;
 
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.
@@ -131,7 +131,7 @@ function budget(prompt: string): number | null {
 // A shopper can request "new" even though the same word in a model name proves nothing.
 const promptConditions: Record<string, ComparisonOption['condition']> = {
   'open box': 'open_box',
-  refurbished: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
+  refurbished: 'refurbished', refurb: 'refurbished', refurbs: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
   used: 'used', preowned: 'used', 'pre owned': 'used', secondhand: 'used', 'second hand': 'used', 'like new': 'used',
   'brand new': 'new', 'new in box': 'new', 'new condition': 'new', new: 'new',
 };
@@ -155,16 +155,32 @@ const listed = `(${conditionList})`;
 const firm = [
   String.raw`\b(?:must|needs?\s+to|has\s+to|have\s+to|got\s+to|gotta)\s+(?:be|come|arrive)\s+(?:(?:in|an?)\s+)?(?:(?:completely|totally|absolutely|actually|really)\s+)?${listed}${conditionEnd}`,
   String.raw`\bcondition\s*[:=]\s*${listed}${conditionEnd}`,
-  String.raw`${listed}\s+or\s+nothing\b`,
+  String.raw`${listed}\s+or\s+(?:nothing|bust)\b`,
+  String.raw`(?<!\b(?:what[’']?s|nothing|anything)\s)${listed}\s+(?:is|are)\s+(?:a\s+must|essential|required|mandatory|non[- ]negotiable)\b`,
+  String.raw`${listed}\s+(?:and|&)\s+(?:(?:factory[- ])?sealed|unopened)(?:\s+${conditionNoun})?\s+only\b`,
+  // "Just new ones". Mid-sentence, "just new" can mean a beginner or a recent arrival.
+  String.raw`(?<=^\s*|[.,;!?]\s*)just\s+${listed}(?=\s*(?:$|[.,;:!?)]|(?:only|please)\b))`,
   String.raw`\bnothing\s+(?:but|except|less\s+than)\s+${listed}${conditionEnd}`,
   String.raw`\bonly\s+(?:want|need|buy|accept|consider|take|get|order|interested\s+in|looking\s+(?:for|at)|buying)(?:s|ing)?\s+(?:an?\s+)?${listed}${conditionEnd}`,
 ].map(source => new RegExp(source, 'gid'));
 // Weaker wording. It requires new only when the shopper accepts no condition outside the same list.
 const plain = [
-  String.raw`\b(?:need|want)(?:s|ed)?\s+(?:(?:it|them|this|that|mine|one)\s+(?:to\s+be\s+)?)?(?:an?\s+)?${listed}${conditionEnd}`,
-  String.raw`(?<=^\s*|[.,;!?]\s*)(?:a\s+)?((?:brand[- ]new|new[- ]in[- ]box|new[- ]condition)(?:\s+${conditionNoun})?)(?:\s+please)?(?=\s*(?:$|[.,;!?]))`,
-  String.raw`${listed},?\s+(?:and\s+)?not\s+(?=${conditionTerm})`,
+  String.raw`\b(?:need|want|require)(?:s|d|ed)?\s+(?:(?:it|them|this|that|mine|one)\s+(?:to\s+be\s+)?)?(?:an?\s+)?${listed}${conditionEnd}`,
+  String.raw`(?<=^\s*|[.,;!?]\s*)(?:a\s+)?((?:brand[- ]new|new[- ]in[- ]box|new[- ]condition|new(?=\s+please\b))(?:\s+${conditionNoun})?)(?:\s+please)?(?=\s*(?:$|[.,;!?]))`,
+  // "Brand new, not used", but not "I'm new, not used to it" or "never used a camera".
+  String.raw`${listed},?\s+(?:and\s+)?(?:not|no|never)\s+(?=${conditionTerm}(?:\s+${conditionNoun}\b)?\s*(?:$|[.,;!?)]|(?:or|and|please)\b))`,
 ].map(source => new RegExp(source, 'gid'));
+
+// "I've never used a camera", "not used to it" and "will not be used for video" name no condition.
+function usedAsVerb(prompt: string, start: number): boolean {
+  const term = /^used\b/i.exec(prompt.slice(start));
+  if (!term) return false;
+  const before = prompt.slice(0, start);
+  const after = prompt.slice(start + term[0].length);
+  return /(?:\b(?:I|we)(?:[’']d)?|['’]ve|\b(?:have|has|had|haven[’']?t|hasn[’']?t))(?:\s+(?:never|not|only|always|ever|also))?\s+$/i.test(before)
+    || (/\b(?:never|not)\s+$/i.test(before) && /^\s+(?:to|an?|the|one\s+before)\b/i.test(after))
+    || (/\b(?:be|been|being)\s+$/i.test(before) && /^\s+(?:for|with|as|by|on|daily)\b/i.test(after));
+}
 
 // The requirements for new that the wording states, with where each condition list sits.
 function requirements(prompt: string, patterns: RegExp[]) {
@@ -182,10 +198,10 @@ function requirements(prompt: string, patterns: RegExp[]) {
 // term, at most three words before it, says anything about it.
 const negation = /^[\s\S]*\b(no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b((?:\s+\S+){0,3})\s*$/i;
 // A second negative welcomes the condition: "no problem with", "not opposed to", "nothing wrong with".
-const objection = /\b(?:opposed|against|averse|objections?|problems?|issues?|wrong|mind|bothered|worried|concerned)\b/i;
-const welcome = /(?:\bwhy\s+not\b|(?:\bnot|\bnever|n[’']t)\s+(?:\S+\s+){0,2}say(?:ing)?\s+no\s+to\b)/i;
+const objection = /\b(?:opposed|against|averse|objections?|problems?|issues?|wrong|mind|bothered|worried|concerned|qualms?|hesitations?|reservations?)\b/i;
+const welcome = /(?:\bwhy\s+not\b|\bno\s+reason\s+not\s+to\b|(?:\bnot|\bnever|n[’']t)\s+(?:\S+\s+){0,2}say(?:ing)?\s+no\s+to\b)/i;
 // A denied need or an open choice neither requires nor rules out: "no need for", "not necessarily", "not only".
-const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|fussed|sure|certain)\b/i;
+const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|feelings?|fussed|sure|certain)\b/i;
 const openChoice = /\b(?:(?:whether or|if) not|need not)\b(?:\s+\S+){0,2}\s*$/i;
 const notNeeded = /^(?:(?:is|are)\s+)?(?:not|isn[’']?t|aren[’']?t)\s+(?:(?:a\s+)?(?:problem|issue|must)|required|needed|necessary|essential)\b/i;
 // "I don't need a new one" and "not only new" state no requirement.
@@ -211,7 +227,8 @@ export function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
   const required = new Set<ComparisonOption['condition']>([...prompt.matchAll(onlyConditions)]
-    .filter(match => !denial.test(clauseBefore(prompt, match.index)))
+    .filter(match => !denial.test(clauseBefore(prompt, match.index))
+      && !usedAsVerb(prompt, match.index + match[0].toLowerCase().indexOf('used')))
     .flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)));
   const firmly = requirements(prompt, firm);
   const plainly = requirements(prompt, plain);
@@ -222,6 +239,7 @@ export function preferences(input: ComparisonRequest) {
   let excludedEnd = -1;
   let wantsNew = false;
   for (const match of prompt.matchAll(conditionTerms)) {
+    if (usedAsVerb(prompt, match.index)) continue;
     const kind = requestedCondition(match[0]);
     const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
     const end = match.index + match[0].length;

@@ -235,3 +235,35 @@ test('a budget written in thousands is read, and a resolution or another currenc
     assert.equal(preferences({ prompt }).budgetCents, null, prompt);
   }
 });
+
+test('short and emphatic requirements for new are read', () => {
+  for (const prompt of ['Just new ones', 'Just new, no open box', 'New please, no refurbs', 'new, no used', 'new, never used', 'I require a new one', 'new is a must', 'New is essential', 'new or bust', 'new and sealed only']) {
+    assert.deepEqual(acceptedBy(prompt), ['new'], prompt);
+  }
+  for (const prompt of ["I'm just new to this", "what's new is essential to me", 'a new lens is a must', "I'm new, not used to mirrorless"]) {
+    assert.ok(acceptedBy(prompt).includes('refurbished'), prompt);
+  }
+});
+
+test('other second negatives exclude nothing, and "refurbs" is understood', () => {
+  for (const prompt of ['no qualms about used', 'no hesitation with open box', 'no reservations about used', 'no reason not to buy used', 'No strong feelings about used']) {
+    assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+  }
+  for (const prompt of ['no refurbs', 'no refurb units']) assert.deepEqual(acceptedBy(prompt), allBut('refurbished'), prompt);
+});
+
+test('a resolution something supports is not a budget', () => {
+  for (const prompt of ['supports up to 4k', 'the screen goes up to 5k', 'displays up to 8k']) assert.equal(preferences({ prompt }).budgetCents, null, prompt);
+  for (const [prompt, cents] of [['my max is 3k', 300_000], ['under 2k body only', 200_000], ['I can spend up to 2k on it', 200_000]] as const) {
+    assert.equal(preferences({ prompt }).budgetCents, cents, prompt);
+  }
+});
+
+test('"used" as a verb names no condition', () => {
+  for (const prompt of ['I have never used a camera', "I've only used a phone before", 'New here, never used a camera', "I'm not used to mirrorless", "I haven't used one", 'It will not be used for video', "new, never used one before"]) {
+    assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+  }
+  for (const prompt of ['I never buy used', 'no used, the last one broke', "I'd rather not buy used to save money", 'not buying used a second time']) {
+    assert.deepEqual(acceptedBy(prompt), allBut('used'), prompt);
+  }
+});
