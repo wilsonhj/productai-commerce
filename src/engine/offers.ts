@@ -4,6 +4,7 @@ import { demoLabel } from '../condition-labels.ts';
 // A lead says where to look. Its price is what a search listing showed, never a confirmed price,
 // and it says nothing about stock, tax or fees.
 import { products } from '../cards.ts';
+import { asks } from '../item-labels.ts';
 import { catalogSearch, requestedKit } from '../models.ts';
 import { webAmounts } from './web-amounts.ts';
 import { addOnLabel, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
@@ -250,8 +251,18 @@ const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting p
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not a
 // comparison with new ("like new", "like brand new", "good as new").
 const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
+// A tax amount, or an amount the snippet files under something else: another product, an extra sold apart, a
+// gift card. "Price includes tax: $499" still states the price.
+const taxAmountBefore = /(?<!\b(?:incl?|including|includes|inclusive|inkl|with|excl?|excluding|before|plus|after|no)\.?(?: of)? )\b(?:(?:sales|estimated|est\.?) (?:tax(?:es)?|vat|gst)(?: of)?|(?:tax(?:es)?|vat|gst|mwst\.?)(?: amount)?\s*(?::|of\b))\s*:?\s*$/i;
+const otherItemBefore = /\b(?:related(?: (?:products?|items?))?\s*:|similar (?:products?|items?)|also (?:bought|viewed)|you (?:may|might) also like|frequently bought together|pairs? (?:it )?(?:well )?with|goes (?:well )?with|sold separately)(?:(?![.!?](?:\s|$)|[|·•;)\n])[^$£€]){0,60}$/i;
+// "Due today: …" is a deposit or a first instalment. "Pay … today" can also be payment in full, so it is read
+// as a part only when the text speaks of the rest, or the amount ends as a split does (.75), not a shelf price.
+const dueBefore = /\b(?:due|pay(?:able)?) (?:today|now)\s*:?\s*$/i;
+const payBefore = /\bpay(?: (?:just|only))?\s*$/i;
+const restLater = /\b(?:then|later|remaining|balance|the rest|interest[- ]free)\b/i;
+
 // An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
-const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel})(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
+const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel}|(?:e-?)?gift ?cards?(?: value)?)(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
 const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
@@ -304,7 +315,7 @@ function serviceCharge(before: string, after: string): boolean {
  * with another currency (US$ on a Canadian page, or "USD") also leaves the text with no price, since the
  * symbol alone would relabel it.
  */
-function singlePrice(title: string, snippet: string, symbol: string | null, currency: string, kitLabel?: RegExp) {
+function singlePrice(request: string, title: string, snippet: string, symbol: string | null, currency: string, kitLabel?: RegExp) {
   if (!symbol) return null;
   if (symbol === '¥') {
     const priceCents = priceIn(snippet, symbol);
@@ -339,9 +350,15 @@ function singlePrice(title: string, snippet: string, symbol: string | null, curr
     if (statesOtherCondition && !isNew) return null;
     labelledAsNew ||= isNew;
     const label = ownLine(unmarked);
-    if (addOnBefore.test(label)) {
+    if (taxAmountBefore.test(label) || otherItemBefore.test(ownLine(before)) || dueBefore.test(label)
+      || (payBefore.test(label) && /^\s*(?:today|now)\b/i.test(unmarkedAfter)
+        && (!/^(?:00|95|99)?$/.test(fraction ?? '') || restLater.test(snippet)))) return null;
+    const addOn = addOnBefore.exec(label)?.[0];
+    if (addOn) {
       const kit = kitLabel?.exec(label);
-      if (!kit || /\b(?:optional|add(?:[- ]on)?|extra|additional)(?:\s+an?)?\s*[:–—-]?\s*$/i.test(label.slice(0, kit.index))) return null;
+      // A shopper after that very add-on keeps its price. Under a lens kit request a "kit" is still the lens kit's.
+      const wanted = !kitLabel && asks(request, /gift/i.test(addOn) ? 'gift' : /(\p{L}+)(?:\s+(?:for|value))?[^\p{L}]*$/u.exec(addOn)![1]);
+      if (!wanted && (!kit || /\b(?:optional|add(?:[- ]on)?|extra|additional)(?:\s+an?)?\s*[:–—-]?\s*$/i.test(label.slice(0, kit.index)))) return null;
     }
     if (serviceCharge(left, unmarkedAfter)) return null;
     const marked = markedCurrency(before, after);
@@ -446,7 +463,7 @@ function webOfferSource(provider: WebProvider, apiKey: string | undefined,
         const table = isTablePrice(fields.title) || isTablePrice(fields[provider.snippetField]);
         const ambiguous = table || snippet.length > 8192;
         const symbol = !ambiguous && pageCountry(domain) === destination ? expectedSymbol(country, currency) : null;
-        const price = singlePrice(title, snippet, symbol, currency, kitLabel);
+        const price = singlePrice(text, title, snippet, symbol, currency, kitLabel);
         const listing = interpretListing({ country, product: text, partNumber, title, url, snippet, currency,
           priceCents: price?.priceCents ?? null, priceIsNew: price?.labelledAsNew });
         // A snippet mention keeps the page as a lead. Only the title can identify the listing.

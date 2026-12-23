@@ -97,6 +97,7 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   // but cannot supply a case lead for the requested Scarlett.
   const scarlett = /\bscarlett\b/i.test(product) || /\bscarlett\b/i.test(title);
   const labels = title + ' ' + (path ?? '');
+  const cataloged = !!catalog || scarlett;
   const relation = catalog ? modelRelation(title, catalog.model, kit)
     : scarlett && mixedModels(product + ' ' + labels) ? 'alternative' : 'unresolved';
   const slug = path?.replace(/\.html?$/i, '').replace(/[+−–—-]+/g, ' ') ?? '';
@@ -109,7 +110,7 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const excluded = saleIssue(country, title, path ?? '')
     // Accessories, boxes, manuals and parts units of a catalog product are not the product, in a title or a path.
     ?? (!relation || !path || (scarlett && mixedModels(labels)) || (catalog && conflictingDetails(title, path, kit))
-      || ((catalog || scarlett) && [title, slug].some(label => notTheItem(label, product, partNumber))) ? 'variant'
+      || (cataloged && [title, slug].some(label => notTheItem(label, product, partNumber, true))) ? 'variant'
       : pathConflict ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew
@@ -121,7 +122,9 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const yenConflict = currency === 'JPY' && [japaneseNonNew, japaneseSaleTerms, japaneseUnavailable, japaneseVariant]
     .some(pattern => pattern.test(labels + ' ' + snippet));
   const soldOut = unavailable.test(labels) || unavailable.test(priceIsNew ? snippet.replace(nonNewSellout, '') : snippet);
-  const conflict = soldOut || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
+  // Outside the catalog, a title selling something for the item keeps the lead and loses the price.
+  const otherThing = !cataloged && notTheItem(title, product, partNumber);
+  const conflict = soldOut || otherThing || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
     || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning
     || [title, snippet].some(text => negatedNew.test(text) || germanCondition.test(text))

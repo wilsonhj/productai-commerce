@@ -121,7 +121,8 @@ const auction = new RegExp(String.raw`\b${notNegated}(?:(?:current|starting|open
   + String.raw`|place (?:an? |your )?bids?|\d+ bids|(?<=^\s*)auction|auction(?: (?:ends?|ending|closes|listing|item|price))?(?=\s*$))\b`, 'iu');
 
 // Something sold beside the item: an amount it labels prices the add-on, accessory or package, not the item.
-export const addOnLabel = String.raw`(?:protection|service|care|replacement|accident(?:al)?(?: damage)?) plans?|(?:extended )?warrant(?:y|ies)`
+export const planLabel = String.raw`(?:protection|service|care|replacement|accident(?:al)?(?: damage)?) plans?`;
+export const addOnLabel = String.raw`${planLabel}|(?:extended )?warrant(?:y|ies)`
   + String.raw`|accessor(?:y|ies)|cables?|kits?|bundles?|packages?|(?:multi[- ]?)?packs?|combo|pair`;
 
 // Keep the symbol and slash until we have checked labels attached to an amount.
