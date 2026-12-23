@@ -227,7 +227,7 @@ async function checkSellerPreview(page, local, dispatched) {
   await approve.click();
   await section.getByText(/Check complete/).waitFor();
   assert.deepEqual(dispatched, ['www.thomann.de']);
-  assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
+  assert.match(await section.locator('[data-results]').innerText(), /Could not get a current copy of the seller page/);
   await audit(page, false);
 
   await page.getByRole('button', { name: 'Camera bodies' }).click();
