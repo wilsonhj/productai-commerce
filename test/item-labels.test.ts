@@ -145,3 +145,36 @@ test('an amount marked as excluding sales tax does not price the item where shel
     }
   }
 });
+
+// Ordinary wording close to the refused labels. A rule that blanks these takes more from a shopper than it saves.
+test('wording near a refused label keeps the price', async () => {
+  for (const [country, currency, host, snippet] of [
+    ['US', 'USD', 'com', 'Over 1k sold $499.00'], ['US', 'USD', 'com', '10K+ sold $499.00'],
+    ['US', 'USD', 'com', '$499.00. Replaces the discontinued ESP-800.'], ['US', 'USD', 'com', '$499.00. Successor to the discontinued ESP-800.'],
+    ['DE', 'EUR', 'de', 'Preis inkl. 19% MwSt.: 499,00 €'], ['DE', 'EUR', 'de', 'inkl. gesetzl. MwSt.: 499,00 €'],
+    ['DE', 'EUR', 'de', '499,00 € · HT-A7000 kompatibel'], ['DE', 'EUR', 'de', 'Fast ausverkauft! 499,00 €'],
+    ['GB', 'GBP', 'co.uk', 'Price including 20% VAT: £499.00'],
+  ] as const) {
+    const fetch = async () => Response.json({ results: [{ title: machine, url: 'https://shop.example.' + host + '/p/x', snippet }] });
+    const leads = await createPerplexityOfferSource('example-only', { fetch }).find({ text: 'Acme ESP-900XL', partNumber: 'ESP-900XL', country, currency });
+    assert.deepEqual(leads.map(lead => lead.priceCents), [49900], snippet);
+  }
+  // A listed price that states both amounts is the one shoppers pay.
+  const fetch = async () => Response.json({ shopping: [{ title: machine, source: 'Shop', link: 'https://shop.example.co.uk/p/x', price: '£499.00', snippet: '£499.00 inc VAT (£415.83 ex VAT)' }] });
+  const listed = await createShoppingOfferSource('example-only', { fetch }).find({ text: 'Acme ESP-900XL', partNumber: 'ESP-900XL', country: 'GB', currency: 'GBP' });
+  assert.deepEqual(listed.map(lead => lead.priceCents), [49900]);
+});
+
+test('other ways of saying ended, former, held or credited do not price the item', async () => {
+  for (const snippet of [
+    'Sold on eBay for $499.00', 'This listing has ended. $499.00', 'We no longer carry this product. $499.00', 'Notify me when back in stock. $499.00',
+    'Notify me when available $499.00', 'Price when reviewed: $499.00', 'Launched at $499.00', 'Launch price $499.00', '$499.00 at launch in 2021',
+    'Expected price: $499.00', 'Last known price: $499.00', 'Average price $499.00', 'Reserve for $100.00', 'Add installation for $99.00',
+    'Store credit: $50.00', 'Cashback $50.00', 'Trade in and get $150.00',
+  ]) {
+    assert.deepEqual(await web(machine, snippet), [null], snippet);
+  }
+  for (const part of ['Portafilter', 'Water Tank', 'Drip Tray', 'Power Cord', 'Gasket']) {
+    assert.deepEqual(await web('Acme ESP-900XL ' + part), [null], part);
+  }
+});

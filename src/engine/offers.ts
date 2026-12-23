@@ -251,7 +251,9 @@ function memberPrice(before: string, after: string): boolean {
 // "Order before 5pm $1,499" does not put "before" beside the amount.
 const formerPrice = String.raw`(?:previously|originally|formerly|normally)(?: priced)?(?: at)?|priced originally at|orig\.?|before`
   + String.raw`|(?:previous|normal|former|old) price|retails (?:for|at)|retail value|valued at|worth|au lieu de`
-  + String.raw`|(?<!\b(?:great|good|best|excellent|amazing) )value:`;
+  + String.raw`|(?<!\b(?:great|good|best|excellent|amazing) )value:`
+  // What it cost once, may cost later or has cost on average.
+  + String.raw`|launch price(?: of)?|launched at|price when reviewed|expected price|last(?: known)? price|average price`;
 // Other qualifiers describe the amount immediately following them.
 const qualifiedBefore = new RegExp(String.raw`\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of`
   + String.raw`|${formerPrice})\s*:?\s*$`, 'i');
@@ -260,7 +262,7 @@ const qualifiedBefore = new RegExp(String.raw`\b(?:from|saves?|savings?|start(?:
 const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
 // A tax amount, or an amount the snippet files under something else: another product, an extra sold apart, a
 // gift card. "Price includes tax: $499" still states the price.
-const taxAmountBefore = /(?<!\b(?:incl?|including|includes|inclusive|inkl|with|excl?|excluding|before|plus|after|no)\.?(?: of)? )\b(?:(?:sales|estimated|est\.?) (?:tax(?:es)?|vat|gst)(?: of)?|(?:tax(?:es)?|vat|gst|mwst\.?)(?: amount)?\s*(?::|of\b))\s*:?\s*$/i;
+const taxAmountBefore = /(?<!\b(?:incl?|including|includes|inclusive|inkl|with|without|excl?|excluding|before|plus|after|no)\.?(?: of)? (?:(?:\d{1,2}(?:[.,]\d)? ?%|gesetzl\.|the|UK) ?){0,2})\b(?:(?:sales|estimated|est\.?) (?:tax(?:es)?|vat|gst)(?: of)?|(?:tax(?:es)?|vat|gst|mwst\.?)(?: amount)?\s*(?::|of\b))\s*:?\s*$/i;
 const otherItemBefore = /\b(?:related(?: (?:products?|items?))?\s*:|similar (?:products?|items?)|also (?:bought|viewed)|you (?:may|might) also like|frequently bought together|pairs? (?:it )?(?:well )?with|goes (?:well )?with|sold separately)(?:(?![.!?](?:\s|$)|[|·•;)\n])[^$£€]){0,60}$/i;
 // "Due today: …" is a deposit or a first instalment. "Pay … today" can also be payment in full, so it is read
 // as a part only when the text speaks of the rest, or the amount ends as a split does (.75), not a shelf price.
@@ -269,8 +271,8 @@ const payBefore = /\bpay(?: (?:just|only))?\s*$/i;
 const restLater = /\b(?:then|later|remaining|balance|the rest|interest[- ]free)\b/i;
 
 // An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
-const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel}|(?:e-?)?gift ?cards?(?: value)?)(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
-const qualifiedAfter = /^\s*(?:off\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel}|(?:e-?)?gift ?cards?(?: value)?|store credit|cash ?back|installation|trade[- ]in and get|reserve(?: it)?(?: now)?(?: for| with))(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
+const qualifiedAfter = /^\s*(?:off\b|at launch\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
   // Staff assistance is a service, not a membership requirement.

@@ -33,7 +33,7 @@ const lastManual = /(?<![/-])(?<!\b(?:semi[- ]?automatic|fully|auto) )\bmanual\b
 const afterName = (nouns: string) => new RegExp(
   String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|]|[-–—]\s|for\b))`, 'iu');
 const catalogTrailing = afterName('cover|case|skin|sleeve');
-const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty');
+const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty|portafilter|water tank|drip tray|power cord|gasket');
 // "Descaling kit for …", "Gasket fits …": something else, sold for the item.
 const madeFor = /(?<![\p{L}\p{N}])(?:for|fits|compatible with|(?:designed|made) (?:for|to fit)|works with) (?:(?:the|your|a|an) )?/giu;
 

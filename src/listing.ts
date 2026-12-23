@@ -78,15 +78,18 @@ const unavailable = new RegExp([
   String.raw`\b(?:out[ -]+of[ -]+stock|not[ -]+in[ -]+stock|sold[ -]+out|(?:currently|temporarily)[ -]+unavailable)\b`,
   String.raw`\b(?:no[ -]+longer[ -]+(?:available|sold|for sale|in stock)|(?:not currently|currently not) available`
     + String.raw`|(?:item|product) (?:is )?(?:unavailable|not available))\b`,
-  String.raw`(?<!\b(?:never|not)(?: been)? )\bdiscontinued\b(?!(?: (?:by|from) (?:the )?manufacturer)?\s*[:?]?\s*no\b)`,
+  String.raw`\b(?:(?:this )?listing (?:has )?ended|no longer (?:carry|stock|sell)|when (?:it(?: i|['’])s )?back in stock|notify me when (?:it(?: i|['’])s )?available)\b`,
+  // "Replaces the discontinued ESP-800" speaks of another item.
+  String.raw`(?<!\b(?:never|not)(?: been)? )(?<!\b(?:replaces|replacing|successor to|replacement for|upgrade from) (?:the |our )?)\bdiscontinued\b(?!(?: (?:by|from) (?:the )?manufacturer)?\s*[:?]?\s*no\b)`,
   // "Sold for $900", "Sold: $900", "Last sold price".
-  String.raw`\blast sold\b|(?<!\b(?:best|most|top)[ -])(?<!\d\+? )\bsold(?: (?:for|at))?\s*[:–—-]?\s*`
+  String.raw`\blast sold\b|(?<!\b(?:best|most|top)[ -])(?<!\d[km]?\+? )\bsold(?: on ebay)?(?: (?:for|at))?\s*[:–—-]?\s*`
     + String.raw`(?=(?:(?:US|AU|C|CA|NZ) ?)?\p{Sc}\s*\d|\d[\d.,]*\s*(?:€|EUR\b|GBP\b))`,
   // A label of its own: "SOLD - …", "(sold)", "Item sold.", "… · Sold".
   String.raw`[([]\s*sold\s*[)\]]|^\s*sold\s*(?:[:!|]|[-–—]\s)|(?<=[.|·•]\s)sold(?=\s*(?:[.!|·•]|$))`
     + String.raw`|\bitem (?:has (?:been )?|is )?sold\b(?! (?:by|and|in|with|separately|as|to)\b)`,
   // The same in the other supported markets' languages. \b does not see accented letters.
-  String.raw`(?<!\p{L})(?:ausverkauft|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich)|épuisée?s?|rupture de stock|indisponible`
+  // "Fast ausverkauft" is nearly, not yet, sold out.
+  String.raw`(?<!\p{L})(?<!\b(?:fast|bald|beinahe|presque|quasi|casi|bijna) )(?:ausverkauft|victime de son succès|nicht mehr im sortiment|(?:artikel|bereits) verkauft(?! von)|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich)|épuisée?s?|rupture de stock|indisponible`
     + String.raw`|non (?:più )?disponibil[ei]|non disponible|esaurito|agotado|no disponible|sin stock|uitverkocht`
     + String.raw`|niet (?:op voorraad|leverbaar|beschikbaar)|esgotado|indisponível)(?!\p{L})`,
 ].join('|'), 'iu');

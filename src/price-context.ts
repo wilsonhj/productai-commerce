@@ -167,7 +167,7 @@ const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusi
   + String.raw`|\b(?:zzgl|exkl|exklusive|ohne|excl)\b\.?\s*(?:(?:der |die )?gesetzl(?:\.|ich\p{L}*)?\s*)?(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|Mehrwertsteuer|USt)\b`
   + String.raw`|(?:\+|\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
 // "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount.
-const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b)`;
+const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b(?!-))`;
 const priced = String.raw`(?:\p{Sc}\s*\d[\d.,\u00a0\u202f]*(?:-|–)?|\d[\d.,\u00a0\u202f]*(?:-|–)?\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
 const between = String.raw`[\s*()\[\]·|,:;.–—-]*`;
 const exclusiveAmount = new RegExp([
@@ -178,7 +178,10 @@ const exclusiveAmount = new RegExp([
 ].join('|'), 'iu');
 const exclusiveTitle = new RegExp(withoutTax, 'iu');
 
+// A snippet giving both amounts: the listing's own price is the one shoppers pay.
+const withTax = /\b(?:incl?\.?|including|inclusive of)\s*(?:\d{1,2}(?:[.,]\d)?\s?% )?(?:VAT|GST)\b|\b(?:VAT|GST) inc(?:luded\b|l\b)|\binkl\.?\s*(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|USt)|\bTTC\b|\bIVA (?:incluido|inclusa)\b/i;
+
 /** Whether the listing says its amount leaves out a tax that shoppers in this country pay in the shelf price. */
 export function excludesSalesTax(country: string, title: string, snippet: string): boolean {
-  return taxInclusive.has(country.toUpperCase()) && (exclusiveTitle.test(title) || exclusiveAmount.test(title) || exclusiveAmount.test(snippet));
+  return taxInclusive.has(country.toUpperCase()) && (exclusiveTitle.test(title) || exclusiveAmount.test(title) || (!withTax.test(snippet) && exclusiveAmount.test(snippet)));
 }
