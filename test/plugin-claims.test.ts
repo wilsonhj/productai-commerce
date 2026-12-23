@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import manifest from '../package.json' with { type: 'json' };
 import { createLiveDeals, createReadOnlyDeals } from '../src/deals/live.ts';
 import { createClaims } from '../src/plugin/claims.ts';
 import { discoveryItem, publicOperation, publicSource } from '../src/plugin/contract.ts';
@@ -48,8 +49,11 @@ function stub(answer: unknown = checkoutEnvelope, isError = false, advertised = 
       methods.push(request.method);
       const send = (result: unknown) => Response.json({ jsonrpc: '2.0', id: request.id, result },
         { headers: { 'mcp-session-id': 'example-session' } });
-      if (request.method === 'initialize') return send({ protocolVersion: '2025-06-18',
-        serverInfo: { name: 'Example data', version: '1' }, capabilities: { tools: {} } });
+      if (request.method === 'initialize') {
+        assert.deepEqual(request.params.clientInfo, { name: 'productai-commerce', version: manifest.version });
+        return send({ protocolVersion: '2025-06-18',
+          serverInfo: { name: 'Example data', version: '1' }, capabilities: { tools: {} } });
+      }
       if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
       if (request.method === 'tools/list') return send({
         tools: advertised.map(name => ({ name, inputSchema: { type: 'object' } })),

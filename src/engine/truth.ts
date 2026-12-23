@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { decodeResult } from '../deals/result.ts';
+import { commerceInfo } from '../mcp-info.ts';
 
 export type Law = { id: string; text: string; tier: 'forged' | 'probable'; layer: string };
 export type Gate = { id: string; text: string; tier: 'forged' | 'probable' };
@@ -165,7 +166,7 @@ export function createLiveTruth(
         throw unavailable();
       },
     });
-    const client = new Client({ name: 'productai-commerce', version: '0.1.0' });
+    const client = new Client(commerceInfo);
     try {
       await client.connect(transport, { timeout: timeoutMs, signal });
       return { client, transport };

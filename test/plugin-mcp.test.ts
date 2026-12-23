@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
+import manifest from '../package.json' with { type: 'json' };
 import { inputSchemas, outputSchemas, PluginError, scopes, type ErrorCode } from '../src/plugin/contract.ts';
 import { createMcp } from '../src/plugin/mcp.ts';
 
@@ -155,6 +156,7 @@ test('wire negotiation, challenge on every method, Origin and protocol rejection
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('mcp-session-id'), null);
     const { result } = await response.json();
+    assert.deepEqual(result.serverInfo, { name: 'productai-commerce', version: manifest.version });
     assert.equal(result.protocolVersion, protocolVersion === 'unsupported' ? '2025-11-25' : protocolVersion);
     const headers = { 'mcp-protocol-version': result.protocolVersion };
     assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' }, headers)).status, 202);
