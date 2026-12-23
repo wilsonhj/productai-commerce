@@ -496,7 +496,7 @@ export function createApp(options: AppOptions) {
           return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
         if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
-          const casePage = await renderCaseRequest(caseFiles, path);
+          const casePage = await renderCaseRequest(caseFiles, path, now());
           if (casePage) return html(res, casePage.status, casePage.html);
         }
         if (discovery && path === '/discover') {

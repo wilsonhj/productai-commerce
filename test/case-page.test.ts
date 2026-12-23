@@ -999,3 +999,25 @@ test('the pending match row explains why the competitor needs a stock recheck', 
   assert.doesNotMatch(html, /\/counter\/bb-match/);
   assert.equal((await page(app, '/cases/pending/counter/bb-match')).status, 404);
 });
+
+test('after the purchase date the page asks for a recheck beside the decision, and nothing else changes', async t => {
+  const dated = fixture('espresso-example.json');
+  const zoned = { ...dated, context: { ...dated.context, asOf: '2026-12-15T10:00:00+09:00' } };
+  const dir = caseDir(t, { 'espresso.json': dated, 'tokyo.json': zoned });
+  const at = async (instant: string, path: string) => {
+    const app = await startApp(t, { mode: 'fixture', deals: noProvider, cases: { dir }, now: () => Date.parse(instant) });
+    return (await app.request(path)).text();
+  };
+  const notice = /\n\s*<p><strong>The purchase date, Dec 15, 2026, has passed\.<\/strong> Recheck totals and stock with each seller before buying\.<\/p>/;
+
+  // With no time zone on file the date is over only once it has ended everywhere (UTC-12).
+  const before = await at('2026-12-16T11:59:59Z', '/cases/espresso');
+  assert.doesNotMatch(before, /has passed/);
+  const after = await at('2026-12-16T12:00:00Z', '/cases/espresso');
+  assert.match(after, new RegExp('id="decision-heading">Decision</h2>' + notice.source));
+  assert.equal(after.replace(notice, ''), before);
+
+  // A decision time carries the shopper's offset, so the date ends at their midnight.
+  assert.doesNotMatch(await at('2026-12-15T14:59:59Z', '/cases/tokyo'), /has passed/);
+  assert.match(await at('2026-12-15T15:00:00Z', '/cases/tokyo'), /has passed/);
+});

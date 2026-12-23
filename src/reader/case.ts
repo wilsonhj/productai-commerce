@@ -89,6 +89,17 @@ function stockAssessment(c: PurchaseCase, asOf: string): string {
   return `Stock assessed <time datetime="${escapeHtml(asOf)}">${when}</time>. Recheck availability before buying.`;
 }
 
+/**
+ * Said beside the decision once the purchase date is over. The file's decision time carries the
+ * shopper's offset. Without one, wait until the date has ended everywhere, at UTC-12, so the
+ * page never calls a date past while the shopper may still be on it.
+ */
+function pastPurchase(c: PurchaseCase, now: number): string {
+  const offset = /(?:Z|[+-]\d\d:\d\d)$/.exec(c.context.asOf ?? '')?.[0] ?? '-12:00';
+  if (!(now > Date.parse(`${c.context.purchaseOn}T23:59:59.999${offset}`))) return '';
+  return `\n        <p><strong>The purchase date, ${escapeHtml(day(c.context.purchaseOn))}, has passed.</strong> Recheck totals and stock with each seller before buying.</p>`;
+}
+
 /** A list read as prose: "the fee", "the fee and tax", "the fee, plan and tax". */
 function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
@@ -310,7 +321,7 @@ export function renderCaseError(file: { id: string; error: string }): string {
       <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
 }
 
-export function renderCase(id: string, original: PurchaseCase): string {
+export function renderCase(id: string, original: PurchaseCase, now = Date.now()): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
   const result = compareCase(original);
   const c = withheldCase(original);
@@ -357,7 +368,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
       <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
       <p class="muted">${stockAssessment(c, result.asOf)}</p>
       <section class="case-decision" aria-labelledby="decision-heading">
-        <h2 id="decision-heading">Decision</h2>
+        <h2 id="decision-heading">Decision</h2>${pastPurchase(c, now)}
         ${decisionText(c, result).map(line => `<p>${escapeHtml(line)}</p>`).join('\n        ')}
         <p class="muted">Totals are cash due, including tax, shipping and fees. Credits are shown beside a total and never taken off it. A difference is stated only between two confirmed totals.</p>
       </section>
@@ -435,7 +446,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
  * the list at /cases, a case at /cases/<id> (422 when its file is not a valid case) and a price-match
  * sheet at /cases/<id>/counter/<path id>. An id that is not plain or not percent-decodable finds nothing.
  */
-export async function renderCaseRequest(caseFiles: CaseStore, path: string): Promise<{ status: number; html: string } | undefined> {
+export async function renderCaseRequest(caseFiles: CaseStore, path: string, now = Date.now()): Promise<{ status: number; html: string } | undefined> {
   const match = /^\/cases(?:\/([^/]+)(?:\/counter\/([^/]+))?)?$/.exec(path);
   if (!match) return undefined;
   if (match[1] === undefined) return { status: 200, html: renderCaseIndex(await caseFiles.list()) };
@@ -449,7 +460,7 @@ export async function renderCaseRequest(caseFiles: CaseStore, path: string): Pro
   const file = await caseFiles.read(id);
   if (!file) return undefined;
   if ('error' in file) return { status: 422, html: renderCaseError(file) };
-  if (pathId === undefined) return { status: 200, html: renderCase(file.id, file.case) };
+  if (pathId === undefined) return { status: 200, html: renderCase(file.id, file.case, now) };
   const sheet = renderCounter(file.id, file.case, pathId);
   return sheet === undefined ? undefined : { status: 200, html: sheet };
 }
