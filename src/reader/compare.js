@@ -176,15 +176,21 @@ export function bindRetailerClicks(root, cardId, agent) {
 export function bindResultUpdates(form, result, update) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (result.style) result.style.minHeight = '';
     update();
   });
   form.addEventListener('change', () => {
-    if (!result.textContent) return;
-    // Change fires on the pointer press. A shorter result would move the page before the click lands.
-    if (result.style) result.style.minHeight = result.offsetHeight + 'px';
-    update();
+    if (result.textContent) update();
   });
+}
+
+// A field commits on the pointer press, before the click lands. A shorter result at the end of
+// the page would scroll the control away, so the result keeps its height until the click is in.
+export function holdHeightDuringPress(page, element) {
+  page.addEventListener('pointerdown', () => { element.style.minHeight = element.offsetHeight + 'px'; });
+  // A touch that turns into a scroll is cancelled and never clicks.
+  for (const release of ['click', 'pointercancel']) {
+    page.addEventListener(release, () => { element.style.minHeight = ''; });
+  }
 }
 
 function readEstimate(row) {
@@ -242,12 +248,7 @@ export function updateEstimate(row) {
   const imported = isImport(estimate);
   const { subtotal, missing } = summarizeEstimate(estimate);
   row.querySelector('.subtotal').textContent = 'Known subtotal · ' + subtotal;
-  const unread = unreadableCosts(estimate);
-  row.querySelector('.missing').textContent = (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.')
-    + (unread.length ? ' Could not read: ' + unread.join(', ') + '.' : '');
-  for (const name of Object.keys(costs)) {
-    flagAmount(row.elements.namedItem(name), examples.line, estimate.currency);
-  }
+  row.querySelector('.missing').textContent = missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.';
   row.querySelector('.duty').hidden = !imported;
   row.querySelector('.import-checks').hidden = !imported;
   // An import cannot be price matched. Keep a match proposed before the Fulfillment
@@ -434,16 +435,19 @@ function initComparison(form, stock) {
       row.querySelector('.price-change')?.remove();
     }
   });
-  // Enter can submit a text input before the browser emits its change event. Totals are marked
-  // only here: a message that appeared on blur would move the button being clicked.
+  // Unreadable amounts are marked only here: a message that appeared on leaving a field would
+  // move the control being clicked. Enter can also submit before the change event.
   form.addEventListener('submit', () => {
     for (const row of grid.children) {
-      if (row.dataset.currency) updateEstimate(row);
       flagAmount(row.elements.base, examples.total);
       flagAmount(row.elements.plan, examples.plan);
+      if (!row.dataset.currency) continue;
+      updateEstimate(row);
+      for (const name of Object.keys(costs)) flagAmount(row.elements.namedItem(name), examples.line, row.dataset.currency);
     }
   });
   bindResultUpdates(form, result, updateResult);
+  holdHeightDuringPress(form.ownerDocument, result);
   form.hidden = false;
 
   // A copied listing follows the newest retailer check of its page. A different listed

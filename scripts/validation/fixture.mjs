@@ -546,9 +546,15 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await decision.innerText(), /example\.com is the only confirmed total at \$2,875\.00/);
   const shipping = eu.locator('[name="shipping"]');
   await shipping.fill('9.9.9');
+  // Leaving a field may not add a message: it would move the control being clicked.
+  const compareButton = page.getByRole('button', { name: 'Compare quotes' });
+  const beforeBlur = await compareButton.boundingBox();
   await shipping.blur();
+  assert.deepEqual(await compareButton.boundingBox(), beforeBlur);
+  assert.equal(await shipping.getAttribute('aria-invalid'), null);
+  await compareButton.click();
   assert.equal(await shipping.getAttribute('aria-invalid'), 'true');
-  assert.match(await eu.innerText(), /Could not read: shipping\./);
+  assert.match(await page.locator('#' + await shipping.getAttribute('aria-describedby')).innerText(), /Could not read this amount\..*12\.50/);
   for (const charge of ['shipping', 'tax', 'fees', 'duty']) {
     await eu.locator('[name="' + charge + '"]').fill('0');
   }
@@ -1068,6 +1074,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await audit(page);
     await typed.fill('US$219');
     assert.equal(await typed.getAttribute('aria-invalid'), null);
+    // Leaving the field shortens the result at the end of the page. The click in progress still
+    // lands, and no blank space stays behind it.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.getByLabel('Include extra protection').click();
+    assert.equal(await page.getByLabel('Include extra protection').isChecked(), true);
+    assert.equal(await decision.evaluate(element => element.style.minHeight), '');
+    await page.getByLabel('Include extra protection').uncheck();
     await typed.press('Enter');
     assert.match(await decision.innerText(), /^Seller A has the lowest confirmed total at \$219\.00/);
     await rows.first().getByLabel('Offer status').selectOption('unavailable');

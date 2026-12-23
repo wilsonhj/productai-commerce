@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  bindResultUpdates, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
+  bindResultUpdates, holdHeightDuringPress, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
   sameListing, unreadableCosts, updateEstimate,
 } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
@@ -156,19 +156,18 @@ test('after the first comparison the result follows committed changes, never key
   assert.equal(updates, 2);
 });
 
-test('a result that follows a committed change keeps its height, so the page cannot move under a click', () => {
-  const form = new EventTarget();
-  // A field commits on the pointer press, before the click lands on the control below it. A
-  // shorter result at the end of the page would scroll that control away mid-click.
-  const result = { textContent: '', offsetHeight: 206, style: { minHeight: '' } };
-  bindResultUpdates(form, result, () => { result.textContent = 'Pickup is the only confirmed total at $3,052.00.'; });
-  form.dispatchEvent(new Event('change'));
-  assert.equal(result.style.minHeight, '', 'nothing to hold before the first result');
-  form.dispatchEvent(new Event('submit', { cancelable: true }));
-  form.dispatchEvent(new Event('change'));
-  assert.equal(result.style.minHeight, '206px');
-  form.dispatchEvent(new Event('submit', { cancelable: true }));
-  assert.equal(result.style.minHeight, '', 'a result the shopper asks for is its own size');
+test('the result keeps its height only from press to click, so a shorter one cannot move the control under a pointer', () => {
+  const page = new EventTarget();
+  // A field commits on the press, before the click lands on the control below it. A shorter
+  // result at the end of the page would scroll that control away mid-click.
+  const result = { offsetHeight: 206, style: { minHeight: '' } };
+  holdHeightDuringPress(page, result);
+  for (const release of ['click', 'pointercancel']) {
+    page.dispatchEvent(new Event('pointerdown'));
+    assert.equal(result.style.minHeight, '206px');
+    page.dispatchEvent(new Event(release));
+    assert.equal(result.style.minHeight, '', release);
+  }
 });
 
 test('a listing already in the worksheet is recognized, so it is not copied into a second option', () => {
@@ -451,6 +450,16 @@ test('a proposed match survives a Fulfillment change and an import shows why it 
   const imported = listingRow({ origin: 'import' });
   updateEstimate(imported);
   assert.equal(imported.parts['.match-fields'].hidden, true);
+});
+
+test('leaving an unreadable estimate line adds no message, so no control below moves under a click', () => {
+  const row = listingRow({ item: '2599', shipping: '12,50', tax: '0', fees: '0' });
+  let added = 0;
+  Object.assign(row.elements.shipping, { setAttribute() {}, ownerDocument: { createElement: () => ({ setAttribute() {} }) },
+    parentElement: { querySelector: () => null, append: () => { added++; } } });
+  updateEstimate(row);
+  assert.equal(added, 0);
+  assert.equal(row.parts['.missing'].textContent, 'Still needed: shipping.');
 });
 
 test('editing a copied listing or a match withdraws a confirmation but keeps the shopper exclusion', () => {
