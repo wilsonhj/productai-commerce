@@ -349,9 +349,10 @@ function initShortlist(root, shortlistExamples, live) {
       const baseline = comparison.candidates[0];
       const nextFocus = wasBaseline ? baseline : (comparison.candidates[1] ?? baseline);
       focusCandidate(nextFocus?.candidate.id, '[data-action="remove"]', add);
+      // Named, because the sentence before may end on the new baseline.
       const kept = !shelved ? '' : shelved === 1
-        ? ' Its saved quote is kept in this tab and returns if you add it again.'
-        : ` Its ${shelved} saved quotes are kept in this tab and return if you add it again.`;
+        ? ` The saved quote for ${candidateName(entry)} is kept in this tab and returns if you add that configuration again.`
+        : ` The ${shelved} saved quotes for ${candidateName(entry)} are kept in this tab and return if you add that configuration again.`;
       status.textContent = (!baseline ? 'Your shortlist is empty.' :
         `${candidateName(entry)} removed.${wasBaseline ? ` ${candidateName(baseline)} is the new baseline.` : ''}`) + kept;
     }

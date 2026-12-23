@@ -433,6 +433,24 @@ async function compareWrittenQuotes(page, live = false) {
   await audit(page, !live);
   assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
   page.off('request', observe);
+  if (!live) await keepQuotes(page);
+}
+
+// A removed configuration's quote is announced by name, returns with it, and can be deleted while away.
+async function keepQuotes(page) {
+  const announced = () => page.locator('#shortlist-status').textContent();
+  await page.locator('thead th.shortlist-baseline').getByRole('button', { name: /^Remove / }).click();
+  assert.match(await announced(), /is the new baseline\. The saved quote for MacBook Pro M5 Pro · 24 GB is kept in this tab/);
+  await page.getByRole('button', { name: 'Add configurations', exact: true }).click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: /M5 Pro · 24 GB.*New$/ }).check();
+  await page.getByRole('button', { name: 'Add selected' }).click();
+  assert.match(await announced(), /1 saved quote is back\./);
+  await page.getByRole('button', { name: 'Clear shortlist' }).click();
+  assert.match(await announced(), /1 saved quote is kept in this tab/);
+  await audit(page);
+  await page.getByRole('button', { name: 'Delete kept quotes' }).click();
+  assert.equal(await page.locator('#quote-status').textContent(), '1 kept quote deleted.');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'quote-status');
 }
 
 async function compareConfigurations(page, mobile) {
@@ -853,24 +871,6 @@ async function compareProductSearches(page, local, searches) {
   await send.click();
   await page.getByText('Search unavailable. Check earlier results again.').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
-  await compareAcrossMarkets(page);
-}
-
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test('Chromium keyboard and accessibility at ' + viewport.width, async t => {
-    const { chromium } = require('playwright');
-    const browser = await chromium.launch({ args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
-    t.after(() => browser.close());
-    const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
-    // Use the live profile with entirely local doubles. No API keys, external requests or carts.
-    let reads = 0;
-    const dispatched = [];
-    const searches = [];
-    const demo = createApp({
-      shortlistResearch: {
-        apiKey: 'example-only',
-        fetch: async url => {
-          const host = new URL(url).hostname;
   // A search that ends while the shopper is in a price field leaves them there.
   await page.selectOption('#home-offer', 'manual');
   for (const [status, message] of [[500, 'Search unavailable'], [200, 'Search complete']]) {
@@ -897,6 +897,24 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   await preview.click();
   await page.getByText(/This preview has expired/).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
+  await compareAcrossMarkets(page);
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test('Chromium keyboard and accessibility at ' + viewport.width, async t => {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch({ args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    // Use the live profile with entirely local doubles. No API keys, external requests or carts.
+    let reads = 0;
+    const dispatched = [];
+    const searches = [];
+    const demo = createApp({
+      shortlistResearch: {
+        apiKey: 'example-only',
+        fetch: async url => {
+          const host = new URL(url).hostname;
           dispatched.push(host);
           if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
           const reads = dispatched.filter(item => item === host).length;
