@@ -545,8 +545,9 @@ export function bindClaimCheck(reader) {
   const results = reader.querySelector('#claim-results');
   button.disabled = false;
   button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
+    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+    if (button.hasAttribute('aria-disabled')) return;
+    button.setAttribute('aria-disabled', 'true');
     results.innerHTML = '';
     status.textContent = 'Checking with Axioms…';
     let delay = 0;
@@ -571,7 +572,7 @@ export function bindClaimCheck(reader) {
       status.textContent = claimNotices.unavailable;
     } finally {
       if (!exhausted) unlockAfter(delay, () => {
-        button.disabled = false;
+        button.removeAttribute('aria-disabled');
         if (delay) status.textContent = 'You can check with Axioms again.';
       });
     }

@@ -594,7 +594,7 @@ async function compareNordListings(page, rows, decision) {
       page.waitForResponse(r => r.url().endsWith('/api/retailers/check')),
       page.locator('#check-retailers').click(),
     ]);
-    await page.locator('#check-retailers:enabled').waitFor();
+    await page.locator('#check-retailers:enabled:not([aria-disabled])').waitFor();
   };
   // A stock update can arrive between keystrokes on an unrelated manual quote.
   await page.getByRole('button', { name: 'Add a retailer' }).click();
@@ -623,7 +623,8 @@ async function compareNordListings(page, rows, decision) {
   assert.equal(await eu.getByLabel('Checkout total').inputValue(), '2450');
   // A research response with an older stock check can also arrive after the direct check.
   await page.getByRole('button', { name: 'Find buying options' }).click();
-  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Find buying options');
   assert.equal(await shortlist.count(), 0, 'a late response cannot recommend a sold-out listing');
   await copySearch.click();
   const duplicate = rows.nth(4);
@@ -631,6 +632,8 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await duplicate.innerText(), /last known status is out of stock/i);
   // An inconclusive response cannot overturn the last known stock observation.
   await refresh();
+  // A finished check leaves the keyboard where it was.
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'check-retailers');
   assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
   assert.match(await decision.innerText(), /last known status is out of stock/i);
   // The next check also lists the euro offer at a new price.
@@ -679,7 +682,7 @@ async function compareNordListings(page, rows, decision) {
     retailerObservations: [{ ...seen, merchant: 'example.com', title: 'Nord', currency: 'USD', priceCents: 290000 }],
   } }), { times: 1 });
   await page.getByRole('button', { name: 'Find buying options' }).click();
-  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
   assert.equal(await us.locator('[name="approved"]').isChecked(), false);
   assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
@@ -712,6 +715,7 @@ async function compareAcrossMarkets(page) {
   assert.deepEqual((await request).postDataJSON(), {});
   const source = page.locator('#rate-source');
   await source.getByText(/unavailable/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'get-rate');
   assert.equal(await page.inputValue('#exchange-rate'), '150');
   assert.match(await source.innerText(), /Manual rate/);
   assert.match(await gap.innerText(), /USD\s500\.00 lower/);

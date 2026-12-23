@@ -238,7 +238,7 @@ test('research starts only on submit, sends the expected fields, and renders saf
   const requests: RequestInit[] = [];
   const harness = researchForm(async (path, init) => {
     assert.equal(path, '/api/comparison');
-    assert.equal(harness.button.disabled, true);
+    assert.equal(harness.button.busy, true);
     requests.push(init!);
     return Response.json(body);
   });
@@ -281,7 +281,7 @@ test('research leaves the quote worksheet usable on rate limit, offline failure,
   await harness.submit();
   assert.match(harness.status.textContent, /could not be read/);
   assert.equal(harness.results.children.length, 0);
-  assert.equal(harness.button.disabled, false);
+  assert.equal(harness.button.busy, false);
   assert.equal(harness.results.attrs['aria-busy'], 'false');
   harness.form.dataset.mode = 'live';
   await harness.submit();

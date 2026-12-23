@@ -143,7 +143,7 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   function resetRate() {
     request++;
     clearTimeout(timer);
-    button.disabled = false;
+    button.removeAttribute('aria-disabled');
     source.textContent = '';
     reference = undefined;
   }
@@ -231,18 +231,19 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   };
   button.onclick = async () => {
     update();
-    if (!pair || button.disabled) return;
+    if (!pair || button.hasAttribute('aria-disabled')) return;
     // Keep manual input intact until a valid replacement arrives. Never
     // reinterpret a rounded ECB display value as the shopper's own rate.
     if (reference) input.value = '';
     resetRate();
     update();
     const id = request;
-    button.disabled = true;
+    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+    button.setAttribute('aria-disabled', 'true');
     source.textContent = 'Getting reference rate…';
     const result = await post('rates', {}).catch(() => null);
     if (id !== request) return;
-    button.disabled = false;
+    button.removeAttribute('aria-disabled');
     reference = referenceRate(result, ...pair);
     if (reference) {
       const { foreignRate, homeRate, asOf, end } = reference;

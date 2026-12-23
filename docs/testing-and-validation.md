@@ -1296,12 +1296,12 @@ For a manual live check with your own key, open a local live recommendation. Rea
 |---|---|
 | Claim checks disabled | The catalog omits the Axioms credit and the reader omits the claim button. |
 | Claim checks enabled | The catalog credits Axioms and the reader offers **Check product claim**. Page views send no checks. |
-| Waiting | “Checking with Axioms…” appears and the button is disabled. |
+| Waiting | “Checking with Axioms…” appears. The button is unavailable (`aria-disabled`) and keeps keyboard focus. |
 | `pending` | A wait in seconds appears. After the delay, **Check pending result** becomes usable. Only a new click sends another request. |
 | `graded` | Check each statement separately. Look for a verified, failed, inconclusive, uncheckable or uncovered finding, its conditions, qualifications, explanation and reuse deadline when supplied. An expired deadline carries a warning. |
 | `refused`, `not_covered`, `check_failed` or `budget_deferred` | The message describes the outcome. Earlier findings are cleared. |
 | `busy` or `rate_limited` | Wait for the current check to finish or the displayed delay to pass. No automatic retry occurs. |
-| `allowance_used` | The button stays disabled after the server has used its ten attempts. |
+| `allowance_used` | The button stays unavailable after the server has used its ten attempts. |
 | `access` or `unavailable` | Access or availability is reported without provider diagnostics. Store savings and the retailer link remain usable. |
 
 ### Retailer checks
@@ -1311,7 +1311,7 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 | Action or state | When | Status line | Expected result |
 |---|---|---|---|
 | Load a live research page | Page load. | None. | No seller read. All six cards offer a separate retailer check. The research form identifies the provider and optional ZIP sharing. |
-| Loading | After **Check retailer pages**, before the response. | "Checking retailer pages…" | Clear the old results and disable the button while the server checks. |
+| Loading | After **Check retailer pages**, before the response. | "Checking retailer pages…" | Clear the old results and mark the button unavailable (`aria-disabled`, keeping keyboard focus) while the server checks. |
 | Newer sold-out observation | Research and a direct check finish in reverse order. | Keep confirmation disabled and exclude the listing from both rankings until a later in-stock observation. | Also test a missing or over-budget price. |
 | One or more observations | Status 200 with `mode: "live"` and a retailer row with a price or stock. | "Store listings can change. Verify the final price and delivery with each retailer." | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
 | Unconfirmed seller | A row with neither a price nor stock. | The overall status depends on the other sellers. | Keep the seller link. Show “Check this listing manually” for `manual`, “Could not reach the listing” for `unavailable` and “Could not verify a single offer for this model” for `ambiguous`. Never display unknown reason text. |
@@ -1372,7 +1372,7 @@ The research form on the worksheet page (`/cards/<id>/compare`) has its own stat
 | State | When | Status line | What else to expect |
 |---|---|---|---|
 | Invalid input | The prompt holds only spaces. The browser's own validation stops an empty prompt or a ZIP that is not five digits before this, with its own message, and the field accepts no more than 600 characters. | "Enter a research request and, if helpful, a five-digit US ZIP." | Both native and scripted validation clear earlier research results. Neither sends a request. |
-| Loading | After submit, before the response. | "Looking up listings and retailer information…" | The button is disabled and the results area has `aria-busy="true"`. A second submit sends no second request. |
+| Loading | After submit, before the response. | "Looking up listings and retailer information…" | The button is unavailable (`aria-disabled`, keeping keyboard focus) and the results area has `aria-busy="true"`. A second submit sends no second request. |
 | Results, example data | Status 200 with `mode: "fixture"`. | "Example research results ready." | Published retailer text is headed "Example policy text". Other evidence is headed "Needs confirmation". Each listing says "Example listing" and carries no date. |
 | Results, live | Status 200 with `mode: "live"`. | "Research results ready." | Published retailer text is headed "Published by retailer". Other evidence is headed "Needs confirmation". Each listing says "Searched" with the date the server ran the search. Each AI pick shows its seller, listed price and available source link, including when sellers use the same title. A second run replaces the first results. |
 | Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another research request is running or the page is sending too many. Try again in a moment. You can still compare your checkout quotes below." | No new results. The worksheet still works. |

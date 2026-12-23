@@ -3,6 +3,7 @@ import test from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { cards } from '../src/cards.ts';
 import { bindClaimCheck, renderClaimFindings } from '../src/reader/client.js';
+import { FakeButton } from './fixtures/research-form.ts';
 import { renderReader } from '../src/reader/page.ts';
 
 const card = cards[0];
@@ -41,7 +42,7 @@ test('the reader attributes each finding separately and keeps its escaped qualif
 
 test('claim follow-ups send only the card ID after a click and never poll automatically', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-  const button = Object.assign(new EventTarget(), { textContent: 'Check product claim', disabled: true });
+  const button = Object.assign(new FakeButton(), { textContent: 'Check product claim', disabled: true });
   const elements = { '#check-claim': button, '#claim-status': { textContent: '' }, '#claim-results': { innerHTML: '' } };
   const answers = [
     Response.json({ mode: 'live', status: 'pending', retryAfterSeconds: 3 }, { status: 202 }),
@@ -57,11 +58,11 @@ test('claim follow-ups send only the card ID after a click and never poll automa
   click();
   await nextTurn();
   assert.match(elements['#claim-status'].textContent, /3 seconds/);
-  assert.equal(button.disabled, true);
+  assert.equal(button.busy, true);
   t.mock.timers.tick(2999);
   click();
   t.mock.timers.tick(1);
-  assert.equal(button.disabled, false);
+  assert.equal(button.busy, false);
   assert.equal(request.mock.callCount(), 1);
   click();
   await nextTurn();
@@ -74,7 +75,7 @@ test('claim follow-ups send only the card ID after a click and never poll automa
   click();
   await nextTurn();
   assert.match(elements['#claim-status'].textContent, /used its claim checks/);
-  assert.equal(button.disabled, true);
+  assert.equal(button.busy, true);
   for (const { arguments: [url, init] } of request.mock.calls) {
     assert.equal(url, '/api/claims/check');
     assert.equal(init.method, 'POST');

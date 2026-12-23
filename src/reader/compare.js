@@ -707,10 +707,12 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     status.textContent = 'Enter a research request and, if helpful, a five-digit US ZIP.';
   }
   // Native validation fires on each invalid field, before submit, and does not bubble.
-  form.addEventListener('invalid', showInvalidInput, true);
+  form.addEventListener('invalid', () => {
+    if (!button.hasAttribute('aria-disabled')) showInvalidInput();
+  }, true);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (button.hasAttribute('aria-disabled')) return;
     const prompt = form.elements.prompt.value.trim();
     const zip = form.elements.zip.value.trim();
     if (!prompt || prompt.length > 600 || (zip && !/^[0-9]{5}$/.test(zip))) {
@@ -725,7 +727,8 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       results.replaceChildren();
       displayedRequest = undefined;
     }
-    button.disabled = true;
+    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+    button.setAttribute('aria-disabled', 'true');
     results.setAttribute('aria-busy', 'true');
     status.textContent = 'Looking up listings and retailer information…' + previousNote;
     try {
@@ -764,7 +767,7 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     } catch {
       status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
     } finally {
-      button.disabled = false;
+      button.removeAttribute('aria-disabled');
       results.setAttribute('aria-busy', 'false');
     }
   });
@@ -817,8 +820,8 @@ export function renderRetailers(list, rows) {
 export function bindRetailers(button, status, list, request = globalThis.fetch, refreshStock = () => {}) {
   button.disabled = false;
   button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (button.hasAttribute('aria-disabled')) return;
+    button.setAttribute('aria-disabled', 'true');
     list.replaceChildren();
     status.textContent = 'Checking retailer pages…';
     try {
@@ -841,7 +844,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
     } catch {
       status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
     } finally {
-      button.disabled = false;
+      button.removeAttribute('aria-disabled');
     }
   });
 }
