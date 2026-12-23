@@ -390,7 +390,7 @@ test('discovery keeps a telephone number or a spaced-out house number beside a s
 test('discovery refuses postal codes that its five-digit check does not see', () => {
   const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
   for (const [market, name] of [
-    ['US', 'Camera 90,210'], ['GB', 'Camera M18  1AA'], ['AU', 'Camera NSW 2000'], ['US', 'Camera NSW 2000'],
+    ['US', 'Camera 90,210'], ['GB', 'Camera M18  1AA'], ['AU', 'Camera NSW 2000'], ['AU', 'Camera VIC 3000'],
     ['NL', 'Camera 1012 AB'],
   ]) assert.deepEqual(discovery.preview('reader', { market, condition: 'new', name }), { error: 'invalid' }, `${market} ${name}`);
   for (const [market, name] of [
@@ -398,4 +398,30 @@ test('discovery refuses postal codes that its five-digit check does not see', ()
     ['NL', 'MSI RTX 4070 Ti'], ['NL', 'MSI RTX 4070 TI'], ['NL', 'AMD Radeon RX 9070 XT'], ['NL', 'Sabrent Rocket 4 Plus 7000 MB'], ['NL', 'Seagate 2000 GB portable drive'], ['NL', 'Ricoh SP 3710DN'], ['NL', 'Coway AP-1512HH'], ['NL', 'Miele G 7000 EU plug'],
     ['US', 'Sony 1012 AB'],
   ]) assert.ok(!('error' in discovery.preview('reader', { market, condition: 'new', name })), `${market} ${name}`);
+});
+
+const previewIn = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  createDiscovery('perplexity', { find: async () => assert.fail() })
+    .preview('reader', { market, condition: 'new', ...fields });
+const accepts = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  assert.ok(!('error' in previewIn(market, fields)), `${market} ${JSON.stringify(fields)}`);
+const refuses = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  assert.deepEqual(previewIn(market, fields), { error: 'invalid' }, `${market} ${JSON.stringify(fields)}`);
+
+test('discovery reads a state before four digits as a postcode only in Australia, in capitals with a space', () => {
+  for (const name of ['Rode NT1000', 'Yamaha SA2200', 'ESI Act 2000', 'Commodore VIC 1541', 'Sansui SA 8100']) accepts('AU', { name });
+  accepts('US', { name: 'Camera NSW 2000' });
+});
+
+test('discovery accepts a round comma figure before its unit whatever else the name says', () => {
+  for (const name of ['LG 14,000 BTU 115 Volt', 'Anker 10,000 mAh 2 Port', 'Midea 12,000 BTU 1 Ton',
+    'Honeywell 10,000 BTU 450 Sq Ft']) accepts('US', { name });
+  refuses('US', { name: 'Camera 10,115 lb' });
+  refuses('US', { name: 'Camera Berlin 10,115 lb' });
+});
+
+test('discovery keeps graphics, reel and size endings out of the Dutch postcode rule', () => {
+  for (const name of ['Sapphire Pulse 7800 XT', 'Gainward 4070 OC', 'Zotac 4070 TI', 'Tefal OptiGrill 2000 XL',
+    'Shimano Stradic 2500 FM', 'Logitech Brio 4000 HD', 'Canon EOS 1500 DC', 'Melitta Caffeo 1500 SE']) accepts('NL', { name });
+  refuses('NL', { name: 'Camera 1500 DC' });
 });

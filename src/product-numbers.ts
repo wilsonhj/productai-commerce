@@ -7,7 +7,7 @@ type Fields = { name: string; partNumber?: string; variant?: string };
 
 // Units that real product names write after a five-digit figure, always a round one. "Pa" is
 // case-sensitive: "PA" is Pennsylvania.
-const units = String.raw`(?:(?i:mah|btu|dpi|rpm|lumens?|watts?|lb)|Pa)(?![\p{L}\d])`;
+export const units = String.raw`(?:(?i:mah|btu|dpi|rpm|lumens?|watts?|lb)|Pa)(?![\p{L}\d])`;
 const unit = new RegExp(String.raw`^[ -]*${units}`, 'u');
 const measured = new RegExp(String.raw`(?<![\p{L}\d.,_])(\d{2}),?(\d{3})(?=[ -]?${units})`, 'gu');
 const zoom = /(?<![\d.,-])\b\d{2,3}-\d{2,3}(?=(?:mm)? ?f\/\d)/g;
