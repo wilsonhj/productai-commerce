@@ -103,3 +103,6 @@ export type ResearchObservation = RetailerSnapshot & {
   title: string;
   relation: ComparisonOption['relation'];
 };
+
+// Independent HTTPS contract. The local application does not load the plugin.
+export type { PluginApi } from './plugin/contract.ts';
