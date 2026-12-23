@@ -194,7 +194,7 @@ test('a plain requirement for new works like "new only"', () => {
   }
   for (const [prompt, expected] of [
     ['Must be new or open box', ['new', 'open_box']], ['Condition: new or refurbished', ['new', 'refurbished']],
-    ['I need it new or like new', ['new', 'used']], ['New or open-box or nothing', ['new', 'open_box']],
+    ['New or open-box or nothing', ['new', 'open_box']],
   ] as const) {
     assert.deepEqual(acceptedBy(prompt), expected, prompt);
   }
@@ -310,4 +310,12 @@ test('a passing remark, a question or a resolution next to a term filters nothin
     const read = preferences({ prompt });
     assert.deepEqual([everyCondition.filter(kind => read.accepts(null, kind)).length, read.budgetCents], [everyCondition.length, null], prompt);
   }
+});
+
+test('needing or wanting new or another condition is an open choice, not a requirement', () => {
+  for (const prompt of [
+    "I need new or used, don't care", 'I want new or used, whatever is cheapest', 'we need new or second hand, either works',
+    'I need it new or like new', 'I want a new one or a refurbished one',
+  ]) assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+  assert.deepEqual(acceptedBy('it must be open box or new'), ['new', 'open_box']);
 });

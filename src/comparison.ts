@@ -165,7 +165,7 @@ const firm = [
   String.raw`(?<=^\s*|[.,;!?]\s*)just\s+${listed}(?=\s*(?:$|[.;:!?)]|(?:only|please)\b|,\s*(?:no|not|thanks|please)\b))`,
   String.raw`\bonly\s+(?:want|need|buy|accept|consider|take|get|order|interested\s+in|looking\s+(?:for|at)|buying)(?:s|ing)?\s+(?:an?\s+)?${listed}${conditionEnd}`,
 ].map(source => new RegExp(source, 'gid'));
-// Weaker wording. It requires new only when the shopper accepts no condition outside the same list.
+// Weaker wording. It requires new only when the list names new alone and no other condition is accepted.
 const plain = [
   String.raw`\b(?:need|want|require)(?:s|d|ed)?\s+(?:(?:it|them|this|that|mine|one)\s+(?:to\s+be\s+)?)?(?:an?\s+)?${listed}${conditionEnd}`,
   String.raw`(?<=^\s*|[.,;!?]\s*)(?:a\s+)?((?:brand[- ]new|new[- ]in[- ]box|new[- ]condition|new(?=\s+please\b))(?:\s+${conditionNoun})?)(?:\s+please)?(?=\s*(?:$|[.,;!?]))`,
@@ -192,7 +192,8 @@ function requirements(prompt: string, patterns: RegExp[], onlyNew = false) {
     const before = clauseBefore(prompt, match.index);
     // A question, "I don't need it new" and "no need to be new" ask for nothing.
     const sentence = prompt.slice(0, match.index).split(/[.;!?]/).at(-1) + /^[^.;!?]*[.;!?]?/.exec(prompt.slice(match.index))![0];
-    return (onlyNew && !kinds.includes('new')) || usedAsVerb(prompt, match.indices![1]![0])
+    // "I need new or used" leaves the choice open; only "must" and "only" make a list a requirement.
+    return (onlyNew && kinds.some(kind => kind !== 'new')) || usedAsVerb(prompt, match.indices![1]![0])
       || denial.test(before) || /\bno\s*$/i.test(before)
       || /^\s*(?:do|does|did|is|are|should|can|could|will|would)\b.*\?$/i.test(sentence) ? [] : [{ kinds, span: match.indices![1]! }];
   }));
@@ -287,7 +288,7 @@ export function preferences(input: ComparisonRequest) {
   }
   // "I want new, but used is fine" requires nothing.
   for (const { kinds } of plainly) {
-    if ([...preferred.keys()].every(kind => excluded.has(kind) || kinds.includes(kind))) for (const kind of kinds) required.add(kind);
+    if ([...preferred.keys()].every(kind => excluded.has(kind))) for (const kind of kinds) required.add(kind);
   }
   if (!required.size && wantsNew && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
   function accepts(priceCents: number | null, kind: ComparisonOption['condition']): boolean {
