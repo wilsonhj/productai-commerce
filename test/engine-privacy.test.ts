@@ -41,17 +41,17 @@ test('UK geographic numbers are refused however they are grouped', () => {
   }
 });
 
-test('wheel sizes, drive names and a boutique name before a volume are product terms, not addresses', () => {
+test('wheel sizes, drive names and one perfume named after its shop are product terms, not addresses', () => {
   for (const value of [
     'Mavic 700c Aksium Road wheel', 'Shimano 700c Clincher Road Wheelset', 'Vittoria 700c Corsa road tyre',
     'Anker 2C USB flash drive', 'Verbatim 2A USB flash drive', 'Vic Firth 5B Jazz drive sticks',
-    'Chanel Les Exclusifs 31 Rue Cambon 75 ml',
+    'Chanel Les Exclusifs 31 Rue Cambon 75 ml', 'Chanel 31 Rue Cambon Eau de Parfum', 'Samsung 2C USB Drive', 'LG 3A Blu-ray Drive',
   ]) {
     assert.equal(personalDetail(value, undefined), null, value);
   }
   for (const value of [
     '700c Aksium Road', '12a Abbey Road, wheel', '2C Harbour Drive', '31 rue Cambon', '31 Rue Cambon 75001 Paris',
-    '31 rue Cambon, 75 ml', 'deliver to 5 rue Monge and add a 75 ml sample',
+    '31 rue Cambon, 75 ml', '5 rue de la Paix 75 ml', '5 rue Monge Paris 50 ml', '12 Rue Cambon 75 ml', '2C Harbour USB Lane', 'deliver to 5 rue Monge and add a 75 ml sample',
   ]) {
     assert.equal(personalDetail(value, undefined), 'a street address', value);
   }

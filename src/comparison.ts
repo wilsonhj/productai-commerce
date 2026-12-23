@@ -103,7 +103,7 @@ function related(title: string, productName: string): boolean {
 }
 
 const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
-const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less)\b/giu;
+const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?\b|or less\b|budget(?=\s*(?:$|[.,;:!?)]|(?:for|and|but|max)\b)))/giu;
 // An amount in another currency is left unread rather than taken for dollars.
 const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|quid|yen|jpy|chf|francs?|(?:dollars\s+)?(?:canadian|australian)|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
 const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|fps|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
@@ -116,6 +116,9 @@ const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|up
 const floorBefore = /(?:\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)|n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)|n[’']t\s+want\s+anything)\s+$/i;
 // An amount the shopper once paid is not what they will pay now.
 const pastAmount = /\b(?:paid|sold|was|were|got|had|cost\w*|last|ago)\b/i;
+// A saving, a delivery cost or an instalment is not the price of the item.
+const otherAmountBefore = /\b(?:sav(?:e|es|ing|ings)|shipping|delivery|payments?|instal?lments?|fees?)(?:\s+(?:is|of|at))?\s+$/i;
+const otherAmountAfter = /^\s*(?:off|savings?|discount|rebate|shipping|delivery|monthly|(?:a|per)\s+month)\b/i;
 // "Less than $900" counts on its own or after words about spending, not in "a lens costs less than $300".
 const spendFrame = /^\s*(?:(?:and|so|but|ideally|preferably|please)\s+)?(?:(?:I|we|looking|hoping)\b[^]*\b(?:spend|pay)|(?:spend|pay)(?:ing)?|(?:(?:my|our)\s+)?budget(?:\s+is)?:?|keep it)?\s*$/i;
 
@@ -127,6 +130,7 @@ function maximum(prompt: string, match: RegExpExecArray): number | null {
   const after = prompt.slice(match.index + written.length);
   const clause = before.split(/[.;!?,]/).at(-1)!;
   const loose = /^(?:less than|<)/i.test(written);
+  if (otherAmountBefore.test(before) || otherAmountAfter.test(after)) return null;
   if (foreignAmount.test(after) || floorBefore.test(before) || ((loose || thousands) && pastAmount.test(clause))
     || (loose && !spendFrame.test(clause))) return null;
   if (!dollar && !thousands && (/^\d{5,}$/.test(number!) || measure.test(after))) return null;
@@ -255,8 +259,8 @@ function polarity(before: string, after: string, kind: ComparisonOption['conditi
   const bare = /^(?:no|not|nothing|never)$/i.test(negator);
   if (denied || (bare && objection.test(between!))) return 'welcomed';
   if (optional.test(between!) || (/^nothing$/i.test(negator) && /^\s*(?:is\s+)?(?:required|needed)\b/i.test(after))) return 'optional';
-  // "I hate new packaging" is not about the condition: only a plain negation excludes new.
-  return kind !== 'new' || bare || /^(?:without|avoid|don[’']?t)$/i.test(negator) ? 'excluded' : 'stated';
+  // "No new features" and "not new to this" are not about the condition. A misread "no new" hides nearly every listing.
+  return kind === 'new' && !endsPhrase.test(after) && !refusedAfter.test(after) ? 'stated' : 'excluded';
 }
 
 // The words that govern the text at this point: its own clause, after any condition named earlier in it.
