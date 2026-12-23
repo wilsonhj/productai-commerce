@@ -537,3 +537,75 @@ Checked against the code on 2026-12-06 with Node v24.23.0.
 | What counts against the request limit | The tests named above, plus a local run of `src/deals/live.ts` against a stub in place of the provider. |
 | `.env` loading, shell precedence and `NODE_USE_ENV_PROXY` | Local runs of Node v24.23.0 against a loopback listener. |
 | Docker image contents | Reading `Dockerfile` and `.dockerignore`. No image was built. |
+
+## Private HTTPS Commerce plugin
+
+The plugin runs in its own Node 24 process. Run the same image for the managed and self-hosted deployments. Each deployment needs its own public HTTPS origin, OAuth audiences, PostgreSQL 16 database, Vault KV v2 mount and secrets. Replicas of one deployment share those settings. The first startup binds the database to the profile, origin, issuer, Vault origin and mount. Keep the local web app and its environment separate.
+
+### Required startup settings
+
+Supply settings through the deployment's protected environment. The plugin does not load local dotenv files. Use distinct high-entropy secrets, at least 24 printable ASCII characters each, without spaces. Never put a secret in a command line, checked-in file or image layer. JSON settings reject duplicate keys.
+
+| Variable | Value |
+|---|---|
+| `COMMERCE_PROFILE` | `managed` or `self-hosted` |
+| `COMMERCE_ORIGIN` | Canonical public HTTPS origin on port 443, without a trailing slash, path or query |
+| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process |
+| `COMMERCE_DATABASE_URL` | Protected PostgreSQL URL with a database name. Use `?sslmode=verify-full` outside loopback. Other query settings are rejected. |
+| `COMMERCE_ISSUER` | HTTPS OpenID Connect issuer with S256 PKCE, token introspection and revocation notifications |
+| `COMMERCE_CLIENT_ID`, `COMMERCE_CLIENT_SECRET` | Confidential browser client and secret. Register the exact redirect at the origin plus `/auth/callback`. |
+| `COMMERCE_GRANT_KEY` | Separate random 32-byte key encoded as unpadded base64url for encrypted, short-lived grant proofs |
+| `COMMERCE_REVOCATION_SECRET` | Independent bearer secret for issuer notifications only |
+| `COMMERCE_CLIENTS` | Nonempty JSON array of registered API clients with unique `clientId`, one `host` and a nonempty `scopes` array |
+| `COMMERCE_MEMBERS` | Nonempty JSON array of invited accounts, each with `tenant` and `subject` |
+| `COMMERCE_VAULT_ORIGIN`, `COMMERCE_VAULT_MOUNT`, `COMMERCE_VAULT_TOKEN` | HTTPS Vault origin, single-segment mount and dedicated token. Allow create, update and read under the mount's `data/*` and deletion under `metadata/*` for permanent version cleanup. |
+| `COMMERCE_POLICY_REVISION` | Operator version string. Change it when access policy changes so old plans need fresh consent. |
+| `COMMERCE_DAILY_LIMITS` | JSON object with nonnegative integer limits for `perplexity`, `seller`, `axioms`, `simplycodes` and `ecb`. Zero disables that source. Limits apply per UTC day and account across clients. |
+
+**Example data** for the three JSON settings, with every research source disabled. These values demonstrate the shapes only.
+
+```json
+{
+  "COMMERCE_CLIENTS": [
+    {"clientId":"example-chat","host":"claude","scopes":["commerce:preview","commerce:read","commerce:compare"]},
+    {"clientId":"example-api","host":"rest","scopes":["commerce:preview","commerce:read","commerce:compare"]}
+  ],
+  "COMMERCE_MEMBERS": [{"tenant":"example","subject":"developer"}],
+  "COMMERCE_DAILY_LIMITS": {"perplexity":0,"seller":0,"axioms":0,"simplycodes":0,"ecb":0}
+}
+```
+
+Register each assistant separately as `claude`, `chatgpt`, `gemini` or `grok`. Use `rest` for the API and SDK. The issuer must bind exactly one resource audience to each token, the origin plus `/mcp` or `/v1` respectively. Use a maximum ten-minute bearer lifetime. Introspection must return active status, bearer type, issuer, audience, tenant, subject, client ID, scopes, issued and expiry times and a positive integer `grant_version`. Advance that version on replacement. Browser ID tokens must identify the same tenant and subject.
+
+Send an authenticated JSON POST to `/auth/revocation` with the dedicated bearer secret and fields `iss`, `tenant`, `sub`, `client_id`, `grant_version`. This removes the exact grant's workspace, browser sessions and provider links. A signed-in developer can also disconnect in `/settings/providers`. Revoking a Commerce link does not rotate an operator's environment key.
+
+### Provider settings
+
+Enable a provider only after confirming deployment and scope rights. Unknown provider balances stay unknown. Quotas count every outgoing request including session setup and cleanup. Each approved Axioms or SimplyCodes session allows one initialization, one initialized notification, one standing stream and one cleanup. SimplyCodes also allows up to ten discovery pages.
+
+- Set `COMMERCE_PERPLEXITY_ALLOWED=1` for individual write-only Perplexity key entry. Default is disabled.
+- To allow individual Axioms connections, set `COMMERCE_AXIOMS_ISSUER`, `COMMERCE_AXIOMS_CLIENT_ID`, `COMMERCE_AXIOMS_CLIENT_SECRET` and space-separated approved Truth permissions in `COMMERCE_AXIOMS_SCOPES`. Use a separate HTTPS OAuth issuer supporting RFC 8414 discovery, S256 and client secret basic authentication. Register the origin plus `/settings/providers/callback`. Leave these settings absent to disable OAuth linking.
+- Store offers are off by default. Enabling them requires all three space-separated lists, `COMMERCE_AXIOMS_MERCHANT_SCOPES` distinct from Truth permissions, registered `COMMERCE_PROMOTION_HOSTS` with explicit display permission and exact lowercase `COMMERCE_MERCHANTS` domains. Gemini cannot be enabled.
+- Only a self-host with exactly one invited member may set `COMMERCE_OPERATOR` to that member's JSON account and provide `COMMERCE_OPERATOR_PERPLEXITY` or `COMMERCE_OPERATOR_AXIOMS`. Perplexity still requires explicit permission. An operator Axioms credential permits Truth only and cannot be combined with Axioms OAuth. The service never reads local web credentials.
+
+### Startup and operation
+
+Back up the database and Vault before a change. With protected settings injected, apply migrations once before starting replicas.
+
+```sh
+node src/plugin/migrate.ts
+node src/plugin/start.ts
+```
+
+The migration command needs only `COMMERCE_DATABASE_URL`. It takes a transaction lock, checks the ordered SQL history and applies pending files together. A failure rolls back that transaction. Stop traffic before a rollback. Restore the previous matching image and consistent database and Vault backups, reconcile all revocations before resuming and discard stale approvals. Never replay interrupted requests.
+
+For the Linux CI job only, an isolated PostgreSQL service listens on loopback. `TEST_DATABASE_URL` names that disposable test database. The job exercises the non-root image and overrides its normal startup command for the migration step.
+
+```sh
+docker build -f Dockerfile.plugin -t commerce-plugin:pilot .
+docker run --rm --network host -e COMMERCE_DATABASE_URL="$TEST_DATABASE_URL" commerce-plugin:pilot node src/plugin/migrate.ts
+```
+
+In production, keep HTTP port 3000 private and accessible only to the configured proxy. Terminate TLS on 443, reject other hosts, strip incoming forwarding headers, set the canonical Host and overwrite `X-Forwarded-Proto` with `https`. Preserve Origin, cookies, authorization and response security headers. Do not rewrite redirect paths or retry POSTs. Limit requests at the edge to 64 KiB bodies, 16 KiB headers and 8 KiB request targets, with rate and connection limits. Allow at least three minutes for a confirmed research response. Disable access and error logs containing request lines, query strings, headers, payloads or upstream errors. Apply the same restrictions to traces and database logs.
+
+Startup and one-minute maintenance passes purge expired data, abandoned work, old allowances and pending secret deletions. Logical expiry takes effect immediately. The process emits cumulative per-replica aggregate counts and milliseconds each minute. Collect deltas for the proxy and service separately. Divide `firstComparisonMs` by `firstComparisons` for mean time from first activation to first saved comparison, and `withEvidence` by `sources` for coverage. `repeatComparisons` counts comparisons after the first in an active workspace. When replicas save comparisons concurrently, only the first committed comparison counts toward `firstComparisons`. No distinct-person tracking, public metrics route or local application routes are enabled.

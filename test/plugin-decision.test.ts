@@ -63,6 +63,22 @@ test('unselected sellout withdraws brief', () => {
   assert.deepEqual(summarize(ws, comparisonId, now), after);
 });
 
+test('a sellout without a price or currency still withdraws the selected price', () => {
+  const soldOut = { ...home, observedAt: time(), stock: 'out_of_stock', priceCents: null, basis: 'unknown' };
+  const ws = workspace();
+  const later = run(third, soldOut);
+  later.sources[0].evidence[0].currency = null;
+  ws.runs.push(later);
+  const after = parseOutput('brief', summarize(ws, comparisonId, now));
+  assert.ok(after.reasons.includes('sold_out'));
+  assert.equal(after.estimate?.local ?? null, null);
+  // Only a sellout in the same market may omit its currency. Otherwise it is another listing.
+  for (const fields of [{ currency: null, stock: 'unknown' }, { currency: 'EUR' }, { currency: null, market: 'JP' }]) {
+    Object.assign(later.sources[0].evidence[0], soldOut, fields);
+    assert.equal(summarize(ws, comparisonId, now).estimate.difference, -50000);
+  }
+});
+
 test('reject future, expired and day-old observations on every read', () => {
   for (const fields of [
     { observedAt: time(1) }, { observedAt: time(-86400000) }, { expiresAt: time() },
@@ -327,6 +343,26 @@ test('a shared MacBook MPN cannot override hyphenated RAM and SSD conflicts in e
       const result = summarize(ws, comparisonId, now);
       assert.equal(result.relation, 'alternative');
       assert.equal(result.estimate.difference, null);
+    }
+  }
+});
+
+test('compare and brief withhold totals for nonzero fees the worksheet would omit', () => {
+  const domestic = workspace(home, { ...foreign, market: 'US', currency: 'USD', priceCents: 249000 });
+  const euro = workspace({ ...home, market: 'DE', currency: 'EUR' },
+    { ...foreign, market: 'FR', currency: 'EUR', priceCents: 249000 });
+  const zeros = { ...charges, duty: 0, fxBps: 0, vatBps: 0 };
+  for (const ws of [domestic, euro]) {
+    assert.equal(compare(ws, { selections, estimate: zeros }).estimate.difference, -1000);
+    for (const [field, amount] of Object.entries(ws === domestic ? { duty: 5000, fxBps: 300, vatBps: 1000 } : { fxBps: 300 })) {
+      const args = { selections, estimate: { ...zeros, [field]: amount } };
+      ws.comparisons[0].input = args;
+      for (const value of [compare(ws, args), parseOutput('brief', summarize(ws, comparisonId, now))]) {
+        assert.equal(value.estimate.state, 'pending');
+        assert.equal(value.estimate.difference, null);
+        assert.ok(value.estimate.invalid.includes(field));
+        assert.match(value.summary, /does not apply|do not apply/i);
+      }
     }
   }
 });

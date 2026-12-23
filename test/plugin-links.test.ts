@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
-    expiredRefresh: false, refresh: random(), access: random(), afterRead: async () => {},
+    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -62,13 +62,14 @@ async function fixture(t: TestContext) {
     },
   };
   const config: LinkConfig = {
-    pool, origin, profile: 'managed', now: () => state.time, perplexityAllowed: true,
+    pool, origin, profile: 'managed', promotions: ['claude'], now: () => state.time, perplexityAllowed: true,
     axioms: {
       clientId: 'provider', clientSecret: random(), redirectUri: callback, issuer,
       scopes: ['truth'], merchantScopes: ['store'],
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
+      if (state.offline) throw new TypeError('fetch failed');
       if (String(url) === issuer + '/.well-known/oauth-authorization-server') {
         return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
           code_challenge_methods_supported: ['S256'] });
@@ -79,6 +80,7 @@ async function fixture(t: TestContext) {
       state.authCalls++;
       const form = new URLSearchParams(String(init?.body));
       if (form.get('grant_type') === 'refresh_token') {
+        state.refreshed = form.get('scope') ?? '';
         assert.ok(form.get('refresh_token') === state.refresh);
         if (state.expiredRefresh) return Response.json({ error: 'invalid_grant' }, { status: 400 });
       } else {
@@ -87,7 +89,7 @@ async function fixture(t: TestContext) {
         assert.ok(await calculatePKCECodeChallenge(form.get('code_verifier')!) === state.challenge);
       }
       return Response.json({ access_token: state.access, refresh_token: state.refresh, expires_in: 300,
-        token_type: 'Bearer', scope: state.scopes });
+        token_type: 'Bearer', ...(!state.omitScope && { scope: state.scopes }) });
     },
   };
   const sessions = {
@@ -99,15 +101,16 @@ async function fixture(t: TestContext) {
   const store = { async disconnect() { state.purged = true; } };
   const create = (override: Partial<LinkConfig> = {}) => createLinks(sessions, store, vault, { ...config, ...override });
   const links = create();
-  const post = (action: string, fields = {}, source = origin) => links.settings(new Request(settings, {
+  const post = (action: string, fields = {}, source = origin, target = links) => target.settings(new Request(settings, {
     method: 'POST', headers: { origin: source }, body: new URLSearchParams({ csrf: state.csrf, action, ...fields }),
   }));
-  async function start() {
-    const response = await post('axioms');
+  async function start(target = links) {
+    const response = await post('axioms', {}, origin, target);
     const url = new URL(response.headers.get('location')!);
     assert.equal(url.origin, issuer);
     assert.equal(url.searchParams.get('redirect_uri'), callback);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    state.requested = url.searchParams.get('scope')!;
     state.challenge = url.searchParams.get('code_challenge')!;
     state.code = random();
     return new Request(callback + '?code=' + state.code + '&state=' + url.searchParams.get('state'));
@@ -298,13 +301,50 @@ test('a revoked grant purges only the exact generation and client', integration,
 });
 
 test('a grant cannot request merchant scope on Gemini', integration, async t => {
-  const { state, links, post, grant } = await fixture(t);
+  const { state, create, start, grant } = await fixture(t);
   const actor = { ...alice, clientId: 'gemini', host: 'gemini' as const };
   await grant(actor);
   state.actor = actor;
-  const url = new URL((await post('axioms')).headers.get('location')!);
-  assert.equal(url.searchParams.get('scope'), 'truth');
+  // Simulate a caller bypassing the typed startup settings.
+  const links = create({ promotions: ['gemini'] as unknown as LinkConfig['promotions'] });
+  await links.settings(await start(links));
+  assert.equal(state.requested, 'truth');
   assert.equal((await links.capabilities(actor)).simplycodes.available, false);
+});
+
+test('a token response may omit scope when it grants exactly what was requested', integration, async t => {
+  const { links, state, post, start } = await fixture(t);
+  state.omitScope = true;
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  await post('refresh');
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  // An explicit empty grant is not an omitted one.
+  Object.assign(state, { omitScope: false, scopes: '' });
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, false);
+});
+
+test('failing to find the provider leaves the current connection in place', integration, async t => {
+  const { links, state, plan, post, start, storage } = await fixture(t);
+  await links.settings(await start());
+  const approved = await plan('axioms');
+  const calls = state.authCalls;
+  state.offline = true;
+  for (const action of ['refresh', 'axioms']) {
+    const response = await post(action);
+    assert.equal(response.status, 503);
+    assert.match(await response.text(), /connection has not changed/);
+  }
+  assert.equal(state.authCalls, calls);
+  assert.equal(storage.size, 1);
+  assert.equal((await links.capabilities(alice)).revision, approved.linkRevision);
+  assert.ok((await links.open(alice, approved)).axioms === state.access);
+  state.offline = false;
+  assert.equal((await post('refresh')).status, 303);
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal(storage.size, 1);
 });
 
 test('settings forms preserve their origin and all redirects suppress referrers', integration, async t => {
@@ -373,4 +413,147 @@ test('switching accounts cannot consume another login or revoke its links', inte
   await sweepLinks(pool, vault);
   await assert.rejects(links.capabilities(second), { status: 401 });
   assert.ok((await links.open(alice, await plan())).perplexity === key);
+});
+
+test('merchant permission follows the registration through linking, refresh and credential access', integration, async t => {
+  const { links, state, grant, plan, start, post } = await fixture(t);
+  const rest: Actor = { ...alice, clientId: 'api', host: 'rest' };
+  await grant(rest);
+  for (const actor of [alice, rest]) {
+    state.actor = actor;
+    const approved = actor === alice;
+    state.scopes = approved ? 'truth store' : 'truth';
+    await links.settings(await start());
+    assert.equal(state.requested, state.scopes);
+    const page = await (await links.settings(new Request(settings))).text();
+    assert.equal(page.includes('Store offers · Connected'), approved);
+    assert.equal((await links.capabilities(actor)).simplycodes.available, approved);
+    await post('refresh');
+    assert.equal(state.refreshed, state.scopes);
+    assert.ok((await links.open(actor, await plan('axioms', actor))).axioms === state.access);
+    const store = await plan('simplycodes', actor);
+    if (approved) assert.ok((await links.open(actor, store)).axioms === state.access);
+    else {
+      const before = state.reads;
+      await assert.rejects(links.open(actor, store), { status: 403 });
+      assert.equal(state.reads, before);
+    }
+  }
+  // Even a misconfigured issuer must not broaden a REST grant.
+  state.scopes = 'truth store';
+  await post('refresh');
+  assert.equal((await links.capabilities(rest)).axioms.available, false);
+  await links.settings(await start());
+  assert.equal((await links.capabilities(rest)).simplycodes.available, false);
+});
+
+test('removing merchant permission invalidates existing grants and pending callbacks', integration, async t => {
+  const { state, links, create, post, start, plan } = await fixture(t);
+  await post('perplexity', { key: 'pplx-' + random() });
+  await links.settings(await start());
+  const store = await plan('simplycodes');
+  const before = state.reads;
+  for (const promotions of [undefined, [], ['rest']] as const) {
+    const restricted = create({ promotions });
+    const caps = await restricted.capabilities(alice);
+    assert.equal(caps.simplycodes.available, false);
+    assert.equal(caps.perplexity.available, true);
+    assert.notEqual(caps.revision, store.linkRevision);
+    await assert.rejects(restricted.open(alice, store), { status: 409 });
+    await assert.rejects(restricted.open(alice, { ...store, linkRevision: caps.revision }), { status: 403 });
+    await assert.rejects(post('refresh', {}, origin, restricted), { status: 403 });
+    const page = await (await restricted.settings(new Request(settings))).text();
+    assert.ok(!page.includes('Store offers · Connected') && !page.includes('Renew Axioms access'));
+  }
+  assert.equal(state.reads, before);
+  const pending = await start();
+  const disabled = create({ promotions: undefined });
+  await assert.rejects(disabled.settings(pending), { status: 403 });
+  state.scopes = 'truth';
+  await disabled.settings(await start(disabled));
+  assert.equal(state.requested, 'truth');
+  assert.equal((await disabled.capabilities(alice)).axioms.available, true);
+  assert.equal((await disabled.capabilities(alice)).simplycodes.available, false);
+});
+
+test('service passes only approved registrations to provider authorization', integration, async t => {
+  const { pluginFixture } = await import('./fixtures/plugin-service.ts');
+  const { createService } = await import('../src/plugin/service.ts');
+  const f = await pluginFixture();
+  t.after(f.close);
+  f.config.policy.promotions = ['claude'];
+  f.config.policy.merchants = ['example.com'];
+  f.config.providers.axioms = {
+    issuer, clientId: 'provider', clientSecret: random(), redirectUri: f.origin + '/settings/providers/callback',
+    scopes: ['truth'], merchantScopes: ['store'],
+  };
+  f.state.provider = async req => {
+    assert.equal(req.url, issuer + '/.well-known/oauth-authorization-server');
+    return Response.json({ issuer, authorization_endpoint: issuer + '/authorize',
+      token_endpoint: issuer + '/token', code_challenge_methods_supported: ['S256'] });
+  };
+  const serve = createService(f.config, f.deps);
+  const input = { item: { name: 'Camera', condition: 'new', market: 'US' }, sources: { search: true } };
+  for (const host of ['rest', 'claude']) {
+    const response = host === 'rest' ? await serve(f.request('/v1/previews', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + f.restToken },
+      body: JSON.stringify(input),
+    })) : await serve(f.rpc('tools/call', { name: 'commerce_preview', arguments: input }));
+    const result = await response.json();
+    const preview = host === 'rest' ? result : result.result.structuredContent;
+    // Sign in via the actual preview and use that session to connect Axioms.
+    const redirect = await f.review(async request => {
+      if (request.method !== 'POST') return serve(request);
+      const csrf = new URLSearchParams(await request.text()).get('csrf')!;
+      return serve(f.request('/settings/providers', {
+        method: 'POST', headers: { origin: f.origin, cookie: request.headers.get('cookie')! },
+        body: new URLSearchParams({ csrf, action: 'axioms' }),
+      }));
+    }, preview.previewId);
+    assert.equal(redirect.status, 303);
+    const url = new URL(redirect.headers.get('location')!);
+    assert.equal(url.searchParams.get('scope'), host === 'claude' ? 'truth store' : 'truth');
+  }
+});
+
+test('settings identify the current signed-in host and escaped client above the forms', integration, async t => {
+  const { state, links, grant } = await fixture(t);
+  const second = { ...alice, clientId: 'Example <script>&"client"', host: 'chatgpt' as const };
+  await grant(second);
+  for (const [owner, label] of [[alice, 'chat'], [second, 'Example &lt;script&gt;&amp;&quot;client&quot;']] as const) {
+    state.actor = owner;
+    const html = await (await links.settings(new Request(settings))).text();
+    const above = html.slice(0, html.indexOf('<form'));
+    assert.ok(above.includes(owner.host) && above.includes(label));
+    assert.ok(!html.includes(alice.subject) && !html.includes(state.access) && !html.includes('<script>'));
+  }
+});
+
+test('final dispatch requires the active run, unexpired proof and original links under the grant lock', integration, async t => {
+  const { links, pool, post, plan, state } = await fixture(t);
+  await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
+  await post('perplexity', { key: 'pplx-' + random() });
+  const approved = { ...await plan(), previewId: random() };
+  const runId = random();
+  await pool.query(`INSERT INTO plugin_previews
+    (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+  [alice.tenant, alice.subject, alice.clientId, alice.grantVersion, approved.previewId, approved,
+    state.time + 1_800_000, runId, state.time + 300_000]);
+  const dispatch = () => links.assertDispatch(alice, runId, approved, 'perplexity');
+  await dispatch();
+  await assert.rejects(links.assertDispatch(alice, random(), approved, 'perplexity'), PluginError);
+  await pool.query("UPDATE plugin_previews SET result='{}'");
+  await assert.rejects(dispatch(), PluginError);
+  await pool.query('UPDATE plugin_previews SET result=NULL');
+  state.time += 300_000;
+  await assert.rejects(dispatch(), PluginError);
+  state.time -= 300_000;
+  await pool.query("UPDATE plugin_grants SET expires_at=clock_timestamp()");
+  await assert.rejects(dispatch(), PluginError);
+  await pool.query("UPDATE plugin_grants SET expires_at=clock_timestamp()+interval '1 hour'");
+  await dispatch();
+  await post('perplexity', { key: 'pplx-' + random() });
+  await assert.rejects(dispatch(), PluginError);
+  assert.equal(state.reads, 0);
 });

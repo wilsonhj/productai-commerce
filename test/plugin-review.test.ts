@@ -51,6 +51,7 @@ function fixture(stored = plan) {
     async actor() { throw Error(); }, async terminate() { throw Error(); },
   };
   const actions: ReviewActions = {
+    async workspace() { return null; },
     async inspect(who, id) {
       assert.deepEqual([who, id], [actor, previewId]);
       if (calls || cancellations) throw new PluginError('conflict');
@@ -151,6 +152,20 @@ test('reject changed or duplicate form values, redisplaying only the stored plan
   assert.equal(f.cancellations(), 0);
 });
 
+test('disclose an inherited deadline and refuse approval when too little time remains', async () => {
+  const f = fixture();
+  f.actions.workspace = async () => ({ expiresAt: 600_000, open: true });
+  assert.match(await (await f.get()).text(), /All results expire on <time datetime="1970-01-01T00:10:00.000Z">/);
+  f.actions.workspace = async () => ({ expiresAt: 100_000, open: false });
+  const page = await f.get();
+  const html = await page.text();
+  assert.match(html, /1970-01-01T00:01:40.000Z/);
+  assert.doesNotMatch(html, /<form/);
+  assert.equal((await f.post()).status, 409);
+  assert.equal(f.calls(), 0);
+  assert.equal((await f.post(new URLSearchParams({ ...f.form, action: 'cancel' }))).status, 200);
+});
+
 test('expiry and replay cannot start a new run', async () => {
   const f = fixture();
   await f.get();
@@ -166,10 +181,15 @@ test('expiry and replay cannot start a new run', async () => {
 test('hide private handles and explain follow-up references, including after a policy change', async () => {
   const ref = { runId: randomUUID(), optionId: randomUUID() };
   const f = fixture({ ...plan,
+    expectedClaim: 'Example <script> & model has 24GB of memory.',
     followUp: { checkId: 'private-handle', optionId: ref.optionId, readyAt: 0 },
     operations: [{ key: 'follow_up', provider: 'axioms', action: 'follow_up', method: 'POST', fields: { ref },
       cap: 1, url: 'https://truth.example/check', available: true, reason: null, remaining: null }],
   });
+  const review = await (await f.get()).text();
+  assert.ok(review.includes('Example &lt;script&gt; &amp; model has 24GB of memory.'));
+  assert.match(review, /only the (?:stored )?private check ID/i);
+  assert.doesNotMatch(review, /private-handle|<script>/);
   f.actions.confirm = async () => { throw new PluginError('conflict'); };
   const result = await f.post();
   assert.equal(result.status, 409);
@@ -194,4 +214,18 @@ test('a corrupt stored operation fails closed without echoing invalid data', asy
   const result = await f.get();
   assert.equal(result.status, 503);
   assert.doesNotMatch(await result.text(), /Example client|<form/);
+});
+
+test('a pending grade explains the wait and requires a fresh approval without exposing handles', async () => {
+  const f = fixture();
+  f.actions.confirm = async () => ({
+    version: 1, state: 'unavailable', previewId, runId: randomUUID(), summary: 'Example data',
+    sources: [{ key: 'private-marker', status: 'pending', observedAt: null, evidence: [], limitations: [] }],
+  });
+  const result = await f.post();
+  assert.equal(result.status, 200);
+  const html = await result.text();
+  assert.match(html, /pending/i);
+  assert.match(html, /new approval/i);
+  assert.doesNotMatch(html, /failed|private-marker|<form/);
 });

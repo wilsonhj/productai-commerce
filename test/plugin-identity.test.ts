@@ -164,11 +164,17 @@ test('local revocation and live introspection protect dispatch on another replic
   data.claims = { active: false };
   assert.equal(await peer.active(actor), false);
   data.claims = {};
-  const notice = (authorization: string) => new Request(origin + '/auth/revoke', {
+  const notice = (authorization: string) => new Request(origin + '/auth/revocation', {
     method: 'POST', headers: { authorization, 'content-type': 'application/json' },
     body: JSON.stringify({ iss: config.issuer, tenant: 'pilot', sub: 'alice', client_id: 'chat', grant_version: 1 }),
   });
   await assert.rejects(identity.revocation(notice('Bearer ' + random())), { status: 401 });
+  const original = notice('Bearer ' + config.revocationSecret);
+  const ambiguous = new Request(original.url, {
+    method: 'POST', headers: original.headers,
+    body: (await original.text()).replace('{', '{"grant_version":2,'),
+  });
+  await assert.rejects(identity.revocation(ambiguous), { status: 401 });
   const revoked = await identity.revocation(notice('Bearer ' + config.revocationSecret));
   assert.deepEqual(revoked, actor);
   const concurrent = createIdentity({ ...config, fetch: async (url, init) => {
@@ -268,7 +274,7 @@ test('expired grants and pending logins fail closed before cleanup', integration
 
 test('issuer can withdraw the grant while the first introspection is in flight', integration, async t => {
   const { config, identity, authenticate } = await fixture(t);
-  const notice = new Request(origin + '/auth/revoke', {
+  const notice = new Request(origin + '/auth/revocation', {
     method: 'POST', headers: { authorization: 'Bearer ' + config.revocationSecret },
     body: JSON.stringify({ iss: config.issuer, tenant: 'pilot', sub: 'alice', client_id: 'chat', grant_version: 1 }),
   });
@@ -330,5 +336,17 @@ test('an older token finishing last cannot displace the fresh grant proof', inte
     headers: { authorization: 'Bearer ' + older },
   }));
   const later = createIdentity({ ...config, now: () => (now + 200) * 1000 }, pool);
+  assert.equal(await later.active(actor), true);
+});
+
+test('a current token can replace an expired newer proof before the next sweep', integration, async t => {
+  const { pool, config, authenticate, data, older, now } = await fixture(t);
+  data.claims.exp = now + 60;
+  const actor = await authenticate();
+  const later = createIdentity({ ...config, now: () => (now + 90) * 1000 }, pool);
+  assert.equal(await later.active(actor), false);
+  await later.authenticate(new Request(origin + '/mcp', {
+    headers: { authorization: 'Bearer ' + older },
+  }));
   assert.equal(await later.active(actor), true);
 });

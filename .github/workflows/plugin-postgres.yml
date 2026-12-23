@@ -1,4 +1,4 @@
-name: Commerce consent ledger
+name: Commerce plugin validation
 
 on:
   push:
@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   postgres:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/commerce_test
     services:
@@ -25,11 +26,26 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: node --test test/plugin-store.test.ts
-      - run: node --test scripts/validation/plugin-postgres.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check && node scripts/plugin-openapi.ts --check
+      - name: Build and exercise the unprivileged service image
+        run: |
+          docker build -f Dockerfile.plugin -t commerce-plugin:pilot .
+          docker run --rm --network none commerce-plugin:pilot node --input-type=module -e '
+            import "./src/plugin/service.ts"
+            if (process.getuid() === 0) process.exit(1)'
+          docker run --rm --network host -e COMMERCE_DATABASE_URL="$TEST_DATABASE_URL" commerce-plugin:pilot node src/plugin/migrate.ts
       - run: npm test
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify ledger and native browser consent
+        run: |
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node --test scripts/validation/plugin-postgres.mjs scripts/validation/plugin-browser.mjs

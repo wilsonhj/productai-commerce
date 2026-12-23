@@ -28,8 +28,9 @@ const actions = {
   verification: 'Optional store verification', rates: 'Exchange rates',
 };
 
-function operation(spec: OperationSpec, limits: Plan['limits']) {
+function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: string) {
   const op = publicOperation(spec);
+  if (op.action === 'follow_up' && !expectedClaim) throw new PluginError('invalid_output');
   const fields = Object.entries(op.fields).map(([name, value]) =>
     `<dt>${escape(name)}</dt><dd>${escape(typeof value === 'string' ? value : JSON.stringify(value))}</dd>`).join('');
   return `<li>
@@ -38,14 +39,14 @@ function operation(spec: OperationSpec, limits: Plan['limits']) {
     ${op.reason ? `<p>${escape(op.reason)}</p>` : ''}
     ${op.url ? `<p class="destination">${op.method} ${escape(op.url)}</p>` : ''}
     ${fields ? `<dl>${fields}</dl>` : '<p>No product fields in the request body.</p>'}
-    ${op.action === 'follow_up' ? '<p>Axioms receives its private check ID for this reference.</p>' : ''}
+    ${op.action === 'follow_up' ? `<p>Original claim</p><blockquote>${escape(expectedClaim!)}</blockquote>
+      <p>Only the stored private check ID goes to Axioms for this follow-up.</p>` : ''}
     <p class="limits">Maximum ${op.cap} ${op.cap === 1 ? 'call' : 'calls'} · Daily limit ${limits.daily[op.provider]} ·
       ${op.remaining === null ? 'Remaining unknown' : `${op.remaining} remaining`}</p>
   </li>`;
 }
 
-function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
-  const expiry = new Date(expiresAt).toISOString();
+function details({ item, actor, input, expiresAt, operations, limits, expectedClaim }: Plan) {
   const merchant = input.sources.merchant;
   const offers = operations.some(op => op.action === 'merchant' && op.available);
   return `<section>
@@ -58,13 +59,13 @@ function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
       ${merchant ? `<dt>Merchant</dt><dd>${escape(merchant.domain)}</dd>` : ''}
       <dt>Client</dt><dd>${escape(actor.clientId)} (${escape(actor.host)})</dd>
       <dt>Permissions</dt><dd>${escape(actor.scopes.join(', '))}</dd>
-      <dt>Expires</dt><dd><time datetime="${expiry}">${expiry.slice(0, 10)} at ${expiry.slice(11, 19)} UTC</time></dd>
+      <dt>Expires</dt><dd>${clock(expiresAt)}</dd>
     </dl>
   </section>
   <section>
     <h2>Checks and limits</h2>
     <p>Only available checks can run. Opening this page uses no research calls.</p>
-    <ul>${operations.map(op => operation(op, limits)).join('')}</ul>
+    <ul>${operations.map(op => operation(op, limits, expectedClaim)).join('')}</ul>
     ${offers ? '<p>SimplyCodes may earn a commission. Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>' : ''}
   </section>
   <section>
@@ -76,9 +77,20 @@ function details({ item, actor, input, expiresAt, operations, limits }: Plan) {
   </section>`;
 }
 
-function controls(plan: Plan, csrf: string) {
+const clock = (at: number) => {
+  const iso = new Date(at).toISOString();
+  return `<time datetime="${iso}">${iso.slice(0, 10)} at ${iso.slice(11, 19)} UTC</time>`;
+};
+
+type Window = Awaited<ReturnType<ReviewActions['workspace']>>;
+function closing(window: NonNullable<Window>, summary: string, status = 200) {
+  return page('Workspace closing', `Too little time remains for more checks. No calls were made. Read your earlier results in chat before ${clock(window.expiresAt)}, then ask for a new preview.`, status, summary);
+}
+
+function controls(plan: Plan, csrf: string, window: Window) {
   if (!csrf) throw new PluginError('forbidden');
   return `
+    ${window ? `<p>These checks join your current research. All results expire on ${clock(window.expiresAt)}.</p>` : ''}
     <p>Approval is for one run. Changes, retries and follow-ups need a new preview.</p>
     <form method="post" action="/review/${escape(plan.previewId)}">
       <input type="hidden" name="csrf" value="${escape(csrf)}">
@@ -136,7 +148,7 @@ async function submission(request: Request, origin: string, sessions: Sessions) 
   return fields;
 }
 
-export function createReview(sessions: Sessions, review: ReviewActions, now: Clock = Date.now) {
+export function createReview(sessions: Sessions, review: ReviewActions, now: Clock | (() => Promise<number>) = Date.now) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const previewId = /^\/review\/([a-zA-Z0-9_-]{16,128})$/.exec(url.pathname)?.[1];
@@ -154,11 +166,13 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
       if (plan.previewId !== previewId || plan.reviewUrl !== request.url || !isDeepStrictEqual(actor, plan.actor)) {
         throw new PluginError('not_found');
       }
-      if (now() >= plan.expiresAt) throw new PluginError('expired');
+      if (await now() >= plan.expiresAt) throw new PluginError('expired');
       summary = details(plan);
       if (!fields) {
-        const form = controls(plan, await sessions.csrf(request));
-        if (now() >= plan.expiresAt) throw new PluginError('expired');
+        const window = await review.workspace(actor);
+        if (window && !window.open) return closing(window, summary);
+        const form = controls(plan, await sessions.csrf(request), window);
+        if (await now() >= plan.expiresAt) throw new PluginError('expired');
         return page('Review your checks', 'Check the product and what each source will receive.', 200, summary, form);
       }
       const action = fields.get('action');
@@ -170,9 +184,14 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
         await review.cancel(actor, previewId);
         return page('Checks cancelled', 'No checks started. Return to chat to request a new preview.');
       }
+      const window = await review.workspace(actor);
+      if (window && !window.open) return closing(window, summary, 409);
       const result = await review.confirm(actor, previewId, plan.version);
       if (result.state === 'expired') throw new PluginError('expired');
       if (result.state === 'cancelled' || result.state === 'awaiting_approval') throw new PluginError('conflict');
+      if (result.sources.some(source => source.status === 'pending')) {
+        return page('Claim check pending', 'Return to chat for results and the wait time. A follow-up needs a new approval.');
+      }
       if (result.state === 'unavailable') return page('Checks unavailable', 'Return to chat to see which checks failed.');
       return page('Checks started', 'Return to chat and ask for the results. Reading them will not repeat the checks.');
     } catch (error) {

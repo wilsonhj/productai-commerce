@@ -113,6 +113,12 @@ export function estimate(pair: SellerPair, charges: EstimateInput, now: number,
   const fieldName = (name: string) => fields[name as keyof typeof fields];
   const missing: string[] = result.missing.map(fieldName);
   const invalid: string[] = result.invalid.map(fieldName);
+  // A fee excluded by the worksheet must never silently disappear from a total.
+  if (home.market === foreign.market) {
+    if (charges.duty) invalid.push('duty');
+    if (charges.vatBps) invalid.push('vatBps');
+  }
+  if (!exchange && charges.fxBps) invalid.push('fxBps');
   if (exchange && !charges.rate) missing.push('rate');
   else if (exchange && (!conversionResult || foreign.priceCents && !converted)) invalid.push('rate');
   const relation = sellerRelation(home, foreign);

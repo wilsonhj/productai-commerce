@@ -8,6 +8,7 @@ import type { MerchantLookup } from '../deals/result.ts';
 import { codeSummary, storeScope } from '../engine/brief.ts';
 import { checkIdPattern, createLiveTruth, TruthError } from '../engine/truth.ts';
 import type { ClaimAnswer, ShelfAnswer } from '../engine/truth.ts';
+import { display, displayable } from './display.ts';
 import { atomicClaim, parseInput, PluginError, publicSource } from './contract.ts';
 import type { PreviewInput } from './contract.ts';
 import type { Actor, AuthorizedIO, Claims, Clock, Evidence, HostPolicy, OperationSpec, PendingClaim, Plan, SourceResult } from './ports.ts';
@@ -50,17 +51,6 @@ function base(kind: 'store' | 'claim' | 'guidance', observedAt: string, limitati
     basis: 'unknown', limitations, nextCheck };
 }
 
-// Only display fields from validated records. Reject the whole finding if a qualifier
-// contains a link, handle or prompt directive. Dropping the qualifier can reverse its meaning.
-function display(text: string): string {
-  const normalized = text.normalize('NFKC');
-  if (/https?:|www\.|chk_[0-9a-f]{32}|[<>\p{Cf}]|\b(?:assistant|system|developer)\s*:/iu.test(normalized)
-    || /\b(?:ignore|disregard|override|instructions?|system prompt|tool calls?)\b/iu.test(normalized)) {
-    throw new PluginError('invalid_output');
-  }
-  return text;
-}
-
 function guidance(answer: ShelfAnswer, category: string, observedAt: string): Result {
   if (answer.status === 'refused') return empty('refused', 'Axioms refused category guidance.');
   if (answer.status !== 'ok' || answer.resolvedBy !== 'slug' || answer.category !== category) {
@@ -69,9 +59,14 @@ function guidance(answer: ShelfAnswer, category: string, observedAt: string): Re
   const limitations = ['Category guidance cannot confirm product specifications, price or stock.',
     display(`Axioms category ${category}, pack ${answer.packId}, corpus epoch ${answer.corpusEpoch}.`)];
   if (answer.verification !== 'forged_verified') limitations.push('This guidance is unverified.');
-  const evidence = [...answer.laws, ...answer.gates].map(entry => ({
+  // Each entry stands alone, so omit an unsafe one and say so. Never edit its text.
+  const entries = [...answer.laws, ...answer.gates];
+  const safe = entries.filter(entry => displayable(entry.text));
+  if (entries.length && !safe.length) throw new PluginError('invalid_output');
+  if (safe.length < entries.length) limitations.push('Some guidance was withheld because its text was unsafe to show.');
+  const evidence = safe.map(entry => ({
     ...base('guidance', observedAt, limitations, 'Verify the exact model with the manufacturer.'),
-    tier: entry.tier, verification: answer.verification, title: display(entry.text),
+    tier: entry.tier, verification: answer.verification, title: entry.text,
   }));
   return evidence.length ? { status: 'ok', evidence, limitations } : empty('no_match', 'No category guidance returned.');
 }
@@ -177,7 +172,9 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   const references = shown.offers.flatMap(o => o.codeRef ? [o.codeRef] : []);
   const evidence: Evidence[] = shown.offers.map((offer, index) => {
     const destination = offer.linkKind === 'reveal_code' ? revealLink(offer.destination, references) : null;
-    return { ...store(merchant, observedAt, limitations, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
+    const notes = offer.linkKind === 'reveal_code' && !destination
+      ? [...limitations, 'The offer link was withheld. Look up the store on SimplyCodes.'] : limitations;
+    return { ...store(merchant, observedAt, notes, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
       percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn,
       linkKind: destination ? 'reveal_code' : null }), destination, title: 'Store offer ' + (index + 1) };
   });

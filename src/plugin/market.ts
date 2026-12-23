@@ -5,6 +5,7 @@ import { countrySuffix, createPerplexityOfferSource, type OfferLead } from '../e
 import { sellerDomain, sellerHost } from '../engine/policy.ts';
 import { referenceRates } from '../reference-rates.ts';
 import { parseInput, PluginError, publicOperation, publicSource, type PreviewInput } from './contract.ts';
+import { displayable, displayablePath } from './display.ts';
 import type { AuthorizedIO, Clock, Evidence, Market, OperationSpec, Plan, SourceResult } from './ports.ts';
 
 const daily = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
@@ -111,6 +112,10 @@ function searchLeads({ item }: Selection, leads: OfferLead[], observedAt: string
     const url = new URL(lead.url);
     // A search URL never becomes a fetch target. Keep only the public page.
     const destination = url.origin + url.pathname;
+    if (!displayablePath(url.pathname)) return [];
+    // Keep the listing's link but never pass on a title that addresses the assistant.
+    const title = displayable(lead.title) ? lead.title : undefined;
+    if (!title) lead.review.push('The listing title was withheld. Check the listing.');
     if (destination.length > 2048 || /[?#]|https?:\/\//i.test(lead.title)) return [];
     // Query and fragment selectors can identify another offer on the same page.
     if (url.search || url.hash) lead.review.push('Recheck the offer on the linked page.');
@@ -118,7 +123,7 @@ function searchLeads({ item }: Selection, leads: OfferLead[], observedAt: string
     const priceCents = lead.review.length || fractionalYen ? null : lead.priceCents;
     return [{
       kind: 'lead', source: 'Perplexity Search', observedAt, merchant, destination,
-      title: lead.title, market: item.market, match: 'unresolved', condition: lead.condition,
+      ...(title && { title }), market: item.market, match: 'unresolved', condition: lead.condition,
       stock: 'unknown', priceCents, currency: item.currency, basis: priceCents === null ? 'unknown' : 'listed',
       limitations: ['Search results cannot establish identity, stock or eligibility.', ...lead.review],
       nextCheck: 'Verify the exact configuration, condition, price and stock with the seller.',

@@ -62,6 +62,8 @@ export type ReviewOwner = (tenant: string, subject: string, previewId: string) =
 export type Activation = { winner: boolean; runId: string };
 export type Debit = (tx: PoolClient) => Promise<boolean>;
 export interface Store {
+  // The production ledger issues and enforces deadlines on the same PostgreSQL clock.
+  time?(): Promise<number>;
   owner: ReviewOwner;
   put(actor: Actor, plan: Plan): Promise<Preview>;
   inspect(actor: Actor, previewId: string): Promise<Plan>;
@@ -79,6 +81,9 @@ export interface ReviewActions {
   inspect: Store['inspect'];
   confirm(actor: Actor, previewId: string, version: string): Promise<Research>;
   cancel: Store['cancel'];
+  // The deadline a new run would inherit, or null when it would start a workspace.
+  // Not open means too little time remains to finish and read another run.
+  workspace(actor: Actor): Promise<{ expiresAt: number; open: boolean } | null>;
 }
 
 export type Registration = { clientId: string; host: Host; scopes: readonly Scope[] };
@@ -132,9 +137,11 @@ export type ProviderSettings = {
   operator?: Account & { credentials: Credentials };
 };
 export type LinkConfig = ProviderSettings & {
+  promotions?: HostPolicy['promotions']; // No merchant authorization without an explicit host grant.
   pool: Pool; profile: Profile; origin: string; now?: Clock; fetch?: typeof fetch;
 };
 export interface Links {
+  assertDispatch(actor: Actor, runId: string, plan: Plan, provider: Provider): Promise<void>;
   settings(request: Request): Promise<Response>;
   capabilities(actor: Actor): Promise<Capabilities>;
   open(actor: Actor, plan: Plan): Promise<Credentials>;

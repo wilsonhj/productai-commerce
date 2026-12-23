@@ -59,6 +59,7 @@ function normalized(plan: Plan, runId: string, result: RunResult): RunResult {
     const { optionId, checkId, readyAt } = source.pending;
     return { ...safe, pending: { optionId, checkId, readyAt } };
   });
+  if (remaining.size) throw new PluginError('invalid_output');
   parseOutput('research', { version: 1, state, previewId: plan.previewId, runId, summary, sources: sources.map(publicSource) });
   if (!['complete', 'partial', 'unavailable'].includes(state)) throw new PluginError('invalid_output');
   return { state, summary, sources };
@@ -88,9 +89,13 @@ async function lock(tx: PoolClient, actor: Actor) {
     jsonb_build_array($1::text, $2::text, $3::text, $4::bigint)::text, 0))`, key(actor));
 }
 
-export function createStore(pool: Pool, now: Clock = Date.now): Store {
+const workspaceLifetime = 1_800_000;
+// Three minutes for research, plus one to read it, before the shared deadline.
+export const minimumRunWindow = 240_000;
+export function createStore(pool: Pool, now: Clock = Date.now,
+  onComparison?: (first: boolean, elapsedMs: number) => void): Store {
   // Date.now selects database time. An injected clock advances deterministic offline tests.
-  async function time(tx: PoolClient) {
+  async function time(tx: PoolClient | Pool) {
     if (now !== Date.now) return now();
     const { rows } = await tx.query('SELECT floor(extract(epoch FROM clock_timestamp()) * 1000) AS ms');
     return Number(rows[0].ms);
@@ -142,6 +147,7 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
   }
 
   return {
+    time: () => time(pool),
     async owner(tenant, subject, id) {
       checkId(id);
       // Only the signed-in account and opaque reference are known until this lookup.
@@ -192,12 +198,15 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
       return preview(actor, id, async (row, tx, at) => {
         if (row.cancelled || row.plan.version !== version) throw new PluginError('conflict');
         if (row.run_id) return { winner: false, runId: row.run_id };
+        // A run near the shared deadline would spend its calls and then expire.
+        const current = await workspace(tx, actor, at);
+        if (current.expiresAt > at && current.expiresAt - at < minimumRunWindow) throw new PluginError('conflict');
         const runId = randomUUID();
         // Reuse the first run's deadline. A later preview never extends its predecessors.
         await tx.query(`UPDATE plugin_previews SET run_id = $7, run_deadline = $8::bigint + 300000,
           expires_at = COALESCE(
           (SELECT min(expires_at) FROM plugin_previews WHERE ${grant} AND run_id IS NOT NULL AND expires_at > $8),
-          $8::bigint + 1800000) WHERE ${owned} AND preview_id = $6`, [...owner(actor), id, runId, at]);
+          $8::bigint + ${workspaceLifetime}) WHERE ${owned} AND preview_id = $6`, [...owner(actor), id, runId, at]);
         return { winner: true, runId };
       });
     },
@@ -265,8 +274,10 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
     async save(actor, comparison) {
       const { comparisonId } = parseInput('brief', { comparisonId: comparison.comparisonId });
       const input = parseInput('compare', comparison.input);
-      return active(actor, async tx => {
-        const current = await workspace(tx, actor, await time(tx));
+      // Determine order under the grant lock. Count only after the insert commits.
+      const saved = await active(actor, async tx => {
+        const at = await time(tx);
+        const current = await workspace(tx, actor, at);
         const refs = [...input.selections];
         const rate = input.estimate?.rate;
         if (rate?.source === 'ecb') refs.push(rate.ref);
@@ -280,7 +291,9 @@ export function createStore(pool: Pool, now: Clock = Date.now): Store {
           (tenant, subject, client_id, grant_version, actor, comparison_id, input, expires_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, [...owner(actor), comparisonId, input, current.expiresAt]);
         if (!inserted.rowCount) throw new PluginError('conflict');
+        return { first: current.comparisons.length === 0, elapsedMs: at - (current.expiresAt - workspaceLifetime) };
       });
+      onComparison?.(saved.first, saved.elapsedMs);
     },
 
     async disconnect(actor) {

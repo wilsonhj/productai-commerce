@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicClaim, discoveryItem, parseInput, parseOutput, PluginError, publicOperation, publicSource, scopes } from './contract.ts';
+import { minimumRunWindow } from './store.ts';
 import type { Operation, PluginApi, PreviewInput, Ref } from './contract.ts';
 import type {
   Actor, AuthorizedIO, Capabilities, Credentials, OperationSpec, Plan, ReviewActions, RunDependencies,
@@ -28,6 +29,12 @@ function requested({ sources }: PreviewInput, op: OperationSpec) {
     && (op.action === 'merchant' || op.action === 'verification' && sources.merchant.verify);
 }
 
+const disabledStore = 'Store checks are not enabled for this host or merchant.';
+function permitsStore({ policy }: RunDependencies, actor: Actor, domain?: string) {
+  return actor.host !== 'gemini' && policy.promotions.includes(actor.host)
+    && !!domain && policy.merchants.includes(domain);
+}
+
 function eligible(deps: RunDependencies, actor: Actor, caps: Capabilities, input: PreviewInput) {
   const proposed = [...deps.market.plan(input), ...deps.claims.plan(actor, input)];
   const keys = new Set<string>(), targets = new Set<string>();
@@ -40,9 +47,8 @@ function eligible(deps: RunDependencies, actor: Actor, caps: Capabilities, input
     const op = { key, ...publicOperation(spec) };
     if (!op.available) return op;
     const disable = (reason: string): OperationSpec => ({ ...op, available: false, cap: 0, reason });
-    if (provider === 'simplycodes' && (actor.host === 'gemini' || !deps.policy.promotions.includes(actor.host)
-        || !input.sources.merchant || !deps.policy.merchants.includes(input.sources.merchant.domain))) {
-      return disable('Store checks are not enabled for this host or merchant.');
+    if (provider === 'simplycodes' && !permitsStore(deps, actor, input.sources.merchant?.domain)) {
+      return disable(disabledStore);
     }
     if (provider !== 'ecb' && provider !== 'seller' && caps[provider]?.available !== true) {
       return disable(caps[provider]?.reason || 'Connect this provider before requesting a check.');
@@ -136,6 +142,10 @@ function outcomes(deps: RunDependencies, plan: Plan, rows: SourceResult[]): RunR
       return empty(op, 'invalid_response');
     }
   });
+  return summarizeSources(sources);
+}
+
+function summarizeSources(sources: SourceResult[]): RunResult {
   const useful = sources.some(s => s.status === 'ok' && s.evidence.length);
   const state = !useful ? 'unavailable' : sources.every(s => s.status === 'ok') ? 'complete' : 'partial';
   const summary = state === 'complete' ? 'Research complete. Review the dated sources.'
@@ -147,6 +157,29 @@ function outcomes(deps: RunDependencies, plan: Plan, rows: SourceResult[]): RunR
 
 export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
   const { store, identity, links, now } = deps;
+  const ledgerTime = store.time ?? now;
+
+  // Display permissions can change while the workspace is still live. Remove the
+  // entire provider row, including its limitations, before resolving any references.
+  function visible<T extends { sources: SourceResult[] }>(actor: Actor, run: T, merchant?: string): T {
+    let changed = false;
+    const sources = run.sources.map((source): SourceResult => {
+      const offers = source.evidence.filter(e => e.kind === 'store');
+      if (!offers.length) {
+        if (!['merchant', 'verification'].includes(source.key) || permitsStore(deps, actor, merchant)) return source;
+      } else if (offers.every(e => permitsStore(deps, actor, e.store?.merchant)
+        && (!merchant || merchant === e.store?.merchant) && (!e.merchant || e.merchant === e.store?.merchant))) return source;
+      changed = true;
+      return { key: source.key, status: 'disabled', observedAt: null, evidence: [], limitations: [disabledStore] };
+    });
+    return changed ? { ...run, ...summarizeSources(sources) } : run;
+  }
+
+  async function visibleWorkspace(actor: Actor) {
+    const workspace = await store.workspace(actor);
+    return { ...workspace, runs: workspace.runs.map(run => visible(actor, run, run.input.sources.merchant?.domain)) };
+  }
+
   async function check(actor: Actor, operation: Operation) {
     if (!actor.scopes.includes(scopes[operation])) throw new PluginError('forbidden');
     if (!await identity.active(actor)) throw new PluginError('unauthorized');
@@ -159,7 +192,7 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
     let claim: Awaited<ReturnType<typeof resolveClaim>> | undefined;
     if (truth?.kind === 'follow_up') {
       const workspace = await store.workspace(actor);
-      claim = await resolveClaim(workspace, item, truth.ref, now(), caps.revision, id => store.inspect(actor, id));
+      claim = await resolveClaim(workspace, item, truth.ref, await ledgerTime(), caps.revision, id => store.inspect(actor, id));
       expiresAt = Math.min(expiresAt, workspace.expiresAt);
     }
     const operations = eligible(deps, actor, caps, input);
@@ -238,14 +271,20 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       // Authentication already verified this request. Link snapshots and the
       // store enforce the local grant without opening credentials or contacting an issuer.
       if (!actor.scopes.includes(scopes.preview)) throw new PluginError('forbidden');
-      return store.put(actor, await build(actor, input, deps.id(), now() + 120_000));
+      return store.put(actor, await build(actor, input, deps.id(), await ledgerTime() + 120_000));
     },
     async inspect(actor, previewId) {
       const plan = await ownedPlan(actor, previewId);
       const { state } = await store.status(actor, previewId);
-      if (state === 'expired' || now() >= plan.expiresAt) throw new PluginError('expired');
+      if (state === 'expired' || await ledgerTime() >= plan.expiresAt) throw new PluginError('expired');
       if (state !== 'awaiting_approval') throw new PluginError('conflict');
       return plan;
+    },
+    async workspace(actor) {
+      await check(actor, 'preview');
+      const { expiresAt } = await store.workspace(actor);
+      const remaining = expiresAt - await ledgerTime();
+      return remaining > 0 ? { expiresAt, open: remaining >= minimumRunWindow } : null;
     },
     async cancel(actor, previewId) {
       await check(actor, 'preview');
@@ -255,8 +294,8 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       const plan = await ownedPlan(actor, previewId);
       if (plan.version !== version) throw new PluginError('conflict');
       const status = await store.status(actor, previewId);
-      if (status.state !== 'awaiting_approval') return status;
-      if (now() >= plan.expiresAt) throw new PluginError('expired');
+      if (status.state !== 'awaiting_approval') return visible(actor, status, plan.input.sources.merchant?.domain);
+      if (await ledgerTime() >= plan.expiresAt) throw new PluginError('expired');
       await current(actor, plan);
       const credentials = await links.open(actor, plan);
       for (const op of plan.operations) {
@@ -271,20 +310,25 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         let output: RunResult;
         try { output = await execute(actor, runId, plan, credentials); }
         catch { output = outcomes(deps, plan, []); }
+        // The calls are already spent. Save first, even if access lapsed meanwhile.
+        // The ledger refuses revoked grants, and every read checks access again.
+        await store.finish(actor, runId, visible(actor, output, plan.input.sources.merchant?.domain));
         await check(actor, 'preview');
-        await store.finish(actor, runId, output);
       }
-      return store.status(actor, previewId);
+      return visible(actor, await store.status(actor, previewId), plan.input.sources.merchant?.domain);
     },
     async research(actor, raw) {
       const { previewId } = parseInput('research', raw);
       await check(actor, 'research');
-      return store.status(actor, previewId);
+      const status = await store.status(actor, previewId);
+      const merchant = status.sources.some(s => ['merchant', 'verification'].includes(s.key))
+        ? (await store.inspect(actor, previewId)).input.sources.merchant?.domain : undefined;
+      return visible(actor, status, merchant);
     },
     async compare(actor, raw) {
       const input = parseInput('compare', raw);
       await check(actor, 'compare');
-      const workspace = await store.workspace(actor);
+      const workspace = await visibleWorkspace(actor);
       for (const ref of input.selections) select(workspace, ref);
       if (input.estimate?.rate?.source === 'ecb') select(workspace, input.estimate.rate.ref);
       const comparisonId = deps.id();
@@ -295,8 +339,10 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
     async brief(actor, raw) {
       const { comparisonId } = parseInput('brief', raw);
       await check(actor, 'brief');
-      const workspace = await store.workspace(actor);
-      if (!workspace.comparisons.some(c => c.comparisonId === comparisonId)) throw new PluginError('not_found');
+      const workspace = await visibleWorkspace(actor);
+      const saved = workspace.comparisons.find(c => c.comparisonId === comparisonId);
+      if (!saved) throw new PluginError('not_found');
+      for (const ref of saved.input.selections) select(workspace, ref);
       return parseOutput('brief', deps.summarize(workspace, comparisonId, now()));
     },
   };

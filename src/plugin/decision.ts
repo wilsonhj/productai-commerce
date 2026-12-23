@@ -36,23 +36,25 @@ function sellerRows(workspace: Workspace) {
 
 // The local reader retires prices in place. Compare copies, one pair at a time
 // so we can cite the observation that retired a selection without replacing it.
-function copyRow(e: Evidence, url: string) {
-  return { url, sku: e.sku ?? e.destination, unitId: e.unitId, currency: e.currency,
+function copyRow(e: Evidence, url: string, currency = e.currency) {
+  return { url, sku: e.sku ?? e.destination, unitId: e.unitId, currency,
     checkedAt: e.observedAt, stock: e.stock, priceCents: e.priceCents, superseded: false };
 }
 
 function superseding(selected: Evidence, rows: Source[]) {
-  const { destination, merchant, sku, unitId, currency } = selected;
+  const { destination, merchant, sku, unitId, currency, market } = selected;
   if (!destination || !merchant) return;
   return rows.filter(({ evidence: other }) => {
-    if (selected === other || !other.destination || other.currency !== currency
+    // A sellout may carry no price, and so no currency. Its market must then agree.
+    const soldOut = other.currency === null && other.stock === 'out_of_stock' && other.market === market;
+    if (selected === other || !other.destination || other.currency !== currency && !soldOut
       || other.merchant !== merchant || other.unitId !== unitId) return false;
     const sameSku = sku && sku.toLowerCase() === other.sku?.toLowerCase();
     if (!sameSku && stockKey(other.destination) !== stockKey(destination)) return false;
     // The reader matches by host. Use a common page key for this merchant's
     // SKU across subdomains, preserving both original URLs in the evidence.
     const row = copyRow(selected, destination);
-    reconcileSellers([{ listings: [row, copyRow(other, destination)] }]);
+    reconcileSellers([{ listings: [row, copyRow(other, destination, currency)] }]);
     if (row.superseded) return true;
     // The worksheet detects tied stock and price conflicts. Here the same
     // page or SKU may also have contradictory condition or model evidence.
@@ -162,6 +164,9 @@ export const decide: Decide = (workspace, raw, now) => {
     relation === 'alternative' ? 'Compare these as alternatives.' : '',
     costs?.state === 'estimated' ? 'Totals are estimates only.' : '',
     costs?.missing.length ? 'The estimate still needs ' + costs.missing.map(chargeName).join(', ') + '.' : '',
+    costs?.invalid.includes('duty') ? 'Import duty does not apply within one market.' : '',
+    costs?.invalid.includes('vatBps') ? 'The import VAT adjustment does not apply within one market.' : '',
+    costs?.invalid.includes('fxBps') ? 'A card FX fee does not apply when both prices use the same currency.' : '',
     costs?.invalid.includes('rate') ? 'The exchange rate is invalid or out of date.' : '',
     ...notes, nextCheck,
   ].filter(Boolean).join(' ');
