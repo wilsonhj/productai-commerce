@@ -8,6 +8,14 @@ const errors = {
   allowance_used: 'The check allowance has been used. Continue with a written quote.',
 };
 
+// A seller page that gave no stock observation. None of these means the item is out of stock.
+const misses = {
+  not_loaded: 'Could not get a current copy of the seller page.',
+  // Includes pages that state another status, such as a preorder.
+  not_stated: 'The page loaded, but gave no in-stock or sold-out status this check can read.',
+  unconfirmed: 'The page loaded, but stock could not be confirmed for this model.',
+};
+
 function text(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
@@ -23,22 +31,24 @@ function when(date) {
 }
 
 export function renderPreview({ requests, manual, expiresAt }) {
-  const count = requests.length;
+  const count = requests.filter(request => !request.reused).length;
   const notes = manual.map(note => `<p>${text(note)}</p>`).join('');
-  if (!count) return notes;
-  return `<h3>Review before sending</h3>
-    <p>Up to ${count} ${count === 1 ? 'request' : 'requests'} for this configuration. Expires ${when(expiresAt)}.</p>
+  if (!requests.length) return notes;
+  const sent = count ? `Up to ${count} ${count === 1 ? 'request' : 'requests'} for this configuration.` : 'Nothing will be sent.';
+  return `<h3>Review before ${count ? 'sending' : 'showing'}</h3>
+    <p>${sent} Expires ${when(expiresAt)}.</p>
     <ol>${requests.map(request => `<li>
       <strong>${providers[request.provider]}</strong> · ${scopes[request.scope]}
+      ${request.reused ? `<span>Saved answer from ${when(request.reused)}. Nothing is sent.</span>` : `
       <code>${text(request.method)} ${text(request.url)}</code>
       ${request.sku ? `<span>SKU ${text(request.sku)} · No shopper fields</span>` : ''}
       ${Object.entries(request.fields).map(([key, value]) =>
-        `<div><strong>${text(key)}</strong> <span>${text(value)}</span></div>`).join('')}
+        `<div><strong>${text(key)}</strong> <span>${text(value)}</span></div>`).join('')}`}
     </li>`).join('')}</ol>
-    ${requests.some(r => r.provider === 'claim') ? '<p>One Axioms tool call may also connect and disconnect at the same host.</p>' : ''}
+    ${requests.some(r => r.provider === 'claim' && !r.reused) ? '<p>One Axioms tool call may also connect and disconnect at the same host.</p>' : ''}
     ${notes}
     <div class="actions">
-      <button type="button" class="action action-check" data-approve>Approve and check once</button>
+      <button type="button" class="action action-check" data-approve>${count ? 'Approve and check once' : 'Show the saved answer'}</button>
       <button type="button" class="action action-retailer" data-cancel>Cancel</button>
     </div>`;
 }
@@ -46,13 +56,23 @@ export function renderPreview({ requests, manual, expiresAt }) {
 const day = 86_400_000;
 const observation = row => Date.parse(row.listing.observedAt ?? row.listing.checkedAt);
 
+// Said of one statement, or of a whole answer that graded none for this reason.
+const noRecord = 'Not graded: Axioms did not read a product record for this statement. This says nothing against it.';
+
 function finding(item, now) {
   const conditions = [item.text, item.plainTruth, item.condition, item.qualifier, item.whatWouldChange].filter(Boolean);
   const expiry = Date.parse(item.reuseUntil);
   const expired = expiry <= now;
   const validity = !Number.isFinite(expiry) ? 'No reuse date supplied' :
     `${expired ? 'Expired' : 'Reuse until'} · ${when(item.reuseUntil)}`;
-  return `<p><strong>${expired ? 'Recheck this claim' : text(item.state)}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
+  const grade = item.needs === 'product_record' ? noRecord : text(item.state);
+  return `<p><strong>${expired ? 'Recheck this claim' : grade}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
+}
+
+function ungraded(count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return '';
+  const [subject, object] = count === 1 ? ['statement from this claim, so it is', 'it'] : ['statements from this claim, so they are', 'them'];
+  return `<p>Axioms could not grade ${count} more ${subject} not listed. This says nothing for or against ${object}.</p>`;
 }
 
 export function renderEvidence(result, now = Date.now(), outdated = false) {
@@ -66,18 +86,23 @@ export function renderEvidence(result, now = Date.now(), outdated = false) {
     detail = `<p>${label} · SKU ${text(result.sku)}</p>
       <p>Page evidence as of ${when(observation(result))}. The seller’s last inventory update is unknown. Call to confirm pickup.</p>`;
   } else if (claim?.claims) {
-    detail = claim.claims.map(item => finding(item, now)).join('');
+    detail = claim.claims.map(item => finding(item, now)).join('') + ungraded(claim.unresolved);
+  } else if (claim?.needs === 'product_record') {
+    detail = `<p>${noRecord}</p>`;
   } else if (leads) {
     detail = leads.length ? `<p>Leads to verify · ${leads.map(url => link(url)).join(' · ')}</p>` :
       '<p>No matching reviewed links. Check the seller directly.</p>';
   } else if (result.status === 'pending') {
     detail = `<p>Pending. Preview again after ${Number(claim.retryAfterSeconds)} seconds to request an update.</p>`;
+  } else if (Object.hasOwn(misses, result.page)) {
+    detail = `<p>${misses[result.page]} Check with the seller.</p>`;
   } else {
-    detail = `<p>Unverified · ${text(result.status.replaceAll('_', ' '))}. Check the source directly.</p>`;
+    const why = result.status === 'unavailable' ? 'the check could not be completed' : result.status.replaceAll('_', ' ');
+    detail = `<p>Unverified · ${text(why)}. Check the source directly.</p>`;
   }
   return `<article><strong>${providers[provider]}</strong> · ${scopes[scope]}
     ${provider === 'retailers' ? ' · ' + link(result.url) : ''}
-    ${detail}<small>Checked by Commerce · ${when(result.retrievedAt)}</small></article>`;
+    ${detail}<small>${claim?.reused ? 'Previous answer reused · ' : ''}Checked by Commerce · ${when(result.retrievedAt)}</small></article>`;
 }
 
 // Keep one dated observation per source. A failed refresh never changes its age.

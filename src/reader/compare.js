@@ -710,6 +710,19 @@ function sellerCard(document, merchant, facts, mode) {
   return card;
 }
 
+// Built from typed values only, never the shopper's words, so a misread request is not silent.
+const conditionNames = { new: 'new', open_box: 'open box', refurbished: 'refurbished', used: 'used' };
+function readingNote({ requiredConditions, excludedConditions, conflictingConditions, budgetCents }) {
+  const named = kinds => new Intl.ListFormat('en-US', { type: 'disjunction' })
+    .format((Array.isArray(kinds) ? kinds : []).filter(kind => Object.hasOwn(conditionNames, kind)).map(kind => conditionNames[kind]));
+  const [required, excluded, conflicting] = [requiredConditions, excludedConditions, conflictingConditions].map(named);
+  const read = [required ? required + ' only' : excluded && 'no ' + excluded,
+    Number.isSafeInteger(budgetCents) && 'up to ' + money(budgetCents)].filter(Boolean);
+  const note = [read.length && `Read from your request: ${read.join(', ')}.`,
+    conflicting && `Your request both asks for and rules out ${conflicting}, so listings are not filtered on it.`].filter(Boolean).join(' ');
+  return note || 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
+}
+
 function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
@@ -775,10 +788,16 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
   let displayedRequest;
+  // The reading line describes the listings on screen, so it stays in the status for as long as they do.
+  let reading;
+  function say(text) {
+    status.textContent = text;
+    if (reading) status.append(researchElement(status.ownerDocument, 'span', 'research-reading', reading));
+  }
   function showInvalidInput() {
-    displayedRequest = undefined;
+    displayedRequest = reading = undefined;
     results.replaceChildren();
-    status.textContent = 'Enter a research request and, if helpful, a five-digit US ZIP.';
+    say('Enter a research request and, if helpful, a five-digit US ZIP.');
   }
   // Native validation fires on each invalid field, before submit, and does not bubble.
   form.addEventListener('invalid', () => {
@@ -799,12 +818,12 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     const previousNote = displayedRequest === body ? ' Showing results from your previous search.' : '';
     if (!previousNote) {
       results.replaceChildren();
-      displayedRequest = undefined;
+      displayedRequest = reading = undefined;
     }
     // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
     button.setAttribute('aria-disabled', 'true');
     results.setAttribute('aria-busy', 'true');
-    status.textContent = 'Looking up listings and retailer information…' + previousNote;
+    say('Looking up listings and retailer information…' + previousNote);
     try {
       const response = await request('/api/comparison', {
         method: 'POST',
@@ -815,17 +834,17 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       // A body that is not JSON is an unreadable answer, not an unreachable server.
       const answer = await response.json().catch(() => null);
       if (!response.ok) {
-        status.textContent = (response.status !== 429 ? 'Research is unavailable.'
+        say((response.status !== 429 ? 'Research is unavailable.'
           : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
           : 'Another research request is running or the page is sending too many. Try again in a moment.')
-          + ' You can still compare your checkout quotes below.' + previousNote;
+          + ' You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
           || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
           || (answer.priceUpdates !== undefined && !priceRows(answer.priceUpdates))
           || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
-        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
+        say('The research response could not be read. You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
@@ -837,9 +856,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       renderResearch(nextResults, answer, soldOut);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
-      status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
+      // Inside the status, so it is announced, and shown even when no listing passed.
+      reading = answer.interpretation && readingNote(answer.interpretation);
+      say(answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.');
     } catch {
-      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
+      say('Research could not be reached. You can still compare your checkout quotes below.' + previousNote);
     } finally {
       button.removeAttribute('aria-disabled');
       results.setAttribute('aria-busy', 'false');
@@ -847,6 +868,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   });
   form.hidden = false;
 }
+
+const declaredConditions = new Map([
+  ['used', 'Listed as used'], ['refurbished', 'Listed as refurbished'],
+  ['open_box', 'Listed as open box'], ['damaged', 'Listed as damaged'],
+]);
 
 const retailerReasons = new Map([
   ['manual', 'Check this listing manually.'],
@@ -873,9 +899,12 @@ export function renderRetailers(list, rows) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
     const stock = retailerStock(row);
-    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? listedAmount(row.currency, row.priceCents)
-      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
+    const priced = Number.isSafeInteger(row.priceCents) && row.priceCents > 0;
+    // Research kept this page although it showed no current price. It is a link, never an estimate.
+    const linkOnly = !priced && !!row.relation && !row.reason;
+    const price = priced ? listedAmount(row.currency, row.priceCents)
+      : linkOnly ? 'Price unconfirmed at seller (' + row.currency + ')'
+        : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     const reason = retailerReasons.get(row.reason);
@@ -883,9 +912,10 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
-    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
-      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
-    offerEstimate(item, row, { retailer: true, stock });
+    const declared = declaredConditions.get(row.declaredCondition);
+    if (row.relation || declared) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : declared ?? 'Condition unconfirmed'));
+    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock, condition: declared });
     items.push(item);
   }
   list.replaceChildren(...items);
@@ -914,7 +944,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
       refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
-        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+        : 'No price or stock could be read from these pages. Check the seller pages directly.';
     } catch {
       status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
     } finally {

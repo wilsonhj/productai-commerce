@@ -227,7 +227,7 @@ test('a shortlist pick identifies the selected listing when retailers use the sa
 const retailerStatus = {
   loading: 'Checking retailer pages…',
   observed: 'Store listings can change. Verify the final price and delivery with each retailer.',
-  unobserved: 'Live prices and stock are unavailable. Check the seller pages directly.',
+  unobserved: 'No price or stock could be read from these pages. Check the seller pages directly.',
   busy: 'Another retailer check is running or the page is sending too many. Try again in a moment.',
   allowance: 'The retailer check allowance has been used.',
   failed: 'Retailer checks are unavailable. You can still compare quotes below.',

@@ -133,7 +133,7 @@ A provider-stated lifetime can end an answer sooner. Errors are never stored. An
 | Invalid | In live pilot mode, a key equal to `ACCESS_TOKEN` or `PILOT_OPERATOR_TOKEN` is refused with the same error. The server cannot tell whether the provider accepts a key until the first check. |
 | Needed by | Local live, hosted live and pilot live. |
 
-On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim or checks its pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
+On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim and manufacturer link, or checks a pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
 
 See [provider access](provider-access.md) for how to get and protect a key.
 
@@ -550,7 +550,7 @@ Supply settings through the deployment's protected environment. The plugin does 
 |---|---|
 | `COMMERCE_PROFILE` | `managed` or `self-hosted` |
 | `COMMERCE_ORIGIN` | Canonical public HTTPS origin on port 443, without a trailing slash, path or query |
-| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process |
+| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process. A zone id such as `%eth0` is rejected. Addresses are compared, so `10.0.0.5` also matches the IPv4-mapped form `::ffff:10.0.0.5` |
 | `COMMERCE_DATABASE_URL` | Protected PostgreSQL URL with a database name. Use `?sslmode=verify-full` outside loopback. Other query settings are rejected. |
 | `COMMERCE_ISSUER` | HTTPS OpenID Connect issuer with S256 PKCE, token introspection and revocation notifications |
 | `COMMERCE_CLIENT_ID`, `COMMERCE_CLIENT_SECRET` | Confidential browser client and secret. Register the exact redirect at the origin plus `/auth/callback`. |

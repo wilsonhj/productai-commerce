@@ -632,7 +632,7 @@ At 1440x900, JavaScript on:
 | 5 | Read the offers. | In order: (1) "Last test worked", "Tested Nov 29, 2026, 12:00 PM UTC" (times use the browser's time zone; the test browser was on UTC), **Example offer A**, "15% off", "Minimum order $199.00", link **View offer**. (2) "Mixed or uncertain test results", "Test date unavailable", **Example offer B**, "Ends Dec 31, 2026", link **View store offers**. | Pass |
 | 6 | Read "Other store offers". | "These example offers have not been tested at checkout." One row: "Not tested", **Example clearance page**, link **View offer**. | Pass |
 | 7 | Look for a code, a price or a feedback form. | None. Fixture mode never shows "Share checkout outcome". | Pass (no feedback form in the page) |
-| 8 | Open **About this check**. | It starts closed. Inside: Store "example.com", Source "Local example data for a SimplyCodes check", Last verified "Nov 30, 2026, 6:00 PM UTC", a "Checked" time of now, and "Illustrative store-level evidence." | Pass |
+| 8 | Open **About this check**. | It starts closed. Inside: Store "example.com", Source "Local example data for a SimplyCodes check", Last verified "Nov 30, 2026, 6:00 PM UTC", and a "Checked" time of now | Pass |
 | 9 | Choose **Check store savings** again. | Status: "Previous answer reused. 2 code offers and 1 code-free store offer found." A "Checked" line with the time of the first check appears above the summary. | Pass |
 | 10 | Choose **View offer** on Example offer A. | A new tab opens to `https://example.com/reveal?a=2&a=1&ref=x%2Fy`. The link has `target="_blank"` and `rel="noopener"`. `/api/metrics` then shows `offer_click` 1 for the card. | Pass (the outbound request was blocked in the test browser; the count was read) |
 | 11 | Scroll to the end of the page. | The masthead stays at the top of the window, so the **Example data** label stays visible. | Pass |
@@ -688,11 +688,12 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 | Select **Only differences** and adjust requirements | Shared facts disappear. An unknown fact never becomes a verified match. |
 | Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
+| Save a seller quote, remove its configuration or clear the list, then add it again | The announcement says the quote is kept in this tab, and a line under Seller quotes counts it. It joins no comparison while removed, and returns with the configuration. **Delete kept quotes** beside that line removes them without adding it back. |
 | Reload the page | The original examples return. No shortlist is saved. |
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. While **Compare quotes** is disabled, the line below it says why: no quote yet, or more than 20 after removed ones returned. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 
@@ -750,7 +751,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 
 | Page | What a valid page shows |
 |---|---|
-| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
+| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`, and its name links to a page that gives the reason without the file’s contents. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | Competitor item or discount unconfirmed | The case and brief report `competitor_price` and ask for the competitor price. The sheet stays available, and the match stays out of both rankings. |
 | A lower confirmed total is on hold and there is no fallback | The decision names the lower offer, its amount and the outstanding check. The offer stays out of the ranking. |
@@ -763,6 +764,8 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | Postal code in a name, note, seller rule, pickup place or source URL | The matching field reads “Withheld: this may contain your postal code”. A withheld address has no link. An unrelated source link still opens. |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
 
+Once the purchase date is over, the case page says so at the top of **Decision** and asks for a recheck of totals and stock. The ranking and amounts do not change. A file with a decision time (`context.asOf`) uses that time zone’s midnight; without one the page waits until the date has ended everywhere (UTC-12).
+
 The case and sheet show the stock assessment time. In the espresso example, change Kitchen A’s stock to `unknown`. The quote stays visible with “Confirm stock with the seller.” Maker direct becomes the only confirmed option. Change the observation date in the MacBook example to January 1, 2024. The page asks for a new stock check and omits the sheet. Restore the dated evidence and the sheet becomes available again.
 
 In a copy of the MacBook example, set the purchase date to November 30, 2026. The blackout removes the price-match link and the bookmarked sheet returns `404`. With a different competitor configuration, a variant given by only one seller or sold-out stock, the row says “Price match unavailable”. The match drops out of both rankings, the checkout brief returns `not_available` and the sheet still returns `404`. Restore the original date and matching listings. The sheet opens again even if the tax is still estimated.
@@ -773,7 +776,7 @@ The case and sheet return `422` for imported evidence URLs containing credential
 
 Row status wording, in row order: "First choice", "Fallback", "Ranked N", then provisional rows "Until checkout confirms the …", then held rows: "Excluded on <date> by its rule", "Sold out", "A different item or condition", "Not yet shown to be the same item", "Waiting for the seller to approve it", "Eligibility not confirmed", "Missing: <lines>", "Imports and other currencies are not compared yet". The espresso case shows "First choice", "Fallback", "Excluded on Dec 15, 2026 by its rule", "A different item or condition", "Sold out" and "Missing: plan".
 
-Store codes, when a case carries store checks: for `VERIFIED_OK`, "SimplyCodes: N working code(s)", including "0 working codes", or "SimplyCodes: codes listed as working" when the count is missing; "SimplyCodes: no working codes in its last checks" for `CONFIDENT_NO`; "SimplyCodes has no claim either way for this store" for `UNTESTED` (with its test date and out-of-date note when given), and "SimplyCodes: no store record" for a failed check, never zero codes. Each adds ", last tested <date>" when dated, and the scope sentence follows the table. The scope sentence also appears when the case keeps a SimplyCodes checkout lookup without a store check. A credit paid later reads "$N credit, paid later", with ", an estimate" when its amount is estimated. A credit taken at checkout that is larger than the total reads "the credit is $N more than this total", never as a credit paid later. A credit whose amount is unknown reads "Credit amount not yet known", or "$N credit, and another credit whose amount is not yet known" beside a confirmed one. An unknown rebate leaves the confirmed checkout amount visible. A credit redeemable elsewhere says “redeemable at another seller”. A saved checkout lookup ends with "SimplyCodes evidence dated <date>." or "SimplyCodes gave no evidence date."
+Store codes, when a case carries store checks: for `VERIFIED_OK`, "SimplyCodes: N working code(s)", including "0 working codes", or "SimplyCodes: codes listed as working" when the count is missing; "SimplyCodes: no working codes in its last checks" for a current `CONFIDENT_NO`; "SimplyCodes has no claim either way for this store" for `UNTESTED` and for an out-of-date `CONFIDENT_NO` (with its test date and out-of-date note when given), and "SimplyCodes: no store record" for a failed check, never zero codes. Each adds ", last tested <date>" when dated, and the scope sentence follows the table. The scope sentence also appears when the case keeps a SimplyCodes checkout lookup without a store check. A credit paid later reads "$N credit, paid later", with ", an estimate" when its amount is estimated. A credit taken at checkout that is larger than the total reads "the credit is $N more than this total", never as a credit paid later. A credit whose amount is unknown reads "Credit amount not yet known", or "$N credit, and another credit whose amount is not yet known" beside a confirmed one. An unknown rebate leaves the confirmed checkout amount visible. A credit redeemable elsewhere says “redeemable at another seller”. A saved checkout lookup ends with "SimplyCodes evidence dated <date>." or "SimplyCodes gave no evidence date."
 
 Check the saved offer order, test statuses and dates in Sources. The decision amount stays unchanged. A dated negative keeps the channel list below it. Incomplete and stale negatives state no claim either way.
 
@@ -785,12 +788,15 @@ Run `node --test test/plugin-review.test.ts test/reader.test.ts`. These tests us
 
 | State | What to check |
 | --- | --- |
-| Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
+| Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. A line above **Approve these checks** says checks can take up to three minutes and to keep the page open. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
 | Started | Press Enter on **Approve these checks**. “Checks started” directs you back to chat for the results. Replaying the form starts no further calls. |
+| Daily limit reached | Use up one source's daily limit, then open a preview. That source says “Daily limit reached”. When no planned source has room, there is no **Approve these checks** button, and approval submitted from an older page starts nothing. |
+| Checks saved | Let the access token lapse while a run is in flight. “Checks saved” says the sign-in lapsed and shows no product, client or evidence. |
 | Cancelled | Press Enter on **Cancel**. “Checks cancelled” replaces the form. No research calls occur, even on replay. |
-| Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. |
+| Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. A sign-in that returns after the deadline shows the same title. |
 | Workspace closing | With an active workspace the pending page also shows when all results expire. With under four minutes left, opening shows “Workspace closing” with no form, and submitting starts no calls. |
-| Denied | Open a copied link from another account or submit with a different session. “Access denied” reveals no plan. A bearer token alone cannot approve. |
+| Unavailable | Open a copied link from another account, or an expired one after the sweep removed it. “Preview unavailable” says it expired or belongs to another account, and reveals no plan. **Sign in with another account** ends on a page without that link. |
+| Denied | Submit with a different session. “Access denied” reveals no plan. A bearer token alone cannot approve. |
 
 The pending form sends only the origin as its referrer so the browser can supply a verifiable POST origin. The settings link sends no referrer. Check that no preview path leaves the page in a referrer, no third-party resources load and no frame can embed the review.
 
@@ -1260,17 +1266,17 @@ When the provider returns a store verification record, the next line is the stor
 
 > **Store check by SimplyCodes:** 1 code listed as working · Last tested Dec 5, 2026
 
-The verdict sets its wording: `VERIFIED_OK` gives "N code(s) listed as working", including "0 codes listed as working" when the working count is zero. A missing count stays "Codes listed as working". `CONFIDENT_NO` gives "Codes tested and not working", `UNTESTED` gives "No passing checkout test on record". A stale record keeps that sentence and adds "· May be out of date". No line appears when the record is missing, refused or `WITHHELD`, or after an error. In fixture mode the line starts "Example store check:". Observed live at 1:25 pm on December 6, 2026, with the wording above.
+The verdict sets its wording: `VERIFIED_OK` gives "N code(s) listed as working", including "0 codes listed as working" when the working count is zero. A missing count stays "Codes listed as working". `CONFIDENT_NO` gives "Codes tested and not working", `UNTESTED` gives "No passing checkout test on record". A stale record adds "· May be out of date"; a stale `CONFIDENT_NO` also reads "No claim either way about codes for this store", because an out-of-date negative is no claim. No line appears when the record is missing, refused or `WITHHELD`, or after an error. In fixture mode the line starts "Example store check:". Observed live at 1:25 pm on December 6, 2026, with the wording above.
 
-Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes" and Last verified (a time, or "Evidence date unavailable"). Every result shows a "Checked" time: inside that section for a fresh answer, above the offers for a reused one. No state shows a coupon code or a price.
+Every result also has an **About this check** section with Store (the card's store domain), Source "SimplyCodes" and Last verified (a time, or "Evidence date unavailable"). Every result shows a "Checked" time: inside that section for a fresh answer, above the offers for a reused one. No state shows a coupon code or a price. The section never shows the provider's summary; a result without offers explains its state in the reader's own words, and an out-of-date `empty` or `scoped_negative` record says it makes no claim either way.
 
 The state comes from the provider's verdict, mapped in `src/deals/result.ts`. The wording comes from `src/reader/client.js`. The wording below was confirmed by rendering each state offline with synthetic data, not against the provider.
 
 | State | When | Status line | What else to expect |
 |---|---|---|---|
 | `offers` | Verdict `VERIFIED_OK` with at least one offer | "1 store offer found." or "N store offers found." With code-free offers as well: "N code offers and M code-free store offers found." | A summary line about checkout tests, for example "2 of 3 offers passed their last checkout test." When any offer has a link: "Offer links open in a new tab. SimplyCodes may earn a commission." A separate **View store offers** link when the provider's checkout link differs from the first offer's link. The offers as a numbered list in the provider's order. **About this check** starts closed. |
-| `empty` | Verdict `VERIFIED_OK` with no offers | "No offers returned." With code-free offers: "M code-free store offers found." | No offer list. A "Code-free store offers" list if the provider sent any. **About this check** starts open. |
-| `scoped_negative` | Verdict `CONFIDENT_NO` with at least one checked channel | "No offers found in checked channels." | **About this check** starts open and says "Checked through" with the channels, for example "Browser extension, Expert review". |
+| `empty` | Verdict `VERIFIED_OK` with no offers | "No offers returned." With code-free offers: "M code-free store offers found." When the record is out of date: "No current claim about codes for this store." | No offer list. A "Code-free store offers" list if the provider sent any. **About this check** starts open. |
+| `scoped_negative` | Verdict `CONFIDENT_NO` with at least one checked channel | "No offers found in checked channels." When the record is out of date: "No current claim about codes for this store." | **About this check** starts open and says "Checked through" with the channels, for example "Browser extension, Expert review". |
 | `untested` | Verdict `UNTESTED` | "Store offers are untested." With code-free offers: "Store codes are untested; M code-free store offers found." | No offer list. **About this check** starts open. |
 | `withheld` | Verdict `WITHHELD` | "Offer details withheld." | No offer list and no code-free list. **About this check** starts open. |
 | `unresolved` | The provider could not match the store | "Store could not be matched." | **About this check** starts open, with "Evidence date unavailable" and "Freshness not reported". |
@@ -1293,7 +1299,7 @@ Freshness: when the provider marks evidence stale, "Offer evidence may be out of
 
 Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. The reader suite imports [claim checks](../test/reader-claims.ts) and [research and retailer checks](../test/reader-research.ts). Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
 
-For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
+For a manual live check with your own key, open a local live recommendation. Read the notice naming Axioms and the exact statement and manufacturer link beneath it. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
 
 | State | What to expect |
 |---|---|
@@ -1318,7 +1324,7 @@ The [browser checks](../scripts/validation/fixture.mjs) run on two screen sizes 
 | Newer sold-out observation | Research and a direct check finish in reverse order. | Keep confirmation disabled and exclude the listing from both rankings until a later in-stock observation. | Also test a missing or over-budget price. |
 | One or more observations | Status 200 with `mode: "live"` and a retailer row with a price or stock. | "Store listings can change. Verify the final price and delivery with each retailer." | Show the source link, original currency, reported stock and check time. An unavailable item can still show its price. Leave worksheet totals empty. |
 | Unconfirmed seller | A row with neither a price nor stock. | The overall status depends on the other sellers. | Keep the seller link. Show “Check this listing manually” for `manual`, “Could not reach the listing” for `unavailable` and “Could not verify a single offer for this model” for `ambiguous`. Never display unknown reason text. |
-| No usable metadata | Status 200 with `mode: "live"` and no row with a price or stock, including an empty list. | "Live prices and stock are unavailable. Check the seller pages directly." | Keep the links. |
+| No usable metadata | Status 200 with `mode: "live"` and no row with a price or stock, including an empty list. | "No price or stock could be read from these pages. Check the seller pages directly." | Keep the links. |
 | Busy | Status 429 with any error other than `allowance_used`, or a 429 whose body is not JSON. | "Another retailer check is running or the page is sending too many. Try again in a moment." | No results. Manual comparison stays available. |
 | Allowance used | Status 429 with `{"error":"allowance_used"}`. | "The retailer check allowance has been used." | No results. Manual comparison stays available. |
 | Failure | Any other non-2xx status, a body that is not JSON, a `mode` other than `live`, no `retailers` array, or a request that throws. | "Retailer checks are unavailable. You can still compare quotes below." | No results. Manual comparison stays available. |
@@ -1335,6 +1341,7 @@ Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-came
 | Choose **Approve and search** | One search and only the previewed seller checks. Results show source links, observation time and original currency in provider order. Unresolved terms require review. |
 | Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A repeat check marks the earlier observations stale, even if it fails. A partial response identifies search failures separately. |
 | Choose **Remove** or reload | The selected comparison or the whole tab comparison clears without contacting the provider. |
+| Remove a result, or let a preview or search fail, using the keyboard | Focus moves to the next result, the results title or the name field. After a failure it is on the status message, not the top of the page. A search that ends while you are in a price field further down leaves focus there. |
 
 ### Comparing markets
 
@@ -1342,7 +1349,7 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 
 | Action | Expected behavior |
 |---|---|
-| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. |
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. A price chosen on one side is unavailable on the other. With only one current seller price, the text below the selectors asks for another seller check or a manual price. Observed and expiry times on the discovery page name your time zone. |
 | Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | “Second item price is USD 500.00 lower” and “Item prices alone cannot establish checkout cost or savings.” A successful reference request shows 150 and the ECB date. |
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
 | Request a rate when the feed is unavailable | Keep a manual rate and the comparison. With no manual rate, invite entry. Name any missing currency in a valid table. |

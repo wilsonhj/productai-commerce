@@ -3,7 +3,7 @@ import { products, type SellerTarget } from './cards.ts';
 import type { MerchantProduct } from './merchant-feeds.ts';
 import { conflictingDetails, conflictingVariant } from './models.ts';
 import { offerExpiry, deliveryKeys, deliveryTerms, type ObservationWindow } from './retailer-terms.ts';
-import type { RetailerSnapshot } from './contract.ts';
+import type { DeclaredCondition, RetailerSnapshot } from './contract.ts';
 export type { RetailerSnapshot } from './contract.ts';
 
 type Source = Exclude<SellerTarget, { format: 'manual' }>;
@@ -132,6 +132,37 @@ function gtinIdentity(expected: string | undefined, rows: readonly (Fields | und
 
 // Project only fields present in the validated offer. Catalog defaults, seller
 // SKUs and shops using the UPC as Product.mpn cannot establish an observed MPN.
+const notNew = new Map<string, DeclaredCondition>([
+  ['UsedCondition', 'used'], ['RefurbishedCondition', 'refurbished'], ['DamagedCondition', 'damaged'],
+  ['OpenBox', 'open_box'], ['OpenBoxCondition', 'open_box'],
+]);
+type Declare = (condition: DeclaredCondition | undefined) => void;
+
+// What the data for one offer calls a unit that is not new. Values that disagree with each
+// other, and values this reader does not know, declare nothing.
+function declaredNotNew(values: unknown[]): DeclaredCondition | undefined {
+  const kinds = new Set(values.map(value => {
+    const id = record(value) ? value['@id'] : value;
+    return typeof id === 'string' ? notNew.get(id.replace(/^https?:\/\/schema\.org\//, '')) : undefined;
+  }));
+  const [kind] = kinds;
+  return kinds.size === 1 ? kind : undefined;
+}
+
+// The one offer a matching Product makes. itemOffered may identify the product, but cannot
+// introduce a second offer.
+function soleOffer(product: Fields, sku: string): { offer: Fields; item?: Fields } | undefined {
+  const offers = product.offers;
+  const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
+  if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
+  const item = offer.itemOffered;
+  if (offer.offers !== undefined || product.itemOffered !== undefined) return;
+  if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
+    || item.offers !== undefined || item.itemOffered !== undefined
+    || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
+  return { offer, ...(record(item) && { item }) };
+}
+
 function observedIdentifiers(product: MerchantProduct, rows: Fields[]): Identifiers {
   const ids: ObservedParts = {};
   const parts = new Set<string>();
@@ -205,7 +236,8 @@ function descriptionText(html: string, start: number) {
 
 // Thomann uses both flat metadata and a Product with one nested Offer.
 // Never fill a missing field from another scope or combine two partial offers.
-function microdataOffer(html: string, expectedProduct: MerchantProduct, source: Source, window: ObservationWindow): ParsedOffer | undefined {
+function microdataOffer(html: string, expectedProduct: MerchantProduct, source: Source, window: ObservationWindow,
+  declare: Declare): ParsedOffer | undefined {
   type Owner = 'brand' | 'page' | 'product' | 'offer' | 'other';
   const scopes: { tag: string; owner: Owner }[] = [];
   const meta = new Map<string, string>();
@@ -304,6 +336,10 @@ function microdataOffer(html: string, expectedProduct: MerchantProduct, source: 
   const stock = stockStatus(meta.get('availability'));
   const identityFields = product ? identities : identities.concat(flatIdentities);
   const storefront = new URL(source.url);
+  // Reaching here means the page scoped at most one Product and one Offer.
+  if (!scopes.length && meta.get('sku') === source.sku) {
+    declare(declaredNotNew(identityFields.flatMap(fields => fields.itemCondition === undefined ? [] : [fields.itemCondition])));
+  }
   if (brand === 'pending' || gtinIdentity(expectedProduct.gtin12, identityFields) === null
     || identityFields.some(fields => contradicts(expectedProduct, source, fields, stock)
       || !deliveryTerms(fields, window, expectedProduct.productName, source.country)
@@ -449,7 +485,8 @@ function conflictingLinks(fields: Fields, product: MerchantProduct, storefront: 
 
 // Require a single Offer per matching Product. Ignore recommendations,
 // price ranges, arbitrary nested objects and unrelated scripts.
-function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<Source, { format: 'json-ld' }>, window: ObservationWindow): ParsedOffer | undefined {
+function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<Source, { format: 'json-ld' }>, window: ObservationWindow,
+  declare: Declare): ParsedOffer | undefined {
   const { sku, repeated, mpnIsGtin, placeholderOfferName } = source;
   const gtin = expected.gtin12;
   const storefront = new URL(source.url);
@@ -467,6 +504,13 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
       }
     }
   }
+  // Read before the checks below, which refuse any condition but new.
+  declare(declaredNotNew(matches.flatMap(product => {
+    const sole = soleOffer(product, sku);
+    // A copy without one offer of its own leaves the listing undeclared.
+    if (!sole) return [null];
+    return [product.itemCondition, sole.offer.itemCondition, sole.item?.itemCondition].filter(value => value !== undefined);
+  })));
   const resolve = (reference: unknown) => {
     const id = localIdentifier(reference, storefront);
     const definitions = id ? identities.get(id) : undefined;
@@ -492,16 +536,10 @@ function jsonLdOffer(html: string, expected: MerchantProduct, source: Extract<So
   const validated: Fields[] = [];
   let isNew = false;
   for (const product of matches) {
-    const offers = product.offers;
-    const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
-    if (!record(offer) || offer['@type'] !== 'Offer' || (offer.sku !== undefined && !matchesSku(offer.sku, sku))) return;
+    const sole = soleOffer(product, sku);
+    if (!sole) return;
+    const { offer, item } = sole;
     if ('verify' in expected && !expected.verify(product, offer)) return;
-    // itemOffered may identify the product, but cannot introduce a second offer.
-    const item = offer.itemOffered;
-    if (offer.offers !== undefined || product.itemOffered !== undefined) return;
-    if (item !== undefined && (!record(item) || !matchesSku(item.sku, sku)
-      || item.offers !== undefined || item.itemOffered !== undefined
-      || (item['@type'] !== undefined && item['@type'] !== 'Product'))) return;
     const stock = stockStatus(offer.availability);
     const records = item ? [product, offer, item] : [product, offer];
     const models = records.map(fields => fields.model).filter(record);
@@ -582,11 +620,12 @@ function sameAvailability(first: unknown, second: unknown) {
 
 // Both formats must prove a single matching offer in the configured currency.
 // No provider text or parsing error crosses this interface.
-function observation(html: string, product: MerchantProduct, source: Source, window: ObservationWindow, includeIdentifiers: boolean)
+function observation(html: string, product: MerchantProduct, source: Source, window: ObservationWindow, includeIdentifiers: boolean,
+  declare: Declare)
   : Pick<Snapshot, 'priceCents' | 'stock' | 'condition' | 'expiresAt' | 'identifiers'> | undefined {
   try {
-    const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window)
-      : jsonLdOffer(html, product, source, window);
+    const offer = source.format === 'microdata' ? microdataOffer(html, product, source, window, declare)
+      : jsonLdOffer(html, product, source, window, declare);
     if (offer?.priceCurrency !== source.currency || inStoreOnly(offer.availability)) return;
     const priceCents = cents(offer.price);
     const stock = stockStatus(offer.availability);
@@ -616,16 +655,24 @@ export async function retailerSnapshots(cardId: string, fetchProvider = globalTh
   return Promise.all(targets.map(source => snapshot(product, source, fetchProvider, Date.now(), Date.now, includeIdentifiers)));
 }
 
+// Why an approved page gave no stock observation: no current copy was read, the page stated
+// no stock, or its data did not identify a single offer for this model.
+export type StockMiss = 'not_loaded' | 'not_stated' | 'unconfirmed';
+
 // Approval belongs to the caller. A single approved page must still match its
 // catalog SKU, can never redirect, and supplies no price or condition claim.
-export async function deliverySnapshot(cardId: string, url: string, sku: string, fetchProvider: typeof fetch, now: () => number) {
+export async function deliverySnapshot(cardId: string, url: string, sku: string, fetchProvider: typeof fetch, now: () => number,
+  missed?: (why: StockMiss) => void) {
   const product = products.find(row => row.id === cardId);
   const source = product?.targets.find(target => target.format !== 'manual' && target.url === url
     && target.sku === sku && !target.exportFrom && validTarget(target));
   if (!product || !source) return;
   const started = now();
   const row = await snapshot(product, source, fetchProvider, started, now);
-  if (row.stock === 'unknown') return;
+  if (row.stock === 'unknown') {
+    missed?.(row.reason === 'unavailable' ? 'not_loaded' : row.reason ? 'unconfirmed' : 'not_stated');
+    return;
+  }
   const { merchant, currency, stock } = row;
   return { merchant, url, currency, stock, priceCents: null, checkedAt: new Date(started).toISOString(), observedAt: row.checkedAt };
 }
@@ -642,6 +689,9 @@ async function snapshot(product: MerchantProduct, source: SellerTarget, fetchPro
   const page = await readPage(url, fetchProvider, started).catch(() => null);
   const retrieved = now();
   if (!page || retrieved - page.observed >= 86_400_000) return { ...row, reason: 'unavailable' };
-  const facts = observation(page.html, product, source, { observed: page.observed, retrieved }, includeIdentifiers);
-  return facts ? { ...row, ...facts, checkedAt: new Date(page.observed).toISOString() } : { ...row, reason: 'ambiguous' };
+  let declared: DeclaredCondition | undefined;
+  const facts = observation(page.html, product, source, { observed: page.observed, retrieved }, includeIdentifiers,
+    condition => { declared = condition; });
+  return facts ? { ...row, ...facts, checkedAt: new Date(page.observed).toISOString() }
+    : { ...row, reason: 'ambiguous', ...(declared && { declaredCondition: declared }) };
 }

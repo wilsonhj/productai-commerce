@@ -138,7 +138,7 @@ const caseId = str('The id case_open returned'), pathId = str('The id of a recor
 const tools = [
   { name: 'case_open', description: 'Open a purchase case for one item and one buying context. Returns the case id. Makes no outside call.',
     inputSchema: obj({ item: itemSchema, context: contextSchema }) },
-  { name: 'case_record_offer', description: 'Record or replace one way to buy the item (a path) with its cost lines, and the evidence those lines cite. Amounts are nonnegative integer cents; an unknown amount is null, never zero.',
+  { name: 'case_record_offer', description: 'Record or replace one way to buy the item (a path) with its cost lines, and the evidence those lines cite. Every cents amount is in integer hundredths of the currency unit, for every currency including JPY: $1,499.00 is 149900 and ¥149,800 is 14980000. An unknown amount is null, never zero.',
     inputSchema: obj({ caseId, path: pathSchema, evidence: evidenceList }) },
   { name: 'case_check_eligibility', description: 'Set the eligibility rule for one path, such as a price-match policy with its excluded dates, and say whether the path is now ranked.',
     inputSchema: obj({ caseId, pathId, eligibility: eligibilitySchema, evidence: evidenceList }) },
@@ -285,9 +285,18 @@ export function createCaseServer(options: {
       const domain = domainProblem(path.domain);
       if (domain) throw invalid(`case_record_offer: path.${domain}`);
       const c = caseOf(caseId);
+      // There is no smaller unit than one yen, so a JPY amount that is not whole yen was written in the wrong unit.
+      const lines: Path['lines'] = path.lines;
+      if (lines.some(line => [[line.cents, c.context.currency], [line.observed?.cents, line.observed?.currency]]
+        .some(([cents, currency]) => currency === 'JPY' && typeof cents === 'number' && cents % 100 !== 0))) {
+        throw invalid('case_record_offer: a JPY amount must be whole yen. Amounts are integer hundredths, so ¥149,800 is 14980000.');
+      }
       const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
       commit(next);
-      return { caseId, pathId: path.id, relation: listingRelation(next, path) };
+      // Yen read back as currency show a hundredfold slip that no whole-yen check can catch.
+      const readAs = c.context.currency === 'JPY' ? lines.flatMap(line => line.cents === null ? []
+        : [`${line.kind} JPY ${(line.cents / 100).toLocaleString('en-US')}`]) : undefined;
+      return { caseId, pathId: path.id, relation: listingRelation(next, path), ...(readAs && { readAs }) };
     },
     case_check_eligibility(args) {
       const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');

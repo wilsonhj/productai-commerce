@@ -194,6 +194,16 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 
 .savings-header p { margin: .25rem 0 0; }
 
+.claim-intro { flex: 1 1 22rem; min-width: 0; }
+.savings-header .claim-sent {
+  max-width: 62ch;
+  margin-block-start: .65rem;
+  padding-inline-start: .8rem;
+  border-inline-start: 3px solid var(--line);
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
 .savings-header p, .muted, .offer-evidence { color: var(--muted); }
 
 .actions {
@@ -777,6 +787,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .research-actions label { max-width: 10.25rem; }
 .research-status { margin: .65rem 0 0; color: var(--muted); font-weight: 650; }
 .research-status:empty { margin: 0; }
+.research-reading { display: block; font-weight: 400; }
 .research-results:empty { display: none; }
 .research-results { display: grid; gap: .85rem; margin-block-start: .65rem; }
 .research-group h3, .research-decision h3 { margin: 0; font-size: 1rem; }
@@ -842,7 +853,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .case-decision p.muted { margin-top: .9rem; font-size: .9rem; }
 .case-table-wrap { overflow-x: auto; }
 .case-table { width: 100%; min-width: 44rem; border-collapse: collapse; background: var(--paper); border: 1px solid var(--line); border-radius: .7rem; }
-.case-table th, .case-table td { padding: .7rem .8rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
+.case-table th, .case-table td { padding: .7rem .8rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: break-word; }
 .case-table thead th { color: var(--muted); font-size: .85rem; font-weight: 600; }
 .case-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
 .case-table tr.ranked th { border-inline-start: .3rem solid var(--art-lit); }
@@ -880,6 +891,9 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   :root { color-scheme: light; --canvas: #fff; --paper: #fff; --ink: #000; --muted: #333; --line: #999; }
   .no-print, .masthead { display: none; }
   .case-decision, .case-table { border-color: #999; }
+  /* Paper cannot scroll: let the table take the page width. */
+  .case-table-wrap { overflow: visible; }
+  .case-table { min-width: 0; font-size: 10pt; }
   .case a { color: #000; }
   .case-sources a::after { content: " (" attr(href) ")"; }
 

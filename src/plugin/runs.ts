@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { exhausted } from './allowance.ts';
 import { atomicClaim, discoveryItem, parseInput, parseOutput, PluginError, publicOperation, publicSource, scopes } from './contract.ts';
 import { minimumRunWindow } from './store.ts';
 import type { Operation, PluginApi, PreviewInput, Ref } from './contract.ts';
@@ -155,6 +156,11 @@ function summarizeSources(sources: SourceResult[]): RunResult {
   return { state, summary, sources };
 }
 
+// Access lapsed while a run was in flight. Its results are saved but not shown.
+export class SavedRun extends PluginError {
+  constructor() { super('unauthorized'); }
+}
+
 export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
   const { store, identity, links, now } = deps;
   const ledgerTime = store.time ?? now;
@@ -290,6 +296,9 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       await check(actor, 'preview');
       return store.cancel(actor, previewId);
     },
+    async spent(actor, plan) {
+      return await deps.allowance.spent?.(actor, plan) ?? [];
+    },
     async confirm(actor, previewId, version) {
       const plan = await ownedPlan(actor, previewId);
       if (plan.version !== version) throw new PluginError('conflict');
@@ -305,6 +314,12 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         }
       }
       await current(actor, plan);
+      if (exhausted(plan.operations, await deps.allowance.spent?.(actor, plan) ?? [])) {
+        // Another submit may have started the run and used the last requests since the read above.
+        const latest = await store.status(actor, previewId);
+        if (latest.state === 'awaiting_approval') throw new PluginError('rate_limited');
+        return visible(actor, latest, plan.input.sources.merchant?.domain);
+      }
       const { winner, runId } = await store.activate(actor, previewId, version);
       if (winner) {
         let output: RunResult;
@@ -313,7 +328,12 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         // The calls are already spent. Save first, even if access lapsed meanwhile.
         // The ledger refuses revoked grants, and every read checks access again.
         await store.finish(actor, runId, visible(actor, output, plan.input.sources.merchant?.domain));
-        await check(actor, 'preview');
+        await check(actor, 'preview').catch(async error => {
+          if (!(error instanceof PluginError) || error.code !== 'unauthorized') throw error;
+          // A disconnect may have deleted the results since. Say they were saved only if they still exist.
+          await store.status(actor, previewId).catch(() => { throw error; });
+          throw new SavedRun();
+        });
       }
       return visible(actor, await store.status(actor, previewId), plan.input.sources.merchant?.domain);
     },

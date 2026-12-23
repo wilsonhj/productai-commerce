@@ -221,6 +221,59 @@ test('a pending claim previews one exact Axioms tool call at a time and binds th
   assert.doesNotMatch(JSON.stringify([first, again, followUp, result]), /chk_|private|example-only/);
 });
 
+test('a saved claim answer is disclosed as such, sends nothing and spends no run', async () => {
+  let time = Date.parse('2026-12-20T00:00:00Z');
+  let calls = 0;
+  const checks = createShortlistChecks({ now: () => time, checkClaim: createClaimCheck({ check: async () => {
+    calls++;
+    return { status: 'graded', checkId: null, claims: [{ index: 0, text: 'Statement', state: 'verified', plainTruth: null,
+      whatWouldChange: null, condition: null, qualifier: null, reason: null, reuseUntil: '2027-01-01T00:00:00Z' }] };
+  } }, () => time) });
+  const input = { ...scope, providers: ['claim'] };
+  await checks.execute('reader', approve(checks, input));
+  const original = new Date(time).toISOString();
+  time += 60_000;
+  const { renderPreview, renderEvidence } = await import('../src/reader/shortlist-live.js');
+  for (let n = 0; n < 25; n++) {
+    const preview = checks.preview('reader', input);
+    assert.ok(!('error' in preview));
+    assert.equal(preview.requests[0].reused, original);
+    const page = renderPreview(preview);
+    assert.match(page, /Nothing is sent/);
+    assert.doesNotMatch(page, /Up to \d|mcp\.axioms\.ai|also connect/);
+    const result = await checks.execute('reader', { ...input, approval: preview.approval });
+    assert.ok(!('error' in result));
+    assert.equal(result.results[0].retrievedAt, original);
+    assert.match(renderEvidence(result.results[0], time), /Previous answer reused/);
+  }
+  assert.equal(calls, 1);
+});
+
+test('a statement not covered for want of a product record explains itself on the shortlist as on the card', async () => {
+  const checks = createShortlistChecks({ checkClaim: createClaimCheck({ check: async () =>
+    ({ status: 'not_covered', reason: 'record not fetched: pass product_url' }) }) });
+  const result = await checks.execute('reader', approve(checks, { ...scope, providers: ['claim'] }));
+  assert.ok(!('error' in result));
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const page = renderEvidence(result.results[0]);
+  assert.match(page, /Not graded: Axioms did not read a product record for this statement\. This says nothing against it/);
+  assert.doesNotMatch(page, /not covered|product_record|product_url/);
+});
+
+test('a saved claim answer is neither charged against the run allowance nor blocked by it', async () => {
+  const checks = createShortlistChecks({ ...offline, checkClaim: createClaimCheck({ check: async () => ({ status: 'graded', checkId: null,
+    claims: [{ index: 0, text: 'Statement', state: 'verified', plainTruth: null, whatWouldChange: null, condition: null,
+      qualifier: null, reason: null, reuseUntil: '2099-01-01T00:00:00Z' }] }) }) });
+  const claim = { ...scope, providers: ['claim'] };
+  const search = { ...scope, providers: ['search'] };
+  const run = async (input: typeof scope) => assert.ok(!('error' in await checks.execute('reader', approve(checks, input))));
+  await run(claim); // Asks the provider, so it spends one of 20.
+  await run(claim); // Saved, so it spends none and 19 searches remain.
+  for (let n = 1; n < 20; n++) await run(search);
+  assert.deepEqual(checks.preview('reader', search), { error: 'allowance_used' });
+  await run(claim);
+});
+
 test('deadline returns partial results and a late claim cannot authorize a retry', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const delayed = Promise.withResolvers<ClaimAnswer>();
@@ -493,4 +546,27 @@ test('a matching seller SKU cannot turn an older generation, accessory, rental o
     'Replacement case for Focusrite Scarlett Solo', 'USB cable for Scarlett Solo', 'Scarlett Solo stand',
     'Scarlett Solo Parts Only', 'Scarlett Solo (non-working)', 'Scarlett Solo rental', 'Scarlett Solo Gray Market', 'Scarlett Solo 4th Gen (Import)',
   ]) assert.equal(await stock(name), undefined, name);
+});
+
+test('a page that loaded without a stock statement is never reported like one that failed to load', async () => {
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const offer = (fields: object) => ({ ...sony, offers: { ...sony.offers, availability: undefined, ...fields } });
+  for (const [reply, page, message] of [
+    [() => new Response('', { status: 503 }), 'not_loaded', /Could not get a current copy of the seller page/],
+    // A page can state a status that is neither: the wording must stay true of it.
+    ...[undefined, 'https://schema.org/PreOrder', 'https://schema.org/BackOrder', 'https://schema.org/LimitedAvailability',
+      'https://schema.org/OnlineOnly', 'InStock'].map(availability => [() => htmlPage(offer({ availability })), 'not_stated',
+      /loaded, but gave no in-stock or sold-out status this check can read/] as const),
+    [() => htmlPage(offer({ itemCondition: 'UsedCondition' })), 'unconfirmed', /loaded, but stock could not be confirmed/],
+  ] as const) {
+    const checks = createShortlistChecks({ fetch: async url => new URL(String(url)).hostname === 'procam.com'
+      ? reply() : new Response('', { status: 503 }) });
+    const answer = await checks.execute('reader', approve(checks, cameraInput));
+    assert.ok(!('error' in answer));
+    const [sale] = answer.results;
+    assert.deepEqual([sale.status, sale.page, sale.listing], ['unavailable', page, undefined]);
+    const shown = renderEvidence(sale);
+    assert.match(shown, message);
+    assert.doesNotMatch(shown, /unavailable/i);
+  }
 });
