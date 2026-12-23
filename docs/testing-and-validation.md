@@ -693,7 +693,7 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. While **Compare quotes** is disabled, the line below it says why: no quote yet, or more than 20 after removed ones returned. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 

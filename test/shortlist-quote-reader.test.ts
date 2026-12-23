@@ -272,3 +272,12 @@ test('amounts read the way checkouts print them, and a decimal comma only counts
   assert.equal(amountError('', 'USD'), '');
   assert.equal(amountError('$1,950', 'USD'), '');
 });
+
+test('a disabled Compare quotes button says why, and only while it is disabled', t => {
+  const { quotes, parts, save } = panel(t);
+  quotes.sync(camera.id, entries);
+  assert.match(parts.controls.innerHTML, /data-quote="compare"[^>]* aria-describedby="quote-why" disabled/);
+  assert.match(parts.controls.innerHTML, /id="quote-why">Add a quote to compare\.</);
+  save(first.candidate.id);
+  assert.doesNotMatch(parts.controls.innerHTML, /quote-why">|data-quote="compare"[^>]* disabled/);
+});

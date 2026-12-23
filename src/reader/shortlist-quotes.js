@@ -321,15 +321,16 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     editor.replaceChildren();
     controls.hidden = results.hidden = false;
     const { quotes, currency, shelved: { length: kept } } = book;
+    // A running stock check explains itself in the status line.
+    const why = !quotes.length ? 'Add a quote to compare.'
+      : quotes.length > 20 ? `Compare takes up to 20 quotes. Delete ${quotes.length - 20} to compare.` : '';
     controls.innerHTML = entries.length ? `
       ${select('Configuration', 'candidateId', entries.map(entry => [entry.candidate.id, title(entry)]), book.selected)}
       ${select('Compare in', 'currency', currencies.map(c => [c, c]), currency)}
       ${dayInput('Needed by (optional, UTC)', 'neededBy', book.neededBy)}
       <button type="button" data-quote="add" class="action action-retailer"${quotes.length >= 20 ? ' disabled' : ''}>Add quote</button>
-      <button type="button" data-quote="compare" class="action action-check"${canCompare() ? '' : ' disabled'}>Compare quotes</button>` : '';
-    if (quotes.length > 20) {
-      controls.innerHTML += `<p class="quote-why">Compare takes up to 20 quotes. Delete ${quotes.length - 20} to compare.</p>`;
-    }
+      <button type="button" data-quote="compare" class="action action-check"${why ? ' aria-describedby="quote-why"' : ''}${canCompare() ? '' : ' disabled'}>Compare quotes</button>
+      ${why ? `<p id="quote-why">${why}</p>` : ''}` : '';
     if (kept) {
       controls.innerHTML += `<p class="quote-kept">${kept === 1
         ? '1 saved quote is kept in this tab for a removed configuration. It returns when you add that configuration again.'
