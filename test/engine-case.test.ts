@@ -438,3 +438,19 @@ test('a malformed redemption domain cannot turn a same-transaction credit into l
     assert.throws(() => compareCase(c), /credit.*domain/, at);
   }
 });
+
+test('an item recorded without a part number or GTIN leaves a listing unresolved, not different', () => {
+  const listed = path('reseller', 250000, 22500);
+  const gtinOnly = path('marketplace', 240000, 21600, { offered: { gtin: '0000000000001', variant: { condition: 'new' }, evidence: 'e-page' } });
+  const openBox = path('outlet', 200000, 18000, { offered: { mpn: MPN, variant: { condition: 'open_box' }, evidence: 'e-page' } });
+  const unnamed = macbook([listed, gtinOnly, openBox]);
+  delete unnamed.item.mpn;
+  const result = compareCase(unnamed);
+  for (const id of ['reseller', 'marketplace']) {
+    assert.deepEqual([find(result, id).relation, find(result, id).ranked, find(result, id).reason], ['unresolved', false, 'unresolved'], id);
+  }
+  assert.equal(find(result, 'outlet').relation, 'alternative');
+  assert.deepEqual([result.first, result.fallback, result.savingCents, result.provisional], [null, null, null, []]);
+  // Identifiers of different kinds share nothing to compare either.
+  assert.equal(find(compareCase(macbook([gtinOnly])), 'marketplace').relation, 'unresolved');
+});

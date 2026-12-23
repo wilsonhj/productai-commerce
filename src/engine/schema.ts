@@ -105,9 +105,9 @@ export const eligibilitySchema = obj({
 });
 export const lineSchema = obj({
   kind: choice('item', 'discount', 'shipping', 'fee', 'duty', 'tax', 'plan', 'adaptation', 'credit'),
-  cents: nullable({ type: 'number', description: 'Nonnegative integer cents; null when unknown, never zero for unknown' }),
+  cents: nullable({ type: 'number', description: 'Nonnegative integer hundredths of the case currency, for every currency including JPY (¥149,800 is 14980000); null when unknown, never zero for unknown' }),
   status: choice('confirmed', 'estimated', 'unknown'), evidence: str('Id of an evidence entry'),
-  'observed?': obj({ cents: { type: 'number' }, currency: str(), rate: { type: 'number' }, rateEvidence: str() }),
+  'observed?': obj({ cents: { type: 'number', description: 'Integer hundredths of the observed currency' }, currency: str(), rate: { type: 'number' }, rateEvidence: str() }),
   'redeem?': choice('same_transaction', 'later'),
   'at?': str('Credit lines only: the domain of the seller that takes the credit'),
 });

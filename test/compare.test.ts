@@ -429,3 +429,66 @@ test('a newer retailer observation of a copied listing replaces its evidence and
   assert.equal(undated?.priceCents, 289900);
   assert.equal(undated?.previousCents, undefined);
 });
+
+test('research shows how the request was read above the results, even when nothing is left to list', async () => {
+  const shown = async (interpretation: unknown) => {
+    const harness = researchForm(async () => Response.json({ mode: 'fixture', options: [], evidence: [], interpretation }));
+    await harness.submit();
+    assert.equal(harness.status.textContent, 'Example research results ready.');
+    return harness.status.descendants.map(node => node.textContent).join('');
+  };
+  const read = (requiredConditions: string[], excludedConditions: string[], budgetCents: number | null) =>
+    shown({ requiredConditions, excludedConditions, budgetCents });
+  assert.equal(await read(['new'], [], 200_000), 'Read from your request: new only, up to $2,000.00.');
+  assert.equal(await read([], ['used', 'refurbished'], null), 'Read from your request: no used or refurbished.');
+  assert.equal(await read(['new', 'open_box'], ['used'], null), 'Read from your request: new or open box only.');
+  assert.equal(await read([], [], 9_950), 'Read from your request: up to $99.50.');
+  assert.equal(await read([], [], null),
+    'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.');
+  const conflicting = (budgetCents: number | null) =>
+    shown({ requiredConditions: [], excludedConditions: [], conflictingConditions: ['new'], budgetCents });
+  assert.equal(await conflicting(null), 'Your request both asks for and rules out new, so listings are not filtered on it.');
+  assert.equal(await conflicting(200_000),
+    'Read from your request: up to $2,000.00. Your request both asks for and rules out new, so listings are not filtered on it.');
+  // Only typed values are shown, and an answer without them shows no line.
+  assert.equal(await read(['<b>mint</b>'], [], null), 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.');
+  assert.equal(await shown(undefined), '');
+});
+
+test('the reading line stays with the listings it describes through a pending and a failed retry', async () => {
+  let attempts = 0;
+  let fail!: () => void;
+  const harness = researchForm(async () => {
+    if (attempts++ === 0) {
+      return Response.json({ mode: 'fixture', options: [], evidence: [],
+        interpretation: { requiredConditions: ['new'], excludedConditions: [], conflictingConditions: [], budgetCents: null } });
+    }
+    await new Promise<void>(resolve => { fail = resolve; });
+    return new Response(null, { status: 502 });
+  });
+  const line = () => harness.status.descendants.map(node => node.textContent).join('');
+  await harness.submit();
+  const retry = harness.submit();
+  assert.equal(line(), 'Read from your request: new only.');
+  fail();
+  await retry;
+  assert.match(harness.status.textContent, /previous search/);
+  assert.equal(line(), 'Read from your request: new only.');
+  // Another request clears the listings, and the line with them.
+  harness.form.elements.prompt.value = 'Something else';
+  const other = harness.submit();
+  assert.equal(line(), '');
+  fail();
+  await other;
+  assert.equal(line(), '');
+});
+
+test('invalid input clears the reading line with the listings', async () => {
+  const harness = researchForm(async () => Response.json({ mode: 'fixture', options: [], evidence: [],
+    interpretation: { requiredConditions: ['new'], excludedConditions: [], conflictingConditions: [], budgetCents: null } }));
+  await harness.submit();
+  assert.ok(harness.status.descendants.length);
+  harness.form.elements.prompt.value = ' ';
+  await harness.submit();
+  assert.deepEqual(harness.status.descendants, []);
+});
