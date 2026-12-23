@@ -333,3 +333,14 @@ test('a product number exemption never admits a postal code, address or place', 
     { name: 'Intel Core i5 10001' }, { name: 'Intel Core i7 10115' }, { name: 'Camera f/2.8 1AA' },
   ]) rejectSearchAndClaim(fields);
 });
+
+test('brand names that contain a pronoun, a question word or a title are products, not people', () => {
+  for (const name of ['My Little Pony Brighthouse', 'My Arcade Gamer Mini', 'Hasbro Guess Who', 'Tickle Me Elmo',
+    'Dr. Martens 1460', 'Mr. Coffee 12 cup', 'Mr. Heater Buddy', 'Beats by Dr. Dre Studio']) {
+    const raw = { item: { name, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, name);
+  }
+  for (const name of ['My camera', 'Tickle me please', 'Who sells this camera', 'Dr. Martensen camera', 'Mr. Coffeeman', 'Dr. Smith lens']) {
+    rejectSearchAndClaim({ name });
+  }
+});

@@ -48,6 +48,9 @@ function productTerms(value: string) {
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ')
     // Western Digital's drive names contain a pronoun. Keep the brand mandatory.
     .replace(/\b(WD|Western Digital) My (?=(?:Passport|Book|Cloud)\b)/gi, '$1 ')
+    // These brands contain a pronoun, a question word or an abbreviating dot.
+    .replace(/\b(?:My (?=Little Pony\b|Arcade\b)|Tickle Me (?=Elmo\b)|Guess Who\b)/gi, 'brand ')
+    .replace(/\b(?:Dr\.(?= ?(?:Martens|Dre|Scholl['’]?s)\b)|Mr\.(?= ?(?:Coffee|Heater|Clean)\b))/gi, 'brand ')
     // The dot in model names such as MK.2 is not a domain.
     .replace(/\bMK\.(?=\d\b)/gi, 'MK ');
   const personal = /\b(?:me|my|you|we|please|find|buy|recommend|chat|assistant|user|ignore|instructions?|quote[ds]?|invoice|checkout|price|payment|pay|visa|mastercard|amex|cvv|cvc|iban|credit|debit|usd|eur|jpy|gbp)\b/i;

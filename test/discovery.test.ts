@@ -320,3 +320,13 @@ test('discovery accepts product numbers that look like a ZIP code only with evid
     { name: 'LEGO Star Wars 75192 NSW 2000' },
   ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
 });
+
+test('discovery does not read a brand name as a titled person', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const name of ['Dr. Martens 1460', 'Mr. Coffee 12 cup', 'Mr. Heater Buddy', 'Beats by Dr. Dre Studio']) {
+    assert.ok(!('error' in discovery.preview('reader', { name, market: 'US', condition: 'new' })), name);
+  }
+  for (const name of ['Dr. Martensen camera', 'Mr. Coffeeman', 'Dr. Smith lens']) {
+    assert.deepEqual(discovery.preview('reader', { name, market: 'US', condition: 'new' }), { error: 'invalid' }, name);
+  }
+});
