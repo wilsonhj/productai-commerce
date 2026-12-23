@@ -267,6 +267,13 @@ test('amounts read the way checkouts print them, and a decimal comma only counts
     assert.throws(() => item(value), /Invalid amount/, value);
     assert.notEqual(amountError(value, 'USD'), '', value);
   }
+  // A thousands group never starts with 0: this is more likely cents written with three decimals.
+  for (const [value, currency] of [['0,950', 'USD'], ['$0,950', 'USD'], ['00,500', 'GBP'], ['0.950', 'EUR'], ['0,950', 'EUR']]) {
+    assert.throws(() => item(value, currency), /Invalid amount/, value);
+    assert.match(amountError(value, currency), /cannot start with 0.*0\.95/, value);
+  }
+  assert.equal(item('10,950'), 1095000);
+  assert.equal(item('1,000,500'), 100050000);
   assert.match(amountError('19,50', 'USD'), /point for cents.*19\.50/);
   assert.match(amountError('£1,950', 'USD'), /quote is in USD/);
   assert.equal(amountError('', 'USD'), '');

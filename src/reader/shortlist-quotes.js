@@ -21,10 +21,10 @@ function storesFor(candidate, stores) {
 }
 
 const symbols = { USD: '$', CAD: '$', GBP: '£', EUR: '€' };
-// The compare page's rules: thousands may be grouped, the currency's own symbol may
-// lead or trail, and only a euro amount may use a decimal comma.
-const pointDecimal = /^([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\.[0-9]{1,2})?$/;
-const commaDecimal = /^([0-9]+|[0-9]{1,3}(\.[0-9]{3})+)(,[0-9]{1,2})?$/;
+// Thousands may be grouped, the currency's own symbol may lead or trail, and only a
+// euro amount may use a decimal comma. A group never starts with 0: "0,950" is not 950.
+const pointDecimal = /^([0-9]+|[1-9][0-9]{0,2}(,[0-9]{3})+)(\.[0-9]{1,2})?$/;
+const commaDecimal = /^([0-9]+|[1-9][0-9]{0,2}(\.[0-9]{3})+)(,[0-9]{1,2})?$/;
 const moneyField = /^(item|tax|shipping|duty|fee|discount|appraisal|bonus|accessory\d+)$/;
 
 // Parse digits before doing arithmetic. Returns null for anything unreadable.
@@ -52,6 +52,9 @@ export function amountError(value, currency) {
   if (!value.trim() || amountCents(value, currency) !== null) return '';
   if ((value.match(/[$£€]/g) ?? []).some(symbol => symbol !== symbols[currency])) {
     return `This quote is in ${currency}. Change Quote currency or remove the other symbol.`;
+  }
+  if (/(^|[^0-9.,])0[0-9]{0,2}[.,][0-9]{3}(?![0-9])/.test(value)) {
+    return 'Thousands cannot start with 0. Write cents with two digits, such as 0.95.';
   }
   if (currency !== 'EUR' && /,[0-9]{1,2}(?![0-9])/.test(value)) {
     return `Use a point for cents in ${currency}, such as 19.50. A comma only separates thousands.`;
