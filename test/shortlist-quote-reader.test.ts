@@ -164,8 +164,11 @@ test('only a confirmed higher open-box cash total flags a premium against identi
 // Just enough of the quote panel to drive initQuotes: its four regions, their listeners and FormData.
 function panel(t: { after(fn: () => void): void }) {
   const controls = new Map<string, Record<string, unknown>>();
+  let focused = '';
   const control = (selector: string) => {
-    if (!controls.has(selector)) controls.set(selector, { value: '', disabled: false, focus() {}, reportValidity: () => true });
+    if (!controls.has(selector)) controls.set(selector, {
+      value: '', disabled: false, focus() { focused = selector; }, remove() {}, reportValidity: () => true,
+    });
     return controls.get(selector)!;
   };
   function region() {
@@ -176,7 +179,7 @@ function panel(t: { after(fn: () => void): void }) {
       replaceChildren() { this.innerHTML = ''; },
     };
   }
-  const parts = { controls: region(), editor: region(), results: region(), status: region() };
+  const parts = { controls: region(), editor: region(), results: region(), status: { ...region(), focus() { focused = 'status'; } } };
   const root = { ...region(), querySelector: (id: string) => parts[id.slice('#quote-'.length) as keyof typeof parts] };
   const { FormData, fetch } = globalThis;
   const sent: { quotes: { id: string; candidateId: string }[] }[] = [];
@@ -188,16 +191,20 @@ function panel(t: { after(fn: () => void): void }) {
   t.after(() => Object.assign(globalThis, { FormData, fetch }));
   const quotes = initQuotes(root as never, {});
   const click = (quote: string, key?: string) => root.listeners.click({ target: { closest: () => ({ dataset: { quote, key } }) } });
-  const save = (candidateId: string, values: Record<string, string> = {}) => {
+  // Adds a quote, or saves the one with this key again. A field with a custom error stops the form.
+  const save = (candidateId: string, values: Record<string, string> = {}, key?: string) => {
     control('[name=candidateId]').value = candidateId;
-    click('add');
+    click(key ? 'edit' : 'add', key);
+    const invalid = new Set<string>();
+    const field = (name: string) => ({
+      setCustomValidity(message: string) { if (message) invalid.add(name); else invalid.delete(name); },
+    });
     parts.editor.listeners.submit({ preventDefault() {}, target: {
-      fields: new Map([...fields, ...Object.entries(values)]), reportValidity: () => true,
-      elements: { rate: { setCustomValidity() {} }, discount: { setCustomValidity() {} },
-        namedItem: () => ({ setCustomValidity() {} }) },
+      fields: new Map([...fields, ...Object.entries(values)]), reportValidity: () => !invalid.size,
+      elements: { rate: field('rate'), discount: field('discount'), namedItem: field },
     } });
   };
-  return { quotes, parts, root, sent, save, click, control };
+  return { quotes, parts, root, sent, save, click, control, focused: () => focused };
 }
 
 const entries = camera.candidates.slice(0, 2).map(item => ({
@@ -243,7 +250,7 @@ test('a kept quote loses its confirmation to the same changes as a visible one',
 });
 
 test('restored quotes past the limit hold the comparison and say how many to delete', t => {
-  const { quotes, parts, save, control } = panel(t);
+  const { quotes, parts, save, control, focused } = panel(t);
   quotes.sync(camera.id, entries);
   save(first.candidate.id);
   quotes.sync(camera.id, [second]);
@@ -252,6 +259,11 @@ test('restored quotes past the limit hold the comparison and say how many to del
   assert.match(parts.controls.innerHTML, /data-quote="compare"[^>]* disabled/);
   assert.match(parts.controls.innerHTML, /Compare takes up to 20 quotes\. Delete 1 to compare\./);
   assert.equal(control('[data-quote=compare]').disabled, false);
+
+  // Saving an edit here cannot send the shopper to the disabled Compare button.
+  save(first.candidate.id, {}, 'q1');
+  assert.equal(parts.status.textContent, 'Quote saved in this tab. Delete 1 to compare.');
+  assert.equal(focused(), '[data-quote="edit"][data-key="q1"]');
 });
 
 test('amounts read the way checkouts print them, and a decimal comma only counts in euros', () => {

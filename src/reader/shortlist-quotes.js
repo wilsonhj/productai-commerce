@@ -519,8 +519,11 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     if (!form.reportValidity()) return;
     book.quotes = saveQuote(book.quotes, saved);
     if (!quote) nextId++;
-    reset('Quote saved in this tab. Compare to review totals and outstanding checks.');
-    controls.querySelector('[data-quote=compare]').focus();
+    const over = book.quotes.length - 20;
+    reset('Quote saved in this tab. ' + (over > 0 ? `Delete ${over} to compare.` : 'Compare to review totals and outstanding checks.'));
+    // A disabled button cannot take focus, so stay on the saved row instead.
+    (canCompare() ? controls.querySelector('[data-quote=compare]')
+      : results.querySelector(`[data-quote="edit"][data-key="${saved.id}"]`)).focus();
   });
 
   root.addEventListener('click', event => {
