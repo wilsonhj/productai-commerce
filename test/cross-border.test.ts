@@ -96,7 +96,7 @@ test('one seller price cannot fill both sides, and the page says what else is ne
       const made: any = { value: '', dataset: {}, options: [{ value: '' }, { value: 'manual' }],
         selectedOptions: [{ dataset: {} }], textContent: '', hidden: false, children: [] as any[],
         add: (option: unknown) => made.options.push(option), append: (...nodes: unknown[]) => made.children.push(...nodes),
-        replaceChildren: (...nodes: unknown[]) => { made.children = nodes; } };
+        replaceChildren: (...nodes: unknown[]) => { made.children = nodes; }, removeAttribute() {} };
       elements.set(id, made);
     }
     return elements.get(id);
