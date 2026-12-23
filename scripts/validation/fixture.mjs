@@ -526,9 +526,15 @@ async function compareNordListings(page, rows, decision) {
   await eu.getByLabel('Checkout total').fill('2450');
   await eu.getByLabel('Offer status').selectOption('confirmed');
   assert.match(await decision.innerText(), /example\.com is the only confirmed total at \$2,875\.00/);
+  const shipping = eu.locator('[name="shipping"]');
+  await shipping.fill('9.9.9');
+  await shipping.blur();
+  assert.equal(await shipping.getAttribute('aria-invalid'), 'true');
+  assert.match(await eu.innerText(), /Could not read: shipping\./);
   for (const charge of ['shipping', 'tax', 'fees', 'duty']) {
     await eu.locator('[name="' + charge + '"]').fill('0');
   }
+  assert.equal(await shipping.getAttribute('aria-invalid'), null);
   await eu.getByLabel('Offer status').selectOption('confirmed');
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
   await eu.locator('[name="importConfirmed"]').check();
@@ -968,6 +974,19 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.keyboard.press('Enter');
     const decision = page.locator('.quote-result');
     assert.match(await decision.innerText(), /Seller A has the lowest confirmed total at \$219\.00.*\$10\.00 more/);
+    // An amount the page cannot read is marked on its field, and no other seller wins without saying so.
+    const typed = rows.first().getByRole('textbox', { name: 'Checkout total (USD)', exact: true });
+    await typed.fill('219,50');
+    await typed.press('Enter');
+    assert.match(await decision.innerText(), /^One entry could not be read and is left out\. Seller B is the only confirmed total/);
+    assert.equal(await typed.getAttribute('aria-invalid'), 'true');
+    const why = await typed.getAttribute('aria-describedby');
+    assert.match(await page.locator('#' + why).innerText(), /Could not read this amount\..*219\.00/);
+    await audit(page);
+    await typed.fill('US$219');
+    assert.equal(await typed.getAttribute('aria-invalid'), null);
+    await typed.press('Enter');
+    assert.match(await decision.innerText(), /^Seller A has the lowest confirmed total at \$219\.00/);
     await rows.first().getByLabel('Offer status').selectOption('unavailable');
     assert.match(await decision.innerText(), /Seller B is the only confirmed total at \$229\.00/);
     await audit(page);

@@ -12,11 +12,14 @@ const commaDecimal = /^([0-9]{1,9}|[0-9]{1,3}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
 
 // Accepts amounts written the way checkouts and this page print them: "2799.99",
 // "2,799.99" or "$2,799.99", with the currency's own symbol before or after the
-// number. Euro amounts may also use a decimal comma. Another currency's symbol, or
-// anything else, is unknown, never zero.
+// number, its code after it ("2799.99 USD") or "US$" for dollars. Euro amounts may
+// also use a decimal comma. Another currency's symbol or code, or anything else, is
+// unknown, never zero.
 function cents(input, currency = 'USD') {
   const symbol = symbols[currency];
   let amount = String(input ?? '').trim();
+  if (symbol) amount = amount.replace(new RegExp(currency + '$', 'i'), '').trimEnd();
+  if (currency === 'USD') amount = amount.replace(/^US(?=\$)/i, '');
   if (symbol && amount.startsWith(symbol)) amount = amount.slice(symbol.length).trimStart();
   else if (symbol && amount.endsWith(symbol)) amount = amount.slice(0, -symbol.length).trimEnd();
   let whole, fraction;
@@ -27,6 +30,15 @@ function cents(input, currency = 'USD') {
 }
 
 const blank = value => !String(value ?? '').trim();
+// Typed, but not in a form this page reads. It is reported as such, never as missing.
+const unreadable = (value, currency) => !blank(value) && cents(value, currency) === null;
+
+const currencyNames = { USD: 'US dollars', GBP: 'pounds', EUR: 'euros' };
+const examples = { total: '219.00', plan: '29.00', line: '12.50' };
+function howToType(example, currency = 'USD') {
+  const comma = currency === 'EUR' ? ' or ' + example.replace('.', ',') : '';
+  return `Type it as a number in ${currencyNames[currency] ?? currency}, such as ${example}${comma}.`;
+}
 
 const costs = { item: 'item price', shipping: 'shipping', tax: 'destination tax', fees: 'fees', duty: 'duty' };
 
@@ -54,6 +66,13 @@ export function summarizeEstimate(estimate) {
   return { subtotal, missing };
 }
 
+// The estimate lines that hold text this page cannot read. Each is also still missing.
+export function unreadableCosts(estimate) {
+  return Object.entries(costs)
+    .filter(([field]) => (field !== 'duty' || isImport(estimate)) && unreadable(estimate[field], estimate.currency))
+    .map(([, label]) => label);
+}
+
 function holdReason(quote) {
   const estimate = quote.estimate;
   if (estimate && isImport(estimate)) {
@@ -75,6 +94,7 @@ export function compareQuotes(quotes, withProtection) {
 
   const eligible = [];
   const notes = [];
+  let unread = 0;
   for (const [index, quote] of quotes.entries()) {
     // A plan typed before protection was switched off is hidden and does not count.
     const planEntered = withProtection && !blank(quote.plan);
@@ -89,6 +109,19 @@ export function compareQuotes(quotes, withProtection) {
       notes.push(`${name}: ${quote.estimate.estimateOnly} · estimate only.`);
       continue;
     }
+    // A quote the shopper ruled out needs no amounts. Any other may be the cheapest one.
+    if (quote.eligibility === 'pending' || quote.eligibility === 'confirmed') {
+      const problems = [];
+      const report = (label, example, currency) =>
+        problems.push(`${name}: the ${label} could not be read. ${howToType(example, currency)}`);
+      if (unreadable(quote.base)) report('checkout total', examples.total);
+      if (planEntered && unreadable(quote.plan)) report('protection quote', examples.plan);
+      if (quote.estimate && isImport(quote.estimate)) {
+        for (const label of unreadableCosts(quote.estimate)) report(label, examples.line, quote.estimate.currency);
+      }
+      if (problems.length) unread++;
+      notes.push(...problems);
+    }
     const hold = holdReason(quote);
     if (quote.eligibility !== 'confirmed') {
       const reasons = { pending: 'confirm the item, availability and price', unavailable: 'unavailable by your deadline',
@@ -97,8 +130,10 @@ export function compareQuotes(quotes, withProtection) {
     } else if (hold) {
       notes.push(`${name}: ${hold}.`);
     } else if (!quote.seller || base === null || plan === null) {
-      const missing = !quote.seller ? 'seller name' : base === null ? 'checkout total' : 'protection quote';
-      notes.push(`${name}: enter the ${missing}.`);
+      // An unreadable amount is already reported above, so only ask for what is absent.
+      const missing = !quote.seller ? 'seller name' : base === null && !unreadable(quote.base) ? 'checkout total'
+        : plan === null && !unreadable(quote.plan) ? 'protection quote' : '';
+      if (missing) notes.push(`${name}: enter the ${missing}.`);
     } else {
       eligible.push({ name, total: base + plan });
     }
@@ -117,6 +152,12 @@ export function compareQuotes(quotes, withProtection) {
     const second = eligible.filter(item => item.total === next.total).map(item => item.name);
     decision = `${first.name} has the lowest ${total} at ${money(first.total)}. ${second.join(' and ')} ${second.length > 1 ? 'are' : 'is'} ${money(next.total)} (${money(next.total - first.total)} more).`;
   }
+  // The result may name no winner or only total while hiding that another entry was not read.
+  if (unread) {
+    const left = unread === 1 ? 'One entry could not be read and is left out.'
+      : `${unread} entries could not be read and are left out.`;
+    decision = `${left} ${decision}`;
+  }
   return [decision, ...notes].join('\n');
 }
 
@@ -134,10 +175,14 @@ export function bindRetailerClicks(root, cardId, agent) {
 export function bindResultUpdates(form, result, update) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (result.style) result.style.minHeight = '';
     update();
   });
   form.addEventListener('change', () => {
-    if (result.textContent) update();
+    if (!result.textContent) return;
+    // Change fires on the pointer press. A shorter result would move the page before the click lands.
+    if (result.style) result.style.minHeight = result.offsetHeight + 'px';
+    update();
   });
 }
 
@@ -167,12 +212,41 @@ export function statusAfterEdit(status, tracked) {
   return tracked && status === 'confirmed' ? 'pending' : status;
 }
 
+let amountErrors = 0;
+// Marks a field whose text is not a readable amount and describes why beside it. The
+// message is hidden from the label's name; the input points at it as its description.
+function flagAmount(input, example, currency = 'USD') {
+  const bad = unreadable(input.value, currency);
+  const label = input.parentElement;
+  let note = label.querySelector('.field-error');
+  if (!bad) {
+    note?.remove();
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+    return;
+  }
+  if (!note) {
+    note = researchElement(input.ownerDocument, 'span', 'field-error');
+    note.id = 'amount-error-' + ++amountErrors;
+    note.setAttribute('aria-hidden', 'true');
+    label.append(note);
+  }
+  note.textContent = 'Could not read this amount. ' + howToType(example, currency);
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', note.id);
+}
+
 export function updateEstimate(row) {
   const estimate = readEstimate(row);
   const imported = isImport(estimate);
   const { subtotal, missing } = summarizeEstimate(estimate);
   row.querySelector('.subtotal').textContent = 'Known subtotal · ' + subtotal;
-  row.querySelector('.missing').textContent = missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.';
+  const unread = unreadableCosts(estimate);
+  row.querySelector('.missing').textContent = (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Estimate only.')
+    + (unread.length ? ' Could not read: ' + unread.join(', ') + '.' : '');
+  for (const name of Object.keys(costs)) {
+    flagAmount(row.elements.namedItem(name), examples.line, estimate.currency);
+  }
   row.querySelector('.duty').hidden = !imported;
   row.querySelector('.import-checks').hidden = !imported;
   // An import cannot be price matched. Keep a match proposed before the Fulfillment
@@ -306,6 +380,11 @@ function initComparison(form, stock) {
     const row = event.target.closest('.quote');
     const fields = row.elements;
     const name = event.target.name;
+    // A correction clears its mark at once. A new mark waits until the amount is committed.
+    if (event.target.getAttribute('aria-invalid')) {
+      const currency = Object.hasOwn(costs, name) ? row.dataset.currency : 'USD';
+      if (!unreadable(event.target.value, currency)) flagAmount(event.target, examples.total, currency);
+    }
     if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
       resetApprovals(fields);
       const status = fields.eligibility.value;
@@ -325,9 +404,14 @@ function initComparison(form, stock) {
       row.querySelector('.price-change')?.remove();
     }
   });
-  // Enter can submit a text input before the browser emits its change event.
+  // Enter can submit a text input before the browser emits its change event. Totals are marked
+  // only here: a message that appeared on blur would move the button being clicked.
   form.addEventListener('submit', () => {
-    for (const row of grid.children) if (row.dataset.currency) updateEstimate(row);
+    for (const row of grid.children) {
+      if (row.dataset.currency) updateEstimate(row);
+      flagAmount(row.elements.base, examples.total);
+      flagAmount(row.elements.plan, examples.plan);
+    }
   });
   bindResultUpdates(form, result, updateResult);
   form.hidden = false;

@@ -19,6 +19,7 @@
   --mark: #1a6bd6;
   --art-lit: #218861;
   --focus: #1a6bd6;
+  --error: #9b3026;
   --display: "Plus Jakarta Sans", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   font: 100%/1.55 var(--display);
@@ -700,6 +701,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
     --signal: #284376;
     --mark: #659efa;
     --focus: #9dc4ff;
+    --error: #f3a59b;
     --art-lit: #75d4af;
   }
 
@@ -737,6 +739,8 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .quote label { display: block; margin-top: .55rem; color: var(--muted); }
 .quote label[hidden] { display: none; }
 .quote input, .quote select { display: block; width: 100%; min-height: 2.75rem; margin-top: .2rem; padding: .45rem; border: 1px solid var(--control-line); border-radius: .45rem; font: inherit; color: var(--ink); background: var(--canvas); }
+.quote input[aria-invalid="true"] { border: 2px solid var(--error); }
+.field-error { display: block; margin-top: .25rem; font-size: .875rem; color: var(--error); }
 .coverage { display: block; margin-block: 1rem; }
 .quote-result { white-space: pre-line; font-weight: 600; }
 

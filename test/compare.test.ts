@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   bindResultUpdates, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
-  updateEstimate,
+  unreadableCosts, updateEstimate,
 } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
@@ -53,9 +53,52 @@ test('totals written the way checkouts print them are ranked, and malformed ones
   for (const base of ['$3,052.00', '3,052.00', '$ 3052', ' 3052.00 ']) {
     assert.match(compareQuotes([{ ...pickup, base }, delivery], false), /Pickup has the lowest confirmed total at \$3,052\.00/, base);
   }
-  for (const base of ['3,05.00', '$', '30,52', '1,234,567,890.00', '-3052', '3052.001', 'N/A']) {
-    assert.match(compareQuotes([{ ...pickup, base }, delivery], false), /Pickup: enter the checkout total/, base);
+  // Currency codes that agree with the form say nothing new, so they are read too.
+  for (const base of ['US$3,052.00', 'US$ 3052', '$3,052 USD', '3052 USD', '3052.00usd']) {
+    assert.match(compareQuotes([{ ...pickup, base }, delivery], false), /^Pickup has the lowest confirmed total at \$3,052\.00/, base);
   }
+});
+
+test('a typed total that cannot be read is named as unreadable, never as missing, zero or a guess', () => {
+  for (const base of ['3,05.00', '$', '30,52', '219,50', '1,234,567,890.00', '-3052', '3052.001', 'N/A',
+    '219 EUR', '£219', 'C$219', 'USD', 'US$219,50', '219 USD USD']) {
+    const result = compareQuotes([{ ...pickup, base }, delivery], false);
+    const [headline, ...notes] = result.split('\n');
+    assert.equal(headline, 'One entry could not be read and is left out. Delivery is the only confirmed total at $3,105.00.', base);
+    assert.deepEqual(notes, ['Pickup: the checkout total could not be read. Type it as a number in US dollars, such as 219.00.'], base);
+  }
+  const cheaper = { ...delivery, seller: 'Mail', base: '3000' };
+  assert.match(compareQuotes([{ ...pickup, base: 'N/A' }, delivery, cheaper], false),
+    /^One entry could not be read and is left out\. Mail has the lowest confirmed total/);
+  assert.match(compareQuotes([{ ...pickup, base: 'N/A' }, { ...delivery, base: '3,1' }], false),
+    /^2 entries could not be read and are left out\. Add a confirmed checkout quote to compare\./);
+  // Not yet confirmed: the headline still cannot call another seller the only total without saying so.
+  const pending = compareQuotes([{ ...pickup, base: '219,50', eligibility: 'pending' }, delivery], false);
+  assert.match(pending, /^One entry could not be read.*Delivery is the only confirmed/);
+  assert.match(pending, /Pickup: confirm the item, availability and price\./);
+  // A missing seller name is still asked for.
+  assert.match(compareQuotes([{ ...pickup, seller: '', base: 'N/A' }], false), /Option 1: enter the seller name\./);
+});
+
+test('a protection quote that cannot be read is named only while protection is compared', () => {
+  const garbled = { ...pickup, plan: '29,90' };
+  const result = compareQuotes([garbled, { ...delivery, plan: '30' }], true);
+  assert.match(result, /^One entry could not be read and is left out\. Delivery is the only confirmed total with extra protection/);
+  assert.match(result, /\nPickup: the protection quote could not be read\. Type it as a number in US dollars, such as 29\.00\.$/);
+  assert.match(compareQuotes([garbled, delivery], false), /^Pickup has the lowest confirmed total at \$3,052\.00/);
+  assert.match(compareQuotes([{ ...pickup, plan: '29 USD' }], true), /at \$3,081\.00/);
+});
+
+test('an estimate line that cannot be read is named, and it keeps an import out with a warning', () => {
+  const estimate = { currency: 'EUR', origin: 'import', item: '2400 EUR', shipping: '78.0.0', tax: '0', fees: '5', duty: '0', importConfirmed: true };
+  assert.deepEqual(summarizeEstimate(estimate).missing, ['shipping']);
+  assert.deepEqual(unreadableCosts(estimate), ['shipping']);
+  assert.deepEqual(unreadableCosts({ ...estimate, shipping: '' }), []);
+  const importer = { ...delivery, seller: 'Importer', base: '2700', estimate };
+  const result = compareQuotes([delivery, importer], false);
+  assert.match(result, /^One entry could not be read and is left out\. Delivery is the only confirmed/);
+  assert.match(result, /\nImporter: the shipping could not be read\. Type it as a number in euros, such as 12\.50 or 12,50\./);
+  assert.match(result, /\nImporter: check import costs including shipping\./);
 });
 
 test('a quote that is not confirmed is reported by its status whatever its total says', () => {
@@ -109,6 +152,21 @@ test('after the first comparison the result follows committed changes, never key
   assert.equal(updates, 1);
   form.dispatchEvent(new Event('change'));
   assert.equal(updates, 2);
+});
+
+test('a result that follows a committed change keeps its height, so the page cannot move under a click', () => {
+  const form = new EventTarget();
+  // A field commits on the pointer press, before the click lands on the control below it. A
+  // shorter result at the end of the page would scroll that control away mid-click.
+  const result = { textContent: '', offsetHeight: 206, style: { minHeight: '' } };
+  bindResultUpdates(form, result, () => { result.textContent = 'Pickup is the only confirmed total at $3,052.00.'; });
+  form.dispatchEvent(new Event('change'));
+  assert.equal(result.style.minHeight, '', 'nothing to hold before the first result');
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  form.dispatchEvent(new Event('change'));
+  assert.equal(result.style.minHeight, '206px');
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.equal(result.style.minHeight, '', 'a result the shopper asks for is its own size');
 });
 
 test('a ranking that includes extra protection says so', () => {
@@ -336,7 +394,9 @@ function listingRow({ currency = 'USD', origin = 'us', match = false, ...amounts
   const fields: Record<string, any> = {
     origin: { value: origin }, importConfirmed: { checked: false }, match: { checked: match }, approved: { checked: false },
   };
-  for (const name of ['item', 'shipping', 'tax', 'fees', 'duty']) fields[name] = { value: amounts[name] ?? '' };
+  for (const name of ['item', 'shipping', 'tax', 'fees', 'duty']) {
+    fields[name] = { value: amounts[name] ?? '', parentElement: { querySelector: () => null }, removeAttribute() {} };
+  }
   fields.namedItem = (name: string) => fields[name];
   return { dataset: { currency }, elements: fields, querySelector: (selector: string) => parts[selector], parts };
 }
