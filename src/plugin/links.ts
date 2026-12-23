@@ -493,7 +493,8 @@ function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig
   const form = (action: string, label: string, input = '') => `<form method="post" action="${route}">
     <input name="csrf" type="hidden" value="${escape(csrf)}">
     ${input}<button name="action" value="${action}">${label}</button></form>`;
-  const status = (c: Capability) => c.reason ?? 'Connected';
+  // The same reasons are shown in previews, which point here.
+  const status = (c: Capability) => c.reason?.replace(' in provider settings', '') ?? 'Connected';
   const nonce = oauth.randomNonce();
   const upstream = config.axioms ? new URL(config.axioms.issuer).origin : '';
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">

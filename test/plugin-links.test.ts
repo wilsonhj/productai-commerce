@@ -532,6 +532,15 @@ test('settings identify the current signed-in host and escaped client above the 
   }
 });
 
+test('the settings page does not send the shopper to the settings page', integration, async t => {
+  const { links } = await fixture(t);
+  const html = await (await links.settings(new Request(settings))).text();
+  assert.match(html, /<h2>Axioms<\/h2><p>Connect your account\.<\/p>/);
+  assert.doesNotMatch(html, /in provider settings/);
+  // The same reason still says where to go when it is shown elsewhere.
+  assert.equal((await links.capabilities(alice)).axioms.reason, 'Connect your account in provider settings.');
+});
+
 test('final dispatch requires the active run, unexpired proof and original links under the grant lock', integration, async t => {
   const { links, pool, post, plan, state } = await fixture(t);
   await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
