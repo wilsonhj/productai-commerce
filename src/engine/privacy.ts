@@ -2,16 +2,16 @@ import { hasPostalCode } from './postal.ts';
 
 // National phone layouts, read after separators become single spaces: UK mobiles and area codes,
 // Australian mobiles and landlines, and numbers written in five pairs, as in France.
-const nationalPhone = /\b0[17]\d{3} (?:\d{6}|\d{3} \d{3})\b|\b04\d{2} \d{3} \d{3}\b|(?:\(0[2378]\) ?|\b0[2378] )\d{4} \d{4}\b|\b0[1-9](?: \d{2}){4}\b/;
+const nationalPhone = /\b0[17]\d{3} (?:\d{6}|\d{3} \d{3})\b|\b04\d{2} \d{3} \d{3}\b|(?:\(0[2378]\) ?|\b0[2378] )\d{4} \d{4}\b|\b0[1-9](?: \d{2}){4}\b|(?:\(0(?:1\d1|11\d)\) ?|\b(?:0(?:1\d1|11\d)|020\d) )\d{3} \d{4}\b|\(0[17]\d{3}\) ?\d{3} ?\d{3}\b/;
 // Street forms whose street word is not an ordinary English word. A house number is required.
 const streets = [
-  // A house number with a letter: "221B Baker Street".
-  /\b\d{1,4}[a-c]\s+(?:[a-z.'’-]+\s+){1,3}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|court|ct|drive|dr)\b/i,
+  // A house number with a letter: "221B Baker Street", not "700c Aksium Road wheel" or "2C USB flash drive".
+  /\b\d{1,4}[a-c]\s+(?:[a-z.'’-]+\s+){1,3}(?:street|st|avenue|ave|road(?!\s+(?:wheel(?:set)?s?|ty(?:re|ire)s?)\b)|rd|boulevard|blvd|lane|ln|court|ct|(?<!\b(?:flash|hard)\s+)drive(?!\s+sticks\b)|dr)\b/i,
   /\b(?:p\.\s*o\.\s*|po\s+|post\s+office\s+)box\s*#?\s*\d+|\bpostfach\s+\d+/i,
   // German: "Hauptstraße 5", "Berliner Straße 12", "Karl-Marx-Allee 90".
   /(?:\p{L}{2,}(?:straße|strasse|str\.|gasse)|\p{L}{3,}(?:allee|weg|platz)|\p{L}-(?:straße|strasse|str\.|gasse|allee|weg|platz)|\p{L}{2,}(?:er|e)\s+(?:straße|strasse|str\.|gasse|allee))\s+\d{1,4}[a-z]?(?![\p{L}\d])/iu,
-  // French: "5 rue de la Paix".
-  /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:[Rr]ue|RUE|[Cc]hemin|[Ii]mpasse|[Aa]ll[ée]e|[Qq]uai|[Pp]lace(?=\s+(?:de|du|des)\s))\s+(?:(?:de|du|des|la|le|les|De|La|Le)\s+|[dDlL]['’]|\p{Lu}\p{Ll})/u,
+  // French: "5 rue de la Paix", not the perfume "31 Rue Cambon 75 ml".
+  /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:[Rr]ue|RUE|[Cc]hemin|[Ii]mpasse|[Aa]ll[ée]e|[Qq]uai|[Pp]lace(?=\s+(?:de|du|des)\s))\s+(?:(?:de|du|des|la|le|les|De|La|Le)\s+|[dDlL]['’]|\p{Lu}\p{Ll})(?!(?:[\p{L}'’-]*\s+){0,3}\d+\s*[mc]l\b)/u,
   // Italian: "Piazza Navona 3". "Via" is also an English word, so it needs an Italian joining word.
   /\b(?:(?:[Pp]iazza(?:le)?|[Vv]iale|[Vv]icolo)\s+(?:(?:dei|degli|della|delle|del|di)\s+)?|[Vv]ia\s+(?:dei|degli|della|delle|del|di)\s+)\p{Lu}[\p{L}'’.]*(?:\s+\p{Lu}[\p{L}'’.]*){0,2}\s*,?\s*\d{1,4}(?![\p{L}\d]|\s*(?:inch|in|cm|mm|pack|ct)\b)/u,
   // Spanish and Catalan: "Calle Mayor 5".

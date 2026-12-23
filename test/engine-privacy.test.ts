@@ -32,3 +32,27 @@ test('product names and part numbers that resemble those forms still pass', () =
     assert.equal(personalDetail(value, undefined), null, value);
   }
 });
+
+test('UK geographic numbers are refused however they are grouped', () => {
+  for (const value of [
+    '0161 496 0000', '(0161) 496 0000', '0113 496 0000', '0131-496-0123', '020 7946 0000', '0207 946 0958', '(01632) 960983',
+  ]) {
+    assert.equal(personalDetail(value, undefined), 'a phone number', value);
+  }
+});
+
+test('wheel sizes, drive names and a boutique name before a volume are product terms, not addresses', () => {
+  for (const value of [
+    'Mavic 700c Aksium Road wheel', 'Shimano 700c Clincher Road Wheelset', 'Vittoria 700c Corsa road tyre',
+    'Anker 2C USB flash drive', 'Verbatim 2A USB flash drive', 'Vic Firth 5B Jazz drive sticks',
+    'Chanel Les Exclusifs 31 Rue Cambon 75 ml',
+  ]) {
+    assert.equal(personalDetail(value, undefined), null, value);
+  }
+  for (const value of [
+    '700c Aksium Road', '12a Abbey Road, wheel', '2C Harbour Drive', '31 rue Cambon', '31 Rue Cambon 75001 Paris',
+    '31 rue Cambon, 75 ml', 'deliver to 5 rue Monge and add a 75 ml sample',
+  ]) {
+    assert.equal(personalDetail(value, undefined), 'a street address', value);
+  }
+});
