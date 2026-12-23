@@ -42,11 +42,11 @@ function copyRow(e: Evidence, url: string, currency = e.currency) {
 }
 
 function superseding(selected: Evidence, rows: Source[]) {
-  const { destination, merchant, sku, unitId, currency } = selected;
+  const { destination, merchant, sku, unitId, currency, market } = selected;
   if (!destination || !merchant) return;
   return rows.filter(({ evidence: other }) => {
-    // A sellout may carry no price, and so no currency.
-    const soldOut = other.currency === null && other.stock === 'out_of_stock';
+    // A sellout may carry no price, and so no currency. Its market must then agree.
+    const soldOut = other.currency === null && other.stock === 'out_of_stock' && other.market === market;
     if (selected === other || !other.destination || other.currency !== currency && !soldOut
       || other.merchant !== merchant || other.unitId !== unitId) return false;
     const sameSku = sku && sku.toLowerCase() === other.sku?.toLowerCase();

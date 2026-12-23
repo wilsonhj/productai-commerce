@@ -60,10 +60,10 @@ function productTerms(value: string) {
 // Some model names share the shape of one postal check. Each exemption applies to
 // that check alone, so every other check still reads the original text.
 const graphics = /\b(?:GeForce|[GR]TX|RX)[ -]?\d{2}[5-9]0[ -]?(?:Ti|XT)\b/gi;
-// Refuse a neighboring number, or the short code that would complete a postcode.
-const alone = String.raw`(?![ ./-]?\d+(?![a-z\d]))(?![ -]?[a-z]{2,3}\b)`;
+// Refuse a neighboring number across any punctuation, or the short code that would complete a postcode.
+const alone = String.raw`(?![^a-z\d]*\d+(?![a-z\d]))(?![ -]?[a-z]{2,3}\b)`;
 const laptop = new RegExp(String.raw`\b(?:XPS 1[3-7] 9[3-7]\d{2}|Inspiron 1[3-7] [357][3-7]\d{2})\b` + alone, 'gi');
-const tool = new RegExp(String.raw`(?<!(?:^|[^a-z\d])\d+[ ./-])(?<![\d-])(?:2[3-9]|3[0-7])\d{2}-2\d\b` + alone, 'gi');
+const tool = new RegExp(String.raw`(?<!(?:^|[^a-z\d])\d+[^a-z\d]+)(?<![\d-])(?:2[3-9]|3[0-7])\d{2}-2\d\b` + alone, 'gi');
 const drive = /\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}(?:hard|flash|thumb|usb|portable|external|internal|state)[ -]drive\b)/gi;
 
 function postalDetail(value: string) {

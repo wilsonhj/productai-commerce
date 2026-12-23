@@ -72,8 +72,8 @@ test('a sellout without a price or currency still withdraws the selected price',
   const after = parseOutput('brief', summarize(ws, comparisonId, now));
   assert.ok(after.reasons.includes('sold_out'));
   assert.equal(after.estimate?.local ?? null, null);
-  // Only a sellout may omit its currency. A different currency is another listing.
-  for (const fields of [{ currency: null, stock: 'unknown' }, { currency: 'EUR' }]) {
+  // Only a sellout in the same market may omit its currency. Otherwise it is another listing.
+  for (const fields of [{ currency: null, stock: 'unknown' }, { currency: 'EUR' }, { currency: null, market: 'JP' }]) {
     Object.assign(later.sources[0].evidence[0], soldOut, fields);
     assert.equal(summarize(ws, comparisonId, now).estimate.difference, -50000);
   }
