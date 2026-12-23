@@ -71,7 +71,7 @@ The [shared contract](../src/plugin/contract.ts) enforces additional cross-field
 
 "Open" means no credential is needed. "Grant" means the request must carry a valid `access` cookie. The container preview (`FIXTURE_LISTEN_ALL=1`) behaves like the local column.
 
-Any other path answers `404` with the text `Not found`. In the hosted and pilot profiles it answers `401` when the request has no grant.
+Any other path answers `404` with the text `Not found`. A request that accepts `text/html`, outside `/api/` and without a file extension, gets an HTML page with a link home instead, with nothing from the address on it. In the hosted and pilot profiles it answers `401` when the request has no grant.
 
 ## Conventions
 
@@ -156,7 +156,7 @@ Request-level errors on every route use one JSON shape:
 
 `/api/outcomes` also has its own receipt body, `{"status": "..."}`, described under that route.
 
-Two error responses are not JSON: the text `Not found` with `404` for an unknown path, and the text `Method not allowed` with `405` on a `GET` route. The `401` pages are HTML.
+Two error responses are not JSON: the text `Not found` (or, for a browser page request, an HTML page) with `404` for an unknown path, and the text `Method not allowed` with `405` on a `GET` route. The `401` pages are HTML.
 
 ## Pages and assets
 
@@ -303,7 +303,7 @@ Malformed fields return `400`. An expired, replaced, changed or consumed approva
 | `303` | Empty | Hosted only: a correct `?access=` token |
 | `401` | HTML access page or passphrase form | Hosted or pilot, no valid grant. This is also the answer for an unknown card. |
 | `403` | JSON `invalid_request` | Wrong `Host` |
-| `404` | Text `Not found` | Unknown id, a malformed percent-encoding, or extra path segments |
+| `404` | Text `Not found`, or the [not-found page](#route-summary) for a browser | Unknown id, a malformed percent-encoding, or extra path segments |
 | `405` | Text `Method not allowed`, `Allow: GET, HEAD` | Any other method |
 
 **Headers and cookies.** Same as `GET /`.
