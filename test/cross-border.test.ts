@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convertPrice, currentPrices, manualCents, referenceRate } from '../src/reader/cross-border.js';
+import { convertPrice, currentPrices, manualCents, mountCrossBorder, referenceRate } from '../src/reader/cross-border.js';
 import { reconcileSellers } from '../src/reader/discovery-stock.js';
 
 test('manual entry preserves hundredths and accepts whole yen only', () => {
@@ -87,4 +87,44 @@ test('the browser uses a dated Easter fallback only until Tuesday publication ti
     assert.equal(referenceRate(data, 'USD', 'JPY', end - 1)?.end, end);
     assert.equal(referenceRate(data, 'USD', 'JPY', end), undefined);
   }
+});
+
+test('one seller price cannot fill both sides, and the page says what else is needed', t => {
+  const elements = new Map<string, any>();
+  const element = (id: string) => {
+    if (!elements.has(id)) {
+      const made: any = { value: '', dataset: {}, options: [{ value: '' }, { value: 'manual' }],
+        selectedOptions: [{ dataset: {} }], textContent: '', hidden: false, children: [] as any[],
+        add: (option: unknown) => made.options.push(option), append: (...nodes: unknown[]) => made.children.push(...nodes),
+        replaceChildren: (...nodes: unknown[]) => { made.children = nodes; } };
+      elements.set(id, made);
+    }
+    return elements.get(id);
+  };
+  const saved = { document: (globalThis as any).document, Option: (globalThis as any).Option };
+  t.after(() => Object.assign(globalThis, saved));
+  Object.assign(globalThis, {
+    document: { getElementById: element, createElement: () => element('new-' + elements.size) },
+    Option: function (text: string, value: string) { return { text, value }; },
+  });
+  const listing = { ...row, checkedAt: new Date(Date.now() - 1000).toISOString() };
+  mountCrossBorder(new Map([['one', { item, sellers: { listings: [listing] } }]]), async () => null, () => {});
+  const disabled = (side: string) => element(side + '-offer').options.map((option: any) => Boolean(option.disabled));
+  const need = () => element('price-need').textContent;
+  assert.match(need(), /^Only one seller price is current\b.*check another seller or choose .Enter a price manually/);
+  assert.deepEqual(disabled('foreign'), [false, false, false]);
+
+  element('home-offer').value = element('home-offer').options[2].value;
+  element('home-slot').oninput();
+  assert.deepEqual(disabled('foreign'), [false, false, true]);
+  assert.deepEqual(disabled('home'), [false, false, false]);
+  assert.match(need(), /^Only one seller price/);
+
+  element('foreign-offer').value = 'manual';
+  element('foreign-slot').oninput();
+  assert.equal(need(), '');
+
+  element('home-offer').value = 'manual';
+  element('home-slot').oninput();
+  assert.deepEqual([disabled('home'), disabled('foreign')], [[false, false, false], [false, false, false]]);
 });

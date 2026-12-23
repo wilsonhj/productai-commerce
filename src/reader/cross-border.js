@@ -172,6 +172,15 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   function update() {
     if ([...prices.values()].some(price => price.end <= Date.now())) return refresh();
     const [home, foreign] = slots.map(side => readSlot(side, prices));
+    // One observation cannot be compared with itself: take a chosen price out of the other list.
+    const chosen = slots.map(side => byId(side + '-offer').value);
+    slots.forEach((side, index) => {
+      for (const option of byId(side + '-offer').options) {
+        option.disabled = option.value !== '' && option.value !== 'manual' && option.value === chosen[1 - index];
+      }
+    });
+    byId('price-need').textContent = prices.size === 1 && chosen.includes('')
+      ? 'Only one seller price is current, so it can fill one side. For the other, check another seller or choose \u201cEnter a price manually\u201d.' : '';
     const next = home && foreign && home.currency !== foreign.currency ? [home.currency, foreign.currency] : null;
     if (String(next) !== String(pair)) {
       resetRate();
