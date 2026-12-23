@@ -432,6 +432,11 @@ test('research shows how the request was read above the results, even when nothi
   assert.equal(await read([], [], 9_950), 'Read from your request: up to $99.50.');
   assert.equal(await read([], [], null),
     'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.');
+  const conflicting = (budgetCents: number | null) =>
+    shown({ requiredConditions: [], excludedConditions: [], conflictingConditions: ['new'], budgetCents });
+  assert.equal(await conflicting(null), 'Your request both asks for and rules out new, so listings are not filtered on it.');
+  assert.equal(await conflicting(200_000),
+    'Read from your request: up to $2,000.00. Your request both asks for and rules out new, so listings are not filtered on it.');
   // Only typed values are shown, and an answer without them shows no line.
   assert.equal(await read(['<b>mint</b>'], [], null), 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.');
   assert.equal(await shown(undefined), '');

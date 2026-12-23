@@ -292,7 +292,7 @@ test('more ways to write a budget, and another currency is left unread', () => {
 });
 
 test('a comparison answer says how the request was read, without repeating it', async () => {
-  const read = { requiredConditions: ['new'], excludedConditions: [], budgetCents: 200_000 };
+  const read = { requiredConditions: ['new'], excludedConditions: [], conflictingConditions: [], budgetCents: 200_000 };
   const prompt = 'New only, under $2,000, for my studio';
   const unavailable = createLiveComparison('');
   const failing = createLiveComparison('fixture-key', { fetch: async () => Response.json({ results: [] }) });
@@ -300,7 +300,7 @@ test('a comparison answer says how the request was read, without repeating it', 
     assert.deepEqual((await lookup(card, { prompt })).interpretation, read);
   }
   assert.deepEqual((await fixtureComparison(card, { prompt: 'no used or refurbished' })).interpretation,
-    { requiredConditions: [], excludedConditions: ['used', 'refurbished'], budgetCents: null });
+    { requiredConditions: [], excludedConditions: ['used', 'refurbished'], conflictingConditions: [], budgetCents: null });
   assert.doesNotMatch(JSON.stringify(await fixtureComparison(card, { prompt })), /studio/);
 });
 
@@ -359,4 +359,18 @@ test('rarer wordings are left unread on purpose', () => {
     assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
     assert.equal(preferences({ prompt }).budgetCents, null, prompt);
   }
+});
+
+test('new old stock is not a condition, and a request that asks for and rules out a condition filters on neither', () => {
+  for (const [prompt, expected] of [
+    ['new only, no new old stock', ['new']], ['must be new, not new old stock', ['new']],
+    ['brand new, not new-open box', ['new']],
+  ] as const) assert.deepEqual(acceptedBy(prompt), expected, prompt);
+  for (const prompt of ['new only, no new', 'used only, no used please']) {
+    const read = preferences({ prompt });
+    assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+    assert.deepEqual([read.interpretation.requiredConditions, read.interpretation.excludedConditions], [[], []], prompt);
+    assert.equal(read.interpretation.conflictingConditions.length, 1, prompt);
+  }
+  assert.deepEqual(acceptedBy('only new or used, no new'), ['used']);
 });

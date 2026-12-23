@@ -158,7 +158,8 @@ const promptConditions: Record<string, ComparisonOption['condition']> = {
   used: 'used', preowned: 'used', 'pre owned': 'used', secondhand: 'used', 'second hand': 'used', 'like new': 'used',
   'brand new': 'new', 'new in box': 'new', 'new condition': 'new', new: 'new',
 };
-const conditionTerm = String.raw`\b(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
+// "No new old stock" and "not new-open box" do not speak about new items.
+const conditionTerm = String.raw`\b(?!new[- ](?:old[- ]stock|open))(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
 const conditionTerms = new RegExp(conditionTerm, 'gi');
 
 function requestedCondition(term: string) {
@@ -311,12 +312,14 @@ export function preferences(input: ComparisonRequest) {
   // Retailer product pages rarely say "new" in the title. When the shopper requires new items, a page that
   // states no condition can still be linked, but its condition stays unconfirmed and it never sets a price.
   function unconfirmedNew(kind: ComparisonOption['condition']): boolean {
-    return kind === 'unspecified' && required.has('new') && !excluded.has('new');
+    return kind === 'unspecified' && required.has('new');
   }
   for (const kind of excluded) preferred.delete(kind);
-  const wanted = [...required].filter(kind => !excluded.has(kind));
-  const interpretation = { requiredConditions: wanted, excludedConditions: [...excluded], budgetCents };
-  const labels = wanted.map(kind => kind.replace('_', ' '));
+  // A condition both asked for and ruled out is filtered on neither way, and the reading line says so.
+  const conflicting = [...required].filter(kind => excluded.has(kind));
+  for (const kind of conflicting) { required.delete(kind); excluded.delete(kind); }
+  const interpretation = { requiredConditions: [...required], excludedConditions: [...excluded], conflictingConditions: conflicting, budgetCents };
+  const labels = [...required].map(kind => kind.replace('_', ' '));
   const condition = required.size
     ? (labels.length > 1 ? `(${labels.join(' OR ')})` : labels[0] ?? '')
     : preferred.get('open_box') ?? preferred.values().next().value ?? '';

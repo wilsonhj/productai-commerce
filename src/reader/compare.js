@@ -554,14 +554,15 @@ function evidenceGroup(document, evidence, mode, pages = false) {
 
 // Built from typed values only, never the shopper's words, so a misread request is not silent.
 const conditionNames = { new: 'new', open_box: 'open box', refurbished: 'refurbished', used: 'used' };
-function readingNote({ requiredConditions, excludedConditions, budgetCents }) {
+function readingNote({ requiredConditions, excludedConditions, conflictingConditions, budgetCents }) {
   const named = kinds => new Intl.ListFormat('en-US', { type: 'disjunction' })
     .format((Array.isArray(kinds) ? kinds : []).filter(kind => Object.hasOwn(conditionNames, kind)).map(kind => conditionNames[kind]));
-  const [required, excluded] = [named(requiredConditions), named(excludedConditions)];
+  const [required, excluded, conflicting] = [requiredConditions, excludedConditions, conflictingConditions].map(named);
   const read = [required ? required + ' only' : excluded && 'no ' + excluded,
     Number.isSafeInteger(budgetCents) && 'up to ' + money(budgetCents)].filter(Boolean);
-  return read.length ? `Read from your request: ${read.join(', ')}.`
-    : 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
+  const note = [read.length && `Read from your request: ${read.join(', ')}.`,
+    conflicting && `Your request both asks for and rules out ${conflicting}, so listings are not filtered on it.`].filter(Boolean).join(' ');
+  return note || 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
 }
 
 function renderResearch(results, answer, soldOut) {

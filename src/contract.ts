@@ -92,6 +92,7 @@ export type ComparisonOption = {
 export type RequestInterpretation = {
   requiredConditions: ComparisonOption['condition'][];
   excludedConditions: ComparisonOption['condition'][];
+  conflictingConditions: ComparisonOption['condition'][]; // asked for and ruled out, so not filtered
   budgetCents: number | null; // US dollar hundredths
 };
 
