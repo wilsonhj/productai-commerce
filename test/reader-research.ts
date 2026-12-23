@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cards } from '../src/cards.ts';
-import { ResearchNode, researchForm } from './fixtures/research-form.ts';
+import { FakeButton, ResearchNode, researchForm } from './fixtures/research-form.ts';
 import { bindRetailers } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 
@@ -57,7 +57,7 @@ test('research sends no request for an empty or oversized prompt or a malformed 
     harness.status.textContent = '';
     await harness.submit();
     assert.equal(harness.status.textContent, researchStatus.invalid, `prompt ${prompt.length} chars, zip "${zip}"`);
-    assert.equal(harness.button.disabled, false);
+    assert.equal(harness.button.busy, false);
   }
   assert.equal(sent, 0);
   harness.form.elements.prompt.value = 'x'.repeat(600);
@@ -72,16 +72,19 @@ test('research shows a loading state and ignores a second submit while a request
   const harness = researchForm(() => { sent++; return new Promise<Response>(resolve => { finish = resolve; }); });
   const first = harness.submit();
   assert.equal(harness.status.textContent, researchStatus.loading);
-  assert.equal(harness.button.disabled, true);
+  assert.equal(harness.button.busy, true);
   assert.equal(harness.results.attrs['aria-busy'], 'true');
   // Not awaited: without the guard this second request would never settle, and the test must fail, not hang.
   void harness.submit();
   assert.equal(sent, 1);
   assert.equal(harness.status.textContent, researchStatus.loading);
+  // Enter can still submit while the button keeps focus. The running search keeps its status.
+  harness.invalidField();
+  assert.equal(harness.status.textContent, researchStatus.loading);
   finish(Response.json(researchAnswer('fixture')));
   await first;
   assert.equal(harness.status.textContent, researchStatus.fixture);
-  assert.equal(harness.button.disabled, false);
+  assert.equal(harness.button.busy, false);
   assert.equal(harness.results.attrs['aria-busy'], 'false');
 });
 
@@ -93,7 +96,7 @@ test('research says whether results are example data or live', async () => {
   await live.submit();
   assert.equal(live.status.textContent, researchStatus.live);
   for (const harness of [fixture, live]) {
-    assert.equal(harness.button.disabled, false);
+    assert.equal(harness.button.busy, false);
     assert.equal(harness.results.attrs['aria-busy'], 'false');
   }
 });
@@ -119,7 +122,7 @@ test('research failures show their own wording, keep the worksheet usable and re
     const harness = researchForm(answer);
     await harness.submit();
     assert.equal(harness.status.textContent, expected, name);
-    assert.equal(harness.button.disabled, false, `${name}: button enabled again`);
+    assert.equal(harness.button.busy, false, `${name}: button enabled again`);
     assert.equal(harness.results.attrs['aria-busy'], 'false', `${name}: not busy`);
     assert.equal(harness.results.children.length, 0, `${name}: no results shown`);
   }
@@ -181,6 +184,31 @@ test('research headings call fixture policy text an example and keep live policy
   assert.deepEqual(await headings('live'), ['Published by retailer', 'Needs confirmation']);
 });
 
+test('retailer evidence is one card per seller, keeping every source and naming what still needs confirming', async () => {
+  const unconfirmed = (field: string, text: string) => ({ merchant: 'a.example', field, status: 'needs_confirmation', text, url: null });
+  const evidence = [
+    unconfirmed('online_availability', 'Confirm it can be ordered.'),
+    { merchant: 'a.example', field: 'returns', status: 'published', text: 'Return terms.', url: 'https://example.org/returns' },
+    unconfirmed('tax', 'Use a checkout quote.'),
+    { merchant: 'b.example', field: 'warranty', status: 'published', text: 'Warranty terms.', url: 'https://example.org/warranty' },
+    { ...unconfirmed('tax', 'Tax notes.'), merchant: 'c.example', url: 'https://example.org/tax' },
+  ];
+  const harness = researchForm(async () => Response.json({ mode: 'live', options: [], evidence }), 'live');
+  await harness.submit();
+  const cards = harness.results.descendants.filter(node => node.className === 'research-listing');
+  const text = (card: ResearchNode) => card.descendants.map(node => node.textContent).filter(Boolean).join(' ');
+  assert.deepEqual(cards.map(card => card.children[0].textContent), ['a.example', 'b.example', 'c.example']);
+  assert.match(text(cards[0]), /Returns Published by retailer Return terms\. Retailer source Needs confirmation : online availability, tax\./);
+  // The advice for each unconfirmed field stays available under that line.
+  assert.match(text(cards[0]), /Confirm it can be ordered\..*Use a checkout quote\./);
+  assert.doesNotMatch(text(cards[1]), /Needs confirmation/);
+  assert.deepEqual(cards.map(card => card.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href)),
+    [['https://example.org/returns'], ['https://example.org/warranty'], ['https://example.org/tax']]);
+  // An unconfirmed statement that links its page is shown with it, not folded under "What to check".
+  assert.match(text(cards[2]), /Needs confirmation Tax notes\. Retailer source/);
+  assert.doesNotMatch(text(cards[2]), /What to check/);
+});
+
 test('a shortlist pick identifies the selected listing when retailers use the same title', async () => {
   const common = { title: 'Scarlett 2i2', relation: 'matching_title', currency: 'USD' };
   const options = [
@@ -213,10 +241,10 @@ const retailerRow = { url: 'https://example.org/p', merchant: 'example.org', pri
 
 function retailerCheck(request: typeof fetch, refreshStock = (_rows: unknown[]) => {}) {
   let listener!: () => Promise<void>;
-  const button = {
+  const button = Object.assign(new FakeButton(), {
     disabled: true, dataset: { cardId: 'sony-a7-v' },
     addEventListener(type: string, handler: () => Promise<void>) { assert.equal(type, 'click'); listener = handler; },
-  };
+  });
   const status = { textContent: '' };
   const list = new ResearchNode('ul');
   list.append(new ResearchNode('li'));
@@ -232,10 +260,10 @@ test('a retailer check shows a loading state, ignores a second click and restore
     sent.push([String(url), init!]);
     return new Promise<Response>(resolve => { finish = resolve; });
   }, rows => { refreshed.push(rows); });
-  assert.equal(harness.button.disabled, false, 'the script enables the button');
+  assert.equal(harness.button.busy, false, 'the script enables the button');
   const first = harness.click();
   assert.equal(harness.status.textContent, retailerStatus.loading);
-  assert.equal(harness.button.disabled, true);
+  assert.equal(harness.button.busy, true);
   assert.equal(harness.list.childElementCount, 0, 'old results are cleared');
   void harness.click();
   assert.equal(sent.length, 1);
@@ -244,7 +272,7 @@ test('a retailer check shows a loading state, ignores a second click and restore
   assert.deepEqual(refreshed, [[retailerRow]]);
   assert.equal(harness.status.textContent, retailerStatus.observed);
   assert.equal(harness.list.childElementCount, 1);
-  assert.equal(harness.button.disabled, false);
+  assert.equal(harness.button.busy, false);
   assert.equal(sent[0][0], '/api/retailers/check');
   assert.equal(sent[0][1].method, 'POST');
   assert.deepEqual(JSON.parse(String(sent[0][1].body)), { cardId: 'sony-a7-v' });
@@ -279,7 +307,7 @@ test('retailer checks without observations, busy, allowance and failure states e
     await harness.click();
     assert.equal(harness.status.textContent, expected, name);
     assert.equal(harness.list.childElementCount, rows, `${name}: results`);
-    assert.equal(harness.button.disabled, false, `${name}: button enabled again`);
+    assert.equal(harness.button.busy, false, `${name}: button enabled again`);
     await harness.click();
     assert.equal(harness.status.textContent, expected, `${name}: a second click works`);
   }

@@ -19,6 +19,7 @@
   --mark: #1a6bd6;
   --art-lit: #218861;
   --focus: #1a6bd6;
+  --error: #9b3026;
   --display: "Plus Jakarta Sans", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   font: 100%/1.55 var(--display);
@@ -710,6 +711,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
     --signal: #284376;
     --mark: #659efa;
     --focus: #9dc4ff;
+    --error: #f3a59b;
     --art-lit: #75d4af;
   }
 
@@ -747,6 +749,8 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .quote label { display: block; margin-top: .55rem; color: var(--muted); }
 .quote label[hidden] { display: none; }
 .quote input, .quote select { display: block; width: 100%; min-height: 2.75rem; margin-top: .2rem; padding: .45rem; border: 1px solid var(--control-line); border-radius: .45rem; font: inherit; color: var(--ink); background: var(--canvas); }
+.quote input[aria-invalid="true"] { border: 2px solid var(--error); }
+.field-error { display: block; margin-top: .25rem; font-size: .875rem; color: var(--error); }
 .coverage { display: block; margin-block: 1rem; }
 .quote-result { white-space: pre-line; font-weight: 600; }
 
@@ -815,6 +819,10 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .research-listing h4 { margin: 0; font-size: .95rem; }
 .research-listing p { margin: .15rem 0; font-size: .9rem; }
 .research-listing a { font-size: .875rem; }
+.seller-fact { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.seller-fact h5 { margin: 0; font-size: .9rem; }
+.seller-fact summary { min-height: 2.75rem; align-content: center; font-size: .875rem; color: var(--blue); cursor: pointer; }
+.seller-fact ul { margin: 0; padding-inline-start: 1.1rem; font-size: .9rem; }
 @media (max-width: 32rem) {
   .research-actions button { width: 100%; }
 }
@@ -877,6 +885,8 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   .case-table tr.ranked th, .case-table tr.provisional th { border-inline-start: 0; }
 }
 
+.print-only, .compared-at { display: none; }
+
 @media print {
   :root { color-scheme: light; --canvas: #fff; --paper: #fff; --ink: #000; --muted: #333; --line: #999; }
   .no-print, .masthead { display: none; }
@@ -886,16 +896,38 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   .case-table { min-width: 0; font-size: 10pt; }
   .case a { color: #000; }
   .case-sources a::after { content: " (" attr(href) ")"; }
+
+  /* The buying-options page prints as a record of entries, sources and the result. */
+  :root { --tint: #f3f5f8; --blue: #0a4a9e; --error: #9b3026; }
+  .print-only, .compared-at:not(:empty) { display: block; }
+  .comparison { overflow-wrap: anywhere; }
+  .comparison h2 { break-after: avoid; }
+  .comparison nav, .comparison button, .comparison .coverage, .comparison > p,
+  .comparison #automatic-comparison > :not(.research-results), .comparison .estimate > p:has(.currency),
+  .comparison .match-fields label:not(:has(:checked)),
+  .comparison .buying-research:not(:has(.research-listing)),
+  .comparison .quote:has([name="seller"]:placeholder-shown):has([name="base"]:placeholder-shown):has([name="plan"]:placeholder-shown):has([value="pending"]:checked) { display: none; }
+  .comparison details::details-content { content-visibility: visible; }
+  .comparison a.source { display: inline; }
+  .comparison a.source::after { content: " (" attr(href) ")"; }
+  .comparison .quote-grid { grid-template-columns: 1fr; }
+  .comparison .quote, .comparison .research-listing { break-inside: avoid; }
+  .comparison .checkout:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; align-content: start; }
+  .comparison .checkout > label:first-child { grid-column: 1 / -1; }
+  .comparison .quote input:not([type="checkbox"]), .comparison .quote select { min-height: 0; padding: 0; border: 0; background: none; appearance: none; }
+  .comparison .quote input::placeholder { color: transparent; }
 }
 
 .compare-listing { display: block; margin-top: .5rem; font-size: .9rem; }
 .estimate { overflow-wrap: anywhere; padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .estimate p { margin: .32rem 0; font-size: .9rem; }
 .estimate p:empty { display: none; }
+/* A live region must stay rendered to announce the change written into it. */
+.estimate .price-change:empty { display: block; margin: 0; }
 .costs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0 .65rem; }
 .costs label { min-width: 0; }
 .estimate-totals { padding: .65rem; background: var(--canvas); border-radius: .4rem; margin-block: .75rem; }
 .estimate-totals p { margin-bottom: 0; }
 .estimate-only { font-weight: 650; }
 .quote input[type="checkbox"] { display: inline-block; width: 1.1rem; min-height: 0; height: 1.1rem; vertical-align: middle; }
-.clear-estimate { min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; }
+.clear-estimate, .remove-quote { min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; }
