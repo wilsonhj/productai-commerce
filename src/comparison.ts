@@ -102,18 +102,30 @@ function related(title: string, productName: string): boolean {
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
 }
 
-const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
-const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:max(?:imum)?|or less)\b/giu;
+const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
+const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less|budget)\b/giu;
 const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
+
+// "2k" without a dollar sign is money only when the clause ends there or goes on like a price,
+// not in "under 4k monitor", "under 2k euros" or "records video up to 4k".
+const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
+const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*)\b[^.;!?,]*$/i;
 
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.
 function budget(prompt: string): number | null {
   const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
     .sort((a, b) => a.index - b.index);
-  const found = candidates.find(match => match[1])
-    ?? candidates.find(match => !/^\d{5,}$/.test(match[2]) && !measure.test(prompt.slice(match.index + match[0].length)));
-  return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
+  const found = candidates.find(match => match[1]) ?? candidates.find(match => {
+    const after = prompt.slice(match.index + match[0].length);
+    if (!match[4]) return !/^\d{5,}$/.test(match[2]) && !measure.test(after);
+    return moneyFollows.test(after)
+      && !(/^(?:up to|max)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)));
+  });
+  if (!found) return null;
+  const cents = dollars(`$${found[2]}${found[3] ?? ''}`);
+  if (cents === null || !found[4]) return cents;
+  return cents * 1000 <= 100_000_000 ? cents * 1000 : null;
 }
 
 // A shopper can request "new" even though the same word in a model name proves nothing.

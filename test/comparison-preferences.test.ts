@@ -219,3 +219,19 @@ test('a stated requirement for new filters provider listings', async () => {
     assert.deepEqual(options.map(option => option.condition), ['new'], prompt);
   }
 });
+
+test('a budget written in thousands is read, and a resolution or another currency is not', () => {
+  for (const [prompt, cents] of [
+    ['Budget under 2k', 200000], ['under $2.5k', 250000], ['max 3k', 300000], ['$2000 budget', 200000], ['$2.5k budget', 250000],
+    ['My budget is 1.5k.', 150000], ['No more than 2K, please', 200000], ['under 2k for the body', 200000], ['$3k max', 300000],
+  ] as const) {
+    assert.equal(preferences({ prompt }).budgetCents, cents, prompt);
+  }
+  for (const prompt of [
+    'under 4k monitor', 'A 4K video camera', '2k resolution', 'Records video up to 4k', 'Shoots video at max 4k', 'under 4k video',
+    'Ship to 94103', 'under 90210', 'under €2k', 'under 2k euros', 'under 2k€', 'under £2.5k', 'max 3k yen', 'a 4k budget monitor',
+    'under 2km', 'max 3kg',
+  ]) {
+    assert.equal(preferences({ prompt }).budgetCents, null, prompt);
+  }
+});
