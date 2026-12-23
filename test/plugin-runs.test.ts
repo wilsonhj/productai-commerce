@@ -651,6 +651,25 @@ test('a second submit reports the run the first one started, not a limit that st
   assert.equal(f.calls(), 1);
 });
 
+test('results that a disconnect deleted are not reported as saved', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const { finish, status } = f.store;
+  let deleted = false;
+  f.store.finish = async (...args) => {
+    await finish(...args);
+    // A disconnect from another tab lands before the access check. The real store then finds nothing.
+    deleted = true;
+    f.deps.identity.active = async () => false;
+  };
+  f.store.status = async (...args) => {
+    if (deleted) throw new PluginError('not_found');
+    return status(...args);
+  };
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version),
+    error => error instanceof PluginError && !(error instanceof SavedRun) && error.code === 'unauthorized');
+});
+
 if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot run again today', async t => {
   const url = URL.parse(process.env.TEST_DATABASE_URL!);
   assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));

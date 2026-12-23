@@ -328,8 +328,11 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         // The calls are already spent. Save first, even if access lapsed meanwhile.
         // The ledger refuses revoked grants, and every read checks access again.
         await store.finish(actor, runId, visible(actor, output, plan.input.sources.merchant?.domain));
-        await check(actor, 'preview').catch(error => {
-          throw error instanceof PluginError && error.code === 'unauthorized' ? new SavedRun() : error;
+        await check(actor, 'preview').catch(async error => {
+          if (!(error instanceof PluginError) || error.code !== 'unauthorized') throw error;
+          // A disconnect may have deleted the results since. Say they were saved only if they still exist.
+          await store.status(actor, previewId).catch(() => { throw error; });
+          throw new SavedRun();
         });
       }
       return visible(actor, await store.status(actor, previewId), plan.input.sources.merchant?.domain);
