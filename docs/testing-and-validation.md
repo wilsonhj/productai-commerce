@@ -688,11 +688,12 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 | Select **Only differences** and adjust requirements | Shared facts disappear. An unknown fact never becomes a verified match. |
 | Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
+| Save a seller quote, remove its configuration or clear the list, then add it again | The announcement says the quote is kept in this tab, and a line under Seller quotes counts it. It joins no comparison while removed, and returns with the configuration. **Delete kept quotes** beside that line removes them without adding it back. |
 | Reload the page | The original examples return. No shortlist is saved. |
 
 #### Seller quote regression
 
-Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
+Follow the [written quote example](shortlist.md#compare-written-quotes) on desktop and phone. Check the network panel. Editing and saving make zero requests. When a live quote is held, check that **On hold** starts below the seller link. Comparing sends one same-origin POST to `/api/shortlist/quotes`. While **Compare quotes** is disabled, the line below it says why: no quote yet, or more than 20 after removed ones returned. Confirm that editing invalidates approval, a credit paid later leaves cash due unchanged, and an open brief prints without other sellers. Run `node --test test/shortlist*.test.ts` for the model, engine, HTTP and reader tests.
 
 #### Local research regression
 
@@ -746,7 +747,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 
 | Page | What a valid page shows |
 |---|---|
-| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
+| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`, and its name links to a page that gives the reason without the file’s contents. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | Competitor item or discount unconfirmed | The case and brief report `competitor_price` and ask for the competitor price. The sheet stays available, and the match stays out of both rankings. |
 | A lower confirmed total is on hold and there is no fallback | The decision names the lower offer, its amount and the outstanding check. The offer stays out of the ranking. |
@@ -758,6 +759,8 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 | `/cases/macbook-2026-12-12/counter/bb-match` | **Example data**, "Price match request", "Match Micro Center at $3,049.99", the part number, the dated stock line and Best Buy's rule with its excluded dates. With an estimated competitor price the request reads "…, an estimate: confirm the competitor's price before asking". |
 | Postal code in a name, note, seller rule, pickup place or source URL | The matching field reads “Withheld: this may contain your postal code”. A withheld address has no link. An unrelated source link still opens. |
 | `/cases/macbook-2026-12-12/counter/mc-tustin` | `404`: that path is not a price match. |
+
+Once the purchase date is over, the case page says so at the top of **Decision** and asks for a recheck of totals and stock. The ranking and amounts do not change. A file with a decision time (`context.asOf`) uses that time zone’s midnight; without one the page waits until the date has ended everywhere (UTC-12).
 
 The case and sheet show the stock assessment time. In the espresso example, change Kitchen A’s stock to `unknown`. The quote stays visible with “Confirm stock with the seller.” Maker direct becomes the only confirmed option. Change the observation date in the MacBook example to January 1, 2024. The page asks for a new stock check and omits the sheet. Restore the dated evidence and the sheet becomes available again.
 
@@ -1334,6 +1337,7 @@ Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-came
 | Choose **Approve and search** | One search and only the previewed seller checks. Results show source links, observation time and original currency in provider order. Unresolved terms require review. |
 | Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A repeat check marks the earlier observations stale, even if it fails. A partial response identifies search failures separately. |
 | Choose **Remove** or reload | The selected comparison or the whole tab comparison clears without contacting the provider. |
+| Remove a result, or let a preview or search fail, using the keyboard | Focus moves to the next result, the results title or the name field. After a failure it is on the status message, not the top of the page. A search that ends while you are in a price field further down leaves focus there. |
 
 ### Comparing markets
 
@@ -1341,7 +1345,7 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 
 | Action | Expected behavior |
 |---|---|
-| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. |
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. A price chosen on one side is unavailable on the other. With only one current seller price, the text below the selectors asks for another seller check or a manual price. Observed and expiry times on the discovery page name your time zone. |
 | Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | “Second item price is USD 500.00 lower” and “Item prices alone cannot establish checkout cost or savings.” A successful reference request shows 150 and the ECB date. |
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
 | Request a rate when the feed is unavailable | Keep a manual rate and the comparison. With no manual rate, invite entry. Name any missing currency in a valid table. |

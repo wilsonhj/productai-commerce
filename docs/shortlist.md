@@ -10,7 +10,7 @@ With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then 
 
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
 2. Choose **MacBook for AI**. Compare the 24 GB and 48 GB configurations, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile comparison](media/shortlist-macbooks.png).
-3. Change the requirements to match the decision. Removing the baseline selects the first remaining configuration. **Clear shortlist** empties just the current example. Choose **Add configurations** to rebuild the list.
+3. Change the requirements to match the decision. Removing the baseline selects the first remaining configuration. **Clear shortlist** empties just the current example. Choose **Add configurations** to rebuild the list. Saved seller quotes survive both: they stay in this tab, outside every comparison and stock check, and return when you add their configuration again. A new currency, deadline or sellout still withdraws their confirmations. **Delete quote** removes one for good, **Delete kept quotes** removes those of removed configurations, and reloading clears them all. A comparison takes up to 20 quotes, so returning quotes can require a few deletions first.
 
 ![Example shortlist showing the Sony FX5 kit, FX5 body and Nikon ZR, with evidence for audio inputs and lens compatibility.](media/shortlist-cameras.png)
 
@@ -19,6 +19,8 @@ These examples do not look up sellers, save a case or place an order. See the [v
 ## Compare written quotes
 
 Try the following exercise with **Example data**. In **MacBook for AI**, go to **Seller quotes**, choose the new 24 GB M5 Pro and select **Add quote**. Changing the comparison currency clears exchange rates, approvals and earlier results.
+
+Amounts may be written as a checkout prints them, such as `1950`, `1,950.00` or `$1,950`. A comma separates thousands. Only a quote in euros may use a decimal comma, such as `19,50`, and another currency's symbol is refused.
 
 1. Choose **Store A**, part `EX-M5P-24-1TB`, **Delivery** and **Ready for this method**. Use an observation time within the last hour for the quote and the stock check. Use local time.
 2. Enter $1,950 for the item, $151.25 tax and $400 for a trade-in appraisal applied **At checkout**. Enter zero for the remaining amounts. Leave the expiry blank for this example without a promotion. In a real quote, a blank charge remains unknown.

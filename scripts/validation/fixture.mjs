@@ -433,6 +433,24 @@ async function compareWrittenQuotes(page, live = false) {
   await audit(page, !live);
   assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
   page.off('request', observe);
+  if (!live) await keepQuotes(page);
+}
+
+// A removed configuration's quote is announced by name, returns with it, and can be deleted while away.
+async function keepQuotes(page) {
+  const announced = () => page.locator('#shortlist-status').textContent();
+  await page.locator('thead th.shortlist-baseline').getByRole('button', { name: /^Remove / }).click();
+  assert.match(await announced(), /is the new baseline\. The saved quote for MacBook Pro M5 Pro · 24 GB is kept in this tab/);
+  await page.getByRole('button', { name: 'Add configurations', exact: true }).click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: /M5 Pro · 24 GB.*New$/ }).check();
+  await page.getByRole('button', { name: 'Add selected' }).click();
+  assert.match(await announced(), /1 saved quote is back\./);
+  await page.getByRole('button', { name: 'Clear shortlist' }).click();
+  assert.match(await announced(), /1 saved quote is kept in this tab/);
+  await audit(page);
+  await page.getByRole('button', { name: 'Delete kept quotes' }).click();
+  assert.equal(await page.locator('#quote-status').textContent(), '1 kept quote deleted.');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'quote-status');
 }
 
 async function compareConfigurations(page, mobile) {
@@ -843,8 +861,42 @@ async function compareProductSearches(page, local, searches) {
   assert.match(await page.locator('article').nth(1).innerText(), /JPY\s389,000/);
   assert.equal(searches.length, 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  // Removing a result moves focus to the next one, and a failed search to its message.
   await page.getByRole('button', { name: 'Remove' }).first().click();
   assert.equal(await page.locator('article').count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sony A7 V');
+  await name.fill('Orbit speaker');
+  await page.route('**/api/discovery/search', route => route.fulfill({ status: 500, json: { error: 'unavailable' } }), { times: 1 });
+  await preview.click();
+  await send.click();
+  await page.getByText('Search unavailable. Check earlier results again.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
+  // A search that ends while the shopper is in a price field leaves them there.
+  await page.selectOption('#home-offer', 'manual');
+  for (const [status, message] of [[500, 'Search unavailable'], [200, 'Search complete']]) {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/discovery/search', async route => {
+      await held;
+      await (status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'unavailable' } }));
+    }, { times: 1 });
+    await preview.click();
+    await send.click();
+    await page.locator('#home-price').focus();
+    release();
+    await page.locator('#status').getByText(message).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'home-price', message);
+  }
+  await page.selectOption('#home-offer', '');
+  // An expiry under the shopper's focus moves it to the message.
+  await page.route('**/api/discovery/preview', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), expiresAt: new Date(Date.now() + 1500).toISOString() } });
+  }, { times: 1 });
+  await name.fill('Orbit dock');
+  await preview.click();
+  await page.getByText(/This preview has expired/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
   await compareAcrossMarkets(page);
 }
 

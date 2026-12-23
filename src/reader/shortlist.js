@@ -246,10 +246,11 @@ function initShortlist(root, shortlistExamples, live) {
     root.querySelector('#shortlist-quote-link').hidden = !candidates.length;
     const selected = new Set(candidates.map(candidate => candidate.id));
     const quoteEntries = view.palette.filter(({ candidate }) => selected.has(candidate.id));
-    quotes.sync(view.example.id, quoteEntries);
+    const moved = quotes.sync(view.example.id, quoteEntries);
     research?.sync(quoteEntries);
     differences.disabled = !eligiblePeers.length;
     differences.checked = view.onlyDifferences && !differences.disabled;
+    return moved;
   }
 
   function showDialog(title, html, trigger) {
@@ -324,9 +325,11 @@ function initShortlist(root, shortlistExamples, live) {
     if (action === 'clear') {
       view.decision = clearCandidates(view.decision);
       view.onlyDifferences = false;
-      render();
+      const { shelved } = render();
       add.focus();
-      status.textContent = 'Your shortlist is empty.';
+      status.textContent = 'Your shortlist is empty.' + (!shelved ? '' : shelved === 1
+        ? ' 1 saved quote is kept in this tab and returns when you add its configuration again.'
+        : ` ${shelved} saved quotes are kept in this tab and return when you add their configurations again.`);
     }
     if (action === 'pin') {
       const oldBaseline = view.decision.baselineCandidateId;
@@ -342,12 +345,16 @@ function initShortlist(root, shortlistExamples, live) {
       const entry = comparison.candidates.find(({ candidate }) => candidate.id === id);
       view.decision = removeCandidate(view.decision, id);
       if (!view.decision.candidates.length) view.onlyDifferences = false;
-      render();
+      const { shelved } = render();
       const baseline = comparison.candidates[0];
       const nextFocus = wasBaseline ? baseline : (comparison.candidates[1] ?? baseline);
       focusCandidate(nextFocus?.candidate.id, '[data-action="remove"]', add);
-      status.textContent = !baseline ? 'Your shortlist is empty.' :
-        `${candidateName(entry)} removed.${wasBaseline ? ` ${candidateName(baseline)} is the new baseline.` : ''}`;
+      // Named, because the sentence before may end on the new baseline.
+      const kept = !shelved ? '' : shelved === 1
+        ? ` The saved quote for ${candidateName(entry)} is kept in this tab and returns if you add that configuration again.`
+        : ` The ${shelved} saved quotes for ${candidateName(entry)} are kept in this tab and return if you add that configuration again.`;
+      status.textContent = (!baseline ? 'Your shortlist is empty.' :
+        `${candidateName(entry)} removed.${wasBaseline ? ` ${candidateName(baseline)} is the new baseline.` : ''}`) + kept;
     }
     if (action === 'evidence') openEvidence(trigger);
     if (action === 'close-inline') closeInline();
@@ -386,9 +393,10 @@ function initShortlist(root, shortlistExamples, live) {
     if (!items.length) return;
     for (const { candidate } of items) view.decision = addCandidate(view.decision, candidate);
     view.peerId = items[0].candidate.id;
-    render();
+    const { restored } = render();
     dialog.close();
-    status.textContent = `${items.length} ${items.length === 1 ? 'configuration' : 'configurations'} added.`;
+    status.textContent = `${items.length} ${items.length === 1 ? 'configuration' : 'configurations'} added.` +
+      (!restored ? '' : ` ${restored} saved ${restored === 1 ? 'quote is' : 'quotes are'} back.`);
   });
 
   dialog.addEventListener('close', () => {
