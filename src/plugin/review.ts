@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { escapeHtml as escape } from '../reader/client.js';
+import { exhausted } from './allowance.ts';
 import { errorStatus, PluginError, publicOperation, scopes, type ErrorCode } from './contract.ts';
-import type { Clock, OperationSpec, Plan, ReviewActions, Sessions } from './ports.ts';
+import type { Clock, OperationSpec, Plan, Provider, ReviewActions, Sessions } from './ports.ts';
 import { SavedRun } from './runs.ts';
 
 // Keep the signed-in page self-contained. It needs no public asset routes or scripts.
@@ -29,7 +30,7 @@ const actions = {
   verification: 'Optional store verification', rates: 'Exchange rates',
 };
 
-function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: string) {
+function operation(spec: OperationSpec, limits: Plan['limits'], spent: Provider[], expectedClaim?: string) {
   const op = publicOperation(spec);
   if (op.action === 'follow_up' && !expectedClaim) throw new PluginError('invalid_output');
   const fields = Object.entries(op.fields).map(([name, value]) =>
@@ -37,6 +38,7 @@ function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: 
   return `<li>
     <h3>${providers[op.provider]} · ${actions[op.action]}</h3>
     ${op.available ? '' : '<strong class="notice">Unavailable</strong>'}
+    ${op.available && spent.includes(op.provider) ? '<strong class="notice">Daily limit reached</strong>' : ''}
     ${op.reason ? `<p>${escape(op.reason)}</p>` : ''}
     ${op.url ? `<p class="destination">${op.method} ${escape(op.url)}</p>` : ''}
     ${fields ? `<dl>${fields}</dl>` : '<p>No product fields in the request body.</p>'}
@@ -47,7 +49,7 @@ function operation(spec: OperationSpec, limits: Plan['limits'], expectedClaim?: 
   </li>`;
 }
 
-function details({ item, actor, input, expiresAt, operations, limits, expectedClaim }: Plan) {
+function details({ item, actor, input, expiresAt, operations, limits, expectedClaim }: Plan, spent: Provider[]) {
   const merchant = input.sources.merchant;
   const offers = operations.some(op => op.action === 'merchant' && op.available);
   return `<section>
@@ -66,7 +68,7 @@ function details({ item, actor, input, expiresAt, operations, limits, expectedCl
   <section>
     <h2>Checks and limits</h2>
     <p>Only available checks can run. Opening this page uses no research calls.</p>
-    <ul>${operations.map(op => operation(op, limits, expectedClaim)).join('')}</ul>
+    <ul>${operations.map(op => operation(op, limits, spent, expectedClaim)).join('')}</ul>
     ${offers ? '<p>SimplyCodes may earn a commission. Savings checks cover the store. Confirm whether this product qualifies at checkout.</p>' : ''}
   </section>
   <section>
@@ -88,18 +90,21 @@ function closing(window: NonNullable<Window>, summary: string, status = 200) {
   return page('Workspace closing', `Too little time remains for more checks. No calls were made. Read your earlier results in chat before ${clock(window.expiresAt)}, then ask for a new preview.`, status, summary);
 }
 
-function controls(plan: Plan, csrf: string, window: Window) {
+function controls(plan: Plan, csrf: string, window: Window, spent: Provider[]) {
   if (!csrf) throw new PluginError('forbidden');
+  const blocked = exhausted(plan.operations, spent);
   return `
     ${window ? `<p>These checks join your current research. All results expire on ${clock(window.expiresAt)}.</p>` : ''}
-    <p>Approval is for one run. Changes, retries and follow-ups need a new preview.</p>
+    ${blocked
+      ? '<p class="notice">Daily limit reached. None of these checks can run before midnight UTC. Ask for a new preview after that.</p>'
+      : '<p>Approval is for one run. Changes, retries and follow-ups need a new preview.</p>'}
     <form method="post" action="/review/${escape(plan.previewId)}">
       <input type="hidden" name="csrf" value="${escape(csrf)}">
       <input type="hidden" name="version" value="${escape(plan.version)}">
-      <button type="submit" name="action" value="confirm">Approve these checks</button>
+      ${blocked ? '' : '<button type="submit" name="action" value="confirm">Approve these checks</button>'}
       <button type="submit" name="action" value="cancel">Cancel</button>
     </form>
-    <p>Return to chat after approval and ask for the results.</p>
+    ${blocked ? '' : '<p>Return to chat after approval and ask for the results.</p>'}
     <p><a href="/settings/providers" rel="noreferrer">Provider settings</a> · Request a new preview after changing accounts.</p>`;
 }
 
@@ -163,6 +168,8 @@ function failure(error: unknown, summary = '') {
       return page('Preview expired', 'Return to chat and ask for a new preview.', 410);
     case 'conflict':
       return page('Review closed', 'This preview changed or was already used. Return to chat to check its status.', 409, summary);
+    case 'rate_limited':
+      return page('Daily limit reached', 'No checks started. Ask for a new preview after midnight UTC.', 429, summary);
     case 'invalid_input':
       return page('Invalid review', 'Return to chat and open the original review link.', 400, summary);
     case 'not_found':
@@ -207,11 +214,12 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
         throw new PluginError('not_found');
       }
       if (await now() >= plan.expiresAt) throw new PluginError('expired');
-      summary = details(plan);
+      const spent = await review.spent?.(actor, plan) ?? [];
+      summary = details(plan, spent);
       if (!fields) {
         const window = await review.workspace(actor);
         if (window && !window.open) return closing(window, summary);
-        const form = controls(plan, await sessions.csrf(request), window);
+        const form = controls(plan, await sessions.csrf(request), window, spent);
         if (await now() >= plan.expiresAt) throw new PluginError('expired');
         return page('Review your checks', 'Check the product and what each source will receive.', 200, summary, form);
       }

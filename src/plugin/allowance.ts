@@ -61,6 +61,15 @@ export async function sweepAllowance(pool: Pool, now: Clock = Date.now) {
   [now === Date.now ? null : now()]);
 }
 
+// Requests one check costs: an MCP check also initializes its session, and store checks discover tools.
+const checkCost = { perplexity: 1, seller: 1, ecb: 1, axioms: 3, simplycodes: 4 } as const;
+
+// True when the plan has checks to run and none of them can run today.
+export function exhausted(operations: readonly Pick<OperationSpec, 'available' | 'provider'>[], spent: Provider[]) {
+  const runnable = operations.filter(op => op.available);
+  return runnable.length > 0 && runnable.every(op => spent.includes(op.provider));
+}
+
 type RecordValue = Record<string, unknown>;
 function object(value: unknown): value is RecordValue {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -217,6 +226,17 @@ export function createAllowance(store: Store, options: Options = {}): Allowance 
   const { pool, identity, links, now = Date.now, fetch: send = globalThis.fetch } = options;
   const holds = new Map<string, number>();
   return {
+    // Only advice for the review page. The debit at dispatch still decides.
+    async spent(actor, plan) {
+      if (!pool) return [];
+      const { rows } = await pool.query<{ provider: Provider; used: number }>(`SELECT provider, used::float8 AS used
+        FROM plugin_allowance WHERE account_hash=$1 AND usage_day =
+          COALESCE($2::bigint, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) / 86400000`,
+      [account(actor), now === Date.now ? null : now()]);
+      const used = new Map(rows.map(row => [row.provider, row.used]));
+      const providers = new Set(plan.operations.filter(op => op.available).map(op => op.provider));
+      return [...providers].filter(p => (used.get(p) ?? 0) + checkCost[p] > plan.limits.daily[p]);
+    },
     authorize(actor, runId, approved, credentials) {
       requireMatch(isDeepStrictEqual(actor, approved.actor) && actor.scopes.includes('commerce:preview'));
       const plan = structuredClone(approved);

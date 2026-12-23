@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { exhausted } from './allowance.ts';
 import { atomicClaim, discoveryItem, parseInput, parseOutput, PluginError, publicOperation, publicSource, scopes } from './contract.ts';
 import { minimumRunWindow } from './store.ts';
 import type { Operation, PluginApi, PreviewInput, Ref } from './contract.ts';
@@ -295,6 +296,9 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       await check(actor, 'preview');
       return store.cancel(actor, previewId);
     },
+    async spent(actor, plan) {
+      return await deps.allowance.spent?.(actor, plan) ?? [];
+    },
     async confirm(actor, previewId, version) {
       const plan = await ownedPlan(actor, previewId);
       if (plan.version !== version) throw new PluginError('conflict');
@@ -310,6 +314,9 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         }
       }
       await current(actor, plan);
+      if (exhausted(plan.operations, await deps.allowance.spent?.(actor, plan) ?? [])) {
+        throw new PluginError('rate_limited');
+      }
       const { winner, runId } = await store.activate(actor, previewId, version);
       if (winner) {
         let output: RunResult;

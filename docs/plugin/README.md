@@ -81,7 +81,7 @@ For containers, build `docker build -f Dockerfile.plugin -t commerce-plugin:pilo
 
 ### Link and disconnect
 
-Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when the connection has a refresh token that was never sent. Request a fresh preview after changes. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
+Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when the connection has a refresh token that was never sent. Request a fresh preview after changes. The review page says “Daily limit reached” for a source that cannot run again before midnight UTC, and offers no approval when none can run. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
 
 Each refresh token gets one renewal attempt. The current access token stays in use until the replacement is published.
 

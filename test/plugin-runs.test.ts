@@ -622,3 +622,41 @@ test('a permitted merchant failure stays visible only while the original merchan
   assert.equal(row.sources[0].status, 'disabled');
   assert.equal(f.calls(), 0);
 });
+
+test('confirm starts no run once every available source has used its daily limit', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  f.deps.allowance.spent = async () => ['perplexity'];
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version), { code: 'rate_limited' });
+  assert.equal((await f.api.research(actor, { previewId })).state, 'awaiting_approval');
+  assert.equal(f.calls(), 0);
+});
+
+if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot run again today', async t => {
+  const url = URL.parse(process.env.TEST_DATABASE_URL!);
+  assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));
+  const schema = 'spent_' + randomUUID().replaceAll('-', '');
+  const pool = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+  t.after(async () => {
+    try { await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); } finally { await pool.end(); }
+  });
+  await pool.query('CREATE SCHEMA ' + schema);
+  await pool.query(await readFile(new URL('../src/plugin/sql/004-allowance.sql', import.meta.url), 'utf8'));
+  const f = fixture();
+  await f.api.preview(actor, input);
+  f.store.reserve = async (_owner, _run, _key, debit) => {
+    const tx = await pool.connect();
+    try { return await debit(tx); } finally { tx.release(); }
+  };
+  const claim: OperationSpec = { ...search, key: 'claim', provider: 'axioms', action: 'claim', url: truth };
+  const plan: Plan = { ...f.plan(), operations: [search, claim],
+    limits: { ...limits, daily: { ...daily, perplexity: 1, axioms: 2 } } };
+  const allowance = createAllowance(f.store, { pool, now: f.deps.now, fetch: async () => Response.json({}) });
+  // A claim needs setup requests as well as the call, so two requests cannot finish one.
+  assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
+  await allowance.authorize(actor, randomUUID(), plan, credentials).fetch(search.url!, post);
+  assert.deepEqual(await allowance.spent!(actor, plan), ['perplexity', 'axioms']);
+  assert.deepEqual(await allowance.spent!({ ...actor, subject: 'other' }, plan), ['axioms']);
+  f.advance(86_400_000);
+  assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
+});

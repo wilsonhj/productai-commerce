@@ -256,3 +256,26 @@ test('results saved after access lapsed are announced without showing any of the
   assert.match(html, /<h1>Checks saved<\/h1>[^]*sign-in lapsed[^]*Return to chat and ask for the results/);
   assert.doesNotMatch(html, /Access denied|Example data|Example client|shop\.example|<form/);
 });
+
+test('a used-up daily limit is named, and an approval that can only fail is not offered', async () => {
+  const f = fixture();
+  f.actions.spent = async () => ['simplycodes'];
+  const html = await (await f.get()).text();
+  assert.equal(html.match(/<strong class="notice">Daily limit reached<\/strong>/g)?.length, 2);
+  assert.doesNotMatch(html, /value="confirm"/);
+  assert.match(html, /can run before midnight UTC/);
+  assert.match(html, /value="cancel"/);
+  assert.equal((await f.post(new URLSearchParams({ ...f.form, action: 'cancel' }))).status, 200);
+  // Another source still has room, so the run is worth approving.
+  const search = { ...plan.operations[0], available: true, cap: 1 as const, reason: null };
+  const mixed = fixture({ ...plan, operations: [search, ...plan.operations.slice(1)] });
+  mixed.actions.spent = async () => ['simplycodes'];
+  const offered = await (await mixed.get()).text();
+  assert.match(offered, /Daily limit reached/);
+  assert.match(offered, /value="confirm"/);
+  const raced = fixture();
+  raced.actions.confirm = async () => { throw new PluginError('rate_limited'); };
+  const refused = await raced.post();
+  assert.equal(refused.status, 429);
+  assert.match(await refused.text(), /<h1>Daily limit reached<\/h1>[^]*No checks started/);
+});
