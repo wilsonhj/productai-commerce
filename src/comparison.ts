@@ -113,7 +113,7 @@ const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch
 const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|body|on\s+(?:it|this|that)|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
 const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*|support\w*|handl\w*|display\w*|output\w*|play\w*|stream\w*|goes|does)\b[^.;!?,]*$/i;
 // "Not less than", "at least" and "don't want to spend under" state a floor.
-const floorBefore = /(?:\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)|n[’']t(?:\s+want\s+to)?\s+(?:spend|pay))\s+$/i;
+const floorBefore = /(?:\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)|n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)|n[’']t\s+want\s+anything)\s+$/i;
 // An amount the shopper once paid is not what they will pay now.
 const pastAmount = /\b(?:paid|sold|was|were|got|had|cost\w*|last|ago)\b/i;
 // "Less than $900" counts on its own or after words about spending, not in "a lens costs less than $300".

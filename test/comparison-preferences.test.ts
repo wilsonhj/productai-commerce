@@ -322,7 +322,7 @@ test('needing or wanting new or another condition is an open choice, not a requi
 test('a floor is never a maximum', () => {
   for (const prompt of [
     'not less than $1000', 'no less than $1500, I want quality', 'nothing less than $1500', "I don't want to spend less than $1000",
-    'not under $500', 'nothing below $700', 'at least $800', 'more than $900 is fine', 'at least a $500 budget',
+    'not under $500', 'nothing below $700', 'at least $800', 'more than $900 is fine', 'at least a $500 budget', "I don't want anything under $300",
   ]) assert.equal(preferences({ prompt }).budgetCents, null, prompt);
   assert.equal(preferences({ prompt: 'no more than $700' }).budgetCents, 70_000);
 });
