@@ -52,7 +52,9 @@ function finding(item, now) {
   const expired = expiry <= now;
   const validity = !Number.isFinite(expiry) ? 'No reuse date supplied' :
     `${expired ? 'Expired' : 'Reuse until'} · ${when(item.reuseUntil)}`;
-  return `<p><strong>${expired ? 'Recheck this claim' : text(item.state)}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
+  const grade = item.needs === 'product_record'
+    ? 'Not graded: Axioms did not read a product record for this statement. This says nothing against it.' : text(item.state);
+  return `<p><strong>${expired ? 'Recheck this claim' : grade}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
 }
 
 export function renderEvidence(result, now = Date.now(), outdated = false) {

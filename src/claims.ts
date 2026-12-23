@@ -7,6 +7,11 @@ export type ClaimSource = Pick<TruthSource, 'check'>;
 // Axioms needs to read the product record. Both come from the server's catalog, never the browser.
 export const claimStatement = (card: Pick<Card, 'claim' | 'sourceUrl'>) => `${card.claim} ${card.sourceUrl}`;
 
+// Axioms gives this kind of reason when it skipped a statement because it had not read a product
+// record. The browser receives the fixed category, never the provider's words.
+const skipped = (reason: string | null) =>
+  /\brecord not fetched\b|\bproduct_url\b/i.test(reason ?? '') ? { needs: 'product_record' as const } : {};
+
 // Only fixed, public catalog claims are checked. A pending check belongs to the
 // card, so reloading the page cannot bypass the wait or start a duplicate.
 export function createClaimCheck(source: ClaimSource, now = Date.now) {
@@ -37,11 +42,14 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
         return { status: 'pending', retryAfterSeconds: Math.ceil(answer.retryAfterMs / 1000) } as const;
       }
       pending.delete(card.id);
-      if (answer.status !== 'graded') return { status: answer.status };
+      if (answer.status !== 'graded') {
+        return { status: answer.status, ...(answer.status === 'not_covered' && skipped(answer.reason)) };
+      }
       if (!answer.claims.length) throw new TruthError('unavailable');
       // Only validated findings go to the browser. Keep provider IDs and diagnostic reasons here.
-      const claims = answer.claims.map(({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil }) =>
-        ({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil }));
+      const claims = answer.claims.map(({ text, state, plainTruth, condition, qualifier, whatWouldChange, reason, reuseUntil }) =>
+        ({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil,
+          ...(state === 'not_covered' && skipped(reason)) }));
       return { status: 'graded', claims } as const;
     } catch (error) {
       if (error instanceof TruthError && error.code === 'rate_limited') {

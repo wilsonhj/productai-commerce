@@ -507,6 +507,8 @@ const claimGrades = {
   checked_not_settled: 'Axioms checked this statement and found no conclusive answer.',
   not_covered: 'Axioms does not cover this statement.',
 };
+// A statement Axioms skipped because it had not read the product record. It is not a coverage limit.
+export const noProductRecord = 'Axioms did not read a product record for this statement, so it gave no grade. This says nothing against it; check the manufacturer’s specifications.';
 const claimNotices = {
   not_covered: 'Axioms does not cover this claim.',
   refused: 'Axioms declined this check.',
@@ -532,7 +534,8 @@ export function renderClaimFindings(claims) {
     ].filter(([, value]) => value).map(([label, value]) => `<p><strong>${label}</strong> — ${escapeHtml(value)}</p>`);
     const timing = Date.parse(claim.reuseUntil) <= clock.now
       ? 'This finding may be out of date. Axioms allowed reuse until ' : 'Axioms allows reuse until ';
-    return `<li><p>${escapeHtml(claim.text)}</p><strong>${claimGrades[claim.state]}</strong>${notes.join('')}
+    const grade = claim.needs === 'product_record' ? noProductRecord : claimGrades[claim.state];
+    return `<li><p>${escapeHtml(claim.text)}</p><strong>${grade}</strong>${notes.join('')}
       <p class="muted">${timestamp(claim.reuseUntil, '', clock, timing)}</p></li>`;
   });
   return `<ol class="offer-list">${findings.join('')}</ol>`;
@@ -562,6 +565,8 @@ export function bindClaimCheck(reader) {
         delay = retryDelay(payload.retryAfterSeconds);
         const message = state === 'pending' ? 'Axioms is still reviewing this claim.' : claimNotices.rate_limited;
         status.textContent = `${message} Check again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.`;
+      } else if (state === 'not_covered' && payload.needs === 'product_record') {
+        status.textContent = noProductRecord;
       } else {
         status.textContent = Object.hasOwn(claimNotices, state) ? claimNotices[state] : claimNotices.unavailable;
       }

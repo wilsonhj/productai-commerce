@@ -344,7 +344,7 @@ On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scar
 | `429` | `error` is `busy`, `allowance_used` or `rate_limited`. Only `rate_limited` carries a retry delay. |
 | `502` | `error` is `unavailable` for a failed request or invalid response. |
 
-Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, `qualifier`, `plainTruth` and `whatWouldChange`. Axioms grades each statement as `verified`, `failed_check`, `not_checkable`, `checked_not_settled` or `not_covered`. A verified finding applies only to the statement and circumstances shown.
+Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, `qualifier`, `plainTruth` and `whatWouldChange`. Axioms grades each statement as `verified`, `failed_check`, `not_checkable`, `checked_not_settled` or `not_covered`. A verified finding applies only to the statement and circumstances shown. A `not_covered` statement, or a `not_covered` response, carries `needs: "product_record"` when Axioms reports that it skipped the statement because it had not read a product record. The page then says that nothing was graded and that this says nothing against the statement. Provider reasons never reach the browser.
 
 A follow-up needs a new click with the same body. Early clicks return the remaining wait without contacting Axioms. The server holds the provider ID per card and never returns it. One check can run at a time. The ten-call allowance per server start includes follow-ups and failed attempts. Logs use `claim`.
 

@@ -138,6 +138,23 @@ test('claim checks suppress provider diagnostics, block repeated capped calls an
   }
 });
 
+test('a statement skipped for want of the product record is marked so, without the provider reason', async () => {
+  const reason = 'record not fetched: pass product_url';
+  const skipped = { ...finding, state: 'not_covered', reason } as const;
+  const check = createClaimCheck({ check: async () => ({ status: 'graded', checkId, claims: [
+    { ...skipped, index: 0 },
+    { ...skipped, index: 1, reason: 'no law bears on it' },
+    { ...skipped, index: 2, state: 'checked_not_settled' },
+  ] }) });
+  const result = await check(card);
+  assert.deepEqual(result.claims?.map(claim => claim.needs), ['product_record', undefined, undefined]);
+  assert.doesNotMatch(JSON.stringify(result), /product_url|record not fetched|law bears/);
+  const whole = createClaimCheck({ check: async () => ({ status: 'not_covered', reason }) });
+  assert.deepEqual(await whole(card), { status: 'not_covered', needs: 'product_record' });
+  const refused = createClaimCheck({ check: async () => ({ status: 'refused', reason }) });
+  assert.deepEqual(await refused(card), { status: 'refused' });
+});
+
 test('Axioms transport sends only the claim and later its ID to the fixed tool', async t => {
   const calls: unknown[] = [];
   const source = createLiveTruth('example-only', { fetch: async (url, init = {}) => {

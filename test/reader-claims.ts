@@ -81,3 +81,23 @@ test('claim follow-ups send only the card ID after a click and never poll automa
     assert.deepEqual(JSON.parse(init.body), { cardId: card.id });
   }
 });
+
+test('a statement skipped for want of the product record says what happened instead of naming coverage', async t => {
+  const skipped = { ...finding, state: 'not_covered', needs: 'product_record' };
+  const html = renderClaimFindings([skipped]);
+  assert.match(html, /did not read a product record for this statement, so it gave no grade/);
+  assert.doesNotMatch(html, /does not cover/);
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const evidence = renderEvidence({ provider: 'claim', scope: 'claim', url: 'https://mcp.axioms.ai/mcp',
+    retrievedAt: '2026-12-01T00:00:00Z', claim: { status: 'graded', claims: [skipped] } });
+  assert.match(evidence, /did not read a product record/);
+  assert.doesNotMatch(evidence, /not_covered|product_record/);
+
+  const button = Object.assign(new EventTarget(), { textContent: 'Check product claim', disabled: true });
+  const elements = { '#check-claim': button, '#claim-status': { textContent: '' }, '#claim-results': { innerHTML: '' } };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ mode: 'live', status: 'not_covered', needs: 'product_record' }));
+  bindClaimCheck({ querySelector: (selector: keyof typeof elements) => elements[selector], dataset: { cardId: card.id } });
+  button.dispatchEvent(new Event('click'));
+  await nextTurn();
+  assert.match(elements['#claim-status'].textContent, /did not read a product record/);
+});
