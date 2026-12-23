@@ -177,3 +177,45 @@ test('a real negation still excludes its condition', () => {
     assert.deepEqual(acceptedBy(prompt), allBut(...dropped), prompt);
   }
 });
+
+test('a plain requirement for new works like "new only"', () => {
+  for (const prompt of [
+    'Must be new', 'It must be new.', 'Needs to be new', 'I need it new', 'I want it new, not used', 'I only want brand new',
+    'Brand new, not used', 'Brand new please', 'Condition: new', 'New ones only', 'New or nothing', 'Must be brand new in box',
+    'Sony a7 V, must be new', 'No used gear, needs to be new', 'No used must be new', 'Nothing less than brand new',
+    'Not interested in used, brand new please', 'Nothing but new',
+  ]) {
+    const wanted = preferences({ prompt });
+    assert.ok(wanted.accepts(null, 'new'), prompt);
+    for (const condition of ['open_box', 'refurbished', 'used', 'unspecified'] as const) {
+      assert.ok(!wanted.accepts(null, condition), `${prompt}: ${condition}`);
+    }
+    assert.ok(wanted.unconfirmedNew('unspecified'), prompt);
+  }
+  for (const [prompt, expected] of [
+    ['Must be new or open box', ['new', 'open_box']], ['Condition: new or refurbished', ['new', 'refurbished']],
+    ['I need it new or like new', ['new', 'used']], ['New or open-box or nothing', ['new', 'open_box']],
+  ] as const) {
+    assert.deepEqual(acceptedBy(prompt), expected, prompt);
+  }
+});
+
+test('"new" as an ordinary word, or a soft or denied wish, requires no condition', () => {
+  for (const prompt of [
+    'Is the new Sony a7 V worth it?', 'New Sony a7 V release', "I'm new to photography", 'Which new lens should I get?',
+    'A new way to shoot', "What's new?", 'Ships to New York', 'Sony a7 V new', 'Sony a7 V, new',
+    'I must be new to this', 'I need a new way to record', 'I want a new lens with it', 'I want the new one',
+    'It does not have to be new', "I don't need it new", 'No need for it to be new', 'Must be new if possible',
+    'I would like it new', 'Brand new, or open box is fine', 'I want new, but used is fine', 'Does it need to be new?',
+  ]) {
+    assert.ok(preferences({ prompt }).accepts(null, 'unspecified'), prompt);
+  }
+});
+
+test('a stated requirement for new filters provider listings', async () => {
+  const titles = ['Used USB audio interface', 'Open-box USB audio interface', 'USB audio interface (New)'];
+  for (const prompt of ['Must be new', 'Brand new, not used', 'Condition: new', 'New ones only']) {
+    const { options } = await compareTitles(titles, prompt);
+    assert.deepEqual(options.map(option => option.condition), ['new'], prompt);
+  }
+});

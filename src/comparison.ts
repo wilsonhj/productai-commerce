@@ -130,11 +130,41 @@ function requestedCondition(term: string) {
   return promptConditions[term.toLowerCase().replaceAll('-', ' ')];
 }
 
-const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
+const conditionNoun = String.raw`(?:units?|items?|listings?|options?|ones?)`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
+
+// Ways of requiring new besides "only". Each captures a condition list, and only a list naming new counts.
+// Nothing but a connecting word may follow, so "new to photography" and "a new lens" state no condition.
+const conditionEnd = String.raw`(?=\s*(?:$|[.,;:!?)]|(?:only|please|and|not|no|with|from|in|for)\b))`;
+const listed = `(${conditionList})`;
+const firm = [
+  String.raw`\b(?:must|needs?\s+to|has\s+to|have\s+to|got\s+to|gotta)\s+(?:be|come|arrive)\s+(?:(?:in|an?)\s+)?(?:(?:completely|totally|absolutely|actually|really)\s+)?${listed}${conditionEnd}`,
+  String.raw`\bcondition\s*[:=]\s*${listed}${conditionEnd}`,
+  String.raw`${listed}\s+or\s+nothing\b`,
+  String.raw`\bnothing\s+(?:but|except|less\s+than)\s+${listed}${conditionEnd}`,
+  String.raw`\bonly\s+(?:want|need|buy|accept|consider|take|get|order|interested\s+in|looking\s+(?:for|at)|buying)(?:s|ing)?\s+(?:an?\s+)?${listed}${conditionEnd}`,
+].map(source => new RegExp(source, 'gid'));
+// Weaker wording. It requires new only when the shopper accepts no condition outside the same list.
+const plain = [
+  String.raw`\b(?:need|want)(?:s|ed)?\s+(?:(?:it|them|this|that|mine|one)\s+(?:to\s+be\s+)?)?(?:an?\s+)?${listed}${conditionEnd}`,
+  String.raw`(?<=^\s*|[.,;!?]\s*)(?:a\s+)?((?:brand[- ]new|new[- ]in[- ]box|new[- ]condition)(?:\s+${conditionNoun})?)(?:\s+please)?(?=\s*(?:$|[.,;!?]))`,
+  String.raw`${listed},?\s+(?:and\s+)?not\s+(?=${conditionTerm})`,
+].map(source => new RegExp(source, 'gid'));
+
+// The requirements for new that the wording states, with where each condition list sits.
+function requirements(prompt: string, patterns: RegExp[]) {
+  return patterns.flatMap(pattern => [...prompt.matchAll(pattern)].flatMap(match => {
+    const kinds = (match[1]!.match(conditionTerms) ?? []).map(requestedCondition);
+    const before = clauseBefore(prompt, match.index);
+    // A question, "I don't need it new" and "no need to be new" ask for nothing.
+    const sentence = prompt.slice(0, match.index).split(/[.;!?]/).at(-1) + /^[^.;!?]*[.;!?]?/.exec(prompt.slice(match.index))![0];
+    return !kinds.includes('new') || denial.test(before) || /\bno\s*$/i.test(before)
+      || /^\s*(?:do|does|did|is|are|should|can|could|will|would)\b.*\?$/i.test(sentence) ? [] : [{ kinds, span: match.indices![1]! }];
+  }));
+}
 
 // Polarity is read first, then the condition it applies to. Only the negation nearest to a condition
 // term, at most three words before it, says anything about it.
@@ -171,6 +201,10 @@ export function preferences(input: ComparisonRequest) {
   const required = new Set<ComparisonOption['condition']>([...prompt.matchAll(onlyConditions)]
     .filter(match => !denial.test(clauseBefore(prompt, match.index)))
     .flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)));
+  const firmly = requirements(prompt, firm);
+  const plainly = requirements(prompt, plain);
+  const inRequirement = (index: number) => [...firmly, ...plainly].some(({ span: [start, end] }) => index >= start && index < end);
+  for (const { kinds } of firmly) for (const kind of kinds) required.add(kind);
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
   let excludedEnd = -1;
@@ -185,6 +219,8 @@ export function preferences(input: ComparisonRequest) {
     const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
     const accepted = acceptedCondition.test(predicate) || notNeeded.test(predicate);
     const stated = polarity(before);
+    // A requirement is not undone by an earlier exclusion in the same clause, as in "nothing less than brand new".
+    if (inRequirement(match.index)) continue;
     if (stated === 'excluded' || (stated === 'stated' && listContinues && !accepted)) {
       excluded.add(kind);
       excludedEnd = end;
@@ -192,6 +228,10 @@ export function preferences(input: ComparisonRequest) {
       if (kind === 'new') wantsNew ||= !denial.test(clauseBefore(prompt, match.index));
       else preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
     }
+  }
+  // "I want new, but used is fine" requires nothing.
+  for (const { kinds } of plainly) {
+    if ([...preferred.keys()].every(kind => excluded.has(kind) || kinds.includes(kind))) for (const kind of kinds) required.add(kind);
   }
   if (!required.size && wantsNew && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
   function accepts(priceCents: number | null, kind: ComparisonOption['condition']): boolean {
