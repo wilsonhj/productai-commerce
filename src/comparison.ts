@@ -123,7 +123,9 @@ function budget(prompt: string): number | null {
     const after = prompt.slice(match.index + match[0].length);
     if (!match[4]) return !/^\d{5,}$/.test(match[2]) && !measure.test(after);
     return moneyFollows.test(after)
-      && !(/^(?:up to|max|\d)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)));
+      && !(/^(?:up to|max|\d)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)))
+      // "A monitor with 4k max" is a resolution.
+      && !(/^\d[\d.,]*k\s*max/i.test(match[0]) && /\bwith\s+$/i.test(prompt.slice(0, match.index)));
   });
   if (!found) return null;
   const cents = dollars(`$${found[2]}${found[3] ?? ''}`);
@@ -220,10 +222,13 @@ type Polarity = 'excluded' | 'required' | 'welcomed' | 'optional' | 'stated';
 function polarity(before: string, after: string, kind: ComparisonOption['condition']): Polarity {
   if (openChoice.test(before)) return 'optional';
   const [, head, negator, between] = refusing.exec(before) ?? [];
-  if (!negator) return kind !== 'new' && refusedAfter.test(after) ? 'excluded' : 'stated';
+  // "Is used not ok?" asks; it does not refuse.
+  if (!negator) return kind !== 'new' && !/^\s*(?:is|are)\s*$/i.test(before) && refusedAfter.test(after) ? 'excluded' : 'stated';
   const denied = cancelled.exec(head!.split(conditionTerms).at(-1)!)?.[0];
   // "Nothing but new" requires it, as does refusing "anything but new". "Anything but used" excludes it.
   if (/\b(?:but|except|than)$/i.test(negator)) {
+    // "Everything but the new strings" speaks of a part, not of the condition.
+    if (kind === 'new' && between!.trim()) return 'stated';
     if (denied && objection.test(denied)) return 'welcomed';
     if (denied || /^nothing/i.test(negator)) return endsCleanly.test(after) ? 'required' : 'stated';
     return refusedAfter.test(after) ? 'required' : 'excluded';

@@ -304,3 +304,10 @@ test('a comparison answer says how the request was read, without repeating it', 
     { requiredConditions: [], excludedConditions: ['used', 'refurbished'], budgetCents: null });
   assert.doesNotMatch(JSON.stringify(await fixtureComparison(card, { prompt })), /studio/);
 });
+
+test('a passing remark, a question or a resolution next to a term filters nothing', () => {
+  for (const prompt of ['Everything but the new strings is original', 'except for the new price, I like it', 'is used not ok?', 'a monitor with 4k max']) {
+    const read = preferences({ prompt });
+    assert.deepEqual([everyCondition.filter(kind => read.accepts(null, kind)).length, read.budgetCents], [everyCondition.length, null], prompt);
+  }
+});
