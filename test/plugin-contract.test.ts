@@ -259,7 +259,8 @@ test('common product names survive the privacy filters while the shapes they res
   for (const fields of [
     { name: 'NVIDIA GeForce RTX 5070 Ti' }, { name: 'Asus TUF RTX 4070 Ti Super' }, { name: 'AMD Radeon RX 9070 XT' },
     { name: 'WD My Passport 5TB' }, { name: 'Western Digital My Book' },
-    { name: 'Milwaukee M18 2804-20' }, { name: 'Milwaukee M18 Drill', partNumber: '2804-20' },
+    { name: 'Canon EF 70-200mm IS II USM' }, { name: 'Canon EF 70-200mm f/2.8L IS III USM' },
+    { name: 'Milwaukee M18 2804-20' }, { name: 'Milwaukee M12 FUEL Drill 3404-22' }, { name: 'Milwaukee M18 Drill', partNumber: '2804-20' },
     { name: 'Seagate 5 TB external hard drive' }, { name: 'SanDisk 128 GB USB Flash Drive' },
     { name: 'WD Portable Drive', variant: '2 TB' }, { name: 'Dell XPS 14 9440' }, { name: 'Elgato Stream Deck MK.2' },
   ]) {
@@ -269,8 +270,25 @@ test('common product names survive the privacy filters while the shapes they res
   for (const fields of [
     { name: 'Camera 5070 TI' }, { name: 'Camera 1234 AB' }, { name: 'RTX 5070 Ti 1234 AB' }, { name: 'My camera' },
     { name: 'WD My Passport for my office' }, { name: 'Camera 12345-6789' }, { name: 'Camera 123-4567' },
-    { name: 'M18 2804-20 90210' },
+    { name: 'M18 2804-20 90210' }, { name: 'Camera is II stolen' },
     { name: 'Camera 5 TBS Main Drive' }, { name: '12 Main Drive 5 TB hard drive' }, { name: 'Camera 14 9440' },
     { name: 'Dell XPS 14 9440 90210' }, { name: 'Camera. Main' }, { name: 'shop.example' }, { name: 'Camera 9021', variant: '0' },
   ]) rejectSearchAndClaim(fields);
+});
+
+test('a product name exemption never hides an address, postcode or phone number beside it', () => {
+  for (const [name, market, variant] of [
+    ['Camera 1204-88 Sunset Terrace', 'CA'], ['1204-88 Harbour Way', 'CA'], ['Sony camera', 'US', '1204-88 Bay Parkway'],
+    ['Kamera Hauptstrasse 1204-10', 'DE'], ['Kamera', 'DE', '030 1234-56'], ['Camera 5551-23 4567', 'US'],
+    ['Camera', 'US', '1234-56 7890'], ['Camera 9021-01', 'US'], ['Milwaukee drill 1012-10 AB', 'NL'],
+    ['Milwaukee M18 2804-20 Sunset Terrace', 'US'], ['Milwaukee M18 Hauptstrasse 2804-20', 'DE'],
+    ['Milwaukee M18 030 2804-20', 'DE'], ['Milwaukee M18 2804-20 7890', 'US'], ['Milwaukee M18 2804-20 AB', 'NL'],
+    ['Milwaukee M18 9021-01', 'US'], ['Drill 2804-20', 'US'],
+    ['Dell XPS 13 1234 Sunset Way', 'US'], ['Dell XPS 13 9340 Sunset Way', 'US'], ['Dell XPS 13 1012 AB', 'NL'],
+    ['Dell XPS 13 9340 AB', 'NL'], ['Dell XPS 13 1012', 'NL', 'AB'], ['Dell XPS 13 2000 NSW', 'AU'],
+    ['Dell Inspiron 15 3520 VIC', 'AU'], ['Dell Inspiron 15 4021 Park Place', 'US'],
+    ['Asus RTX 1012 TI Amsterdam', 'NL'], ['RTX 1012 XT Amsterdam', 'NL'],
+    ['221 TB Park Drive', 'US'], ['5 GB Sunset Drive', 'US'], ['SW1 1 GB Flash Drive', 'GB'],
+    ['221 Sunset Drive 5 TB portable drive', 'US'], ['Camera apt.12', 'US'], ['Camera tel.415', 'US'],
+  ]) rejectSearchAndClaim({ name, market, ...(variant && { variant }) });
 });

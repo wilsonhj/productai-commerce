@@ -59,6 +59,7 @@ function normalized(plan: Plan, runId: string, result: RunResult): RunResult {
     const { optionId, checkId, readyAt } = source.pending;
     return { ...safe, pending: { optionId, checkId, readyAt } };
   });
+  if (remaining.size) throw new PluginError('invalid_output');
   parseOutput('research', { version: 1, state, previewId: plan.previewId, runId, summary, sources: sources.map(publicSource) });
   if (!['complete', 'partial', 'unavailable'].includes(state)) throw new PluginError('invalid_output');
   return { state, summary, sources };

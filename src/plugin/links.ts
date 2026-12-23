@@ -207,16 +207,18 @@ export function createLinks(
     return redirect();
   }
 
-  // Discover before replacing a link. An unreachable provider then costs nothing.
-  async function discover() {
-    return provider(config).catch(() => { throw new PluginError('unavailable'); });
-  }
+  // Discover before replacing a link, so failing to find the provider costs nothing.
+  // After that the refresh token may already be spent, so a failed exchange drops the link.
+  const discover = () => provider(config).catch(() => undefined);
+  const unreachable = () => new Response(
+    'Axioms cannot be reached. Your connection has not changed. Go back and try again later.', { status: 503, headers });
 
   async function exchange(actor: Actor, revision: string, authorize: () =>
     Promise<oauth.TokenEndpointResponse>, previous?: Secret) {
     try {
       const token = await authorize();
-      const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [];
+      // OAuth omits scope when it grants exactly what was requested.
+      const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [...grantScopes(actor)];
       if (token.token_type.toLowerCase() !== 'bearer' || !bearer.test(token.access_token) ||
           !token.expires_in || !Number.isSafeInteger(token.expires_in) || token.expires_in < 1 ||
           !axioms!.scopes.every(s => scopes.includes(s)) ||
@@ -353,6 +355,7 @@ export function createLinks(
       if (action === 'axioms') {
         const state = oauth.randomState(), verifier = oauth.randomPKCECodeVerifier();
         const client = await discover();
+        if (!client) return unreachable();
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
           return redirect(oauth.buildAuthorizationUrl(client, {
@@ -366,6 +369,7 @@ export function createLinks(
         if (!link?.renewable || !eligible(actor, link)) throw new PluginError('forbidden');
         const previous = await vault.get(link.revision);
         const client = await discover();
+        if (!client) return unreachable();
         const revision = await begin(actor, 'axioms', undefined, link.revision);
         if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
         return exchange(actor, revision, () => oauth.refreshTokenGrant(client, previous.refreshToken!, {

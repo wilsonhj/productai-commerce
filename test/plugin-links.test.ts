@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
-    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, afterRead: async () => {},
+    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -89,7 +89,7 @@ async function fixture(t: TestContext) {
         assert.ok(await calculatePKCECodeChallenge(form.get('code_verifier')!) === state.challenge);
       }
       return Response.json({ access_token: state.access, refresh_token: state.refresh, expires_in: 300,
-        token_type: 'Bearer', scope: state.scopes });
+        token_type: 'Bearer', ...(!state.omitScope && { scope: state.scopes }) });
     },
   };
   const sessions = {
@@ -312,13 +312,31 @@ test('a grant cannot request merchant scope on Gemini', integration, async t => 
   assert.equal((await links.capabilities(actor)).simplycodes.available, false);
 });
 
-test('an unreachable provider cannot cost the shopper a working connection', integration, async t => {
+test('a token response may omit scope when it grants exactly what was requested', integration, async t => {
+  const { links, state, post, start } = await fixture(t);
+  state.omitScope = true;
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  await post('refresh');
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  // An explicit empty grant is not an omitted one.
+  Object.assign(state, { omitScope: false, scopes: '' });
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, false);
+});
+
+test('failing to find the provider leaves the current connection in place', integration, async t => {
   const { links, state, plan, post, start, storage } = await fixture(t);
   await links.settings(await start());
   const approved = await plan('axioms');
   const calls = state.authCalls;
   state.offline = true;
-  for (const action of ['refresh', 'axioms']) await assert.rejects(post(action), { code: 'unavailable' });
+  for (const action of ['refresh', 'axioms']) {
+    const response = await post(action);
+    assert.equal(response.status, 503);
+    assert.match(await response.text(), /connection has not changed/);
+  }
   assert.equal(state.authCalls, calls);
   assert.equal(storage.size, 1);
   assert.equal((await links.capabilities(alice)).revision, approved.linkRevision);

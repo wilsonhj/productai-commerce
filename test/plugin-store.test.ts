@@ -193,6 +193,8 @@ if (process.env.TEST_DATABASE_URL) {
       }
       const data = result();
       await assert.rejects(a.finish(actor, runId, data), { code: 'invalid_output' });
+      // A result cannot silently drop a planned check.
+      await assert.rejects(a.finish(actor, runId, { ...data, sources: [] }), { code: 'invalid_output' });
       const pending = { optionId: randomUUID(), readyAt: start + 30_000, checkId: randomUUID() };
       await a.finish(actor, runId, { state: 'unavailable', summary: 'Example data',
         sources: [{ key: 'claim', status: 'pending', observedAt: null, limitations: [], evidence: [], pending }] });

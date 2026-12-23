@@ -326,6 +326,7 @@ test('an approved merchant host cannot turn a reveal into checkout or expose a p
     assert.deepEqual(result.evidence.slice(0, 3).map(e => e.destination), [null, second.reveal_url, null]);
     assert.equal(result.evidence[0].store?.linkKind, null);
     assert.equal(result.evidence[1].store?.linkKind, 'reveal_code');
+    assert.deepEqual(result.evidence.slice(0, 2).map(e => e.limitations.some(l => l.includes('link was withheld'))), [true, false]);
     assert.deepEqual(result.evidence.slice(0, 3).map(e => [
       e.store?.attribution, e.store?.testedAt, e.store?.testStatus, e.store?.percentOff,
     ]), answer.simplycodes.offers.map(o => ['SimplyCodes', o.last_verified_at, o.status, o.percent_off]));

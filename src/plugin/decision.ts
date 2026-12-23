@@ -36,8 +36,8 @@ function sellerRows(workspace: Workspace) {
 
 // The local reader retires prices in place. Compare copies, one pair at a time
 // so we can cite the observation that retired a selection without replacing it.
-function copyRow(e: Evidence, url: string) {
-  return { url, sku: e.sku ?? e.destination, unitId: e.unitId, currency: e.currency,
+function copyRow(e: Evidence, url: string, currency = e.currency) {
+  return { url, sku: e.sku ?? e.destination, unitId: e.unitId, currency,
     checkedAt: e.observedAt, stock: e.stock, priceCents: e.priceCents, superseded: false };
 }
 
@@ -45,14 +45,16 @@ function superseding(selected: Evidence, rows: Source[]) {
   const { destination, merchant, sku, unitId, currency } = selected;
   if (!destination || !merchant) return;
   return rows.filter(({ evidence: other }) => {
-    if (selected === other || !other.destination || other.currency !== currency
+    // A sellout may carry no price, and so no currency.
+    const soldOut = other.currency === null && other.stock === 'out_of_stock';
+    if (selected === other || !other.destination || other.currency !== currency && !soldOut
       || other.merchant !== merchant || other.unitId !== unitId) return false;
     const sameSku = sku && sku.toLowerCase() === other.sku?.toLowerCase();
     if (!sameSku && stockKey(other.destination) !== stockKey(destination)) return false;
     // The reader matches by host. Use a common page key for this merchant's
     // SKU across subdomains, preserving both original URLs in the evidence.
     const row = copyRow(selected, destination);
-    reconcileSellers([{ listings: [row, copyRow(other, destination)] }]);
+    reconcileSellers([{ listings: [row, copyRow(other, destination, currency)] }]);
     if (row.superseded) return true;
     // The worksheet detects tied stock and price conflicts. Here the same
     // page or SKU may also have contradictory condition or model evidence.

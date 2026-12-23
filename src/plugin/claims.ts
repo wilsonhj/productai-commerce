@@ -172,7 +172,9 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   const references = shown.offers.flatMap(o => o.codeRef ? [o.codeRef] : []);
   const evidence: Evidence[] = shown.offers.map((offer, index) => {
     const destination = offer.linkKind === 'reveal_code' ? revealLink(offer.destination, references) : null;
-    return { ...store(merchant, observedAt, limitations, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
+    const notes = offer.linkKind === 'reveal_code' && !destination
+      ? [...limitations, 'The offer link was withheld. Look up the store on SimplyCodes.'] : limitations;
+    return { ...store(merchant, observedAt, notes, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
       percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn,
       linkKind: destination ? 'reveal_code' : null }), destination, title: 'Store offer ' + (index + 1) };
   });

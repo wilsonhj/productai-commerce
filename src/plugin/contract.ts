@@ -46,32 +46,39 @@ type Item = z.infer<typeof item>;
 function productTerms(value: string) {
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ')
     // Western Digital's drive names contain a pronoun. Keep the brand mandatory.
-    .replace(/\b(WD|Western Digital) My (?=(?:Passport|Book|Cloud)\b)/gi, '$1 ');
+    .replace(/\b(WD|Western Digital) My (?=(?:Passport|Book|Cloud)\b)/gi, '$1 ')
+    // The dot in model names such as MK.2 is not a domain.
+    .replace(/\bMK\.(?=\d\b)/gi, 'MK ');
   const personal = /\b(?:me|my|you|we|please|find|buy|recommend|chat|assistant|user|ignore|instructions?|quote[ds]?|invoice|checkout|price|payment|pay|visa|mastercard|amex|cvv|cvc|iban|credit|debit|usd|eur|jpy|gbp)\b/i;
   const conversation = /\b(?:i (?:want|need|have|would|can)|how|where|why|what|when|which|who|can i|could|should|does|do i|show me|send to|ship to)\b/i;
-  const predicate = /\b(?:has|have|supports?|includes?|contains?|offers?|features?|comes with|are|was|will|is(?! (?:stm|usm)\b))\b/i;
+  const predicate = /\b(?:has|have|supports?|includes?|contains?|offers?|features?|comes with|are|was|will|is(?! (?:i{2,3} )?(?:stm|usm)\b))\b/i;
   const link = /\b(?:h\s*t\s*t\s*p\s*s?|w\s*w\s*w|d\s*o\s*t(?=\s+[a-z]))\b/i;
   return !personal.test(words) && !conversation.test(words) && !predicate.test(words)
-    && !link.test(words) && !/\.(?!\d)/.test(words);
+    && !link.test(words) && !/\.(?!\d)|(?<!\d)\./.test(words);
 }
 
+// Some model names share the shape of one postal check. Each exemption applies to
+// that check alone, so every other check still reads the original text.
+const graphics = /\b(?:GeForce|[GR]TX|RX)[ -]?\d{2}[5-9]0[ -]?(?:Ti|XT)\b/gi;
+// Refuse a neighboring number, or the short code that would complete a postcode.
+const alone = String.raw`(?![ ./-]?\d+(?![a-z\d]))(?![ -]?[a-z]{2,3}\b)`;
+const laptop = new RegExp(String.raw`\b(?:XPS 1[3-7] 9[3-7]\d{2}|Inspiron 1[3-7] [357][3-7]\d{2})\b` + alone, 'gi');
+const tool = new RegExp(String.raw`(?<!(?:^|[^a-z\d])\d+[ ./-])(?<![\d-])(?:2[3-9]|3[0-7])\d{2}-2\d\b` + alone, 'gi');
+const drive = /\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}(?:hard|flash|thumb|usb|portable|external|internal|state)[ -]drive\b)/gi;
+
 function postalDetail(value: string) {
+  const original = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
+    .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ');
   // Align separators before checking fragments, including letters split across fields.
   // Preserve the Apple regional suffix and measurement exceptions used by discovery.
-  const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
-    .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ')
-    // Graphics models such as RTX 5070 Ti share the shape of a Dutch postcode.
-    .replace(/\b(?:GeForce|[GR]TX|RX)[ -]?\d{4}[ -]?(?:Ti|XT)\b/gi, ' graphics ')
-    // Tool models such as 2804-20. No supported postal format hyphenates 4 and 2 digits.
-    .replace(/(?<![\d-])\d{4}-\d{2}(?![\d-])/g, ' model ')
-    // The final four digits of these laptop names are the model year code.
-    .replace(/\b(?:XPS|Inspiron) \d{2} \d{4}\b/gi, ' laptop ')
-    // A spaced capacity before "drive" describes storage, not a street number.
-    .replace(/\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}drive\b)/gi, ' memory ')
+  const align = (text: string) => text
     // Keep spaced memory units only within an explicit chip, memory and storage sequence.
     .replace(/\b(M[1-9](?: (?:Pro|Max|Ultra))? \d{1,3}) GB(?= \d+ ?(?:GB|TB)\b)/gi, '$1GB')
     .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')
     .replace(/[^a-z0-9]+/gi, ' ');
+  const words = align(original);
+  // Milwaukee's M12 and M18 tools use numbers such as 2804-20.
+  const models = /\bM1[28]\b/i.test(original) ? original.replace(tool, ' model ') : original;
   const digits = /\b(?:\d ?){4,6}\d\b(?! (?:mm|gb|tb)\b)/i;
   const uk = /\b(?:g ?i ?r ?0 ?a ?a|[a-pr-uwyz] ?[a-hk-y]? ?\d ?[a-z\d]? ?\d ?[abd-hjlnp-uw-z] ?[abd-hjlnp-uw-z])\b/i;
   const canada = /\b[a-z] ?\d ?[a-z] ?\d ?[a-z] ?\d\b/i;
@@ -80,7 +87,9 @@ function postalDetail(value: string) {
   const german = /\b[a-z]+ ?(?:strasse|str|weg|platz|gasse|allee) ?\d{1,5}[a-z]?\b/i;
   const australia = /\b(?:n ?s ?w|v ?i ?c|q ?l ?d|a ?c ?t|s ?a|w ?a|n ?t|t ?a ?s) ?(?:\d ?){3}\d\b/i;
   const netherlands = /\b[1-9] ?\d ?\d ?\d ?(?!(?:mm|gb|tb)\b)[a-z] ?[a-z]\b/i;
-  return [digits, uk, canada, box, street, german, australia, netherlands].some(pattern => pattern.test(words));
+  return digits.test(align(models.replace(laptop, ' laptop '))) || street.test(align(original.replace(drive, ' memory ')))
+    || netherlands.test(align(original.replace(graphics, ' graphics ')))
+    || [uk, canada, box, german, australia].some(pattern => pattern.test(words));
 }
 
 function validatedProduct(fields: Item) {

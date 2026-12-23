@@ -63,6 +63,22 @@ test('unselected sellout withdraws brief', () => {
   assert.deepEqual(summarize(ws, comparisonId, now), after);
 });
 
+test('a sellout without a price or currency still withdraws the selected price', () => {
+  const soldOut = { ...home, observedAt: time(), stock: 'out_of_stock', priceCents: null, basis: 'unknown' };
+  const ws = workspace();
+  const later = run(third, soldOut);
+  later.sources[0].evidence[0].currency = null;
+  ws.runs.push(later);
+  const after = parseOutput('brief', summarize(ws, comparisonId, now));
+  assert.ok(after.reasons.includes('sold_out'));
+  assert.equal(after.estimate?.local ?? null, null);
+  // Only a sellout may omit its currency. A different currency is another listing.
+  for (const fields of [{ currency: null, stock: 'unknown' }, { currency: 'EUR' }]) {
+    Object.assign(later.sources[0].evidence[0], soldOut, fields);
+    assert.equal(summarize(ws, comparisonId, now).estimate.difference, -50000);
+  }
+});
+
 test('reject future, expired and day-old observations on every read', () => {
   for (const fields of [
     { observedAt: time(1) }, { observedAt: time(-86400000) }, { expiresAt: time() },

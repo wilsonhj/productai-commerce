@@ -5,7 +5,7 @@ import { countrySuffix, createPerplexityOfferSource, type OfferLead } from '../e
 import { sellerDomain, sellerHost } from '../engine/policy.ts';
 import { referenceRates } from '../reference-rates.ts';
 import { parseInput, PluginError, publicOperation, publicSource, type PreviewInput } from './contract.ts';
-import { displayable } from './display.ts';
+import { displayable, displayablePath } from './display.ts';
 import type { AuthorizedIO, Clock, Evidence, Market, OperationSpec, Plan, SourceResult } from './ports.ts';
 
 const daily = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
@@ -112,7 +112,7 @@ function searchLeads({ item }: Selection, leads: OfferLead[], observedAt: string
     const url = new URL(lead.url);
     // A search URL never becomes a fetch target. Keep only the public page.
     const destination = url.origin + url.pathname;
-    if (!displayable(url.pathname)) return [];
+    if (!displayablePath(url.pathname)) return [];
     // Keep the listing's link but never pass on a title that addresses the assistant.
     const title = displayable(lead.title) ? lead.title : undefined;
     if (!title) lead.review.push('The listing title was withheld. Check the listing.');
