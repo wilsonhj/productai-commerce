@@ -726,7 +726,9 @@ async function compareNordListings(page, rows, decision) {
   assert.doesNotMatch(await decision.innerText(), /example\.net/);
   // Listings already researched stay on paper with their sources; their buttons do not.
   await page.emulateMedia({ media: 'print' });
-  assert.ok(await page.locator('.research-listing:visible a.source').count() > 0);
+  const source = page.locator('.research-listing:visible a.source').first();
+  assert.ok((await source.evaluate(link => getComputedStyle(link, '::after').content)).includes(await source.getAttribute('href')),
+    'paper shows where each source points');
   assert.equal(await page.locator('main button:visible').count(), 0);
   await page.emulateMedia({ media: 'screen' });
 }
@@ -1056,13 +1058,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     // The printed page is a record: the entries and result with their date, without controls.
     const comparedAt = page.locator('.compared-at');
     assert.equal(await comparedAt.isVisible(), false);
+    // A blank option is left off paper. One the result names stays, though nothing was typed in it.
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Add a retailer' }).click();
+    await rows.nth(3).getByLabel('Offer status').selectOption('unavailable');
+    assert.match(await decision.innerText(), /Option 4: unavailable by your deadline/);
+    // The advice folded under each seller is part of the record.
+    await page.getByRole('button', { name: 'Find buying options' }).click();
+    const advice = page.locator('.research-results details li').first();
+    await advice.waitFor({ state: 'attached' });
+    assert.equal(await advice.isVisible(), false);
     await page.emulateMedia({ media: 'print' });
+    assert.equal(await comparedAt.isVisible(), true);
     assert.match(await comparedAt.innerText(), /^Compared .*\d{4}/);
+    assert.equal(await advice.isVisible(), true);
+    assert.equal(await rows.nth(2).isVisible(), false);
+    assert.equal(await rows.nth(3).isVisible(), true);
     assert.equal(await page.locator('main button:visible, main textarea:visible, main nav:visible').count(), 0);
-    assert.equal(await page.getByText('Example data').filter({ visible: true }).count(), 1);
+    assert.equal(await page.locator('.print-only').isVisible(), true, 'example entries are labelled on paper');
     assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), true);
     assert.equal(await decision.isVisible(), true);
     await page.emulateMedia({ media: 'screen' });
+    for (const n of [4, 3]) await page.getByRole('button', { name: 'Remove option ' + n }).click();
     // An amount the page cannot read is marked on its field, and no other seller wins without saying so.
     const typed = rows.first().getByRole('textbox', { name: 'Checkout total (USD)', exact: true });
     await typed.fill('219,50');
@@ -1107,6 +1123,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         assert.match(await rows.first().innerText(), /Searched .*2026/);
         assert.match(await rows.first().innerText(), /Estimate only · unverified product page/);
         assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
+        // Checkout fields a row hides on screen stay off paper too.
+        await page.emulateMedia({ media: 'print' });
+        assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
+        assert.equal(await rows.first().getByLabel('Offer status').isVisible(), false);
+        await page.emulateMedia({ media: 'screen' });
       }
       assert.equal(reads, id === 'nord-electro-7-hp' ? 5 : 1);
       await audit(page, false);
