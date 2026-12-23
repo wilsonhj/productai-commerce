@@ -4,12 +4,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
 import { createRuns, SavedRun } from '../src/plugin/runs.ts';
+import { createReview } from '../src/plugin/review.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
 import { createClaims } from '../src/plugin/claims.ts';
 import { discoveryItem, PluginError, publicOperation, publicSource } from '../src/plugin/contract.ts';
-import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
+import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Sessions, Store, Workspace } from '../src/plugin/ports.ts';
 
 // Example data. Every provider send is intercepted, including SDK setup and cleanup.
 const actor: Actor = { tenant: 'example', subject: 'example', grantVersion: 1, clientId: 'app',
@@ -668,6 +669,16 @@ test('results that a disconnect deleted are not reported as saved', async () => 
   };
   await assert.rejects(f.api.confirm(actor, previewId, f.plan().version),
     error => error instanceof PluginError && !(error instanceof SavedRun) && error.code === 'unauthorized');
+});
+
+test('the review page shows what the run service reads from the ledger', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  f.deps.allowance.spent = async () => ['perplexity'];
+  const sessions = { async reviewer() { return actor; }, async csrf() { return 'token'; } } as unknown as Sessions;
+  const html = await (await createReview(sessions, f.api, f.deps.now)(new Request(origin + '/review/' + previewId))).text();
+  assert.match(html, /Daily limit reached/);
+  assert.doesNotMatch(html, /value="confirm"/);
 });
 
 if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot run again today', async t => {
