@@ -168,7 +168,7 @@ const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusi
   + String.raw`|(?:\+|\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
 // "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount.
 const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b(?!-))`;
-const priced = String.raw`(?:\p{Sc}\s*\d[\d.,\u00a0\u202f]*(?:-|–)?|\d[\d.,\u00a0\u202f]*(?:-|–)?\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
+const priced = String.raw`(?:\p{Sc}\s*\d[\d.,\u00a0\u202f]*(?:-|–)?|(?<![\d.,\u00a0\u202f])\d[\d.,\u00a0\u202f]*(?:-|–)?\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
 const between = String.raw`[\s*()\[\]·|,:;.–—-]*`;
 const exclusiveAmount = new RegExp([
   String.raw`${priced}${between}(?:each )?${netMark}`,
