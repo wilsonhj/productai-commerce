@@ -102,7 +102,7 @@ Use **Disconnect and clear research** in those settings for each client. This en
 
 | Symptom | Next check |
 |---|---|
-| Startup fails | Check the protected settings, migration history and database binding. Never reuse the other profile's database. |
+| Startup fails | The message names a rejected setting when it can, never its value. Check the protected settings, migration history and database binding. Never reuse the other profile's database. |
 | HTTP 401 or 403 | Check token expiry, resource, client mapping, invitation and scope. For browser forms, check the original session and the proxy's Origin handling. |
 | Review closed or expired | Read the existing status first. If nothing started, request a new preview after correcting the account or provider link. |
 | Result unavailable or incomplete | Inspect each source's status and limitations. A refusal or timeout cannot establish stock. Respect rate limits and ask for fresh consent before another check. |

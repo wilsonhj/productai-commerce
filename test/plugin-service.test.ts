@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -53,6 +54,15 @@ test('startup rejects duplicate JSON keys including escaped equivalents', () => 
     COMMERCE_DAILY_LIMITS: env.COMMERCE_DAILY_LIMITS!.replace('{', '{"ecb":0,') }));
   assert.throws(() => pluginSettings({ ...env,
     COMMERCE_CLIENTS: env.COMMERCE_CLIENTS!.replace('{', '{"\\u0068ost":"rest",') }));
+});
+
+test('a startup failure names the rejected setting and never its value', () => {
+  const marker = 'proxy-' + fresh();
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['src/plugin/start.ts'],
+    { env: { PATH: process.env.PATH, ...settings(), COMMERCE_TRUSTED_PROXY: marker }, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(status, 1);
+  assert.match(stderr, /Commerce startup failed\. Invalid COMMERCE_TRUSTED_PROXY\./);
+  assert.ok(!(stdout + stderr).includes(marker));
 });
 
 if (process.env.TEST_DATABASE_URL) test('migrations serialize, replay safely and refuse changed history', async t => {
@@ -154,7 +164,11 @@ test('proxy boundary verifies peer, scheme, host and streaming size without logg
   const serve = createService(config, { pool, id: randomUUID, now: Date.now, fetch: async () => { throw new Error(marker); } });
   const proxy = createProxyServer(config, serve);
   const untrusted = createProxyServer({ ...config, trustedProxy: '192.0.2.1' }, serve);
-  for (const server of [proxy, untrusted]) {
+  // Any spelling of the proxy's address is the same peer.
+  const spellings = ['::ffff:127.0.0.1', '::FFFF:7f00:1'].map(trustedProxy =>
+    createProxyServer({ ...config, trustedProxy }, serve));
+  const other = createProxyServer({ ...config, trustedProxy: '::ffff:192.0.2.1' }, serve);
+  for (const server of [proxy, untrusted, other, ...spellings]) {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   }
@@ -172,6 +186,8 @@ test('proxy boundary verifies peer, scheme, host and streaming size without logg
     });
   }
   assert.equal(await send(untrusted), 403);
+  assert.equal(await send(other), 403);
+  for (const server of spellings) assert.equal(await send(server), 503);
   assert.equal(await send(proxy, { Host: 'other.example' }), 403);
   assert.equal(await send(proxy, { 'X-Forwarded-Proto': 'http' }), 403);
   assert.equal(await send(proxy, {}, 'x'.repeat(65537)), 413);
@@ -180,7 +196,7 @@ test('proxy boundary verifies peer, scheme, host and streaming size without logg
   assert.ok(!aggregate.includes(marker));
   assert.ok(!aggregate.includes('commerce.example'));
   assert.equal(proxy.metrics().clientErrors, 3);
-  assert.equal(serve.metrics().serverErrors, 1);
+  assert.equal(serve.metrics().serverErrors, 3);
 });
 
 test('provider access needs explicit scopes and a separate merchant permission', () => {

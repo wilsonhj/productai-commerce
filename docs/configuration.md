@@ -550,7 +550,7 @@ Supply settings through the deployment's protected environment. The plugin does 
 |---|---|
 | `COMMERCE_PROFILE` | `managed` or `self-hosted` |
 | `COMMERCE_ORIGIN` | Canonical public HTTPS origin on port 443, without a trailing slash, path or query |
-| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process |
+| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process. Addresses are compared, so `10.0.0.5` also matches the IPv4-mapped form `::ffff:10.0.0.5` |
 | `COMMERCE_DATABASE_URL` | Protected PostgreSQL URL with a database name. Use `?sslmode=verify-full` outside loopback. Other query settings are rejected. |
 | `COMMERCE_ISSUER` | HTTPS OpenID Connect issuer with S256 PKCE, token introspection and revocation notifications |
 | `COMMERCE_CLIENT_ID`, `COMMERCE_CLIENT_SECRET` | Confidential browser client and secret. Register the exact redirect at the origin plus `/auth/callback`. |
