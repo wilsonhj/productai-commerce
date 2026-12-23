@@ -702,6 +702,15 @@ test('one renewal wins and a run keeps the old token until the replacement is pu
     written.resolve();
     await publish.promise;
   };
+  // Hold all six after they read a renewable link, so only the claim can choose between them.
+  const get = f.vault.get, read = Promise.withResolvers<void>();
+  let readers = 0;
+  f.vault.get = async path => {
+    const secret = await get(path);
+    if (++readers === 6) read.resolve();
+    if (readers <= 6) await read.promise;
+    return secret;
+  };
   const renewals = Array.from({ length: 6 }, () => f.renew().then(r => r.status, e => e.status));
   await arrived.promise;
   // Before the issuer answers, and again with the new secret written but not published.
