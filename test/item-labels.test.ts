@@ -90,3 +90,20 @@ test('an amount the snippet labels as something else does not price the item', a
     assert.deepEqual(await web(machine, snippet), [49900], snippet);
   }
 });
+
+test('a former price, by any of its labels or struck through, does not price the item', async () => {
+  for (const snippet of [
+    'Previously $999.00', 'Previously priced at $999.00', 'Originally $999.00', 'Originally priced at $999.00', 'Orig. $999', 'Orig $999.00',
+    'Before $999.00', 'Price before: $999.00', 'Normally $999.00', 'Normal price $999.00', 'Previous price: $999.00', 'Formerly $999.00',
+    'Retails for $999.00', 'Retail value $999.00', 'Valued at $999.00', 'Value: $999', 'Worth $999.00', '~~$999.00~~', '~~ $999.00 ~~',
+    '<del>$999.00</del>', '<s>$999.00</s>',
+  ]) {
+    assert.deepEqual(await web(machine, snippet), [null], snippet);
+  }
+  for (const snippet of [
+    'Order before 5pm $499.00 ships today', 'Before you buy, read the specs. $499.00', 'Great value $499.00', 'Excellent value. $499.00',
+    'Originally designed in Italy. $499.00', 'Normally ships in 2 days. $499.00', '~~Sale~~ $499.00', '<span>$499.00</span>',
+  ]) {
+    assert.deepEqual(await web(machine, snippet), [49900], snippet);
+  }
+});

@@ -89,7 +89,8 @@ async function postJson(fetchProvider: typeof fetch, url: string, headers: Recor
 
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string'
-    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<[^>]*>/g, '').replace(/\s+/gu,
+    // HTML strikethrough is kept as Markdown's, so a replaced price still reads as one.
+    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<\/?(?:del|s|strike)\b[^>]*>/gi, '~~').replace(/<[^>]*>/g, '').replace(/\s+/gu,
       (space, at, text) => /^[\u00a0\u202f]$/.test(space) && /\d/.test(text[at - 1]) && /\d/.test(text[at + 1]) ? space : ' ').trim().slice(0, limit)
     : '';
 }
@@ -246,8 +247,14 @@ function memberPrice(before: string, after: string): boolean {
     || /^\s*\(\s*(?:(?:for|with)\s+)?(?:members?|membership)\s*\)/i.test(after);
 }
 
+// A price the item had before: "Originally $1,999", "Value: $999". "Great value $999" praises the price, and
+// "Order before 5pm $1,499" does not put "before" beside the amount.
+const formerPrice = String.raw`(?:previously|originally|formerly|normally)(?: priced)?(?: at)?|priced originally at|orig\.?|before`
+  + String.raw`|(?:previous|normal|former|old) price|retails (?:for|at)|retail value|valued at|worth|au lieu de`
+  + String.raw`|(?<!\b(?:great|good|best|excellent|amazing) )value:`;
 // Other qualifiers describe the amount immediately following them.
-const qualifiedBefore = /\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of)\s*:?\s*$/i;
+const qualifiedBefore = new RegExp(String.raw`\b(?:from|saves?|savings?|start(?:s|ing)? at|starting price(?: of)?|as low as|up to|under|over|above|below|was|reg(?:ular(?:ly)?)?\.?|list(?: price)?|msrp|rrp|compare(?:d)? at|(?:typical|original|retail|student|education(?:al)?)(?: pric(?:e|ing))?|bundle(?: price)?|deposit|least|minimum|min\.?|spend|earn|rent(?:al)?(?: for)?|lease(?: for)?|trade[- ]in|\d+\s*[x×]|\d+\s*(?:months?|mos?\.?|weeks?|payments?)\s+(?:at|of)|(?:payments?|instal{1,2}ments?)\s+of`
+  + String.raw`|${formerPrice})\s*:?\s*$`, 'i');
 // An amount labelled new by the words just before it ("New $1,499.00", "brand new: $1,499.00"), but not a
 // comparison with new ("like new", "like brand new", "good as new").
 const labelledNew = /(?<!\b(?:like|as)[\s-]+(?:brand[\s-]+)?)\b(?:brand[\s-]+)?new\s*[:,–—-]?\s*$/i;
@@ -340,6 +347,8 @@ function singlePrice(request: string, title: string, snippet: string, symbol: st
     // label must stay on the same line as its amount.
     const left = unmarked.replaceAll('\n', ' ');
     if (memberPrice(unmarked, unmarkedAfter)) return null;
+    // Struck through: the price it replaced.
+    if (/~~\s*$/.test(unmarked) && /^[^~]{0,24}~~/.test(after)) return null;
     if (qualifiedBefore.test(before.replaceAll('\n', ' ')) || qualifiedBefore.test(left) || hasQualifierAfter(after) || hasQualifierAfter(unmarkedAfter)) return null;
     // Where the text states a used or refurbished condition anywhere, only an amount labelled new is the new item's price.
     if (conditionRightAfter.test(unmarkedAfter)) return null;
