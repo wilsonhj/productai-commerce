@@ -501,7 +501,7 @@ function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Provider settings · Product.ai</title>
     <style nonce="${nonce}">body{font:1rem/1.6 "Plus Jakarta Sans",system-ui,sans-serif;color:#182635;margin:auto;padding:2rem 1rem;max-width:38rem}
     section{border-top:1px solid #ccd5db;padding:1rem 0}input,button{font:inherit;padding:.6rem;border-radius:.4rem;margin:.4rem 0}
-    input{width:95%}button{background:#163e36;color:white;border:0;padding:.65rem 1rem;cursor:pointer}
+    input{display:block;box-sizing:border-box;width:100%}button{background:#163e36;color:white;border:0;padding:.65rem 1rem;cursor:pointer}
     [role=alert]{border-left:4px solid #823408;background:#f5f7fa;padding:.75rem 1rem}</style>
     <main><strong>Product.ai</strong><h1>Provider settings</h1>
     ${view.notice ? `<p role="alert">${view.notice}</p>` : ''}
