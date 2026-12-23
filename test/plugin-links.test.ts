@@ -39,6 +39,7 @@ async function fixture(t: TestContext) {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
     requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
+    renewals: 0, renewal: undefined as (() => Response | Promise<Response>) | undefined,
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -80,8 +81,10 @@ async function fixture(t: TestContext) {
       state.authCalls++;
       const form = new URLSearchParams(String(init?.body));
       if (form.get('grant_type') === 'refresh_token') {
+        state.renewals++;
         state.refreshed = form.get('scope') ?? '';
         assert.ok(form.get('refresh_token') === state.refresh);
+        if (state.renewal) return state.renewal();
         if (state.expiredRefresh) return Response.json({ error: 'invalid_grant' }, { status: 400 });
       } else {
         assert.ok(form.get('code') === state.code);
@@ -529,6 +532,15 @@ test('settings identify the current signed-in host and escaped client above the 
   }
 });
 
+test('the settings page does not send the shopper to the settings page', integration, async t => {
+  const { links } = await fixture(t);
+  const html = await (await links.settings(new Request(settings))).text();
+  assert.match(html, /<h2>Axioms<\/h2><p>Connect your account\.<\/p>/);
+  assert.doesNotMatch(html, /in provider settings/);
+  // The same reason still says where to go when it is shown elsewhere.
+  assert.equal((await links.capabilities(alice)).axioms.reason, 'Connect your account in provider settings.');
+});
+
 test('final dispatch requires the active run, unexpired proof and original links under the grant lock', integration, async t => {
   const { links, pool, post, plan, state } = await fixture(t);
   await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
@@ -556,4 +568,273 @@ test('final dispatch requires the active run, unexpired proof and original links
   await post('perplexity', { key: 'pplx-' + random() });
   await assert.rejects(dispatch(), PluginError);
   assert.equal(state.reads, 0);
+});
+
+// Renewal. One token request per refresh token, and a failure that proves nothing
+// about the grant must not end a working connection.
+async function linked(t: TestContext) {
+  const f = await fixture(t);
+  await f.pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
+  await f.links.settings(await f.start());
+  const access = f.state.access, approved = await f.plan('axioms');
+  const renew = () => f.post('refresh');
+  const page = async () => (await f.links.settings(new Request(settings))).text();
+  const offersRenewal = async () => (await page()).includes('value="refresh"');
+  const current = async () => (await f.links.open(alice, await f.plan('axioms'))).axioms;
+  // Recovery after every outstanding deadline, as a later maintenance pass would.
+  const settle = async () => {
+    await f.pool.query('UPDATE plugin_secret_cleanup SET due=clock_timestamp()');
+    await sweepLinks(f.pool, f.vault);
+  };
+  const rotated = () => Response.json({ access_token: (f.state.access = random()),
+    refresh_token: (f.state.refresh = random()), expires_in: 3600, token_type: 'Bearer', scope: 'truth store' });
+  return { ...f, access, approved, renew, page, offersRenewal, current, settle, rotated };
+}
+
+const transport = (cause: object) => () => { throw Object.assign(new TypeError('fetch failed'), { cause }); };
+
+test('a refresh token that provably was not used leaves the connection renewable', integration, async t => {
+  const f = await linked(t);
+  const unsent = {
+    'unknown host': transport({ code: 'ENOTFOUND', syscall: 'getaddrinfo' }),
+    'refused connection': transport({ code: 'ECONNREFUSED', syscall: 'connect' }),
+    'every address refused': transport({ errors: [{ syscall: 'connect' }, { syscall: 'connect' }] }),
+    'connect timeout': transport({ code: 'UND_ERR_CONNECT_TIMEOUT' }),
+    'rate limit': () => new Response('slow', { status: 429 }),
+    'rate limit as JSON': () => Response.json({ error: 'slow_down' }, { status: 429 }),
+    'client refused': () => Response.json({ error: 'invalid_client' }, { status: 401 }),
+    'client challenged': () => new Response(null, { status: 401, headers: { 'www-authenticate': 'Basic realm="token"' } }),
+  };
+  for (const [label, reply] of Object.entries(unsent)) {
+    f.state.renewal = reply;
+    const response = await f.renew();
+    assert.equal(response.status, 503, label);
+    assert.match(await response.text(), /connection has not changed/, label);
+    assert.ok(await f.offersRenewal(), label);
+    assert.ok((await f.links.open(alice, f.approved)).axioms === f.access, label);
+  }
+  f.state.renewal = undefined;
+  f.state.access = random();
+  assert.equal((await f.renew()).status, 303);
+  assert.ok(await f.current() === f.state.access);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+});
+
+test('an ambiguous renewal keeps the access token and never sends the refresh token again', integration, async t => {
+  const f = await linked(t);
+  const ambiguous = {
+    'timeout': () => { throw new DOMException('slow', 'TimeoutError'); },
+    'connection reset': transport({ code: 'ECONNRESET', syscall: 'read' }),
+    'one address may have sent': transport({ errors: [{ syscall: 'connect' }, { syscall: 'write' }] }),
+    'server error page': () => new Response('<h1>oops</h1>', { status: 500 }),
+    'server error': () => Response.json({ error: 'temporarily_unavailable' }, { status: 503 }),
+    'another refusal': () => Response.json({ error: 'invalid_request' }, { status: 400 }),
+    'malformed answer': () => new Response('<h1>', { status: 200 }),
+    'no lifetime': () => Response.json({ access_token: random(), token_type: 'Bearer' }),
+    'vault write failed': () => {
+      f.vault.put = async () => { throw new PluginError('unavailable'); };
+      return f.rotated();
+    },
+  };
+  const put = f.vault.put;
+  for (const [label, reply] of Object.entries(ambiguous)) {
+    // Each failure starts from a fresh authorization.
+    f.state.renewal = undefined;
+    f.vault.put = put;
+    await f.links.settings(await f.start());
+    const access = f.state.access, approved = await f.plan('axioms');
+    f.state.renewal = reply;
+    const calls = f.state.renewals;
+    const response = await f.renew();
+    assert.equal(response.status, 503, label);
+    assert.match(await response.text(), /did not confirm the renewal[^]*keeps working until/, label);
+    assert.equal(await f.offersRenewal(), false, label);
+    assert.match(await f.page(), /Access ends on/, label);
+    assert.equal((await f.renew()).status, 409, label);
+    assert.equal(f.state.renewals, calls + 1, label);
+    await f.settle();
+    assert.ok((await f.links.open(alice, approved)).axioms === access, label);
+    assert.equal(f.storage.size, 1, label);
+  }
+  f.state.time += 300_000;
+  assert.equal((await f.links.capabilities(alice)).axioms.reason, 'Access expired. Reconnect your account.');
+});
+
+test('a revoked or broadened grant ends the connection and destroys its secret', integration, async t => {
+  const f = await linked(t);
+  for (const [reply, message] of [
+    [() => Response.json({ error: 'invalid_grant' }, { status: 400 }), /Reconnect your account/],
+    [() => Response.json({ access_token: random(), expires_in: 300, token_type: 'Bearer', scope: 'truth store admin' }),
+      /Reconnect your account/],
+  ] as const) {
+    f.state.renewal = undefined;
+    await f.links.settings(await f.start());
+    f.state.renewal = reply;
+    assert.match(await (await f.renew()).text(), message);
+    assert.equal((await f.links.capabilities(alice)).axioms.available, false);
+    assert.equal(await f.offersRenewal(), false);
+    await f.settle();
+    assert.equal(f.storage.size, 0);
+  }
+});
+
+test('one renewal wins and a run keeps the old token until the replacement is published', integration, async t => {
+  const f = await linked(t);
+  const runId = random(), previewId = random();
+  const approved = { ...f.approved, previewId };
+  await f.pool.query(`INSERT INTO plugin_previews
+    (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+  [alice.tenant, alice.subject, alice.clientId, alice.grantVersion, previewId, approved,
+    f.state.time + 1_800_000, runId, f.state.time + 300_000]);
+  const dispatch = () => f.links.assertDispatch(alice, runId, approved, 'axioms');
+  const arrived = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+  f.state.renewal = async () => {
+    arrived.resolve();
+    await answer.promise;
+    return f.rotated();
+  };
+  const put = f.vault.put;
+  const written = Promise.withResolvers<void>(), publish = Promise.withResolvers<void>();
+  f.vault.put = async (path, secret) => {
+    await put(path, secret);
+    written.resolve();
+    await publish.promise;
+  };
+  // Hold all six after they read a renewable link, so only the claim can choose between them.
+  const get = f.vault.get, read = Promise.withResolvers<void>();
+  let readers = 0;
+  f.vault.get = async path => {
+    const secret = await get(path);
+    if (++readers === 6) read.resolve();
+    if (readers <= 6) await read.promise;
+    return secret;
+  };
+  const renewals = Array.from({ length: 6 }, () => f.renew().then(r => r.status, e => e.status));
+  await arrived.promise;
+  // Before the issuer answers, and again with the new secret written but not published.
+  for (const step of [async () => { answer.resolve(); await written.promise; }, async () => publish.resolve()]) {
+    await sweepLinks(f.pool, f.vault);
+    await dispatch();
+    assert.ok((await f.links.open(alice, approved)).axioms === f.access);
+    await step();
+  }
+  assert.deepEqual((await Promise.all(renewals)).sort(), [303, 409, 409, 409, 409, 409]);
+  assert.equal(f.state.renewals, 1);
+  await assert.rejects(dispatch(), { code: 'conflict' });
+  await assert.rejects(f.links.open(alice, approved), { code: 'conflict' });
+  assert.ok(await f.current() === f.state.access);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+});
+
+test('a process that dies mid-renewal leaves the access token and no stray secret', integration, async t => {
+  for (const written of [false, true]) {
+    const f = await linked(t);
+    const stuck = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const hang = async () => { stuck.resolve(); await release.promise; throw new TypeError('gone'); };
+    const put = f.vault.put;
+    // Die before the answer, or after the new secret reached Vault but before it was published.
+    if (written) {
+      f.state.renewal = f.rotated;
+      f.vault.put = async (path, secret) => { await put(path, secret); await hang(); };
+    } else f.state.renewal = hang;
+    const dead = f.renew().then(() => {}, () => {});
+    await stuck.promise;
+    await sweepLinks(f.pool, f.vault);
+    assert.equal(f.storage.size, written ? 2 : 1);
+    await f.settle();
+    assert.equal(f.storage.size, 1);
+    const restarted = f.create();
+    assert.ok((await restarted.open(alice, f.approved)).axioms === f.access);
+    assert.equal((await f.post('refresh', {}, origin, restarted)).status, 409);
+    release.resolve();
+    await dead;
+    assert.equal(f.storage.size, 1);
+  }
+});
+
+test('a new secret whose cleanup came due is never published', integration, async t => {
+  const f = await linked(t);
+  const put = f.vault.put;
+  f.vault.put = async (path, secret) => {
+    await put(path, secret);
+    await f.settle();
+  };
+  f.state.renewal = f.rotated;
+  assert.equal((await f.renew()).status, 503);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+  assert.ok((await f.links.open(alice, f.approved)).axioms === f.access);
+  assert.equal(await f.offersRenewal(), false);
+});
+
+test('disconnect or revocation during renewal wins and leaves no secret behind', integration, async t => {
+  const revoke = async (f: Awaited<ReturnType<typeof linked>>) => {
+    await f.pool.query('INSERT INTO plugin_revocations VALUES ($1,$2,$3,$4)',
+      [alice.tenant, alice.subject, alice.clientId, alice.grantVersion]);
+  };
+  for (const end of [(f: Awaited<ReturnType<typeof linked>>) => f.links.unlink(alice), revoke]) {
+    for (const during of ['token request', 'vault write', 'failed request'] as const) {
+      const f = await linked(t);
+      const put = f.vault.put;
+      if (during === 'vault write') {
+        f.state.renewal = f.rotated;
+        f.vault.put = async (path, secret) => { await end(f); await f.settle(); await put(path, secret); };
+      } else {
+        f.state.renewal = async () => {
+          await end(f);
+          await f.settle();
+          return during === 'token request' ? f.rotated() : new Response('slow', { status: 429 });
+        };
+      }
+      // The provider answers after the grant ended. The late result is discarded.
+      await f.renew().then(r => assert.notEqual(r.status, 303), () => {});
+      await f.settle();
+      assert.equal((await f.pool.query('SELECT 1 FROM plugin_provider_links')).rowCount, 0, during);
+      assert.equal(f.storage.size, 0, during);
+    }
+  }
+});
+
+test('reconnecting or narrowing policy during renewal is not undone by a late answer', integration, async t => {
+  const f = await linked(t);
+  let pending: Request | undefined;
+  f.state.renewal = async () => {
+    pending = await f.start();
+    return f.rotated();
+  };
+  assert.equal((await f.renew()).status, 303);
+  await f.settle();
+  assert.equal(f.storage.size, 0);
+  f.state.renewal = undefined;
+  await f.links.settings(pending!);
+  assert.equal((await f.links.capabilities(alice)).axioms.available, true);
+  // A replica with a narrower merchant policy keeps refusing the renewed link.
+  const restricted = f.create({ promotions: [] });
+  f.state.renewal = async () => {
+    assert.equal((await restricted.capabilities(alice)).axioms.available, false);
+    return f.rotated();
+  };
+  assert.equal((await f.renew()).status, 303);
+  assert.equal((await restricted.capabilities(alice)).axioms.available, false);
+  assert.equal((await f.links.capabilities(alice)).axioms.available, true);
+});
+
+test('access that expires during renewal is replaced, or asks for a new connection', integration, async t => {
+  const f = await linked(t);
+  f.state.renewal = () => { f.state.time += 300_000; return f.rotated(); };
+  assert.equal((await f.renew()).status, 303);
+  assert.ok(await f.current() === f.state.access);
+  f.state.renewal = () => { f.state.time += 3_600_000; return new Response('busy', { status: 503 }); };
+  const html = await (await f.renew()).text();
+  assert.match(html, /did not confirm the renewal[^]*has expired[^]*Reconnect your account/);
+});
+
+test('a pasted key is saved without the surrounding space', integration, async t => {
+  const { links, post, plan } = await fixture(t);
+  const key = 'pplx-' + random();
+  assert.equal((await post('perplexity', { key: ` ${key} \n` })).status, 303);
+  assert.ok((await links.open(alice, await plan())).perplexity === key);
 });
