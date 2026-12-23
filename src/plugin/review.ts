@@ -30,6 +30,11 @@ const actions = {
   verification: 'Optional store verification', rates: 'Exchange rates',
 };
 
+const permissions: Record<string, string> = {
+  'commerce:preview': 'Request checks', 'commerce:read': 'Read results', 'commerce:compare': 'Compare options',
+};
+const permission = (scope: string) => permissions[scope] ? `${permissions[scope]} (${scope})` : scope;
+
 function operation(spec: OperationSpec, limits: Plan['limits'], spent: Provider[], expectedClaim?: string) {
   const op = publicOperation(spec);
   if (op.action === 'follow_up' && !expectedClaim) throw new PluginError('invalid_output');
@@ -61,7 +66,7 @@ function details({ item, actor, input, expiresAt, operations, limits, expectedCl
       ${input.criteria ? `<dt>Priorities</dt><dd>${escape(input.criteria.join(', '))}</dd>` : ''}
       ${merchant ? `<dt>Merchant</dt><dd>${escape(merchant.domain)}</dd>` : ''}
       <dt>Client</dt><dd>${escape(actor.clientId)} (${escape(actor.host)})</dd>
-      <dt>Permissions</dt><dd>${escape(actor.scopes.join(', '))}</dd>
+      <dt>Permissions</dt><dd>${escape(actor.scopes.map(permission).join(', '))}</dd>
       <dt>Expires</dt><dd>${clock(expiresAt)}</dd>
     </dl>
   </section>

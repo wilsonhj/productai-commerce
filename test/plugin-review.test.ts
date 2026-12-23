@@ -105,7 +105,7 @@ test('the pending page discloses the frozen checks, escapes text and blocks exte
     assert(csp.includes(part));
   }
   const html = await page.text();
-  for (const text of ['Example client', 'commerce:preview', 'commerce:read', 'body only', 'EX-A', 'JP', 'JPY',
+  for (const text of ['Example client', 'Request checks (commerce:preview)', 'Read results (commerce:read)', 'body only', 'EX-A', 'JP', 'JPY',
     'warranty', 'shop.example', 'SimplyCodes', 'verification', 'https://deals.example/check', 'Perplexity',
     'query', 'country', 'Unavailable', 'Remaining unknown', '3 remaining', '25', 'Discovery 10', 'count toward the daily limit', 'may earn a commission',
     'Initialize 1', 'Initialized 1', 'Stream 1', 'Cleanup 1', '1970-01-01T00:02:00.000Z',
