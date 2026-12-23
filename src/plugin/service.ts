@@ -10,7 +10,7 @@ import { createMcp } from './mcp.ts';
 import { createMetrics } from './metrics.ts';
 import type { ServiceConfig, ServiceDependencies, Store } from './ports.ts';
 import { createRest, isJson } from './rest.ts';
-import { createReview, signInFailure } from './review.ts';
+import { browserFailure, createReview } from './review.ts';
 import { createRuns } from './runs.ts';
 import { createSessions, sweepSessions } from './sessions.ts';
 import { createStore } from './store.ts';
@@ -90,8 +90,8 @@ export function createService(config: ServiceConfig, deps: ServiceDependencies) 
     catch (error) {
       const safe = error instanceof PluginError ? error : new PluginError('unavailable');
       const { pathname } = new URL(request.url);
-      response = pathname === '/auth/login' || pathname === '/auth/callback' ? signInFailure(safe.code)
-        : Response.json({ error: safe.code }, { status: safe.status });
+      response = ['/auth/login', '/auth/callback'].includes(pathname) || pathname.startsWith('/settings/')
+        ? browserFailure(pathname, safe.code) : Response.json({ error: safe.code }, { status: safe.status });
     }
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');

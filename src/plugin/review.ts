@@ -122,9 +122,29 @@ function page(title: string, message: string, status = 200, summary = '', form =
 // The store reports another person's preview and a removed one alike, and so does this wording.
 const unavailable = 'This preview expired or belongs to another account. Return to chat and ask your assistant for a new one.';
 
-// Sign-in opens in a browser, so its errors are pages too.
-export function signInFailure(code: ErrorCode) {
-  const show = (title: string, message: string) => page(title, message, errorStatus[code], '', '', '');
+// A page for the sign-in and settings routes. It has no preview to describe.
+export const notice = (title: string, message: string, status = 200) => page(title, message, status, '', '', '');
+
+const settings = '<a href="/settings/providers">Open provider settings</a>';
+
+function settingsFailure(code: ErrorCode) {
+  const show = (title: string, message: string) => notice(title, message, errorStatus[code]);
+  switch (code) {
+    case 'unauthorized':
+      return show('Sign in first', 'Open a review link from your assistant, sign in, then choose Provider settings.');
+    case 'invalid_input':
+      return show('Entry not accepted', `Copy the whole value and try again. A Perplexity key starts with pplx-. ${settings}`);
+    case 'forbidden': case 'not_found': case 'conflict':
+      return show('Change not accepted', `The page may be out of date. ${settings} and try again.`);
+    default:
+      return show('Settings unavailable', `Your change may not have been saved. ${settings} to check.`);
+  }
+}
+
+// Sign-in and settings open in a browser, so their errors are pages too.
+export function browserFailure(path: string, code: ErrorCode) {
+  if (path.startsWith('/settings/')) return settingsFailure(code);
+  const show = (title: string, message: string) => notice(title, message, errorStatus[code]);
   switch (code) {
     case 'expired':
       return show('Preview expired', 'Your preview expired. Return to chat and ask your assistant for a new one.');

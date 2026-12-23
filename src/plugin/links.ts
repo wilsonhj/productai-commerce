@@ -4,6 +4,7 @@ import * as oauth from 'openid-client';
 import type { Pool, PoolClient } from 'pg';
 import { PluginError } from './contract.ts';
 import { withGrantLock } from './identity.ts';
+import { notice } from './review.ts';
 import type {
   Actor, Capabilities, Capability, Credentials, LinkConfig, Links, Secret, Sessions, Store, Vault,
 } from './ports.ts';
@@ -458,10 +459,10 @@ export function createLinks(
       await sessions.verifyCsrf(request, fields.get('csrf')!);
       if (action === 'disconnect') {
         await unlink(actor);
-        return new Response('Disconnected. Return to your assistant to reconnect.', { headers });
+        return notice('Disconnected', 'Return to your assistant to reconnect.');
       }
       if (action === 'perplexity' && perplexityAllowed && !env?.perplexity) {
-        const value = fields.get('key');
+        const value = fields.get('key')?.trim();
         if (!value || !keyFormat.test(value)) throw new PluginError('invalid_input');
         const revision = await begin(actor, 'perplexity');
         try { return await publish(actor, revision, { value }); } catch { return fail(revision); }

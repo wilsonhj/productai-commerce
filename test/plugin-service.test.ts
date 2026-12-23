@@ -261,3 +261,43 @@ if (process.env.TEST_DATABASE_URL) test('a sign-in that returns after the previe
   await serve.sweep();
   assert.match(await page(await swept(), 404), /preview expired or belongs to another account/);
 });
+
+if (process.env.TEST_DATABASE_URL) test('browser routes answer every failure with a page', async t => {
+  const { pluginFixture } = await import('./fixtures/plugin-service.ts');
+  const f = await pluginFixture();
+  t.after(f.close);
+  const serve = createService(f.config, f.deps);
+  async function page(path: string, init: RequestInit, status: number) {
+    const response = await serve(f.request(path, init));
+    assert.equal(response.status, status, path);
+    assert.match(response.headers.get('content-type')!, /^text\/html/, path);
+    const html = await response.text();
+    assert.ok(!html.includes('<script'), path);
+    return { html, cookies: response.headers.getSetCookie() };
+  }
+  async function signIn() {
+    const login = await serve(f.request('/auth/login?previewId=' + randomUUID()));
+    const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
+    return { state, cookie: login.headers.getSetCookie()[0].split(';')[0] };
+  }
+
+  const signedOut = await page('/settings/providers', {}, 401);
+  assert.match(signedOut.html, /Open a review link from your assistant[^]*Provider settings/);
+  const post = { method: 'POST', headers: { origin: f.origin, 'content-type': 'application/x-www-form-urlencoded' } };
+  await page('/settings/providers', { ...post, body: 'action=disconnect&csrf=x' }, 401);
+  await page('/settings/providers?extra=1', {}, 400);
+
+  const cancelled = await signIn();
+  const stop = (error: string, { state, cookie }: typeof cancelled) =>
+    page('/auth/callback?' + new URLSearchParams({ error, state }), { headers: { cookie } }, 401);
+  const answer = await stop('access_denied', cancelled);
+  assert.match(answer.html, /<h1>Sign-in cancelled<\/h1>/);
+  assert.match(answer.cookies.join(), /Max-Age=0/);
+  assert.ok(answer.cookies.every(cookie => !cookie.includes('session')));
+  assert.match((await stop('server_error', await signIn())).html, /<h1>Sign-in did not finish<\/h1>/);
+  // A second review link replaces the first tab's login cookie.
+  const first = await signIn(), second = await signIn();
+  const stale = await stop('access_denied', { state: first.state, cookie: second.cookie });
+  assert.match(stale.html, /<h1>Sign-in did not finish<\/h1>[^]*open the review link from your assistant again/);
+  assert.equal((await f.deps.pool.query('SELECT 1 FROM plugin_sessions')).rowCount, 0);
+});

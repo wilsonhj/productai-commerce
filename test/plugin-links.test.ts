@@ -813,3 +813,10 @@ test('access that expires during renewal is replaced, or asks for a new connecti
   const html = await (await f.renew()).text();
   assert.match(html, /did not confirm the renewal[^]*has expired[^]*Reconnect your account/);
 });
+
+test('a pasted key is saved without the surrounding space', integration, async t => {
+  const { links, post, plan } = await fixture(t);
+  const key = 'pplx-' + random();
+  assert.equal((await post('perplexity', { key: ` ${key} \n` })).status, 303);
+  assert.ok((await links.open(alice, await plan())).perplexity === key);
+});
