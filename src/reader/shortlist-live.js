@@ -11,7 +11,8 @@ const errors = {
 // A seller page that gave no stock observation. None of these means the item is out of stock.
 const misses = {
   not_loaded: 'Could not get a current copy of the seller page.',
-  not_stated: 'The page loaded but did not state whether it is in stock.',
+  // Includes pages that state another status, such as a preorder.
+  not_stated: 'The page loaded, but gave no in-stock or sold-out status this check can read.',
   unconfirmed: 'The page loaded, but stock could not be confirmed for this model.',
 };
 

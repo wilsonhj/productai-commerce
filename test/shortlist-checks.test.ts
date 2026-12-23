@@ -528,7 +528,10 @@ test('a page that loaded without a stock statement is never reported like one th
   const offer = (fields: object) => ({ ...sony, offers: { ...sony.offers, availability: undefined, ...fields } });
   for (const [reply, page, message] of [
     [() => new Response('', { status: 503 }), 'not_loaded', /Could not get a current copy of the seller page/],
-    [() => htmlPage(offer({})), 'not_stated', /loaded but did not state whether it is in stock/],
+    // A page can state a status that is neither: the wording must stay true of it.
+    ...[undefined, 'https://schema.org/PreOrder', 'https://schema.org/BackOrder', 'https://schema.org/LimitedAvailability',
+      'https://schema.org/OnlineOnly', 'InStock'].map(availability => [() => htmlPage(offer({ availability })), 'not_stated',
+      /loaded, but gave no in-stock or sold-out status this check can read/] as const),
     [() => htmlPage(offer({ itemCondition: 'UsedCondition' })), 'unconfirmed', /loaded, but stock could not be confirmed/],
   ] as const) {
     const checks = createShortlistChecks({ fetch: async url => new URL(String(url)).hostname === 'procam.com'
