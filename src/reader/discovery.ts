@@ -93,7 +93,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper', shortlist = f
           </div>
         </section>
       </form>
-      <p id="status" role="status"></p>
+      <p id="status" role="status" tabindex="-1"></p>
       <section id="results" hidden aria-labelledby="results-title">
         <div class="result-heading">
           <h2 id="results-title" tabindex="-1">Compare configurations</h2>

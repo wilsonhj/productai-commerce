@@ -843,8 +843,16 @@ async function compareProductSearches(page, local, searches) {
   assert.match(await page.locator('article').nth(1).innerText(), /JPY\s389,000/);
   assert.equal(searches.length, 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  // Removing a result moves focus to the next one, and a failed search to its message.
   await page.getByRole('button', { name: 'Remove' }).first().click();
   assert.equal(await page.locator('article').count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sony A7 V');
+  await name.fill('Orbit speaker');
+  await page.route('**/api/discovery/search', route => route.fulfill({ status: 500, json: { error: 'unavailable' } }), { times: 1 });
+  await preview.click();
+  await send.click();
+  await page.getByText('Search unavailable. Check earlier results again.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
   await compareAcrossMarkets(page);
 }
 

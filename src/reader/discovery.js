@@ -56,6 +56,12 @@ function values() {
   return input;
 }
 
+// The pressed button is disabled or gone, so keyboard focus moves to what happened.
+function fail(message) {
+  statusLine.textContent = message;
+  statusLine.focus();
+}
+
 async function run(message, action) {
   if (busy) return;
   busy = true;
@@ -64,7 +70,7 @@ async function run(message, action) {
   try {
     await action();
   } catch (error) {
-    statusLine.textContent = errors[error.message] ?? errors.unavailable;
+    fail(errors[error.message] ?? errors.unavailable);
   } finally {
     form.querySelector('fieldset').disabled = false;
     busy = false;
@@ -174,7 +180,9 @@ function render() {
   for (const [key, { item, leads, retrievedAt, provider, sellers, stale, searchError }] of candidates) {
     const card = node('article');
     const details = [item.partNumber, item.variant, item.condition === 'any' ? 'Any condition' : item.condition];
-    card.append(node('p', item.market + ' · ' + item.currency, 'category'), node('h3', item.name),
+    const title = node('h3', item.name);
+    title.tabIndex = -1;
+    card.append(node('p', item.market + ' · ' + item.currency, 'category'), title,
       node('p', details.filter(Boolean).join(' · ')),
       node('p', (provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping') + ' · ' + new Date(retrievedAt).toLocaleString(), 'muted'));
     const actions = node('div', '', 'actions');
@@ -189,9 +197,12 @@ function render() {
     const remove = node('button', 'Remove', 'action action-retailer');
     remove.onclick = () => {
       if (busy) return;
+      const index = [...candidates.keys()].indexOf(key);
       candidates.delete(key);
       render();
       statusLine.textContent = 'Removed from this tab.';
+      const next = byId('candidates').children[index];
+      (next?.querySelector('h3') ?? (candidates.size ? byId('results-title') : form.elements.name)).focus();
     };
     actions.append(edit, remove);
     card.append(actions);
@@ -231,8 +242,10 @@ form.addEventListener('submit', event => {
     statusLine.textContent = 'Review the request before sending.';
     byId('send').focus();
     expiry = setTimeout(() => {
+      const inside = plan.contains(document.activeElement);
       clearPreview();
       statusLine.textContent = errors.expired;
+      if (inside) statusLine.focus();
     }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
   });
 });
@@ -257,7 +270,7 @@ byId('send').onclick = () => {
     }
     const result = await post('search', { ...input, approval });
     if (!result.leads.length && !result.sellers?.listings.length && !result.sellers?.inventory) {
-      statusLine.textContent = 'No usable leads for this search. Check the model or try fewer terms.';
+      fail('No usable leads for this search. Check the model or try fewer terms.');
       return;
     }
     candidates.set(key, result);
