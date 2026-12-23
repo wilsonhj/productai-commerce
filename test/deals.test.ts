@@ -7,6 +7,7 @@ import { PilotBudget } from '../src/deals/budget.ts';
 import { cachedDeals } from '../src/deals/cache.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { createLiveDeals } from '../src/deals/live.ts';
+import { mapCheckout } from '../src/deals/result.ts';
 import { Feedback } from '../src/feedback.ts';
 import { checkoutEnvelope, expectedCheckout, expectedLiveShape, liveShapeEnvelope, offerRef, storeUrl, verificationRecord } from './fixtures/checkout.ts';
 
@@ -339,6 +340,25 @@ test('accepts only the reviewed spellings of the merchant domain', async () => {
     if (await lookupWith(domain) !== '502 unavailable') accepted.push(domain);
   }
   assert.deepEqual(accepted, []);
+});
+
+// Observed live on December 23, 2026: the record for lego.com names "https://www.lego.com/en-au".
+test('accepts a regional start page of the same store and says the record is regional', () => {
+  const read = (domain: string) => {
+    const reply = checkout();
+    reply.simplycodes.merchant.domain = domain;
+    return mapCheckout('example.com', reply, false);
+  };
+  for (const domain of ['https://www.example.com/en-au', 'https://example.com/us/', 'example.com/en_US', 'https://www.example.com/us/en']) {
+    const answer = read(domain);
+    assert.equal(answer.state, 'offers', domain);
+    assert.ok(answer.caveats.includes('regional_storefront'), domain);
+  }
+  assert.ok(!read('https://www.example.com/').caveats.includes('regional_storefront'));
+  for (const domain of ['https://www.example.com/shop', 'https://www.example.com/en-au/shop', 'https://www.example.com/en-au?x=1',
+    'https://evil.example/en-au', 'https://example.com.evil.example/en-au', 'https://example.com//en-au', 'https://shop.example.com/en-au']) {
+    assert.throws(() => read(domain), failure(502, 'unavailable'), domain);
+  }
 });
 
 test('rejects incomplete checkout envelopes and malformed required evidence', async () => {

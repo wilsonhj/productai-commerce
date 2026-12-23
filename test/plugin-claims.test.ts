@@ -237,6 +237,18 @@ test('a grade for a different statement cannot confirm the approved claim', asyn
   assert.deepEqual(result.evidence, []);
 });
 
+test('regional store records and skipped statements are explained in plain words', async () => {
+  const answer = structuredClone(checkoutEnvelope);
+  answer.simplycodes.merchant.domain = `https://www.${merchant.domain}/en-au`;
+  const [codes] = await claims.read(plan({ merchant }), stub(answer).io);
+  assert.equal(codes.status, 'ok');
+  assert.match(codes.limitations.join(' '), /regional page/);
+  const [skipped] = await claims.read(plan({ truth }), stub({ ...graded,
+    claims: [{ ...grade, state: 'not_covered', reason: 'record not fetched: pass product_url' }] }).io);
+  assert.match(JSON.stringify(skipped), /did not read a product page/);
+  assert.doesNotMatch(JSON.stringify(skipped), /product_url/);
+});
+
 test('date-only store records retain their original precision and verification metadata', async () => {
   const answer = structuredClone(checkoutEnvelope);
   answer.simplycodes.offers[0].last_verified_at = '2026-11-29';

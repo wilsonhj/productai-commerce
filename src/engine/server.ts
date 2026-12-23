@@ -12,7 +12,7 @@ import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
-import { BriefError, checkoutBrief, codeSummary, pathOf, storeScope } from './brief.ts';
+import { BriefError, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
@@ -23,7 +23,7 @@ import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
-import { checkIdPattern, shelfSlug, TruthError } from './truth.ts';
+import { checkIdPattern, claimReason, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
 
 // Keep the existing import available to clients of this module.
@@ -440,6 +440,7 @@ export function createCaseServer(options: {
       summary, offers, deals, checkoutLink: shown.checkoutLink, store: shown.store ?? null,
       scope: storeScope,
       note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied.'
+        + (shown.caveats.includes('regional_storefront') ? ` ${regionalStoreNote}` : '')
         + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : ''),
     };
   };
@@ -627,10 +628,10 @@ export function createCaseServer(options: {
     const checkId = polled ?? (answer.status === 'graded' ? answer.checkId : null);
     let result: object;
     if (answer.status !== 'graded') {
-      result = { caseId: id, status: answer.status, checkId, reason: answer.reason, note: 'The claim was not graded. This says nothing for or against it.' };
+      result = { caseId: id, status: answer.status, checkId, reason: claimReason(answer.reason), note: 'The claim was not graded. This says nothing for or against it.' };
     } else {
       const observedAt = now().toISOString();
-      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
+      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
         // When the grade applies and what the provider found travel with it, so a saved case keeps them.

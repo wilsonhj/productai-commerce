@@ -218,12 +218,15 @@ function checkoutRefusal(merchant: string, detail: Refusal | undefined): Provide
 // while the published schema describes a bare domain. Accept exactly the reviewed spellings
 // of the configured domain: an optional "http://" or "https://", an optional "www.", the
 // domain itself and an optional single trailing "/", in any case, ignoring surrounding
-// whitespace. Anything else (a port, path, query, fragment, credentials, another scheme,
-// a trailing dot or another spelling of the host) is a mismatch.
+// whitespace. A regional start page of that same host also counts (observed:
+// "https://www.lego.com/en-au" for lego.com). Anything else (a port, another path, query,
+// fragment, credentials, another scheme, a trailing dot or another spelling of the host)
+// is a mismatch.
+const regionalPath = '/[a-z]{2}(?:[-_/][a-z]{2})?';
 export function sameMerchantDomain(returned: string, configured: string): boolean {
   const domain = configured.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Case-insensitive without the u flag, so no non-ASCII letter folds onto an ASCII one.
-  return new RegExp(`^(?:https?://)?(?:www\\.)?${domain}/?$`, 'i').test(returned.trim());
+  return new RegExp(`^(?:https?://)?(?:www\\.)?${domain}(?:${regionalPath})?/?$`, 'i').test(returned.trim());
 }
 
 export function mapCheckout(merchant: string, payload: unknown, isError: boolean): MerchantLookup {
@@ -254,6 +257,7 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
   const channels = textList(data.channels_observed);
   const caveats = textList(data.caveats);
   if (caveats.includes('merchant_mismatch')) return invalidResponse();
+  if (new RegExp(`${regionalPath}/?$`, 'i').test(data.merchant.domain.trim())) caveats.push('regional_storefront');
   const { verified_at, freshness, ttl_seconds, expected_decay_rate, source, methodology_url,
     attribution_guidance, comparability, generated_at } = data.meta;
   const generatedAt = timestamp(generated_at);

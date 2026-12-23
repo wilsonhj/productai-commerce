@@ -43,6 +43,7 @@ export class BriefError extends Error {
 
 export const storeScope = 'Savings checks cover the store. Confirm whether this product qualifies at checkout.';
 const noClaim = 'SimplyCodes has no claim either way for this store.';
+export const regionalStoreNote = 'SimplyCodes recorded this store under a regional page, so check that a code applies in the shopper\'s country.';
 /** What a code check found, in words that claim no more than SimplyCodes did. */
 export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' | 'channels' | 'offers'>): string {
   const stale = shown.freshness === 'stale';

@@ -1,5 +1,5 @@
 import type { Card } from './contract.ts';
-import { TruthError, type GradedClaim, type TruthSource } from './engine/truth.ts';
+import { TruthError, recordNotRead, type GradedClaim, type TruthSource } from './engine/truth.ts';
 
 export type ClaimSource = Pick<TruthSource, 'check'>;
 
@@ -7,10 +7,9 @@ export type ClaimSource = Pick<TruthSource, 'check'>;
 // Axioms needs to read the product record. Both come from the server's catalog, never the browser.
 export const claimStatement = (card: Pick<Card, 'claim' | 'sourceUrl'>) => `${card.claim} ${card.sourceUrl}`;
 
-// Axioms gives this kind of reason when it skipped a statement because it had not read a product
-// record. The browser receives the fixed category, never the provider's words.
+// The browser receives the fixed category, never the provider's words.
 const skipped = (reason: string | null) =>
-  /\brecord not fetched\b|\bproduct_url\b/i.test(reason ?? '') ? { needs: 'product_record' as const } : {};
+  recordNotRead(reason) ? { needs: 'product_record' as const } : {};
 
 const finding = ({ text, state, plainTruth, condition, qualifier, whatWouldChange, reason, reuseUntil }: GradedClaim) =>
   ({ text, state, plainTruth, condition, qualifier, whatWouldChange, reuseUntil,

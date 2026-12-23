@@ -30,7 +30,10 @@ const stateNotes = {
 const staleNegative = 'This record may be out of date, so it makes no claim either way about codes for this store.';
 const freshnessLabels = { stale: 'May be out of date', unmeasured: 'Freshness not reported' };
 const channelLabels = { shopper_extension: 'Browser extension', expert_verification: 'Expert review' };
-const caveatLabels = { unverified_codes: 'These codes have not been verified.' };
+const caveatLabels = {
+  unverified_codes: 'These codes have not been verified.',
+  regional_storefront: 'SimplyCodes recorded this store under a regional page. Check that a code applies in your country.',
+};
 const lookupErrors = {
   invalid_request: 'This savings check could not start. Reload the page to try again.',
   access: 'Store checks require SimplyCodes access.',

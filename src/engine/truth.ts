@@ -146,6 +146,13 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
   };
 }
 
+// Axioms gives this kind of reason when it skipped a statement because it had not read a product record.
+export const recordNotRead = (reason: string | null) => /\brecord not fetched\b|\bproduct_url\b/i.test(reason ?? '');
+
+/** The provider's reason as an assistant may repeat it. An instruction meant for software is reworded. */
+export const claimReason = (reason: string | null) => recordNotRead(reason)
+  ? 'Axioms did not read a product page for this statement. Check it on the maker\'s or seller\'s own page.' : reason;
+
 type Session = { client: Client; transport: StreamableHTTPClientTransport };
 
 export function createLiveTruth(

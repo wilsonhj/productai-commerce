@@ -605,6 +605,12 @@ test('a code check sends one lookup for the one seller and returns the offers in
   assert.ok(!JSON.stringify(data).includes('synthetic-ref-a'));
 });
 
+test('a store recorded under a regional page comes with a warning about the country', async () => {
+  const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ caveats: ['regional_storefront'] })));
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.match(String(data.note), /regional page, so check that a code applies in the shopper's country/);
+});
+
 test('an out-of-date negative code check keeps its freshness and the provider date, so the brief can tell it from a current one', async () => {
   const stub = checkoutStub(() => codesFound({ state: 'empty', offers: [], freshness: 'stale', evidenceAt: '2026-11-01T00:00:00Z', store: null }));
   const { call, caseId } = await withCheckout(stub);
