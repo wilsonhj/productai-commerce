@@ -384,7 +384,14 @@ function initComparison(form, stock) {
   }
   form.closest('main').addEventListener('compare-listing', event => {
     const held = Array.from(grid.children).find(row => sameListing(row, event.detail));
-    if (held) return held.querySelector('[name="item"]').focus();
+    if (held) {
+      // The same page listed with a newer date or price brings the option up to date.
+      const { observedAt, priceCents, evidence, currency } = event.detail;
+      const time = Date.parse(observedAt);
+      if (time) follow(held, { time, currency, priceCents }, evidence);
+      if (result.textContent) updateResult({ keepCommitted: true });
+      return held.querySelector('[name="item"]').focus();
+    }
     const empty = Array.from(grid.children).find(row => {
       const fields = row.elements;
       return !row.dataset.currency && !fields.seller.value && !fields.base.value && !fields.plan.value
@@ -432,7 +439,7 @@ function initComparison(form, stock) {
     if (event.target === fields.eligibility && fields.eligibility.value === 'confirmed'
         && row.dataset.listingUrl && !row.dataset.estimateOnly && !row.dataset.stockHold) {
       row.querySelector('.estimate-only').textContent = '';
-      row.querySelector('.price-change')?.remove();
+      row.querySelector('.price-change').textContent = '';
     }
   });
   // Unreadable amounts are marked only here: a message that appeared on leaving a field would
@@ -450,16 +457,19 @@ function initComparison(form, stock) {
   holdHeightDuringPress(form.ownerDocument, result);
   form.hidden = false;
 
-  // A copied listing follows the newest retailer check of its page. A different listed
-  // price withdraws a confirmation, which was given against the earlier price.
   function applyObservation(row) {
-    if (!row.dataset.listingUrl) return;
+    if (row.dataset.listingUrl) follow(row, stock.latest(row.dataset.listingUrl));
+  }
+
+  // A copied listing follows the newest retailer check or search result of its page. A
+  // different listed price withdraws a confirmation, which was given against the earlier price.
+  function follow(row, seen, evidence) {
     const { currency } = row.dataset;
     const listing = { observedAt: Number(row.dataset.observedAt), currency, priceCents: Number(row.dataset.priceCents) || 0 };
-    const update = listingObservation(listing, stock.latest(row.dataset.listingUrl));
+    const update = listingObservation(listing, seen);
     if (!update) return;
     row.dataset.observedAt = update.observedAt;
-    row.querySelector('.evidence').textContent = update.evidence;
+    row.querySelector('.evidence').textContent = evidence ?? update.evidence;
     if (update.priceCents === listing.priceCents) return;
     row.dataset.priceCents = update.priceCents;
     const original = row.querySelector('.original');
@@ -471,12 +481,7 @@ function initComparison(form, stock) {
     if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
     updateEstimate(row);
     if (update.previousCents === undefined) return;
-    let note = row.querySelector('.price-change');
-    if (!note) {
-      note = researchElement(row.ownerDocument, 'p', 'price-change');
-      original.after(note);
-    }
-    note.textContent = 'Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
+    row.querySelector('.price-change').textContent = 'Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
       + listedAmount(currency, update.priceCents) + '.' + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
     fields.eligibility.value = statusAfterEdit(fields.eligibility.value, true);
     resetApprovals(fields);

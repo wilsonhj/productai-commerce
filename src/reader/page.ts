@@ -274,6 +274,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
           <p class="listing-title"></p>
           <p class="evidence muted"></p>
           <p class="original"></p>
+          <p class="price-change" role="status"></p>
           <p class="estimate-only"></p>
           <label>Fulfillment<select name="origin">
             <option value="">Check with seller</option>

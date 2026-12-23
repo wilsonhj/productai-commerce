@@ -714,6 +714,28 @@ async function compareNordListings(page, rows, decision) {
   assert.match(await us.innerText(), /Listed price changed from USD\s2,800\.00 to USD\s2,900\.00/);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
 
+  // Copying a listing that an option already holds brings it a newer search price. An amount
+  // the shopper typed there stays, and the change is announced.
+  await us.locator('[name="item"]').fill('2,750');
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', evidence: [], options: [['example.com', 'USD', 300000], ['example.org', 'EUR', 250000]]
+      .map(([merchant, currency, priceCents]) => ({ id: merchant, title: 'Nord', relation: 'matching_title', condition: 'new',
+        merchant, url: 'https://' + merchant + '/product', currency, priceCents, observedAt: '2026-01-04T10:00:00Z' })),
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  for (const merchant of ['example.com', 'example.org']) {
+    await page.locator('.research-results').getByRole('button', { name: 'Compare this listing from ' + merchant }).click();
+  }
+  assert.equal(await rows.count(), 4);
+  assert.equal(await us.locator('[name="item"]').inputValue(), '2,750');
+  assert.equal(await eu.locator('[name="item"]').inputValue(), '2500.00');
+  for (const [row, change] of [[us, /USD\s2,900\.00 to USD\s3,000\.00/], [eu, /EUR\s2,450\.00 to EUR\s2,500\.00/]]) {
+    assert.match(await row.getByRole('status').filter({ hasText: 'Listed price changed' }).innerText(), change);
+    assert.match(await row.innerText(), /Searched Jan 4, 2026/);
+    assert.equal(await row.getByLabel('Offer status').inputValue(), 'pending');
+  }
+
   // Added options can be removed, and the rest are renumbered. The first two stay.
   const remove = page.getByRole('button', { name: /^Remove option/ });
   assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3', 'Remove option 4']);

@@ -922,6 +922,8 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .estimate { overflow-wrap: anywhere; padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .estimate p { margin: .32rem 0; font-size: .9rem; }
 .estimate p:empty { display: none; }
+/* A live region must stay rendered to announce the change written into it. */
+.estimate .price-change:empty { display: block; margin: 0; }
 .costs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0 .65rem; }
 .costs label { min-width: 0; }
 .estimate-totals { padding: .65rem; background: var(--canvas); border-radius: .4rem; margin-block: .75rem; }
