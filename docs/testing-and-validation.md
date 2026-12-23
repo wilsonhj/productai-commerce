@@ -775,6 +775,20 @@ Check the saved offer order, test statuses and dates in Sources. The decision am
 
 With the browser's Network panel open, loading any case page sends no request beyond the page and `/style.css`. Print the counter sheet: the header and the back link are hidden, and **Example data** still prints.
 
+### 4.8 Signed-in Commerce review
+
+Run `node --test test/plugin-review.test.ts test/reader.test.ts`. These tests use **Example data** with local session and research doubles. The plugin serves this page separately from the local reader. Use the offline doubles for the keyboard walkthrough. Start each action with a fresh preview.
+
+| State | What to check |
+| --- | --- |
+| Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
+| Started | Press Enter on **Approve these checks**. “Checks started” directs you back to chat for the results. Replaying the form starts no further calls. |
+| Cancelled | Press Enter on **Cancel**. “Checks cancelled” replaces the form. No research calls occur, even on replay. |
+| Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. |
+| Denied | Open a copied link from another account or submit with a different session. “Access denied” reveals no plan. A bearer token alone cannot approve. |
+
+The pending form sends only the origin as its referrer so the browser can supply a verifiable POST origin. The settings link sends no referrer. Check that no preview path leaves the page in a referrer, no third-party resources load and no frame can embed the review.
+
 ## 5. Manual validation, hosted and pilot profiles (fixture data)
 
 The hosted profile turns on when `PUBLIC_HOST` and `ACCESS_TOKEN` are both set. The pilot profile adds `PILOT_MODE=1` and `PILOT_OPERATOR_TOKEN`. Both are meant to run behind a TLS-terminating proxy; see [deployment](deployment.md).

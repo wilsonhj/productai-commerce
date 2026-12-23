@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { PluginError } from '../src/plugin/contract.ts';
+import type { Plan, Sessions } from '../src/plugin/ports.ts';
+import { createReview } from '../src/plugin/review.ts';
 import { cards } from '../src/cards.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { startApp } from './fixtures/http.ts';
@@ -1106,4 +1110,59 @@ test('a live worksheet explains how to enter euro estimates without treating che
   const html = renderComparison(card, 'live');
   assert.match(html, /decimal comma for euros/i);
   assert.match(html, /Checkout total[^<]*USD/i);
+});
+
+test('signed-in Commerce review has pending, started, cancelled, expired and denied states without scripts', async () => {
+  const previewId = randomUUID();
+  const reviewUrl = 'https://commerce.example/review/' + previewId;
+  const csrf = randomUUID();
+  const plan: Plan = {
+    previewId, reviewUrl, version: randomUUID(), expiresAt: 120_000, linkRevision: 'example', policyRevision: 'example',
+    actor: { tenant: 'team', subject: 'shopper', clientId: 'example', host: 'claude', scopes: ['commerce:preview'], grantVersion: 1 },
+    item: { name: 'Example data', market: 'US', condition: 'open-box', currency: 'USD' },
+    input: { item: { name: 'Example data', market: 'US', condition: 'open-box' }, sources: { rates: true } },
+    operations: [{ provider: 'ecb', key: 'rates', action: 'rates', method: 'GET', url: 'https://bank.example/rates',
+      cap: 1, available: true, fields: {}, reason: null, remaining: null }],
+    limits: { daily: { seller: 0, perplexity: 0, simplycodes: 0, axioms: 0, ecb: 10 }, setup: [] },
+  };
+  const sessions: Sessions = {
+    async reviewer() { return plan.actor; },
+    async csrf() { return csrf; },
+    async verifyCsrf(_, value) { if (value !== csrf) throw new PluginError('forbidden'); },
+    async signIn() { throw Error(); }, async callback() { throw Error(); },
+    async actor() { throw Error(); }, async terminate() { throw Error(); },
+  };
+  let calls = 0, now = 0;
+  const review = createReview(sessions, {
+    async inspect() { return plan; },
+    async cancel() {},
+    async confirm() {
+      calls++;
+      return { version: 1, previewId, runId: randomUUID(), state: 'complete', summary: 'Example data', sources: [] };
+    },
+  }, () => now);
+  const pending = await (await review(new Request(reviewUrl))).text();
+  assert.match(pending, /<h1>Review your checks<\/h1>/);
+  assert.match(pending, /open-box/);
+  assert.doesNotMatch(pending, /<script|<img|disabled|tabindex/);
+  assert.match(pending, /<form method="post" action="\/review\//);
+  assert.match(pending, /<button type="submit" name="action" value="confirm">Approve these checks<\/button>/);
+  assert.match(pending, /<button type="submit" name="action" value="cancel">Cancel<\/button>/);
+  const submit = async (action: string, token = csrf) => {
+    const response = await review(new Request(reviewUrl, {
+      method: 'POST', headers: { origin: new URL(reviewUrl).origin },
+      body: new URLSearchParams({ action, csrf: token, version: plan.version }),
+    }));
+    const html = await response.text();
+    assert.doesNotMatch(html, /<form|<button/);
+    assert.match(html, /Return to chat/);
+    return html;
+  };
+  assert.match(await submit('confirm', randomUUID()), /Access denied/);
+  assert.match(await submit('cancel'), /Checks cancelled/);
+  assert.equal(calls, 0);
+  assert.match(await submit('confirm'), /Checks started/);
+  now = plan.expiresAt;
+  assert.match(await submit('confirm'), /Preview expired/);
+  assert.equal(calls, 1);
 });
