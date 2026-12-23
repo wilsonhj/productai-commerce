@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { pluginSettings } from '../pilot.ts';
 import { createMetrics } from './metrics.ts';
 import type { ServiceConfig } from './ports.ts';
-import { createService, maxRequestBytes } from './service.ts';
+import { createService, maxRequestBytes, oversize } from './service.ts';
 
 // The TLS terminator is the only trusted hop. Neither forwarded addresses nor
 // user-provided URLs select an origin. Keep access logs free of request data.
@@ -24,6 +24,12 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
         req.resume();
         res.writeHead(status, { Connection: 'close', 'Cache-Control': 'no-store' }).end();
       };
+      const tooLarge = async () => {
+        const response = oversize(new URL(config.origin + req.url).pathname);
+        req.resume();
+        res.writeHead(413, { ...Object.fromEntries(response.headers), Connection: 'close', 'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff' }).end(Buffer.from(await response.arrayBuffer()));
+      };
       try {
         const peer = req.socket.remoteAddress ?? '';
         const fields = req.headersDistinct;
@@ -37,12 +43,12 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
             URL.parse(config.origin + url)?.href !== config.origin + url) return reject(400);
         // Stateless MCP authenticates session deletion before replying with Allow: POST.
         if (method !== 'GET' && method !== 'POST' && !(method === 'DELETE' && url === '/mcp')) return reject(405);
-        if (Number(req.headers['content-length']) > maxRequestBytes) return reject(413);
+        if (Number(req.headers['content-length']) > maxRequestBytes) return await tooLarge();
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           size += chunk.length;
-          if (size > maxRequestBytes) return reject(413);
+          if (size > maxRequestBytes) return await tooLarge();
           chunks.push(chunk);
         }
         if (method !== 'POST' && size) return reject(400);

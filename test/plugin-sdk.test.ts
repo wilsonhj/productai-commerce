@@ -147,6 +147,9 @@ test('REST and SDK expose only the shared status and code for failures', async (
     const sdk = createCommerceClient(new URL(origin), token, (url, init) => rest(new Request(url, init)));
     await assert.rejects(sdk.brief({ comparisonId }), { code, status, message: code });
   }
+  const sdk = createCommerceClient(new URL(origin), token,
+    async () => Response.json({ error: 'invalid_input' }, { status: 413 }));
+  await assert.rejects(sdk.brief({ comparisonId }), { code: 'invalid_input' });
 });
 
 test('malformed output and a different review origin are rejected on both boundaries', async () => {
@@ -241,6 +244,9 @@ test('OpenAPI describes all protected POST operations and both kinds of conflict
     const conflict = post.responses[409].$ref.split('/').pop();
     const schema = doc.components.responses[conflict].content['application/json'].schema;
     assert.deepEqual(schema.properties.error.enum, ['pending', 'conflict']);
+    const oversize = post.responses[413].$ref.split('/').pop();
+    assert.deepEqual(doc.components.responses[oversize].content['application/json'].schema.properties.error.enum,
+      ['invalid_input']);
   }
 });
 

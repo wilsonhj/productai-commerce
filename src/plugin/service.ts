@@ -10,13 +10,22 @@ import { createMcp } from './mcp.ts';
 import { createMetrics } from './metrics.ts';
 import type { ServiceConfig, ServiceDependencies, Store } from './ports.ts';
 import { createRest, isJson } from './rest.ts';
-import { browserFailure, createReview } from './review.ts';
+import { browserFailure, createReview, notice } from './review.ts';
 import { createRuns } from './runs.ts';
 import { createSessions, sweepSessions } from './sessions.ts';
 import { createStore } from './store.ts';
 import { createVault } from './vault.ts';
 
 export const maxRequestBytes = 64 * 1024;
+
+// Routes whose errors the shopper reads in a browser. The review page renders its own.
+const account = (path: string) => path === '/auth/login' || path === '/auth/callback' || path.startsWith('/settings/');
+
+export function oversize(path: string) {
+  return account(path) || path.startsWith('/review/')
+    ? notice('Request too large', 'Return to chat and open the original link again.', 413)
+    : Response.json({ error: 'invalid_input' }, { status: 413 });
+}
 
 export function createService(config: ServiceConfig, deps: ServiceDependencies) {
   const { origin, profile, providers, limits, policy } = config;
@@ -61,7 +70,7 @@ export function createService(config: ServiceConfig, deps: ServiceDependencies) 
     }
     if (request.body || headers.has('content-length')) {
       const body = await readRequestBody(request, maxRequestBytes);
-      if (body.tooLarge) return new Response(null, { status: 413 });
+      if (body.tooLarge) return oversize(pathname);
       if (method !== 'GET' && method !== 'HEAD') {
         request = new Request(request.url, { method, headers, body: body.text, signal: request.signal });
       }
@@ -90,8 +99,8 @@ export function createService(config: ServiceConfig, deps: ServiceDependencies) 
     catch (error) {
       const safe = error instanceof PluginError ? error : new PluginError('unavailable');
       const { pathname } = new URL(request.url);
-      response = ['/auth/login', '/auth/callback'].includes(pathname) || pathname.startsWith('/settings/')
-        ? browserFailure(pathname, safe.code) : Response.json({ error: safe.code }, { status: safe.status });
+      response = account(pathname) ? browserFailure(pathname, safe.code)
+        : Response.json({ error: safe.code }, { status: safe.status });
     }
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');

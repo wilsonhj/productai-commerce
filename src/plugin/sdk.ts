@@ -21,7 +21,7 @@ function errorCode(status: number, raw: unknown): ErrorCode {
   if (raw && typeof raw === 'object' && 'error' in raw && Object.keys(raw).length === 1
       && typeof raw.error === 'string' && Object.hasOwn(errorStatus, raw.error)) {
     const code = raw.error as ErrorCode;
-    if (errorStatus[code] === status) return code;
+    if (errorStatus[code] === status || status === 413 && code === 'invalid_input') return code;
   }
   return 'invalid_output';
 }

@@ -103,7 +103,12 @@ test('only plugin endpoints are reachable and rejected requests cannot leak into
   const request = (headers = {}, body = marker) => new Request(origin + '/v1/previews', { method: 'POST', headers, body });
   assert.equal((await serve(request({ origin: 'https://other.example' }))).status, 403);
   assert.equal((await serve(request({ host: 'other.example' }))).status, 403);
-  assert.equal((await serve(request({}, 'x'.repeat(65537)))).status, 413);
+  const oversized = await serve(request({}, 'x'.repeat(65537)));
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(await oversized.json(), { error: 'invalid_input' });
+  const form = await serve(new Request(origin + '/settings/providers', { method: 'POST', body: 'x'.repeat(65537) }));
+  assert.equal(form.status, 413);
+  assert.match(form.headers.get('content-type')!, /^text\/html/);
   assert.equal((await serve(new Request('https://other.example/mcp'))).status, 403);
   const response = await serve(new Request(origin + '/auth/callback?code=' + marker));
   assert.equal(response.status, 401);
@@ -175,11 +180,18 @@ test('proxy boundary verifies peer, scheme, host and streaming size without logg
   function send(server: typeof proxy, headers: object = {}, body?: string) {
     const address = server.address();
     assert.ok(address && typeof address === 'object');
+    let text = '';
     return new Promise<number | undefined>((resolve, reject) => {
       const req = request({ hostname: '127.0.0.1', port: address.port, method: 'POST',
         path: '/v1/previews', headers: { host: 'commerce.example', 'X-Forwarded-Proto': 'https',
           authorization: 'Bearer ' + marker, 'Content-Type': 'application/json', ...headers } },
-      res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      res => {
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => {
+          if (res.statusCode === 413) assert.deepEqual(JSON.parse(text), { error: 'invalid_input' });
+          resolve(res.statusCode);
+        });
+      });
       req.on('error', reject);
       req.write(body ?? marker);
       req.end();
