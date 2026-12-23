@@ -267,3 +267,27 @@ test('"used" as a verb names no condition', () => {
     assert.deepEqual(acceptedBy(prompt), allBut('used'), prompt);
   }
 });
+
+test('a refusing word next to a condition excludes it, before or after', () => {
+  for (const [prompt, ...refused] of [
+    ['exclude used', 'used'], ['skip refurbished', 'refurbished'], ['anything but used', 'used'], ["won't buy used", 'used'], ['I hate used gear', 'used'],
+    ["don't show me any refurbished", 'refurbished'], ['neither used nor refurbished', 'used', 'refurbished'],
+    ['used is not ok', 'used'], ['used not wanted', 'used'], ['used? no thanks', 'used'],
+  ] as const) assert.deepEqual(acceptedBy(prompt), allBut(...refused), prompt);
+  for (const prompt of ["don't exclude used", 'why exclude used?', 'no need to avoid refurbished', 'I hate new packaging waste, used is fine',
+    'nothing new is required', 'just new, so I don\'t know much', 'new or used is essential reading', 'it should be used with an iPad', "it won't get used much", "it won't be used a lot", 'I hate to miss a used deal', 'not against anything but used']) {
+    assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+  }
+});
+
+test('refusing everything else requires the condition, new or not', () => {
+  for (const prompt of ['It should be new', 'anything but new is out', 'I refuse to buy anything but new']) assert.deepEqual(acceptedBy(prompt), ['new'], prompt);
+  assert.deepEqual(acceptedBy('must be refurbished'), ['refurbished']);
+});
+
+test('more ways to write a budget, and another currency is left unread', () => {
+  for (const prompt of ['2k budget', '2k max', 'less than 2k', '< 2k', '<$2000']) assert.equal(preferences({ prompt }).budgetCents, 200_000, prompt);
+  for (const prompt of ['under 2000 euros', 'under 2000 yen', 'under €2k budget', 'less than 3 lenses', 'supports 4k max', 'a 4k budget monitor']) {
+    assert.equal(preferences({ prompt }).budgetCents, null, prompt);
+  }
+});

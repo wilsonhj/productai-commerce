@@ -102,8 +102,10 @@ function related(title: string, productName: string): boolean {
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
 }
 
-const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of| is(?=\s*\$|\s*\d[\d,.]*k\b))?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
-const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less|budget)\b/giu;
+const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bmax(?:imum)? is|\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
+const trailingBudget = /(\$\s*|(?<![\w.,$€£¥])(?=[\d.,]+k\b))(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less|budget)\b/giu;
+// An amount in another currency is left unread rather than taken for dollars.
+const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|yen|jpy|chf|francs?|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
 const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
 // "2k" without a dollar sign is money only when the clause ends there or goes on like a price,
@@ -115,12 +117,13 @@ const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|up
 // and only up to four digits so that a ZIP code is not taken for a budget.
 function budget(prompt: string): number | null {
   const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
+    .filter(match => !foreignAmount.test(prompt.slice(match.index + match[0].length)))
     .sort((a, b) => a.index - b.index);
   const found = candidates.find(match => match[1]) ?? candidates.find(match => {
     const after = prompt.slice(match.index + match[0].length);
     if (!match[4]) return !/^\d{5,}$/.test(match[2]) && !measure.test(after);
     return moneyFollows.test(after)
-      && !(/^(?:up to|max)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)));
+      && !(/^(?:up to|max|\d)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)));
   });
   if (!found) return null;
   const cents = dollars(`$${found[2]}${found[3] ?? ''}`);
@@ -142,25 +145,22 @@ function requestedCondition(term: string) {
   return promptConditions[term.toLowerCase().replaceAll('-', ' ')];
 }
 
-const conditionNoun = String.raw`(?:units?|items?|listings?|options?|ones?)`;
+const conditionNoun = String.raw`(?:units?|items?|listings?|options?|ones?|(?:and|&)\s+(?:(?:factory[- ])?sealed|unopened))`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
-// Ways of requiring new besides "only". Each captures a condition list, and only a list naming new counts.
-// Nothing but a connecting word may follow, so "new to photography" and "a new lens" state no condition.
+// Ways of requiring a condition besides "only". Each captures a condition list. Nothing but a connecting
+// word may follow, so "new to photography" and "a new lens" state no condition.
 const conditionEnd = String.raw`(?=\s*(?:$|[.,;:!?)]|(?:only|please|and|not|no|with|from|in|for)\b))`;
 const listed = `(${conditionList})`;
 const firm = [
-  String.raw`\b(?:must|needs?\s+to|has\s+to|have\s+to|got\s+to|gotta)\s+(?:be|come|arrive)\s+(?:(?:in|an?)\s+)?(?:(?:completely|totally|absolutely|actually|really)\s+)?${listed}${conditionEnd}`,
+  String.raw`\b(?:must|needs?\s+to|has\s+to|have\s+to|got\s+to|gotta|should|ought\s+to)\s+(?:be|come|arrive)\s+(?:(?:in|an?)\s+)?(?:(?:completely|totally|absolutely|actually|really)\s+)?${listed}${conditionEnd}`,
   String.raw`\bcondition\s*[:=]\s*${listed}${conditionEnd}`,
-  String.raw`${listed}\s+or\s+(?:nothing|bust)\b`,
-  String.raw`(?<!\b(?:what[’']?s|nothing|anything)\s)${listed}\s+(?:is|are)\s+(?:a\s+must|essential|required|mandatory|non[- ]negotiable)\b`,
-  String.raw`${listed}\s+(?:and|&)\s+(?:(?:factory[- ])?sealed|unopened)(?:\s+${conditionNoun})?\s+only\b`,
-  // "Just new ones". Mid-sentence, "just new" can mean a beginner or a recent arrival.
-  String.raw`(?<=^\s*|[.,;!?]\s*)just\s+${listed}(?=\s*(?:$|[.,;:!?)]|(?:only|please)\b))`,
-  String.raw`\bnothing\s+(?:but|except|less\s+than)\s+${listed}${conditionEnd}`,
+  String.raw`(?<!\b(?:what[’']?s|nothing|anything)\s)${listed}\s+(?:or\s+(?:nothing|bust)\b|(?:is|are)\s+(?:a\s+must|essential|required|mandatory|non[- ]negotiable)(?=\s*(?:$|[.,;!?])))`,
+  // "Just new ones". Elsewhere "just new" can mean a beginner or a recent arrival.
+  String.raw`(?<=^\s*|[.,;!?]\s*)just\s+${listed}(?=\s*(?:$|[.;:!?)]|(?:only|please)\b|,\s*(?:no|not|thanks|please)\b))`,
   String.raw`\bonly\s+(?:want|need|buy|accept|consider|take|get|order|interested\s+in|looking\s+(?:for|at)|buying)(?:s|ing)?\s+(?:an?\s+)?${listed}${conditionEnd}`,
 ].map(source => new RegExp(source, 'gid'));
 // Weaker wording. It requires new only when the shopper accepts no condition outside the same list.
@@ -179,47 +179,65 @@ function usedAsVerb(prompt: string, start: number): boolean {
   const after = prompt.slice(start + term[0].length);
   return /(?:\b(?:I|we)(?:[’']d)?|['’]ve|(?<!\b(?:not|to|rather)\s)\b(?:have|has|had|haven[’']?t|hasn[’']?t))(?:\s+(?:never|not|only|always|ever|also))?\s+$/i.test(before)
     || (/\b(?:never|not)\s+$/i.test(before) && /^\s+(?:to|an?|the|one\s+before)\b/i.test(after))
-    || (/\b(?:be|been|being)\s+$/i.test(before) && /^\s+(?:for|with|as|by|on|daily)\b/i.test(after));
+    || (/\b(?:be|been|being)\s+$/i.test(before) && /^\s+(?:for|with|as|by|on|in|from|daily|much|often|a\s+lot)\b/i.test(after))
+    || (/\b(?:get|gets|getting|got)\s+$/i.test(before) && /^\s+(?:to|much|often|daily|a\s+lot)\b/i.test(after));
 }
 
-// The requirements for new that the wording states, with where each condition list sits.
-function requirements(prompt: string, patterns: RegExp[]) {
+// The requirements that the wording states, with where each condition list sits.
+function requirements(prompt: string, patterns: RegExp[], onlyNew = false) {
   return patterns.flatMap(pattern => [...prompt.matchAll(pattern)].flatMap(match => {
     const kinds = (match[1]!.match(conditionTerms) ?? []).map(requestedCondition);
     const before = clauseBefore(prompt, match.index);
     // A question, "I don't need it new" and "no need to be new" ask for nothing.
     const sentence = prompt.slice(0, match.index).split(/[.;!?]/).at(-1) + /^[^.;!?]*[.;!?]?/.exec(prompt.slice(match.index))![0];
-    return !kinds.includes('new') || denial.test(before) || /\bno\s*$/i.test(before)
+    return (onlyNew && !kinds.includes('new')) || usedAsVerb(prompt, match.indices![1]![0])
+      || denial.test(before) || /\bno\s*$/i.test(before)
       || /^\s*(?:do|does|did|is|are|should|can|could|will|would)\b.*\?$/i.test(sentence) ? [] : [{ kinds, span: match.indices![1]! }];
   }));
 }
 
-// Polarity is read first, then the condition it applies to. Only the negation nearest to a condition
+// Polarity is read first, then the condition it applies to. Only the refusing word nearest to a condition
 // term, at most three words before it, says anything about it.
-const negation = /^[\s\S]*\b(no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b((?:\s+\S+){0,3})\s*$/i;
-// A second negative welcomes the condition: "no problem with", "not opposed to", "nothing wrong with".
+const refusing = /^([\s\S]*)\b((?:any|every|no)thing (?:but|except|other than|less than)|except|no(?! more than)|not|without|never|nothing|neither|nor|avoid\w*|exclud\w+|skip\w*|refus\w+|reject\w*|hat(?:e|es|ed)|rul(?:e|es|ed|ing) out|filter(?:ing)? out|stay(?:ing)? away from|(?:don|won|can|wouldn)[’']?t(?= (?:want|buy|accept|show|include|take|consider|get|stand)\b))\b((?:\s+\S+){0,3})\s*$/i;
+// "used is not ok", "used not wanted", "used? no thanks".
+const refusedAfter = new RegExp(String.raw`^(?:\s+(?:gear|${conditionNoun}))?\s*\??\s*(?:(?:is|are)\s+)?(?:(?:not|isn[’']?t|aren[’']?t)\s+(?:ok(?:ay)?|wanted|acceptable|welcome|fine|an option)\b|(?:a\s+)?no(?:\s+thanks\b|(?=\s*(?:$|[.;!])))|unacceptable\b|off the table\b|out(?=\s*(?:$|[.,;!]|of the question)))`, 'i');
+// A denial right before a refusing word cancels it: "don't exclude", "why not", "no need to avoid".
+const denier = String.raw`(?:\b(?:not|never|cannot|why|refus\w+|no\s+(?:need|reason|requirement))\b|\b(?:do|does|did|is|are|would|will|ca|wo)n[’']?t\b)`;
+// "I don't need a new one" and "not only new" state no requirement.
+const denial = new RegExp(String.raw`${denier}(?:\s+\S+){0,3}\s*$`, 'i');
+const cancelled = new RegExp(String.raw`${denier}(?:\s+\S+){0,2}\s*$`, 'i');
+// A second negative also welcomes the condition: "no problem with", "nothing wrong with".
 const objection = /\b(?:opposed|against|averse|objections?|problems?|issues?|wrong|mind|bothered|worried|concerned|qualms?|hesitations?|reservations?)\b/i;
-const welcome = /(?:\bwhy\s+not\b|\bno\s+reason\s+not\s+to\b|(?:\bnot|\bnever|n[’']t)\s+(?:\S+\s+){0,2}say(?:ing)?\s+no\s+to\b)/i;
 // A denied need or an open choice neither requires nor rules out: "no need for", "not necessarily", "not only".
-const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|feelings?|fussed|sure|certain)\b/i;
+const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|feelings?|miss|fussed|sure|certain)\b/i;
 const openChoice = /\b(?:(?:whether or|if) not|need not)\b(?:\s+\S+){0,2}\s*$/i;
 const notNeeded = /^(?:(?:is|are)\s+)?(?:not|isn[’']?t|aren[’']?t)\s+(?:(?:a\s+)?(?:problem|issue|must)|required|needed|necessary|essential)\b/i;
-// "I don't need a new one" and "not only new" state no requirement.
-const denial = /(?:\b(?:not|never|cannot)\b|\b(?:do|does|did|is|are|would|will|ca|wo)n[’']?t\b|\bno\s+(?:need|reason|requirement)\b)(?:\s+\S+){0,3}\s*$/i;
+const endsCleanly = new RegExp(String.raw`^(?:\s+${conditionNoun})?${conditionEnd}`, 'i');
+const clauseBreak = /[.;!?,]|(?<!\b(?:any|every|no)thing )\bbut\b|\band\s+(?=only\b)/i;
 
-function polarity(before: string): 'excluded' | 'welcomed' | 'optional' | 'stated' {
+type Polarity = 'excluded' | 'required' | 'welcomed' | 'optional' | 'stated';
+
+function polarity(before: string, after: string, kind: ComparisonOption['condition']): Polarity {
   if (openChoice.test(before)) return 'optional';
-  if (welcome.test(before)) return 'welcomed';
-  const [, negator, between] = negation.exec(before) ?? [];
-  if (!negator) return 'stated';
-  // "Avoid problems with used" still excludes: only a bare negative can be cancelled by an objection.
-  if (/^(?:no|not|nothing|never)$/i.test(negator) && objection.test(between)) return 'welcomed';
-  return optional.test(between) ? 'optional' : 'excluded';
+  const [, head, negator, between] = refusing.exec(before) ?? [];
+  if (!negator) return kind !== 'new' && refusedAfter.test(after) ? 'excluded' : 'stated';
+  const denied = cancelled.exec(head!.split(conditionTerms).at(-1)!)?.[0];
+  // "Nothing but new" requires it, as does refusing "anything but new". "Anything but used" excludes it.
+  if (/\b(?:but|except|than)$/i.test(negator)) {
+    if (denied && objection.test(denied)) return 'welcomed';
+    if (denied || /^nothing/i.test(negator)) return endsCleanly.test(after) ? 'required' : 'stated';
+    return refusedAfter.test(after) ? 'required' : 'excluded';
+  }
+  const bare = /^(?:no|not|nothing|never)$/i.test(negator);
+  if (denied || (bare && objection.test(between!))) return 'welcomed';
+  if (optional.test(between!) || (/^nothing$/i.test(negator) && /^\s*(?:is\s+)?(?:required|needed)\b/i.test(after))) return 'optional';
+  // "I hate new packaging" is not about the condition: only a plain negation excludes new.
+  return kind !== 'new' || bare || /^(?:without|avoid|don[’']?t)$/i.test(negator) ? 'excluded' : 'stated';
 }
 
 // The words that govern the text at this point: its own clause, after any condition named earlier in it.
 function clauseBefore(prompt: string, index: number): string {
-  const clause = prompt.slice(0, index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
+  const clause = prompt.slice(0, index).split(clauseBreak).at(-1)!;
   return clause.split(conditionTerms).at(-1)!;
 }
 
@@ -231,29 +249,32 @@ export function preferences(input: ComparisonRequest) {
       && !usedAsVerb(prompt, match.index + match[0].toLowerCase().indexOf('used')))
     .flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)));
   const firmly = requirements(prompt, firm);
-  const plainly = requirements(prompt, plain);
+  const plainly = requirements(prompt, plain, true);
   const inRequirement = (index: number) => [...firmly, ...plainly].some(({ span: [start, end] }) => index >= start && index < end);
   for (const { kinds } of firmly) for (const kind of kinds) required.add(kind);
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
-  let excludedEnd = -1;
+  let listEnd = -1;
+  let listPolarity: Polarity = 'stated';
   let wantsNew = false;
   for (const match of prompt.matchAll(conditionTerms)) {
     if (usedAsVerb(prompt, match.index)) continue;
     const kind = requestedCondition(match[0]);
-    const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
+    const before = prompt.slice(0, match.index).split(clauseBreak).at(-1)!;
     const end = match.index + match[0].length;
-    const separator = prompt.slice(excludedEnd, match.index).trim();
-    const listContinues = excludedEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
+    const separator = prompt.slice(listEnd, match.index).trim();
+    const listContinues = listEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
     // An affirmative predicate or an explicit requirement can start a new request after an exclusion.
     const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
     const accepted = acceptedCondition.test(predicate) || notNeeded.test(predicate);
-    const stated = polarity(before);
+    let stated = polarity(before, prompt.slice(end), kind);
     // A requirement is not undone by an earlier exclusion in the same clause, as in "nothing less than brand new".
     if (inRequirement(match.index)) continue;
-    if (stated === 'excluded' || (stated === 'stated' && listContinues && !accepted)) {
-      excluded.add(kind);
-      excludedEnd = end;
+    if (stated === 'stated' && listContinues && !accepted) stated = listPolarity;
+    if (stated === 'excluded' || stated === 'required') {
+      (stated === 'excluded' ? excluded : required).add(kind);
+      listEnd = end;
+      listPolarity = stated;
     } else if (stated !== 'optional') {
       if (kind === 'new') wantsNew ||= !denial.test(clauseBefore(prompt, match.index));
       else preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
