@@ -119,16 +119,17 @@ function page(title: string, message: string, status = 200, summary = '', form =
     </main></body></html>`, { status, headers: { ...headers, 'Referrer-Policy': policy } });
 }
 
-// Sign-in opens in a browser, so its errors are pages too. The store reports another
-// person's preview and a removed one alike, and so does this wording.
+// The store reports another person's preview and a removed one alike, and so does this wording.
+const unavailable = 'This preview expired or belongs to another account. Return to chat and ask your assistant for a new one.';
+
+// Sign-in opens in a browser, so its errors are pages too.
 export function signInFailure(code: ErrorCode) {
   const show = (title: string, message: string) => page(title, message, errorStatus[code], '', '', '');
   switch (code) {
     case 'expired':
       return show('Preview expired', 'Your preview expired. Return to chat and ask your assistant for a new one.');
     case 'not_found':
-      return show('Preview unavailable',
-        'This preview expired or belongs to another account. Return to chat and ask your assistant for a new one.');
+      return show('Preview unavailable', unavailable);
     default:
       return show('Sign-in did not finish', 'Return to chat and open the review link from your assistant again.');
   }
@@ -143,9 +144,10 @@ function failure(error: unknown, summary = '') {
       return page('Review closed', 'This preview changed or was already used. Return to chat to check its status.', 409, summary);
     case 'invalid_input':
       return page('Invalid review', 'Return to chat and open the original review link.', 400, summary);
-    case 'unauthorized': case 'forbidden': case 'not_found':
-      return page('Access denied', 'Return to chat and open the link with the account that requested it.',
-        code === 'not_found' ? 404 : 403);
+    case 'not_found':
+      return page('Preview unavailable', unavailable, 404);
+    case 'unauthorized': case 'forbidden':
+      return page('Access denied', 'Return to chat and open the link with the account that requested it.', 403);
     default:
       return page('Review unavailable', 'Return to chat to check the status before requesting another preview.', 503, summary);
   }
@@ -218,7 +220,8 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
           return new Response(null, { status: 303, headers: { ...headers, Location: login } });
         }
         if (error.code === 'not_found') {
-          return page('Access denied', `<a href="${login}">Sign in again</a> with the account that requested this preview, or return to chat.`, 404);
+          // Signing in as another account ends on a page without this link, so it cannot loop.
+          return page('Preview unavailable', `${unavailable} <a href="${login}">Sign in with another account</a>`, 404);
         }
       }
       return failure(error, summary);

@@ -784,9 +784,10 @@ Run `node --test test/plugin-review.test.ts test/reader.test.ts`. These tests us
 | Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
 | Started | Press Enter on **Approve these checks**. “Checks started” directs you back to chat for the results. Replaying the form starts no further calls. |
 | Cancelled | Press Enter on **Cancel**. “Checks cancelled” replaces the form. No research calls occur, even on replay. |
-| Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. |
+| Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. A sign-in that returns after the deadline shows the same title. |
 | Workspace closing | With an active workspace the pending page also shows when all results expire. With under four minutes left, opening shows “Workspace closing” with no form, and submitting starts no calls. |
-| Denied | Open a copied link from another account or submit with a different session. “Access denied” reveals no plan. A bearer token alone cannot approve. |
+| Unavailable | Open a copied link from another account, or an expired one after the sweep removed it. “Preview unavailable” says it expired or belongs to another account, and reveals no plan. **Sign in with another account** ends on a page without that link. |
+| Denied | Submit with a different session. “Access denied” reveals no plan. A bearer token alone cannot approve. |
 
 The pending form sends only the origin as its referrer so the browser can supply a verifiable POST origin. The settings link sends no referrer. Check that no preview path leaves the page in a referrer, no third-party resources load and no frame can embed the review.
 

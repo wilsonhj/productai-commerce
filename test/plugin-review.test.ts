@@ -229,3 +229,19 @@ test('a pending grade explains the wait and requires a fresh approval without ex
   assert.match(html, /new approval/i);
   assert.doesNotMatch(html, /failed|private-marker|<form/);
 });
+
+test('a removed preview reads like another account\'s, mentions expiry and offers no loop', async () => {
+  const f = fixture();
+  // The sweep deletes expired previews, so the store can no longer tell the two apart.
+  f.actions.inspect = async () => { throw new PluginError('not_found'); };
+  const opened = await f.get();
+  assert.equal(opened.status, 404);
+  const html = await opened.text();
+  assert.match(html, /<h1>Preview unavailable<\/h1>/);
+  assert.match(html, /preview expired or belongs to another account[^]*ask your assistant for a new one/);
+  assert.match(html, />Sign in with another account<\/a>/);
+  assert.doesNotMatch(html, /Access denied|Example data|Example client/);
+  const approved = await f.post();
+  assert.equal(approved.status, 404);
+  assert.match(await approved.text(), /preview expired or belongs to another account/);
+});
