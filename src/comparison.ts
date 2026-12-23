@@ -177,7 +177,7 @@ function usedAsVerb(prompt: string, start: number): boolean {
   if (!term) return false;
   const before = prompt.slice(0, start);
   const after = prompt.slice(start + term[0].length);
-  return /(?:\b(?:I|we)(?:[’']d)?|['’]ve|\b(?:have|has|had|haven[’']?t|hasn[’']?t))(?:\s+(?:never|not|only|always|ever|also))?\s+$/i.test(before)
+  return /(?:\b(?:I|we)(?:[’']d)?|['’]ve|(?<!\b(?:not|to|rather)\s)\b(?:have|has|had|haven[’']?t|hasn[’']?t))(?:\s+(?:never|not|only|always|ever|also))?\s+$/i.test(before)
     || (/\b(?:never|not)\s+$/i.test(before) && /^\s+(?:to|an?|the|one\s+before)\b/i.test(after))
     || (/\b(?:be|been|being)\s+$/i.test(before) && /^\s+(?:for|with|as|by|on|daily)\b/i.test(after));
 }

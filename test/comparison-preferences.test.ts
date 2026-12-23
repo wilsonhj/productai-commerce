@@ -263,7 +263,7 @@ test('"used" as a verb names no condition', () => {
   for (const prompt of ['I have never used a camera', "I've only used a phone before", 'New here, never used a camera', "I'm not used to mirrorless", "I haven't used one", 'It will not be used for video', "new, never used one before"]) {
     assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
   }
-  for (const prompt of ['I never buy used', 'no used, the last one broke', "I'd rather not buy used to save money", 'not buying used a second time']) {
+  for (const prompt of ['I never buy used', "I'd rather not have used gear", "I don't want to have used items", 'no used, the last one broke', "I'd rather not buy used to save money", 'not buying used a second time']) {
     assert.deepEqual(acceptedBy(prompt), allBut('used'), prompt);
   }
 });
