@@ -687,6 +687,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   form.hidden = false;
 }
 
+const declaredConditions = new Map([
+  ['used', 'Listed as used'], ['refurbished', 'Listed as refurbished'],
+  ['open_box', 'Listed as open box'], ['damaged', 'Listed as damaged'],
+]);
+
 const retailerReasons = new Map([
   ['manual', 'Check this listing manually.'],
   ['unavailable', 'Could not reach the listing. Open it directly or try again later.'],
@@ -725,9 +730,10 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
-    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
-      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
-    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock });
+    const declared = declaredConditions.get(row.declaredCondition);
+    if (row.relation || declared) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : declared ?? 'Condition unconfirmed'));
+    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock, condition: declared });
     items.push(item);
   }
   list.replaceChildren(...items);
