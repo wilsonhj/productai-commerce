@@ -52,7 +52,7 @@ function productTerms(value: string) {
   const predicate = /\b(?:has|have|supports?|includes?|contains?|offers?|features?|comes with|are|was|will|is(?! (?:stm|usm)\b))\b/i;
   const link = /\b(?:h\s*t\s*t\s*p\s*s?|w\s*w\s*w|d\s*o\s*t(?=\s+[a-z]))\b/i;
   return !personal.test(words) && !conversation.test(words) && !predicate.test(words)
-    && !link.test(words) && !/\.(?!\d)|(?<!\d)\./.test(words);
+    && !link.test(words) && !/\.(?!\d)/.test(words);
 }
 
 function postalDetail(value: string) {
@@ -64,6 +64,10 @@ function postalDetail(value: string) {
     .replace(/\b(?:GeForce|[GR]TX|RX)[ -]?\d{4}[ -]?(?:Ti|XT)\b/gi, ' graphics ')
     // Tool models such as 2804-20. No supported postal format hyphenates 4 and 2 digits.
     .replace(/(?<![\d-])\d{4}-\d{2}(?![\d-])/g, ' model ')
+    // The final four digits of these laptop names are the model year code.
+    .replace(/\b(?:XPS|Inspiron) \d{2} \d{4}\b/gi, ' laptop ')
+    // A spaced capacity before "drive" describes storage, not a street number.
+    .replace(/\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}drive\b)/gi, ' memory ')
     // Keep spaced memory units only within an explicit chip, memory and storage sequence.
     .replace(/\b(M[1-9](?: (?:Pro|Max|Ultra))? \d{1,3}) GB(?= \d+ ?(?:GB|TB)\b)/gi, '$1GB')
     .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')

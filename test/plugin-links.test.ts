@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
-    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), afterRead: async () => {},
+    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, afterRead: async () => {},
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -69,6 +69,7 @@ async function fixture(t: TestContext) {
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
+      if (state.offline) throw new TypeError('fetch failed');
       if (String(url) === issuer + '/.well-known/oauth-authorization-server') {
         return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
           code_challenge_methods_supported: ['S256'] });
@@ -309,6 +310,23 @@ test('a grant cannot request merchant scope on Gemini', integration, async t => 
   await links.settings(await start(links));
   assert.equal(state.requested, 'truth');
   assert.equal((await links.capabilities(actor)).simplycodes.available, false);
+});
+
+test('an unreachable provider cannot cost the shopper a working connection', integration, async t => {
+  const { links, state, plan, post, start, storage } = await fixture(t);
+  await links.settings(await start());
+  const approved = await plan('axioms');
+  const calls = state.authCalls;
+  state.offline = true;
+  for (const action of ['refresh', 'axioms']) await assert.rejects(post(action), { code: 'unavailable' });
+  assert.equal(state.authCalls, calls);
+  assert.equal(storage.size, 1);
+  assert.equal((await links.capabilities(alice)).revision, approved.linkRevision);
+  assert.ok((await links.open(alice, approved)).axioms === state.access);
+  state.offline = false;
+  assert.equal((await post('refresh')).status, 303);
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal(storage.size, 1);
 });
 
 test('settings forms preserve their origin and all redirects suppress referrers', integration, async t => {

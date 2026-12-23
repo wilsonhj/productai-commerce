@@ -207,10 +207,15 @@ export function createLinks(
     return redirect();
   }
 
-  async function exchange(actor: Actor, revision: string, authorize: (client: oauth.Configuration) =>
+  // Discover before replacing a link. An unreachable provider then costs nothing.
+  async function discover() {
+    return provider(config).catch(() => { throw new PluginError('unavailable'); });
+  }
+
+  async function exchange(actor: Actor, revision: string, authorize: () =>
     Promise<oauth.TokenEndpointResponse>, previous?: Secret) {
     try {
-      const token = await authorize(await provider(config));
+      const token = await authorize();
       const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [];
       if (token.token_type.toLowerCase() !== 'bearer' || !bearer.test(token.access_token) ||
           !token.expires_in || !Number.isSafeInteger(token.expires_in) || token.expires_in < 1 ||
@@ -240,7 +245,7 @@ export function createLinks(
       ({ revision, verifier } = result.rows[0]);
       await tx.query('UPDATE plugin_provider_links SET verifier=NULL WHERE revision=$1', [revision]);
     });
-    return exchange(actor, revision, client => oauth.authorizationCodeGrant(client, url,
+    return exchange(actor, revision, async () => oauth.authorizationCodeGrant(await provider(config), url,
       { expectedState: state, pkceCodeVerifier: verifier }));
   }
 
@@ -347,9 +352,9 @@ export function createLinks(
       if (!axioms || env?.axioms) throw new PluginError('forbidden');
       if (action === 'axioms') {
         const state = oauth.randomState(), verifier = oauth.randomPKCECodeVerifier();
+        const client = await discover();
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
-          const client = await provider(config);
           return redirect(oauth.buildAuthorizationUrl(client, {
             redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
             code_challenge_method: 'S256', code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
@@ -360,9 +365,10 @@ export function createLinks(
         const link = records.axioms;
         if (!link?.renewable || !eligible(actor, link)) throw new PluginError('forbidden');
         const previous = await vault.get(link.revision);
+        const client = await discover();
         const revision = await begin(actor, 'axioms', undefined, link.revision);
         if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
-        return exchange(actor, revision, client => oauth.refreshTokenGrant(client, previous.refreshToken!, {
+        return exchange(actor, revision, () => oauth.refreshTokenGrant(client, previous.refreshToken!, {
           scope: link.scopes.join(' '),
         }), previous);
       }

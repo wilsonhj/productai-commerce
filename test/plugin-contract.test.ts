@@ -260,6 +260,8 @@ test('common product names survive the privacy filters while the shapes they res
     { name: 'NVIDIA GeForce RTX 5070 Ti' }, { name: 'Asus TUF RTX 4070 Ti Super' }, { name: 'AMD Radeon RX 9070 XT' },
     { name: 'WD My Passport 5TB' }, { name: 'Western Digital My Book' },
     { name: 'Milwaukee M18 2804-20' }, { name: 'Milwaukee M18 Drill', partNumber: '2804-20' },
+    { name: 'Seagate 5 TB external hard drive' }, { name: 'SanDisk 128 GB USB Flash Drive' },
+    { name: 'WD Portable Drive', variant: '2 TB' }, { name: 'Dell XPS 14 9440' }, { name: 'Elgato Stream Deck MK.2' },
   ]) {
     const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
     assert.deepEqual(parseInput('preview', raw), raw);
@@ -267,6 +269,8 @@ test('common product names survive the privacy filters while the shapes they res
   for (const fields of [
     { name: 'Camera 5070 TI' }, { name: 'Camera 1234 AB' }, { name: 'RTX 5070 Ti 1234 AB' }, { name: 'My camera' },
     { name: 'WD My Passport for my office' }, { name: 'Camera 12345-6789' }, { name: 'Camera 123-4567' },
-    { name: 'M18 2804-20 90210' }, { name: 'Camera 9021', variant: '0' },
+    { name: 'M18 2804-20 90210' },
+    { name: 'Camera 5 TBS Main Drive' }, { name: '12 Main Drive 5 TB hard drive' }, { name: 'Camera 14 9440' },
+    { name: 'Dell XPS 14 9440 90210' }, { name: 'Camera. Main' }, { name: 'shop.example' }, { name: 'Camera 9021', variant: '0' },
   ]) rejectSearchAndClaim(fields);
 });
