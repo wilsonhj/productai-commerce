@@ -295,13 +295,15 @@ export function preferences(input: ComparisonRequest) {
     return kind === 'unspecified' && required.has('new') && !excluded.has('new');
   }
   for (const kind of excluded) preferred.delete(kind);
-  const labels = [...required].filter(kind => !excluded.has(kind)).map(kind => kind.replace('_', ' '));
+  const wanted = [...required].filter(kind => !excluded.has(kind));
+  const interpretation = { requiredConditions: wanted, excludedConditions: [...excluded], budgetCents };
+  const labels = wanted.map(kind => kind.replace('_', ' '));
   const condition = required.size
     ? (labels.length > 1 ? `(${labels.join(' OR ')})` : labels[0] ?? '')
     : preferred.get('open_box') ?? preferred.values().next().value ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents, condition, accepts, unconfirmedNew, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents, condition, accepts, unconfirmedNew, interpretation, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
 type ListingRow = {
@@ -535,7 +537,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       priceCents: profile ? 189900 : 9900, currency: 'USD', url: 'https://example.org/sample-alternative', relation: 'alternative',
       condition: 'open_box', observedAt },
   ];
-  const { accepts } = preferences(input);
+  const { accepts, interpretation } = preferences(input);
   const examples = {
     delivery: 'Example data. A sample shipping policy describes delivery options. Confirm a real price and date at checkout.',
     returns: 'Example data. A sample return policy shows where conditions and fees would appear.',
@@ -545,7 +547,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       ? { merchant: 'example.com', field, status: 'published', text: examples[field], url: `https://example.com/sample-${field}` }
       : { merchant: 'example.com', field, status: 'needs_confirmation', text: unknowns[field], url: null });
   return {
-    mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence,
+    mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence, interpretation,
     notice: 'Example data. These sample listing prices illustrate comparison. Verify real checkout totals with the retailer.',
   };
 };
@@ -625,13 +627,14 @@ export function createLiveComparison(
   const perplexity = provider === 'perplexity';
   const retailers = perplexity ? new Map([...sellers.values()].map(domain => [normalized(domain), domain])) : sellers;
   return async (card, input) => {
+    const intent = preferences(input);
+    const { interpretation } = intent;
     if (!credential) {
       const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, [], now()));
-      return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
+      return { mode: 'live', options: [], evidence, interpretation, notice: 'Live comparison is unavailable.' };
     }
-    const intent = preferences(input);
     const targets = comparisonTargets(card, input.prompt);
-    if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
+    if (!targets.length) return { mode: 'live', options: [], evidence: [], interpretation, notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
     const focused = targets.length > 1 || targets[0].country !== 'US' || targets[0].exactModelOnly === true;
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const profile = catalogSearch(card.productName);
@@ -731,6 +734,6 @@ export function createLiveComparison(
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
       notice = `Some live sources were unavailable. ${notice}`;
     }
-    return { mode: 'live', options, evidence, notice };
+    return { mode: 'live', options, evidence, interpretation, notice };
   };
 }

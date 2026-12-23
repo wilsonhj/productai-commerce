@@ -552,6 +552,18 @@ function evidenceGroup(document, evidence, mode, pages = false) {
   return section;
 }
 
+// Built from typed values only, never the shopper's words, so a misread request is not silent.
+const conditionNames = { new: 'new', open_box: 'open box', refurbished: 'refurbished', used: 'used' };
+function readingNote({ requiredConditions, excludedConditions, budgetCents }) {
+  const named = kinds => new Intl.ListFormat('en-US', { type: 'disjunction' })
+    .format((Array.isArray(kinds) ? kinds : []).filter(kind => Object.hasOwn(conditionNames, kind)).map(kind => conditionNames[kind]));
+  const [required, excluded] = [named(requiredConditions), named(excludedConditions)];
+  const read = [required ? required + ' only' : excluded && 'no ' + excluded,
+    Number.isSafeInteger(budgetCents) && 'up to ' + money(budgetCents)].filter(Boolean);
+  return read.length ? `Read from your request: ${read.join(', ')}.`
+    : 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
+}
+
 function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
@@ -677,6 +689,10 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
       status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
+      // Inside the status, so it is announced, and shown even when no listing passed.
+      if (answer.interpretation) {
+        status.append(researchElement(status.ownerDocument, 'span', 'research-reading', readingNote(answer.interpretation)));
+      }
     } catch {
       status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
     } finally {

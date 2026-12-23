@@ -773,6 +773,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .research-actions label { max-width: 10.25rem; }
 .research-status { margin: .65rem 0 0; color: var(--muted); font-weight: 650; }
 .research-status:empty { margin: 0; }
+.research-reading { display: block; font-weight: 400; }
 .research-results:empty { display: none; }
 .research-results { display: grid; gap: .85rem; margin-block-start: .65rem; }
 .research-group h3, .research-decision h3 { margin: 0; font-size: 1rem; }

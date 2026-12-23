@@ -88,8 +88,16 @@ export type ComparisonOption = {
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
   observedAt: string;
 };
+// How the shopper's request was read, so a misreading is visible. It never repeats the request.
+export type RequestInterpretation = {
+  requiredConditions: ComparisonOption['condition'][];
+  excludedConditions: ComparisonOption['condition'][];
+  budgetCents: number | null; // US dollar hundredths
+};
+
 export type ComparisonResult = {
   mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
+  interpretation: RequestInterpretation;
   retailerObservations?: ResearchObservation[];
   stockUpdates?: StockUpdate[];
   priceUpdates?: PriceUpdate[];

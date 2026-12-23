@@ -57,6 +57,7 @@ test('search and retailer outages are isolated and a total failure still fails',
   const fallback = await withRetailerObservations(fail, async () => [row])(nord, request);
   assert.match(fallback.notice, /Search unavailable/);
   assert.equal(fallback.retailerObservations?.length, 1);
+  assert.deepEqual(fallback.interpretation, { requiredConditions: [], excludedConditions: [], budgetCents: null });
   await assert.rejects(withRetailerObservations(fail, fail)(nord, request));
 });
 

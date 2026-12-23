@@ -291,3 +291,16 @@ test('more ways to write a budget, and another currency is left unread', () => {
     assert.equal(preferences({ prompt }).budgetCents, null, prompt);
   }
 });
+
+test('a comparison answer says how the request was read, without repeating it', async () => {
+  const read = { requiredConditions: ['new'], excludedConditions: [], budgetCents: 200_000 };
+  const prompt = 'New only, under $2,000, for my studio';
+  const unavailable = createLiveComparison('');
+  const failing = createLiveComparison('fixture-key', { fetch: async () => Response.json({ results: [] }) });
+  for (const lookup of [fixtureComparison, unavailable, failing]) {
+    assert.deepEqual((await lookup(card, { prompt })).interpretation, read);
+  }
+  assert.deepEqual((await fixtureComparison(card, { prompt: 'no used or refurbished' })).interpretation,
+    { requiredConditions: [], excludedConditions: ['used', 'refurbished'], budgetCents: null });
+  assert.doesNotMatch(JSON.stringify(await fixtureComparison(card, { prompt })), /studio/);
+});

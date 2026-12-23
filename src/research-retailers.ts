@@ -54,7 +54,7 @@ export function withRetailerObservations(search: ComparisonAdapter, read: ReadCa
       return result.value;
     }
     const answer = result.status === 'fulfilled' ? result.value : {
-      mode: 'live' as const, options: [], evidence: [], notice: 'Search unavailable. Verify prices and shipping with each retailer.',
+      mode: 'live' as const, options: [], evidence: [], interpretation: intent.interpretation, notice: 'Search unavailable. Verify prices and shipping with each retailer.',
     };
     return { ...answer,
       ...(retailerObservations.length ? { retailerObservations } : {}),
