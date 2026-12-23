@@ -1,6 +1,7 @@
 import { conditionsConflict, germanCondition, grade, negatedNew, openBox, priorUse, refurbished, statedCondition as productCondition, used } from './condition-labels.ts';
 export { productCondition };
 import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
+import { notTheItem } from './item-labels.ts';
 import { conflictingCurrencyField, hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -106,7 +107,9 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
     || (pathCondition !== 'unspecified' && pathCondition !== condition
       && !(pathCondition === 'new' && condition === 'unspecified'));
   const excluded = saleIssue(country, title, path ?? '')
-    ?? (!relation || !path || (scarlett && mixedModels(labels)) || (catalog && conflictingDetails(title, path, kit)) ? 'variant'
+    // Accessories, boxes, manuals and parts units of a catalog product are not the product, in a title or a path.
+    ?? (!relation || !path || (scarlett && mixedModels(labels)) || (catalog && conflictingDetails(title, path, kit))
+      || ((catalog || scarlett) && [title, slug].some(label => notTheItem(label, product, partNumber))) ? 'variant'
       : pathConflict ? 'condition' : null);
   // A conflicting snippet can disqualify a price, but cannot identify the item or override the title.
   const conditionConflict = priceIsNew

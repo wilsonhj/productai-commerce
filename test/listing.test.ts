@@ -409,3 +409,40 @@ test('camera specifications after a complete price are distinct from split amoun
   const split = await search('sony-a7-v', camera + ' (New)', 'perplexity', 'item', 'Price: $2. 499.00.');
   assert.deepEqual(split, { browser: [], leads: [['new', null]] });
 });
+
+// The box, a unit for parts, a manual or a cover is not the catalog product, however exactly the title names it.
+for (const provider of ['perplexity', 'serper'] as const) {
+  test(provider + ' never prices a box, a parts unit, a manual or a cover as the catalog product', async () => {
+    for (const [id, title, path] of [
+      ['sony-a7-v', 'Sony a7 V box only'], ['sony-a7-v', 'Sony a7 V BOX ONLY - no camera'], ['sony-a7-v', 'Sony a7 V empty box'],
+      ['sony-a7-v', 'Sony a7 V (broken, parts only)'], ['sony-a7-v', 'Sony Alpha a7 V manual'],
+      ['sony-a7-v', 'Sony a7 V instruction and service manual'], ['sony-a7-v', 'Sony a7 V manual (English)'],
+      ['sony-a7-v', 'Sony a7 V body - not working'], ['sony-a7-v', 'Sony a7 V faulty, spares/repairs'],
+      ['sony-a7-v', 'Sony a7 V [Box Only]'], ['sony-a7-v', camera, 'sony-a7-v-box-only'],
+      ['canon-r6-iii', 'Canon EOS R6 Mark III user guide'], ['nord-electro-7-hp', 'Nord Electro 7 HP user manual'],
+      ['scarlett-solo', 'Focusrite Scarlett Solo for parts'], ['scarlett-solo', 'Focusrite Scarlett Solo box only'],
+      ['scarlett-solo', 'Focusrite Scarlett Solo dust cover'], ['scarlett-solo', 'Decksaver cover for Focusrite Scarlett Solo'],
+      ['scarlett-solo', 'Focusrite Scarlett Solo case'], ['scarlett-2i2', 'Focusrite Scarlett 2i2 manual'],
+    ]) {
+      assert.deepEqual(await search(id, title, provider, path), { browser: [], leads: [] }, title);
+    }
+  });
+
+  test(provider + ' keeps a complete product whose title mentions its box, manual or cover', async () => {
+    const expected = [['unspecified', 249900]];
+    for (const [id, title] of [
+      ['sony-a7-v', 'Sony a7 V with original box'], ['sony-a7-v', 'Sony a7 V manual focus ready'],
+      ['sony-a7-v', 'Sony a7 V body, includes manual'], ['sony-a7-v', 'Sony a7 V with box and manual'], ['sony-a7-v', 'Sony a7 V box set'],
+      ['sony-a7-v', 'Sony a7 V body (box opened)'], ['sony-a7-v', 'Sony a7 V with original box only opened once'],
+      ['sony-a7-v', 'Sony a7 V, comes with box only'], ['nord-electro-7-hp', 'Nord Electro 7 HP with manual'],
+      ['scarlett-solo', 'Focusrite Scarlett Solo (4th Generation) with dust cover'], ['scarlett-solo', 'Focusrite Scarlett Solo, dust cover included'],
+      ['scarlett-solo', 'Focusrite Scarlett Solo with manual gain control'],
+    ]) {
+      // The card's page search already leaves "with" and "set" listings to review, so only the lead is asserted.
+      assert.deepEqual((await search(id, title, provider)).leads, expected, title);
+    }
+    for (const title of ['Sony a7 V new in box', 'Sony a7 V (new in box)']) {
+      assert.deepEqual(await search('sony-a7-v', title, provider), { browser: [['new', 249900]], leads: [['new', 249900]] }, title);
+    }
+  });
+}
