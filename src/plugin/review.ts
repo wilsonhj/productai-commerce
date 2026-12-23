@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { escapeHtml as escape } from '../reader/client.js';
-import { PluginError, publicOperation, scopes } from './contract.ts';
+import { errorStatus, PluginError, publicOperation, scopes, type ErrorCode } from './contract.ts';
 import type { Clock, OperationSpec, Plan, ReviewActions, Sessions } from './ports.ts';
 
 // Keep the signed-in page self-contained. It needs no public asset routes or scripts.
@@ -102,7 +102,9 @@ function controls(plan: Plan, csrf: string, window: Window) {
     <p><a href="/settings/providers" rel="noreferrer">Provider settings</a> · Request a new preview after changing accounts.</p>`;
 }
 
-function page(title: string, message: string, status = 200, summary = '', form = '') {
+const history = '<p class="history">The research workspace lasts up to 30 minutes. Your assistant controls chat history separately.</p>';
+
+function page(title: string, message: string, status = 200, summary = '', form = '', footer = history) {
   // Native POST with no-referrer sends Origin: null. Send only the origin on
   // this page's same-origin form. No preview paths or queries in referrers.
   const policy = form ? 'strict-origin' : 'no-referrer';
@@ -112,9 +114,24 @@ function page(title: string, message: string, status = 200, summary = '', form =
     <body><header>Product.ai</header>
     <main><h1>${title}</h1><p>${message}</p>
       ${summary}
-      <p class="history">The research workspace lasts up to 30 minutes. Your assistant controls chat history separately.</p>
+      ${footer}
       ${form}
     </main></body></html>`, { status, headers: { ...headers, 'Referrer-Policy': policy } });
+}
+
+// Sign-in opens in a browser, so its errors are pages too. The store reports another
+// person's preview and a removed one alike, and so does this wording.
+export function signInFailure(code: ErrorCode) {
+  const show = (title: string, message: string) => page(title, message, errorStatus[code], '', '', '');
+  switch (code) {
+    case 'expired':
+      return show('Preview expired', 'Your preview expired. Return to chat and ask your assistant for a new one.');
+    case 'not_found':
+      return show('Preview unavailable',
+        'This preview expired or belongs to another account. Return to chat and ask your assistant for a new one.');
+    default:
+      return show('Sign-in did not finish', 'Return to chat and open the review link from your assistant again.');
+  }
 }
 
 function failure(error: unknown, summary = '') {

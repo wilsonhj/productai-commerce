@@ -224,3 +224,40 @@ if (process.env.TEST_DATABASE_URL) test('the proxy preserves authentication befo
   assert.equal(authenticated.headers.allow, 'POST');
   assert.equal(f.state.external, 0);
 });
+
+// Sign-in happens in a browser, so a failure there is a page the shopper can act on.
+if (process.env.TEST_DATABASE_URL) test('a sign-in that returns after the preview expired says so', async t => {
+  const { pluginFixture } = await import('./fixtures/plugin-service.ts');
+  const f = await pluginFixture();
+  t.after(f.close);
+  const serve = createService(f.config, f.deps);
+  async function signIn() {
+    const preview = await serve(f.request('/v1/previews', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', authorization: 'Bearer ' + f.restToken },
+      body: JSON.stringify({ item: { name: 'Camera', condition: 'new', market: 'US' }, sources: { search: true } }),
+    }));
+    const { previewId } = await preview.json();
+    const login = await serve(f.request('/auth/login?previewId=' + previewId));
+    const auth = new URL(login.headers.get('location')!);
+    f.state.nonce = auth.searchParams.get('nonce')!;
+    const params = new URLSearchParams({ code: f.code, state: auth.searchParams.get('state')! });
+    const cookie = login.headers.getSetCookie()[0].split(';')[0];
+    return () => serve(f.request('/auth/callback?' + params, { headers: { cookie } }));
+  }
+  async function page(response: Response, status: number) {
+    assert.equal(response.status, status);
+    assert.match(response.headers.get('content-type')!, /^text\/html/);
+    assert.match(response.headers.get('content-security-policy')!, /default-src 'none'/);
+    assert.equal(response.headers.get('set-cookie'), null);
+    const html = await response.text();
+    assert.ok(!html.includes('<script') && !html.includes('href='));
+    return html;
+  }
+  const expired = await signIn();
+  f.state.now += 121_000;
+  assert.match(await page(await expired(), 410), /<h1>Preview expired<\/h1>[^]*ask your assistant for a new one/);
+  const swept = await signIn();
+  f.state.now += 121_000;
+  await serve.sweep();
+  assert.match(await page(await swept(), 404), /preview expired or belongs to another account/);
+});
