@@ -560,7 +560,10 @@ export function bindClaimCheck(reader) {
       const state = response.ok ? payload.status : payload.error;
       if (state === 'graded' && response.ok) {
         results.innerHTML = renderClaimFindings(payload.claims);
-        status.textContent = 'Axioms assessed the statements below. Check the conditions before relying on each finding.';
+        const assessed = payload.reused
+          ? `Previous answer reused, checked ${clockFor(Date.now()).exact(Date.parse(payload.checkedAt))}. Axioms was not asked again.`
+          : 'Axioms assessed the statements below.';
+        status.textContent = `${assessed} Check the conditions before relying on each finding.`;
       } else if (state === 'pending' || state === 'rate_limited') {
         delay = retryDelay(payload.retryAfterSeconds);
         const message = state === 'pending' ? 'Axioms is still reviewing this claim.' : claimNotices.rate_limited;

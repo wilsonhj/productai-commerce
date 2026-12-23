@@ -221,6 +221,34 @@ test('a pending claim previews one exact Axioms tool call at a time and binds th
   assert.doesNotMatch(JSON.stringify([first, again, followUp, result]), /chk_|private|example-only/);
 });
 
+test('a saved claim answer is disclosed as such, sends nothing and spends no run', async () => {
+  let time = Date.parse('2026-12-20T00:00:00Z');
+  let calls = 0;
+  const checks = createShortlistChecks({ now: () => time, checkClaim: createClaimCheck({ check: async () => {
+    calls++;
+    return { status: 'graded', checkId: null, claims: [{ index: 0, text: 'Statement', state: 'verified', plainTruth: null,
+      whatWouldChange: null, condition: null, qualifier: null, reason: null, reuseUntil: '2027-01-01T00:00:00Z' }] };
+  } }, () => time) });
+  const input = { ...scope, providers: ['claim'] };
+  await checks.execute('reader', approve(checks, input));
+  const original = new Date(time).toISOString();
+  time += 60_000;
+  const { renderPreview, renderEvidence } = await import('../src/reader/shortlist-live.js');
+  for (let n = 0; n < 25; n++) {
+    const preview = checks.preview('reader', input);
+    assert.ok(!('error' in preview));
+    assert.equal(preview.requests[0].reused, original);
+    const page = renderPreview(preview);
+    assert.match(page, /Nothing is sent/);
+    assert.doesNotMatch(page, /Up to \d|mcp\.axioms\.ai|also connect/);
+    const result = await checks.execute('reader', { ...input, approval: preview.approval });
+    assert.ok(!('error' in result));
+    assert.equal(result.results[0].retrievedAt, original);
+    assert.match(renderEvidence(result.results[0], time), /Previous answer reused/);
+  }
+  assert.equal(calls, 1);
+});
+
 test('deadline returns partial results and a late claim cannot authorize a retry', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const delayed = Promise.withResolvers<ClaimAnswer>();

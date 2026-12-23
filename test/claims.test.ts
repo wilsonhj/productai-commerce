@@ -83,13 +83,72 @@ test('claim checks are absent without a source and rejected on fixture or public
   await readJson(await app.post(path, request), 404);
 });
 
+// Past its reuse date, so every click is a new dispatch rather than a reuse.
+const expiredAnswer: ClaimAnswer = { status: 'graded', checkId, claims: [
+  { index: 0, reason: null, ...finding, reuseUntil: '2000-01-01T00:00:00Z' },
+] };
+
+test('a graded answer is reused until the earliest reuse date the provider gave', async () => {
+  let time = Date.parse('2026-01-01T00:00:00Z');
+  let calls = 0;
+  const check = createClaimCheck({ check: async () => { calls++; return { status: 'graded', checkId, claims: [
+    { index: 0, reason: null, ...finding },
+    { index: 1, reason: null, ...finding, reuseUntil: '2026-02-01T00:00:00Z' },
+  ] }; } }, () => time);
+  const first = await check(card);
+  assert.ok(!('reused' in first));
+  time += 1000;
+  for (let n = 0; n < 20; n++) {
+    assert.deepEqual(await check(card), { ...first, reused: true, checkedAt: '2026-01-01T00:00:00.000Z' });
+  }
+  assert.equal(calls, 1);
+  // A changed statement or link is a different request, so it is asked again.
+  assert.ok(!('reused' in await check({ ...card, sourceUrl: 'https://example.com/other' })));
+  assert.equal(calls, 2);
+  time = Date.parse('2026-02-01T00:00:00Z');
+  assert.ok(!('reused' in await check(card)));
+  assert.equal(calls, 3);
+});
+
+test('a reused answer spends no allowance and stays available after it is used up', async () => {
+  let calls = 0;
+  const check = createClaimCheck({ check: async () => ++calls === 1 ? graded : expiredAnswer });
+  await check(card);
+  await check(card);
+  const other = { ...card, id: 'other', claim: 'Different.' };
+  for (let n = 1; n < 10; n++) assert.equal((await check(other)).status, 'graded');
+  assert.deepEqual(await check(other), { error: 'allowance_used' });
+  assert.equal((await check(card)).reused, true);
+  assert.equal(calls, 10);
+});
+
+test('answers without a full, current reuse date are asked again', async () => {
+  const claims = [{ index: 0, reason: null, ...finding }];
+  const answers: ClaimAnswer[] = [
+    expiredAnswer,
+    { status: 'graded', checkId, claims, reuseUntil: '2000-01-01T00:00:00Z' },
+    { status: 'graded', checkId, claims, reuseUntil: 'soon' },
+    { status: 'graded', checkId, claims, partial: true },
+    { status: 'not_covered', reason: null },
+  ];
+  for (const answer of answers) {
+    let calls = 0;
+    const check = createClaimCheck({ check: async () => { calls++; return answer; } });
+    await check(card);
+    await check(card);
+    assert.equal(calls, 2, JSON.stringify(answer));
+  }
+  const payload = { contract: 'axioms/1', status: 'graded', claims: [], unresolved: [{ index: 1 }], reuse_until: '2027-01-01T00:00:00Z' };
+  assert.deepEqual(mapCheck(payload, false), { status: 'graded', checkId: null, claims: [], reuseUntil: '2027-01-01T00:00:00Z', partial: true });
+});
+
 test('claim allowance counts actual dispatches, including follow-ups, and prevents concurrent calls', async () => {
   const first = Promise.withResolvers<ClaimAnswer>();
   let calls = 0;
-  const check = createClaimCheck({ check: async () => ++calls === 1 ? first.promise : graded });
+  const check = createClaimCheck({ check: async () => ++calls === 1 ? first.promise : expiredAnswer });
   const active = check(card);
   assert.deepEqual(await check(card), { error: 'busy' });
-  first.resolve(graded);
+  first.resolve(expiredAnswer);
   await active;
   for (let n = 1; n < 10; n++) assert.equal((await check(card)).status, 'graded');
   assert.deepEqual(await check(card), { error: 'allowance_used' });

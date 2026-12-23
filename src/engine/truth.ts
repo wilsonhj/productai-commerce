@@ -28,7 +28,8 @@ export type GradedClaim = {
 };
 export type ClaimAnswer =
   | { status: 'pending'; checkId: string; retryAfterMs: number }
-  | { status: 'graded'; checkId: string | null; claims: GradedClaim[] }
+  // reuseUntil is the answer's own reuse date, and partial marks statements the provider left ungraded.
+  | { status: 'graded'; checkId: string | null; claims: GradedClaim[]; reuseUntil?: string; partial?: true }
   | { status: 'not_covered' | 'check_failed' | 'budget_deferred' | 'refused'; reason: string | null };
 export class TruthError extends Error {
   code: 'access' | 'rate_limited' | 'unavailable';
@@ -126,8 +127,12 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
     return { status, checkId, retryAfterMs: Math.min(120_000, Math.max(1000, Math.round(wait))) };
   }
   if (status !== 'graded') return { status, reason: optionalText(answer.reason, 200) };
+  const reuseUntil = optionalText(answer.reuse_until, 40);
   return {
-    status, checkId, claims: answer.claims.map(value => {
+    status, checkId,
+    ...(reuseUntil !== null && { reuseUntil }),
+    ...(Array.isArray(answer.unresolved) && answer.unresolved.length > 0 && { partial: true as const }),
+    claims: answer.claims.map(value => {
       if (!isRecord(value) || typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0) throw unavailable();
       const reuseUntil = text(value.reuse_until, 40);
       if (Number.isNaN(Date.parse(reuseUntil))) throw unavailable();

@@ -23,22 +23,24 @@ function when(date) {
 }
 
 export function renderPreview({ requests, manual, expiresAt }) {
-  const count = requests.length;
+  const count = requests.filter(request => !request.reused).length;
   const notes = manual.map(note => `<p>${text(note)}</p>`).join('');
-  if (!count) return notes;
-  return `<h3>Review before sending</h3>
-    <p>Up to ${count} ${count === 1 ? 'request' : 'requests'} for this configuration. Expires ${when(expiresAt)}.</p>
+  if (!requests.length) return notes;
+  const sent = count ? `Up to ${count} ${count === 1 ? 'request' : 'requests'} for this configuration.` : 'Nothing will be sent.';
+  return `<h3>Review before ${count ? 'sending' : 'showing'}</h3>
+    <p>${sent} Expires ${when(expiresAt)}.</p>
     <ol>${requests.map(request => `<li>
       <strong>${providers[request.provider]}</strong> · ${scopes[request.scope]}
+      ${request.reused ? `<span>Saved answer from ${when(request.reused)}. Nothing is sent.</span>` : `
       <code>${text(request.method)} ${text(request.url)}</code>
       ${request.sku ? `<span>SKU ${text(request.sku)} · No shopper fields</span>` : ''}
       ${Object.entries(request.fields).map(([key, value]) =>
-        `<div><strong>${text(key)}</strong> <span>${text(value)}</span></div>`).join('')}
+        `<div><strong>${text(key)}</strong> <span>${text(value)}</span></div>`).join('')}`}
     </li>`).join('')}</ol>
-    ${requests.some(r => r.provider === 'claim') ? '<p>One Axioms tool call may also connect and disconnect at the same host.</p>' : ''}
+    ${requests.some(r => r.provider === 'claim' && !r.reused) ? '<p>One Axioms tool call may also connect and disconnect at the same host.</p>' : ''}
     ${notes}
     <div class="actions">
-      <button type="button" class="action action-check" data-approve>Approve and check once</button>
+      <button type="button" class="action action-check" data-approve>${count ? 'Approve and check once' : 'Show the saved answer'}</button>
       <button type="button" class="action action-retailer" data-cancel>Cancel</button>
     </div>`;
 }
@@ -79,7 +81,7 @@ export function renderEvidence(result, now = Date.now(), outdated = false) {
   }
   return `<article><strong>${providers[provider]}</strong> · ${scopes[scope]}
     ${provider === 'retailers' ? ' · ' + link(result.url) : ''}
-    ${detail}<small>Checked by Commerce · ${when(result.retrievedAt)}</small></article>`;
+    ${detail}<small>${claim?.reused ? 'Previous answer reused · ' : ''}Checked by Commerce · ${when(result.retrievedAt)}</small></article>`;
 }
 
 // Keep one dated observation per source. A failed refresh never changes its age.
