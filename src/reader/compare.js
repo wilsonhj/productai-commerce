@@ -67,10 +67,10 @@ export function summarizeEstimate(estimate) {
   return { subtotal, missing };
 }
 
-// The estimate lines that hold text this page cannot read. Each is also still missing.
+// The lines of an import estimate that hold text this page cannot read. Each is also still missing.
 export function unreadableCosts(estimate) {
   return Object.entries(costs)
-    .filter(([field]) => (field !== 'duty' || isImport(estimate)) && unreadable(estimate[field], estimate.currency))
+    .filter(([field]) => unreadable(estimate[field], estimate.currency))
     .map(([, label]) => label);
 }
 

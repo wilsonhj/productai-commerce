@@ -191,18 +191,22 @@ test('retailer evidence is one card per seller, keeping every source and naming 
     { merchant: 'a.example', field: 'returns', status: 'published', text: 'Return terms.', url: 'https://example.org/returns' },
     unconfirmed('tax', 'Use a checkout quote.'),
     { merchant: 'b.example', field: 'warranty', status: 'published', text: 'Warranty terms.', url: 'https://example.org/warranty' },
+    { ...unconfirmed('tax', 'Tax notes.'), merchant: 'c.example', url: 'https://example.org/tax' },
   ];
   const harness = researchForm(async () => Response.json({ mode: 'live', options: [], evidence }), 'live');
   await harness.submit();
   const cards = harness.results.descendants.filter(node => node.className === 'research-listing');
   const text = (card: ResearchNode) => card.descendants.map(node => node.textContent).filter(Boolean).join(' ');
-  assert.deepEqual(cards.map(card => card.children[0].textContent), ['a.example', 'b.example']);
+  assert.deepEqual(cards.map(card => card.children[0].textContent), ['a.example', 'b.example', 'c.example']);
   assert.match(text(cards[0]), /Returns Published by retailer Return terms\. Retailer source Needs confirmation : online availability, tax\./);
   // The advice for each unconfirmed field stays available under that line.
   assert.match(text(cards[0]), /Confirm it can be ordered\..*Use a checkout quote\./);
   assert.doesNotMatch(text(cards[1]), /Needs confirmation/);
   assert.deepEqual(cards.map(card => card.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href)),
-    [['https://example.org/returns'], ['https://example.org/warranty']]);
+    [['https://example.org/returns'], ['https://example.org/warranty'], ['https://example.org/tax']]);
+  // An unconfirmed statement that links its page is shown with it, not folded under "What to check".
+  assert.match(text(cards[2]), /Needs confirmation Tax notes\. Retailer source/);
+  assert.doesNotMatch(text(cards[2]), /What to check/);
 });
 
 test('a shortlist pick identifies the selected listing when retailers use the same title', async () => {

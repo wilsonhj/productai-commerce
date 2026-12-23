@@ -797,15 +797,19 @@ async function compareAcrossMarkets(page) {
   // Late responses must respect both a manual edit and a change of currencies.
   for (const edit of ['rate', 'pair']) {
     const pending = Promise.withResolvers();
-    await page.route(rates, route => pending.resolve(route), { times: 1 });
+    let asked = 0;
+    await page.route(rates, route => { asked++; pending.resolve(route); });
     await page.click('#get-rate');
     const route = await pending.promise;
+    await page.press('#get-rate', 'Enter');
     if (edit === 'rate') await page.fill('#exchange-rate', '160');
     else await page.selectOption('#foreign-market', 'GB');
     const finished = page.waitForEvent('requestfinished', r => r === route.request());
     await route.fulfill(edit === 'rate' ? { json: { asOf, rates: { EUR: 1, USD: 1.2, JPY: 180 } } }
       : { status: 502, json: { error: 'unavailable' } });
     await finished;
+    assert.equal(asked, 1, 'a button waiting for its answer asks once');
+    await page.unroute(rates);
     assert.equal(await page.inputValue('#exchange-rate'), edit === 'rate' ? '160' : '');
     assert.equal(await source.innerText(), edit === 'rate' ? 'Manual rate' : '');
   }
@@ -1110,6 +1114,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const why = await typed.getAttribute('aria-describedby');
     assert.match(await page.locator('#' + why).innerText(), /Could not read this amount\..*219\.00/);
     await audit(page);
+    const protection = page.getByLabel('Include extra protection');
+    await protection.check();
+    const plan = rows.first().getByRole('textbox', { name: /^Extra protection/ });
+    await plan.fill('29,90');
+    await plan.press('Enter');
+    assert.equal(await plan.getAttribute('aria-invalid'), 'true');
+    await plan.fill('');
+    await protection.uncheck();
     await typed.fill('US$219');
     assert.equal(await typed.getAttribute('aria-invalid'), null);
     // Leaving the field shortens the result at the end of the page. The click in progress still
