@@ -742,6 +742,7 @@ test('provider wording is replaced with plain labels', () => {
   const channels = render({ channels: ['shopper_extension', 'expert_verification', 'public_store_<b>promos'] });
   assert.match(channels, /<strong>Checked through<\/strong> Browser extension, Expert review, Public store &lt;b&gt;promos/);
   assert.doesNotMatch(channels, /shopper_extension|Store evidence|Checked channels|Unmeasured|Stale evidence|<b>/);
+  assert.match(render({ channels: ['scssl_catalog'] }), /SimplyCodes catalog/);
   assert.match(render({ caveats: ['regional_storefront'] }), /under a regional page\. Check that a code applies in your country\./);
   const caveats = render({ caveats: ['unverified_codes', 'private_caveat', '<b>another caveat</b>'] });
   assert.match(caveats, /These codes have not been verified\./);

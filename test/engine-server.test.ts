@@ -611,6 +611,12 @@ test('a store recorded under a regional page comes with a warning about the coun
   assert.match(String(data.note), /regional page, so check that a code applies in the shopper's country/);
 });
 
+test('a channel name the provider uses internally is written in plain words', async () => {
+  const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ state: 'scoped_negative', offers: [], deals: [], channels: ['scssl_catalog', 'web'] })));
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(data.summary, 'SimplyCodes found no offers in the channels it checked: the SimplyCodes catalog, web. That does not mean no code exists.');
+});
+
 test('an out-of-date negative code check keeps its freshness and the provider date, so the brief can tell it from a current one', async () => {
   const stub = checkoutStub(() => codesFound({ state: 'empty', offers: [], freshness: 'stale', evidenceAt: '2026-11-01T00:00:00Z', store: null }));
   const { call, caseId } = await withCheckout(stub);

@@ -42,6 +42,8 @@ export class BriefError extends Error {
 }
 
 export const storeScope = 'Savings checks cover the store. Confirm whether this product qualifies at checkout.';
+// Channel names the provider uses, in words for the shopper. Any other name is shown as given.
+const channelNames = new Map([['scssl_catalog', 'the SimplyCodes catalog'], ['shopper_extension', 'its browser extension'], ['expert_verification', 'expert review']]);
 const noClaim = 'SimplyCodes has no claim either way for this store.';
 export const regionalStoreNote = 'SimplyCodes recorded this store under a regional page, so check that a code applies in the shopper\'s country.';
 /** What a code check found, in words that claim no more than SimplyCodes did. */
@@ -56,7 +58,7 @@ export function codeSummary(shown: Pick<CodeCheckRecord, 'state' | 'freshness' |
     // An out-of-date negative is no claim at all.
     case 'empty': return stale ? noClaim : 'SimplyCodes lists no code offers for this store right now.';
     case 'scoped_negative': return stale || !shown.channels.length ? noClaim
-      : `SimplyCodes found no offers in the channels it checked: ${shown.channels.join(', ')}. That does not mean no code exists.`;
+      : `SimplyCodes found no offers in the channels it checked: ${shown.channels.map(name => channelNames.get(name) ?? name).join(', ')}. That does not mean no code exists.`;
     default: { const unhandled: never = shown.state; throw new Error(`no summary for code check state ${String(unhandled)}`); }
   }
 }
