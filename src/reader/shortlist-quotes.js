@@ -20,28 +20,60 @@ function storesFor(candidate, stores) {
   return seller ? [{ id: seller.storeId, name: seller.name }] : [...stores, ...aliases];
 }
 
-// Parse digits before doing arithmetic. A missing charge is never free.
-function cents(value) {
-  if (!value) return null;
-  if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(value)) throw new Error('Invalid amount');
-  const [whole, fraction = ''] = value.split('.');
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+const symbols = { USD: '$', CAD: '$', GBP: '£', EUR: '€' };
+// The compare page's rules: thousands may be grouped, the currency's own symbol may
+// lead or trail, and only a euro amount may use a decimal comma.
+const pointDecimal = /^([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\.[0-9]{1,2})?$/;
+const commaDecimal = /^([0-9]+|[0-9]{1,3}(\.[0-9]{3})+)(,[0-9]{1,2})?$/;
+const moneyField = /^(item|tax|shipping|duty|fee|discount|appraisal|bonus|accessory\d+)$/;
+
+// Parse digits before doing arithmetic. Returns null for anything unreadable.
+function amountCents(value, currency) {
+  const symbol = symbols[currency];
+  let amount = value.trim();
+  if (amount.startsWith(symbol)) amount = amount.slice(symbol.length).trimStart();
+  else if (amount.endsWith(symbol)) amount = amount.slice(0, -symbol.length).trimEnd();
+  const parts = pointDecimal.test(amount) ? amount.replaceAll(',', '').split('.')
+    : currency === 'EUR' && commaDecimal.test(amount) ? amount.replaceAll('.', '').split(',') : null;
+  if (!parts || parts[0].length > 7) return null;
+  return Number(parts[0]) * 100 + Number((parts[1] ?? '').padEnd(2, '0'));
+}
+
+// A missing charge is never free.
+function cents(value, currency) {
+  if (!value?.trim()) return null;
+  const parsed = amountCents(value, currency);
+  if (parsed === null) throw new Error('Invalid amount');
+  return parsed;
+}
+
+/** Why an amount cannot be read in this currency, or '' when it can or is blank. */
+export function amountError(value, currency) {
+  if (!value.trim() || amountCents(value, currency) !== null) return '';
+  if ((value.match(/[$£€]/g) ?? []).some(symbol => symbol !== symbols[currency])) {
+    return `This quote is in ${currency}. Change Quote currency or remove the other symbol.`;
+  }
+  if (currency !== 'EUR' && /,[0-9]{1,2}(?![0-9])/.test(value)) {
+    return `Use a point for cents in ${currency}, such as 19.50. A comma only separates thousands.`;
+  }
+  return 'Enter up to seven digits and two decimal places, such as 1,950.00.';
 }
 
 export function readQuote(fields, { candidate }, id, now) {
   const date = name => fields.get(name) ? new Date(fields.get(name)).toISOString() : null;
+  const money = name => cents(fields.get(name), fields.get('quoteCurrency'));
   const quote = {
     id, candidateId: candidate.id, condition: candidate.condition,
     ...(candidate.seller?.unitId && { unitId: candidate.seller.unitId }),
     storeId: fields.get('storeId'), partNumber: fields.get('partNumber'), method: fields.get('method'),
     stock: fields.get('stock'), stockAt: date('stockAt'), observedAt: date('observedAt'), expiresAt: date('expiresAt'),
     currency: fields.get('quoteCurrency'),
-    accessories: candidate.requiredAccessories.map((_, index) => cents(fields.get(`accessory${index}`))),
-    appraisal: cents(fields.get('appraisal')), bonus: cents(fields.get('bonus')),
+    accessories: candidate.requiredAccessories.map((_, index) => money(`accessory${index}`)),
+    appraisal: money('appraisal'), bonus: money('bonus'),
     redeem: fields.get('redeem'), bonusRedeem: fields.get('bonusRedeem'),
     stackingConfirmed: fields.has('stackingConfirmed'), confirmedAt: fields.has('confirmed') ? now : null,
   };
-  for (const key of Object.keys(amounts)) quote[key] = cents(fields.get(key));
+  for (const key of Object.keys(amounts)) quote[key] = money(key);
   if (fields.get('promisedBy')) quote.promisedBy = fields.get('promisedBy');
   if (fields.get('rate')) {
     quote.fx = { rate: fields.get('rate'), source: fields.get('source'), observedAt: date('rateAt') };
@@ -56,8 +88,8 @@ function select(label, name, options, value) {
 }
 
 function moneyInput(label, name, value) {
-  return `<label>${escape(label)}<input name="${name}" inputmode="decimal" pattern="[0-9]{1,7}([.][0-9]{1,2})?"
-    title="Enter up to seven digits and two decimal places, such as 1200.50" value="${value == null ? '' : (value / 100).toFixed(2)}"></label>`;
+  return `<label>${escape(label)}<input name="${name}" inputmode="decimal" maxlength="20"
+    title="Enter up to seven digits and two decimal places, such as 1,200.50" value="${value == null ? '' : (value / 100).toFixed(2)}"></label>`;
 }
 
 function dateInput(label, name, iso) {
@@ -457,6 +489,10 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     }
     target.setCustomValidity('');
     form.elements.discount.setCustomValidity('');
+    // Another currency reads the same text differently, so judge amounts again on save.
+    if (target.name === 'quoteCurrency') {
+      for (const field of form.elements) if (moneyField.test(field.name)) field.setCustomValidity('');
+    }
   });
 
   editor.addEventListener('submit', event => {
@@ -464,6 +500,11 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     const { entry, quote } = editing;
     const form = event.target;
     const input = new FormData(form);
+    for (const [name, value] of input) {
+      // namedItem: elements.item is the collection's own method, not the price field.
+      if (moneyField.test(name)) form.elements.namedItem(name).setCustomValidity(amountError(value, input.get('quoteCurrency')));
+    }
+    if (!form.reportValidity()) return;
     const saved = readQuote(input, entry, quote?.id ?? `q${nextId}`, new Date().toISOString());
     if (saved.fx && Number(saved.fx.rate) <= 0) {
       form.elements.rate.setCustomValidity('Enter a positive exchange rate.');

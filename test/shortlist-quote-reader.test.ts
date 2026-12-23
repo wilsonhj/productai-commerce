@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shortlistExamples } from '../src/shortlist/examples.js';
-import { initQuotes, readQuote, renderQuoteEditor, renderQuoteResults, saveQuote } from '../src/reader/shortlist-quotes.js';
+import { amountError, initQuotes, readQuote, renderQuoteEditor, renderQuoteResults, saveQuote } from '../src/reader/shortlist-quotes.js';
 
 const camera = shortlistExamples[0].create();
 const candidate = camera.candidates.find(item => item.id === 'fx5-body')!;
@@ -193,7 +193,8 @@ function panel(t: { after(fn: () => void): void }) {
     click('add');
     parts.editor.listeners.submit({ preventDefault() {}, target: {
       fields: new Map([...fields, ...Object.entries(values)]), reportValidity: () => true,
-      elements: { rate: { setCustomValidity() {} }, discount: { setCustomValidity() {} } },
+      elements: { rate: { setCustomValidity() {} }, discount: { setCustomValidity() {} },
+        namedItem: () => ({ setCustomValidity() {} }) },
     } });
   };
   return { quotes, parts, root, sent, save, click, control };
@@ -251,4 +252,23 @@ test('restored quotes past the limit hold the comparison and say how many to del
   assert.match(parts.controls.innerHTML, /data-quote="compare"[^>]* disabled/);
   assert.match(parts.controls.innerHTML, /Compare takes up to 20 quotes\. Delete 1 to compare\./);
   assert.equal(control('[data-quote=compare]').disabled, false);
+});
+
+test('amounts read the way checkouts print them, and a decimal comma only counts in euros', () => {
+  const item = (value: string, quoteCurrency = 'USD') =>
+    readQuote(new Map(fields).set('item', value).set('quoteCurrency', quoteCurrency), entry, 'q1', now).item;
+  for (const value of ['1950', '1,950', '$1,950', '$1,950.00', '1,950 $', ' 1950.00 ']) assert.equal(item(value), 195000, value);
+  assert.equal(item('$1,950', 'CAD'), 195000);
+  assert.equal(item('£1,950', 'GBP'), 195000);
+  for (const value of ['€1.950,50', '1.950,50 €', '1,950.50']) assert.equal(item(value, 'EUR'), 195050, value);
+  assert.equal(item('19,50', 'EUR'), 1950);
+  assert.equal(item('9,999,999.99'), 999999999);
+  for (const value of ['19,50', '1,95', '1.950', '£1,950', '1,9500', '10,000,000', '-1', '$']) {
+    assert.throws(() => item(value), /Invalid amount/, value);
+    assert.notEqual(amountError(value, 'USD'), '', value);
+  }
+  assert.match(amountError('19,50', 'USD'), /point for cents.*19\.50/);
+  assert.match(amountError('£1,950', 'USD'), /quote is in USD/);
+  assert.equal(amountError('', 'USD'), '');
+  assert.equal(amountError('$1,950', 'USD'), '');
 });

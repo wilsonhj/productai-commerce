@@ -20,6 +20,8 @@ These examples do not look up sellers, save a case or place an order. See the [v
 
 Try the following exercise with **Example data**. In **MacBook for AI**, go to **Seller quotes**, choose the new 24 GB M5 Pro and select **Add quote**. Changing the comparison currency clears exchange rates, approvals and earlier results.
 
+Amounts may be written as a checkout prints them, such as `1950`, `1,950.00` or `$1,950`. A comma separates thousands. Only a quote in euros may use a decimal comma, such as `19,50`, and another currency's symbol is refused.
+
 1. Choose **Store A**, part `EX-M5P-24-1TB`, **Delivery** and **Ready for this method**. Use an observation time within the last hour for the quote and the stock check. Use local time.
 2. Enter $1,950 for the item, $151.25 tax and $400 for a trade-in appraisal applied **At checkout**. Enter zero for the remaining amounts. Leave the expiry blank for this example without a promotion. In a real quote, a blank charge remains unknown.
 3. Confirm the terms of this example, then select **Save quote** and **Compare quotes**. The cash total is **$2,101.25**. Trading in the old computer leaves **$1,701.25 due today**. Expand **Checkout brief** to see the evidence and print the checklist.
