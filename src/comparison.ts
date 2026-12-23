@@ -105,39 +105,59 @@ function related(title: string, productName: string): boolean {
 const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bmax(?:imum)? is|\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
 const trailingBudget = /(\$\s*|(?<![\w.,$€£¥])(?=[\d.,]+k\b))(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?|or less|budget)\b/giu;
 // An amount in another currency is left unread rather than taken for dollars.
-const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|yen|jpy|chf|francs?|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
-const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
+const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|quid|yen|jpy|chf|francs?|(?:dollars\s+)?(?:canadian|australian)|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
+const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|fps|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
 // "2k" without a dollar sign is money only when the clause ends there or goes on like a price,
 // not in "under 4k monitor", "under 2k euros" or "records video up to 4k".
 const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|body|on\s+(?:it|this|that)|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
 const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*|support\w*|handl\w*|display\w*|output\w*|play\w*|stream\w*|goes|does)\b[^.;!?,]*$/i;
+const moneyWord = /\b(?:budget|spend|pay|bucks|dollars|usd)\b/i;
 // "Not less than", "nothing under", "at least" and "don't want to spend under" state a floor.
 const floorBefore = /\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)\s+$/i;
 const spendFloor = /n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)\s+$/i;
+// An amount the shopper once paid is not what they will pay now.
+const pastAmount = /\b(?:paid|sold|was|were|got|had|cost\w*|last|ago)\b/i;
+// "Less than $900" is a budget only on its own or after words about spending, not in "a lens costs less than $300".
+const spendFrame = /^\s*(?:(?:and|so|but|ideally|preferably|please)\s+)?(?:(?:I|we)(?:[’']d)?\s+(?:(?:want|like|need|hope|have)\s+(?:to\s+)?)?(?:spend|pay)|(?:looking|hoping|trying)\s+to\s+(?:spend|pay)|(?:spend|pay)(?:ing)?|(?:my|our)(?:\s+budget(?:\s+is)?)?|budget(?:\s+is)?:?|something|anything|keep it)?\s*$/i;
 
+// The amount in cents, or null when the words around it do not make it a maximum for this purchase.
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.
-function budget(prompt: string): number | null {
-  const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
-    .filter(match => {
-      const before = prompt.slice(0, match.index);
-      return !foreignAmount.test(prompt.slice(match.index + match[0].length)) && !floorBefore.test(before)
-        && !(spendFloor.test(before) && /^(?:under|below|less|<)/i.test(match[0]));
-    })
-    .sort((a, b) => a.index - b.index);
-  const found = candidates.find(match => match[1]) ?? candidates.find(match => {
-    const after = prompt.slice(match.index + match[0].length);
-    if (!match[4]) return !/^\d{5,}$/.test(match[2]) && !measure.test(after);
-    return moneyFollows.test(after)
-      && !(/^(?:up to|max|\d)/i.test(match[0]) && captureTalk.test(prompt.slice(0, match.index)))
+function maximum(prompt: string, match: RegExpMatchArray): number | null {
+  const before = prompt.slice(0, match.index);
+  const after = prompt.slice(match.index! + match[0].length);
+  const clause = before.split(/[.;!?,]/).at(-1)!;
+  const loose = /^(?:less than|<|max(?:imum)? is)/i.test(match[0]);
+  if (foreignAmount.test(after) || floorBefore.test(before) || (spendFloor.test(before) && /^(?:under|below|less|<)/i.test(match[0]))) return null;
+  if ((loose || match[4] || /budget$/i.test(match[0])) && pastAmount.test(clause)) return null;
+  if (loose && !spendFrame.test(clause)) return null;
+  if (!match[1] && !match[4] && (/^\d{5,}$/.test(match[2]!) || measure.test(after))) return null;
+  if (!match[1] && match[4]) {
+    // "Under 4k?" asks about a resolution, and 4k to 8k need a word about money.
+    if (!moneyFollows.test(after) || /^[^.;!?]*\?/.test(after)
+      || (/^(?:up to|max|\d)/i.test(match[0]) && captureTalk.test(before))
       // "A monitor with 4k max" is a resolution.
-      && !(/^\d[\d.,]*k\s*max/i.test(match[0]) && /\bwith\s+$/i.test(prompt.slice(0, match.index)));
-  });
-  if (!found) return null;
-  const cents = dollars(`$${found[2]}${found[3] ?? ''}`);
-  if (cents === null || !found[4]) return cents;
+      || (/^\d[\d.,]*k\s*max/i.test(match[0]) && /\bwith\s+$/i.test(before))
+      || (/^(?:[4568]|12)$/.test(match[2]!) && !moneyWord.test(clause + match[0]))) return null;
+  }
+  const cents = dollars(`$${match[2]}${match[3] ?? ''}`);
+  if (cents === null || !match[4]) return cents;
   return cents * 1000 <= 100_000_000 ? cents * 1000 : null;
+}
+
+// Two different maximum amounts give none: the shopper sees that nothing was read, and nothing is hidden.
+function budget(prompt: string): number | null {
+  const found = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
+    .flatMap(match => {
+      const cents = maximum(prompt, match);
+      return cents === null ? [] : [{ cents, money: Boolean(match[1] ?? match[4]) }];
+    });
+  // A dollar sign or a "k" marks money. Without one, a count such as "max 5 lenses" yields to a larger amount.
+  const marked = found.filter(row => row.money);
+  const large = found.filter(row => row.cents >= 10_000);
+  const amounts = new Set((marked.length ? marked : large.length ? large : found).map(row => row.cents));
+  return amounts.size === 1 ? [...amounts][0]! : null;
 }
 
 // A shopper can request "new" even though the same word in a model name proves nothing.

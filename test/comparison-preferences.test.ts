@@ -327,3 +327,17 @@ test('a floor is never a maximum', () => {
   ]) assert.equal(preferences({ prompt }).budgetCents, null, prompt);
   assert.equal(preferences({ prompt: 'no more than $700' }).budgetCents, 70_000);
 });
+
+test('only an amount the shopper will pay now is the budget, and two maxima give none', () => {
+  for (const prompt of [
+    'a lens costs less than $300 extra', 'I paid less than $500 for my last one, what now?', 'I sold my old one for less than $800',
+    'it was less than $1000 last year', 'my last camera was < $500', 'shutter count less than 5k', 'is it less than $100 to ship?',
+    'is there a crop below 6k?', 'does it overheat under 4k?', 'camera under 4k', 'under $2,000 for the body, under $500 for a lens',
+    'under $800 or under $900',
+  ]) assert.equal(preferences({ prompt }).budgetCents, null, prompt);
+  for (const [prompt, cents] of [
+    ['a lens costs less than $300 extra, camera under $2500', 250_000], ['less than $1.5k', 150_000], ['<$1000', 100_000],
+    ['I want to spend less than $950', 95_000], ['under $2000, up to 10 fps', 200_000], ['under 2000, max 5 lenses', 200_000],
+    ['under $900, $900 max', 90_000], ['budget under 4k', 400_000], ['I can spend up to 4k', 400_000],
+  ] as const) assert.equal(preferences({ prompt }).budgetCents, cents, prompt);
+});
