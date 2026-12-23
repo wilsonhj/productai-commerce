@@ -1,5 +1,5 @@
 import { renderLandedCosts } from './landed-costs.js';
-import { mountCrossBorder } from './cross-border.js';
+import { localTime, mountCrossBorder } from './cross-border.js';
 import { reconcileSellers } from './discovery-stock.js';
 
 const byId = id => document.getElementById(id);
@@ -142,7 +142,7 @@ function sellerRow(listing, source, stale) {
     facts.append(stock + ' · ' + (listing.condition ?? 'Confirm condition'));
     if (listing.priceCents === null && listing.stock === 'in_stock') facts.append(' · Check price at seller');
   }
-  row.append(facts, node('p', 'Observed ' + new Date(observed).toLocaleString(), 'muted'));
+  row.append(facts, node('p', 'Observed ' + localTime(observed), 'muted'));
   return row;
 }
 
@@ -184,7 +184,7 @@ function render() {
     title.tabIndex = -1;
     card.append(node('p', item.market + ' · ' + item.currency, 'category'), title,
       node('p', details.filter(Boolean).join(' · ')),
-      node('p', (provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping') + ' · ' + new Date(retrievedAt).toLocaleString(), 'muted'));
+      node('p', (provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping') + ' · ' + localTime(retrievedAt), 'muted'));
     const actions = node('div', '', 'actions');
     const edit = node('button', 'Use as starting point', 'action action-retailer');
     edit.onclick = () => {
@@ -237,7 +237,8 @@ form.addEventListener('submit', event => {
     byId('endpoint').textContent = preview.request.method + ' ' + preview.request.url;
     byId('fields').textContent = JSON.stringify(preview.request.fields, null, 2);
     sellerPreview(preview.sellers);
-    byId('limits').textContent = 'Expires at ' + new Date(preview.expiresAt).toLocaleTimeString() + ' · Searches left before this request: ' + preview.remaining;
+    const expires = new Date(preview.expiresAt).toLocaleTimeString(undefined, { timeZoneName: 'short' });
+    byId('limits').textContent = 'Expires at ' + expires + ' · Searches left before this request: ' + preview.remaining;
     plan.hidden = false;
     statusLine.textContent = 'Review the request before sending.';
     byId('send').focus();

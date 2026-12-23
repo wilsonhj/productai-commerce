@@ -66,6 +66,9 @@ export function currentPrices(candidates, now = Date.now()) {
   return prices;
 }
 
+// Times are shown in this browser's zone, which the text has to name.
+export const localTime = time => new Date(time).toLocaleString(undefined, { timeZoneName: 'short' });
+
 function paragraph(text, muted = false) {
   const p = document.createElement('p');
   p.textContent = text;
@@ -104,7 +107,7 @@ function readSlot(side, prices) {
   details.append(paragraph(price.label), paragraph(model),
     paragraph((fromFile ? 'Inventory file' : 'Seller page') + ' · SKU ' + row.sku + unit),
     paragraph('In stock · ' + (row.condition ?? 'Condition unknown')),
-    paragraph('Observed ' + new Date(checked).toLocaleString() + ' · Expires ' + new Date(end).toLocaleString(), true));
+    paragraph('Observed ' + localTime(checked) + ' · Expires ' + localTime(end), true));
   return { ...price, key: choice };
 }
 

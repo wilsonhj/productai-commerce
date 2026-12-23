@@ -120,6 +120,12 @@ test('one seller price cannot fill both sides, and the page says what else is ne
   assert.deepEqual(disabled('home'), [false, false, false]);
   assert.match(need(), /^Only one seller price/);
 
+  // Observation and expiry times name their time zone.
+  const times = element('home-details').children.map((child: any) => child.textContent).at(-1);
+  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+    .formatToParts(Date.now()).find(part => part.type === 'timeZoneName')!.value;
+  assert.equal(times.split(zone).length, 3, times);
+
   element('foreign-offer').value = 'manual';
   element('foreign-slot').oninput();
   assert.equal(need(), '');

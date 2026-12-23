@@ -1342,7 +1342,7 @@ Run `node --test test/cross-border.test.ts test/reference-rates.test.ts`. The tw
 
 | Action | Expected behavior |
 |---|---|
-| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. A price chosen on one side is unavailable on the other. With only one current seller price, the text below the selectors asks for another seller check or a manual price. |
+| Choose two current seller prices, or enter two manual prices | Search leads remain separate. At phone width, each seller choice in both selectors starts with its currency and amount. Matching currencies skip the rate field. A price chosen on one side is unavailable on the other. With only one current seller price, the text below the selectors asks for another seller check or a manual price. Observed and expiry times on the discovery page name your time zone. |
 | Compare USD 2,500 at home with JPY 300,000 at 150 yen per dollar | “Second item price is USD 500.00 lower” and “Item prices alone cannot establish checkout cost or savings.” A successful reference request shows 150 and the ECB date. |
 | Change the currency pair, expire a price or remove a selected result | The old difference disappears. No outgoing calls occur. |
 | Request a rate when the feed is unavailable | Keep a manual rate and the comparison. With no manual rate, invite entry. Name any missing currency in a valid table. |
