@@ -374,3 +374,26 @@ test('new old stock is not a condition, and a request that asks for and rules ou
   }
   assert.deepEqual(acceptedBy('only new or used, no new'), ['used']);
 });
+
+test('each budget guard rejects an amount the shopper did not set as the limit', () => {
+  for (const [prompt, budgetCents] of [
+    ['The old one was under 2k', null], ['a screen under 2k resolution', null], ['Is it under 2k?', null],
+    ['It records video up to 2k', null], ['budget under 5000k', null], ['Budget $800, up to 200 shots per charge', 80_000],
+  ] as const) assert.equal(preferences({ prompt }).budgetCents, budgetCents, prompt);
+});
+
+test('each condition guard leaves alone what the shopper did not ask to filter', () => {
+  for (const [prompt, expected] of [
+    ['It must be used for video', everyCondition], ['I never used Canon before', everyCondition],
+    ['I don’t want used cameras', allBut('used')],
+    ['No used, refurbished is not a problem', allBut('used')],
+    ['not refurbished and must be new', ['new']],
+  ] as const) assert.deepEqual(acceptedBy(prompt), expected, prompt);
+});
+
+test('a request that no model or market matches still says how it was read', async () => {
+  const answer = await createLiveComparison('test-only', { fetch: async () => Response.json({ results: [] }) })(
+    card, { prompt: 'new only, German retailers only' });
+  assert.match(answer.notice, /No supported model or market/);
+  assert.deepEqual(answer.interpretation.requiredConditions, ['new']);
+});

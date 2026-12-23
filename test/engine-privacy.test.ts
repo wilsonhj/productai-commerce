@@ -26,7 +26,7 @@ test('lettered house numbers, PO boxes and European street forms are refused', (
 test('product names and part numbers that resemble those forms still pass', () => {
   for (const value of [
     'Martin D-28', 'Bosch 0 986 452 041', 'Bachmann 04-12345-600', 'Lego 112-0170-01', 'Sony 3D Street Art kit',
-    'Canon 5D Street Photography guide', 'Connect via Bluetooth 5', 'Starbucks via Instant 8 pack', 'Petzl Via Ferrata Set',
+    'Canon 5D Street Photography guide', 'Poster Piazza del Duomo 50 cm', 'Gasket 123-45-6789A', 'Connect via Bluetooth 5', 'Starbucks via Instant 8 pack', 'Petzl Via Ferrata Set',
     'PO-33 Pocket Operator', 'P.O. Box Guitar amp 3', 'Strasse 200 wheel', 'Calle Mayor Vinyl 180g', '1 Place Mat Set of 6',
   ]) {
     assert.equal(personalDetail(value, undefined), null, value);

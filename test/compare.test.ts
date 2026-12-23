@@ -469,3 +469,13 @@ test('the reading line stays with the listings it describes through a pending an
   await other;
   assert.equal(line(), '');
 });
+
+test('invalid input clears the reading line with the listings', async () => {
+  const harness = researchForm(async () => Response.json({ mode: 'fixture', options: [], evidence: [],
+    interpretation: { requiredConditions: ['new'], excludedConditions: [], conflictingConditions: [], budgetCents: null } }));
+  await harness.submit();
+  assert.ok(harness.status.descendants.length);
+  harness.form.elements.prompt.value = ' ';
+  await harness.submit();
+  assert.deepEqual(harness.status.descendants, []);
+});
