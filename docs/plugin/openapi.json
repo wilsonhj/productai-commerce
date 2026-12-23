@@ -1,0 +1,3065 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Product.ai Commerce private pilot",
+    "version": "1.0.0",
+    "description": "Use the deployment HTTPS origin. Additional product, privacy and evidence rules apply at runtime."
+  },
+  "paths": {
+    "/v1/previews": {
+      "post": {
+        "operationId": "commerce_preview",
+        "summary": "Plan one product and market. Only the signed-in review page can start a run.",
+        "security": [
+          {
+            "commerce": []
+          }
+        ],
+        "x-required-scope": "commerce:preview",
+        "x-sdk-method": "preview",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Version 1 result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/research": {
+      "post": {
+        "operationId": "commerce_research",
+        "summary": "Read the current state and source results without starting or retrying a run.",
+        "security": [
+          {
+            "commerce": []
+          }
+        ],
+        "x-required-scope": "commerce:read",
+        "x-sdk-method": "research",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Version 1 result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/comparisons": {
+      "post": {
+        "operationId": "commerce_compare",
+        "summary": "Compare two or three distinct options, first as baseline. An estimate requires two sellers.",
+        "security": [
+          {
+            "commerce": []
+          }
+        ],
+        "x-required-scope": "commerce:compare",
+        "x-sdk-method": "compare",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Version 1 result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/briefs": {
+      "post": {
+        "operationId": "commerce_brief",
+        "summary": "Recheck a comparison and show the reasons, most important unknown and next step.",
+        "security": [
+          {
+            "commerce": []
+          }
+        ],
+        "x-required-scope": "commerce:read",
+        "x-sdk-method": "brief",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Version 1 result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "commerce": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Short-lived OAuth access token for the registered REST client and this deployment’s /v1 resource."
+      }
+    },
+    "schemas": {
+      "PreviewInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 90
+              },
+              "variant": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "partNumber": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "condition": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "new",
+                  "open-box",
+                  "refurbished",
+                  "used"
+                ]
+              },
+              "market": {
+                "type": "string",
+                "enum": [
+                  "US",
+                  "CA",
+                  "MX",
+                  "AU",
+                  "NZ",
+                  "SG",
+                  "HK",
+                  "JP",
+                  "GB",
+                  "AT",
+                  "BE",
+                  "DE",
+                  "ES",
+                  "FI",
+                  "FR",
+                  "GR",
+                  "IE",
+                  "IT",
+                  "LU",
+                  "NL",
+                  "PT"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "condition",
+              "market"
+            ],
+            "additionalProperties": false
+          },
+          "criteria": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "price",
+                "portability",
+                "performance",
+                "warranty",
+                "availability",
+                "compatibility",
+                "durability",
+                "repairability"
+              ]
+            }
+          },
+          "sources": {
+            "type": "object",
+            "properties": {
+              "search": {
+                "type": "boolean"
+              },
+              "sellers": {
+                "type": "boolean"
+              },
+              "rates": {
+                "type": "boolean"
+              },
+              "truth": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "guidance"
+                      },
+                      "category": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "category"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "claim"
+                      },
+                      "category": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                      },
+                      "attribute": {
+                        "type": "string",
+                        "const": "memory"
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "8GB",
+                          "16GB",
+                          "24GB",
+                          "32GB",
+                          "36GB",
+                          "48GB",
+                          "64GB",
+                          "96GB",
+                          "128GB"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "attribute",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "claim"
+                      },
+                      "category": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                      },
+                      "attribute": {
+                        "type": "string",
+                        "const": "storage"
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "256GB",
+                          "512GB",
+                          "1TB",
+                          "2TB",
+                          "4TB",
+                          "8TB"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "attribute",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "claim"
+                      },
+                      "category": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                      },
+                      "attribute": {
+                        "type": "string",
+                        "const": "menuLanguage"
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "English",
+                          "Japanese",
+                          "German"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "attribute",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "follow_up"
+                      },
+                      "ref": {
+                        "type": "object",
+                        "properties": {
+                          "runId": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                          },
+                          "optionId": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "optionId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "merchant": {
+                "type": "object",
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "verify": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "domain",
+                  "verify"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item",
+          "sources"
+        ],
+        "additionalProperties": false
+      },
+      "PreviewResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "previewId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "reviewUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/[a-z0-9.-]+(?:[/?#]|$)"
+          },
+          "item": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 90
+              },
+              "variant": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "partNumber": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "condition": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "new",
+                  "open-box",
+                  "refurbished",
+                  "used"
+                ]
+              },
+              "market": {
+                "type": "string",
+                "enum": [
+                  "US",
+                  "CA",
+                  "MX",
+                  "AU",
+                  "NZ",
+                  "SG",
+                  "HK",
+                  "JP",
+                  "GB",
+                  "AT",
+                  "BE",
+                  "DE",
+                  "ES",
+                  "FI",
+                  "FR",
+                  "GR",
+                  "IE",
+                  "IT",
+                  "LU",
+                  "NL",
+                  "PT"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "USD",
+                  "CAD",
+                  "MXN",
+                  "AUD",
+                  "NZD",
+                  "SGD",
+                  "HKD",
+                  "JPY",
+                  "GBP",
+                  "EUR"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "condition",
+              "market",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          "criteria": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "price",
+                "portability",
+                "performance",
+                "warranty",
+                "availability",
+                "compatibility",
+                "durability",
+                "repairability"
+              ]
+            }
+          },
+          "operations": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "perplexity",
+                    "seller",
+                    "axioms",
+                    "simplycodes",
+                    "ecb"
+                  ]
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "search",
+                    "seller",
+                    "guidance",
+                    "claim",
+                    "follow_up",
+                    "merchant",
+                    "verification",
+                    "rates"
+                  ]
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "GET",
+                    "POST"
+                  ]
+                },
+                "url": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "pattern": "^https:\\/\\/[a-z0-9.-]+(?:[/?#]|$)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fields": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "country": {
+                      "type": "string",
+                      "enum": [
+                        "US",
+                        "CA",
+                        "MX",
+                        "AU",
+                        "NZ",
+                        "SG",
+                        "HK",
+                        "JP",
+                        "GB",
+                        "AT",
+                        "BE",
+                        "DE",
+                        "ES",
+                        "FI",
+                        "FR",
+                        "GR",
+                        "IE",
+                        "IT",
+                        "LU",
+                        "NL",
+                        "PT"
+                      ]
+                    },
+                    "search_domain_filter": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "max_results": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "max_tokens_per_page": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "category": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                    },
+                    "claim": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "ref": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                        },
+                        "optionId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "optionId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "merchant": {
+                      "type": "string",
+                      "maxLength": 253
+                    },
+                    "limit": {
+                      "type": "number",
+                      "const": 3
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "cap": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "const": 0
+                    },
+                    {
+                      "type": "number",
+                      "const": 1
+                    }
+                  ]
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "remaining": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "provider",
+                "action",
+                "method",
+                "url",
+                "fields",
+                "cap",
+                "available",
+                "reason",
+                "remaining"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "setup": {
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "axioms",
+                    "simplycodes"
+                  ]
+                },
+                "initialize": {
+                  "type": "number",
+                  "const": 1
+                },
+                "initialized": {
+                  "type": "number",
+                  "const": 1
+                },
+                "stream": {
+                  "type": "number",
+                  "const": 1
+                },
+                "discovery": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "cleanup": {
+                  "type": "number",
+                  "const": 1
+                }
+              },
+              "required": [
+                "provider",
+                "initialize",
+                "initialized",
+                "stream",
+                "discovery",
+                "cleanup"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "version",
+          "summary",
+          "previewId",
+          "expiresAt",
+          "reviewUrl",
+          "item",
+          "operations",
+          "setup"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "previewId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          }
+        },
+        "required": [
+          "previewId"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "previewId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          },
+          "item": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 90
+              },
+              "variant": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "partNumber": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "condition": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "new",
+                  "open-box",
+                  "refurbished",
+                  "used"
+                ]
+              },
+              "market": {
+                "type": "string",
+                "enum": [
+                  "US",
+                  "CA",
+                  "MX",
+                  "AU",
+                  "NZ",
+                  "SG",
+                  "HK",
+                  "JP",
+                  "GB",
+                  "AT",
+                  "BE",
+                  "DE",
+                  "ES",
+                  "FI",
+                  "FR",
+                  "GR",
+                  "IE",
+                  "IT",
+                  "LU",
+                  "NL",
+                  "PT"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "USD",
+                  "CAD",
+                  "MXN",
+                  "AUD",
+                  "NZD",
+                  "SGD",
+                  "HKD",
+                  "JPY",
+                  "GBP",
+                  "EUR"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "condition",
+              "market",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "awaiting_approval",
+              "running",
+              "partial",
+              "complete",
+              "cancelled",
+              "expired",
+              "unavailable"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "\\S"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "pending",
+                    "disabled",
+                    "refused",
+                    "rate_limited",
+                    "timeout",
+                    "unsupported",
+                    "no_match",
+                    "unavailable",
+                    "limit_reached",
+                    "invalid_response"
+                  ]
+                },
+                "observedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "lead",
+                          "seller",
+                          "guidance",
+                          "claim",
+                          "store",
+                          "rate"
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "destination": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "pattern": "^https:\\/\\/[a-z0-9.-]+(?:[/?#]|$)"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "observedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "optionId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "market": {
+                        "type": "string",
+                        "enum": [
+                          "US",
+                          "CA",
+                          "MX",
+                          "AU",
+                          "NZ",
+                          "SG",
+                          "HK",
+                          "JP",
+                          "GB",
+                          "AT",
+                          "BE",
+                          "DE",
+                          "ES",
+                          "FI",
+                          "FR",
+                          "GR",
+                          "IE",
+                          "IT",
+                          "LU",
+                          "NL",
+                          "PT"
+                        ]
+                      },
+                      "merchant": {
+                        "type": "string",
+                        "maxLength": 253
+                      },
+                      "mpn": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "gtin": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "sku": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "unitId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "variant": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "region": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "match": {
+                        "type": "string",
+                        "enum": [
+                          "match",
+                          "alternative",
+                          "unresolved"
+                        ]
+                      },
+                      "condition": {
+                        "type": "string",
+                        "enum": [
+                          "new",
+                          "open_box",
+                          "refurbished",
+                          "used",
+                          "unspecified"
+                        ]
+                      },
+                      "stock": {
+                        "type": "string",
+                        "enum": [
+                          "in_stock",
+                          "out_of_stock",
+                          "orderable",
+                          "unknown"
+                        ]
+                      },
+                      "priceCents": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999999999999
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "currency": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "CAD",
+                              "MXN",
+                              "AUD",
+                              "NZD",
+                              "SGD",
+                              "HKD",
+                              "JPY",
+                              "GBP",
+                              "EUR"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "basis": {
+                        "type": "string",
+                        "enum": [
+                          "listed",
+                          "unknown"
+                        ]
+                      },
+                      "limitations": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "pattern": "\\S"
+                        }
+                      },
+                      "nextCheck": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      },
+                      "rateTable": {
+                        "type": "object",
+                        "properties": {
+                          "asOf": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "rates": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string",
+                              "pattern": "^[A-Z]{3}$"
+                            },
+                            "additionalProperties": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          }
+                        },
+                        "required": [
+                          "asOf",
+                          "rates"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "grade": {
+                        "type": "object",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "verified",
+                              "failed_check",
+                              "not_checkable",
+                              "checked_not_settled",
+                              "not_covered"
+                            ]
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000,
+                            "pattern": "\\S"
+                          },
+                          "condition": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "qualifier": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "plainTruth": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "whatWouldChange": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reuseUntil": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "text",
+                          "condition",
+                          "qualifier",
+                          "reason",
+                          "plainTruth",
+                          "whatWouldChange",
+                          "reuseUntil"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "retryAfterMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "tier": {
+                        "type": "string",
+                        "enum": [
+                          "forged",
+                          "probable"
+                        ]
+                      },
+                      "verification": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "forged_verified",
+                              "baseline_unverified"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "store": {
+                        "type": "object",
+                        "properties": {
+                          "attribution": {
+                            "type": "string",
+                            "const": "SimplyCodes"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000,
+                            "pattern": "\\S"
+                          },
+                          "commission": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000,
+                            "pattern": "\\S"
+                          },
+                          "merchant": {
+                            "type": "string",
+                            "maxLength": 253
+                          },
+                          "testedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "testStatus": {
+                            "type": "string",
+                            "enum": [
+                              "green",
+                              "yellow",
+                              "red",
+                              "untested"
+                            ]
+                          },
+                          "evidenceAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "startsOn": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "endsOn": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "percentOff": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "minimumSpendCents": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999999999999
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "amountOffCents": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999999999999
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "linkKind": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "store_page",
+                                  "reveal_code"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "verdict": {
+                            "type": "string",
+                            "enum": [
+                              "VERIFIED_OK",
+                              "CONFIDENT_NO",
+                              "UNTESTED"
+                            ]
+                          },
+                          "workingCount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "attribution",
+                          "scope",
+                          "commission",
+                          "merchant",
+                          "testedAt",
+                          "evidenceAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "source",
+                      "destination",
+                      "observedAt",
+                      "match",
+                      "condition",
+                      "stock",
+                      "priceCents",
+                      "currency",
+                      "basis",
+                      "limitations",
+                      "nextCheck"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "limitations": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "pattern": "\\S"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "status",
+                "observedAt",
+                "evidence",
+                "limitations"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "version",
+          "summary",
+          "previewId",
+          "state",
+          "sources"
+        ],
+        "additionalProperties": false
+      },
+      "CompareInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "selections": {
+            "minItems": 2,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                },
+                "optionId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                }
+              },
+              "required": [
+                "runId",
+                "optionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "estimate": {
+            "type": "object",
+            "properties": {
+              "rate": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "const": "manual"
+                      },
+                      "asOf": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "value": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "asOf",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "const": "ecb"
+                      },
+                      "ref": {
+                        "type": "object",
+                        "properties": {
+                          "runId": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                          },
+                          "optionId": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "optionId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "localShipping": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "localTax": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "localOther": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "importShipping": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "importTax": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "importOther": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999999
+              },
+              "fxBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "vatBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "euCirculation": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "selections"
+        ],
+        "additionalProperties": false
+      },
+      "CompareResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "comparisonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          },
+          "baseline": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{16,128}$"
+              },
+              "optionId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{16,128}$"
+              }
+            },
+            "required": [
+              "runId",
+              "optionId"
+            ],
+            "additionalProperties": false
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "match",
+              "alternative",
+              "unresolved"
+            ]
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "review",
+              "incomplete",
+              "unavailable"
+            ]
+          },
+          "reasons": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000,
+              "pattern": "\\S"
+            }
+          },
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                    },
+                    "optionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "optionId"
+                  ],
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "ref",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                    },
+                    "optionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "optionId"
+                  ],
+                  "additionalProperties": false
+                },
+                "item": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 90
+                    },
+                    "variant": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "partNumber": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "condition": {
+                      "type": "string",
+                      "enum": [
+                        "any",
+                        "new",
+                        "open-box",
+                        "refurbished",
+                        "used"
+                      ]
+                    },
+                    "market": {
+                      "type": "string",
+                      "enum": [
+                        "US",
+                        "CA",
+                        "MX",
+                        "AU",
+                        "NZ",
+                        "SG",
+                        "HK",
+                        "JP",
+                        "GB",
+                        "AT",
+                        "BE",
+                        "DE",
+                        "ES",
+                        "FI",
+                        "FR",
+                        "GR",
+                        "IE",
+                        "IT",
+                        "LU",
+                        "NL",
+                        "PT"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "USD",
+                        "CAD",
+                        "MXN",
+                        "AUD",
+                        "NZD",
+                        "SGD",
+                        "HKD",
+                        "JPY",
+                        "GBP",
+                        "EUR"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "condition",
+                    "market",
+                    "currency"
+                  ],
+                  "additionalProperties": false
+                },
+                "evidence": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "lead",
+                        "seller",
+                        "guidance",
+                        "claim",
+                        "store",
+                        "rate"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "destination": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "pattern": "^https:\\/\\/[a-z0-9.-]+(?:[/?#]|$)"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "observedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "optionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "market": {
+                      "type": "string",
+                      "enum": [
+                        "US",
+                        "CA",
+                        "MX",
+                        "AU",
+                        "NZ",
+                        "SG",
+                        "HK",
+                        "JP",
+                        "GB",
+                        "AT",
+                        "BE",
+                        "DE",
+                        "ES",
+                        "FI",
+                        "FR",
+                        "GR",
+                        "IE",
+                        "IT",
+                        "LU",
+                        "NL",
+                        "PT"
+                      ]
+                    },
+                    "merchant": {
+                      "type": "string",
+                      "maxLength": 253
+                    },
+                    "mpn": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "gtin": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "sku": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "unitId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "variant": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "region": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "match": {
+                      "type": "string",
+                      "enum": [
+                        "match",
+                        "alternative",
+                        "unresolved"
+                      ]
+                    },
+                    "condition": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "open_box",
+                        "refurbished",
+                        "used",
+                        "unspecified"
+                      ]
+                    },
+                    "stock": {
+                      "type": "string",
+                      "enum": [
+                        "in_stock",
+                        "out_of_stock",
+                        "orderable",
+                        "unknown"
+                      ]
+                    },
+                    "priceCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 999999999999
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "currency": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "USD",
+                            "CAD",
+                            "MXN",
+                            "AUD",
+                            "NZD",
+                            "SGD",
+                            "HKD",
+                            "JPY",
+                            "GBP",
+                            "EUR"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "basis": {
+                      "type": "string",
+                      "enum": [
+                        "listed",
+                        "unknown"
+                      ]
+                    },
+                    "limitations": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "nextCheck": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "\\S"
+                    },
+                    "rateTable": {
+                      "type": "object",
+                      "properties": {
+                        "asOf": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "rates": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          "additionalProperties": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        }
+                      },
+                      "required": [
+                        "asOf",
+                        "rates"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "grade": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "failed_check",
+                            "not_checkable",
+                            "checked_not_settled",
+                            "not_covered"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "pattern": "\\S"
+                        },
+                        "condition": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "qualifier": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "plainTruth": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "whatWouldChange": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reuseUntil": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "text",
+                        "condition",
+                        "qualifier",
+                        "reason",
+                        "plainTruth",
+                        "whatWouldChange",
+                        "reuseUntil"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "retryAfterMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "forged",
+                        "probable"
+                      ]
+                    },
+                    "verification": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "forged_verified",
+                            "baseline_unverified"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "store": {
+                      "type": "object",
+                      "properties": {
+                        "attribution": {
+                          "type": "string",
+                          "const": "SimplyCodes"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "pattern": "\\S"
+                        },
+                        "commission": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "pattern": "\\S"
+                        },
+                        "merchant": {
+                          "type": "string",
+                          "maxLength": 253
+                        },
+                        "testedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "testStatus": {
+                          "type": "string",
+                          "enum": [
+                            "green",
+                            "yellow",
+                            "red",
+                            "untested"
+                          ]
+                        },
+                        "evidenceAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "startsOn": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "endsOn": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "pattern": "\\S"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "percentOff": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "minimumSpendCents": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 999999999999
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "amountOffCents": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 999999999999
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "linkKind": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "store_page",
+                                "reveal_code"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "VERIFIED_OK",
+                            "CONFIDENT_NO",
+                            "UNTESTED"
+                          ]
+                        },
+                        "workingCount": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "stale": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "attribution",
+                        "scope",
+                        "commission",
+                        "merchant",
+                        "testedAt",
+                        "evidenceAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "source",
+                    "destination",
+                    "observedAt",
+                    "match",
+                    "condition",
+                    "stock",
+                    "priceCents",
+                    "currency",
+                    "basis",
+                    "limitations",
+                    "nextCheck"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ref",
+                "item",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "estimate": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "estimated"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "USD",
+                  "CAD",
+                  "MXN",
+                  "AUD",
+                  "NZD",
+                  "SGD",
+                  "HKD",
+                  "JPY",
+                  "GBP",
+                  "EUR"
+                ]
+              },
+              "charges": {
+                "type": "object",
+                "properties": {
+                  "rate": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "manual"
+                          },
+                          "asOf": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "value": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "asOf",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "ecb"
+                          },
+                          "ref": {
+                            "type": "object",
+                            "properties": {
+                              "runId": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                              },
+                              "optionId": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{16,128}$"
+                              }
+                            },
+                            "required": [
+                              "runId",
+                              "optionId"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "ref"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "localShipping": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "localTax": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "localOther": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "importShipping": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "importTax": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "importOther": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "duty": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "fxBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "vatBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "euCirculation": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "rate": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "ecb"
+                        ]
+                      },
+                      "asOf": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "value": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "asOf",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "local": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "imported": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "difference": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "missing": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "\\S"
+                }
+              },
+              "invalid": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "\\S"
+                }
+              }
+            },
+            "required": [
+              "state",
+              "currency",
+              "charges",
+              "rate",
+              "local",
+              "imported",
+              "fee",
+              "difference",
+              "missing",
+              "invalid"
+            ],
+            "additionalProperties": false
+          },
+          "topUnknown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextCheck": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "version",
+          "summary",
+          "comparisonId",
+          "baseline",
+          "relation",
+          "decision",
+          "reasons",
+          "exclusions",
+          "sources",
+          "topUnknown",
+          "nextCheck"
+        ],
+        "additionalProperties": false
+      },
+      "BriefInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "comparisonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16,128}$"
+          }
+        },
+        "required": [
+          "comparisonId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "invalid_input",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "invalid_input"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "unauthorized",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "unauthorized"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "forbidden"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "not_found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "not_found"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "pending or conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "conflict"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error410": {
+        "description": "expired",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "expired"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "rate_limited",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "rate_limited"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error502": {
+        "description": "invalid_output",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "invalid_output"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "unavailable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

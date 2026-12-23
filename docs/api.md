@@ -2,7 +2,46 @@
 
 This guide lists every route the server answers: the request it expects, each response it can give, the headers and cookies it sets, and an example.
 
-The routes are implemented in [`../src/app.ts`](../src/app.ts). The store response types are in [`contract.ts`](../src/contract.ts). See [`claims.ts`](../src/claims.ts) for product checks and [`comparison.ts`](../src/comparison.ts) for research. For the order in which the server applies its checks, and for the access profiles, see the [architecture guide](architecture.md). For settings see [configuration](configuration.md). To start a server see [deployment](deployment.md) or the [project README](../README.md).
+The web application routes are implemented in [`../src/app.ts`](../src/app.ts). The store response types are in [`contract.ts`](../src/contract.ts). See [`claims.ts`](../src/claims.ts) for product checks and [`comparison.ts`](../src/comparison.ts) for research. For the order in which the server applies its checks, and for the access profiles, see the [architecture guide](architecture.md). For settings see [configuration](configuration.md). To start a server see [deployment](deployment.md) or the [project README](../README.md).
+
+## Commerce REST v1
+
+The private developer pilot uses a **separate HTTPS service** for managed and self-hosted deployments. The web application routes below keep their existing access rules. See the [OpenAPI 3.1 description](plugin/openapi.json), [REST handler](../src/plugin/rest.ts) and [TypeScript client](../src/plugin/sdk.ts).
+
+Send a JSON object with `Content-Type: application/json` and an OAuth bearer token for the registered REST client. The audience is the configured origin plus `/v1`. Protected resource metadata lives at `/.well-known/oauth-protected-resource/v1`. Keep the organization, account and client the same through review and retrieval. MCP tokens, browser cookies and provider credentials cannot authorize REST requests. Link providers separately in protected settings.
+
+| POST | Client method | Scope | Input and result |
+|---|---|---|---|
+| `/v1/previews` | `preview` | `commerce:preview` | Send one `item` with name, condition, market and optional variant and part number, requested `sources` and optional `criteria`. Receive a preview ID, review URL, expiry, exact outbound fields, availability and limits. |
+| `/v1/research` | `research` | `commerce:read` | Send `previewId`. Read the state, run ID once started, dated evidence, option IDs and source limitations. Reading spends no provider allowance. |
+| `/v1/comparisons` | `compare` | `commerce:compare` | Send two or three distinct `selections` of `{runId, optionId}`, baseline first. An optional `estimate` requires two seller observations. Receive the comparison ID, decision, reasons, exclusions and sources. |
+| `/v1/briefs` | `brief` | `commerce:read` | Send `comparisonId` to recheck the decision, top unknown and next step against current evidence. |
+
+Use only the documented structured fields. Omit conversations, URLs, postal or payment details, private quotes and credentials. Send no query parameters. A preview contacts no research provider. Show the review link privately and let the shopper sign in to inspect, confirm or cancel. Only deliberate confirmation can spend. Unused previews expire after two minutes. Changes, retries and claim follow-ups require fresh consent. Retrieve results on request within the 30-minute workspace. Keep tokens, review paths, identifiers and response bodies out of logs.
+
+Success returns HTTP 200 with `version: 1` and a human-readable `summary` alongside the structured fields. Research states include `awaiting_approval`, `running`, `partial`, `complete`, `cancelled`, `expired` and `unavailable`. Keep per-source failures distinct from empty results. For an estimate, use integer hundredths, whole yen for JPY, basis points for percentages and a dated rate for currency conversion. Missing charges stay unknown. A difference is an estimate only.
+
+Failures return `{"error":"expired"}` or another code below. The client throws `PluginError` with `code` and `status`. Responses use `Cache-Control: no-store`.
+
+| HTTP | Code |
+|---|---|
+| 400 | `invalid_input` |
+| 401 | `unauthorized` with a `WWW-Authenticate` bearer challenge |
+| 403 | `forbidden` |
+| 404 | `not_found` for an unknown route or hidden reference |
+| 409 | `pending` or `conflict` |
+| 410 | `expired` |
+| 429 | `rate_limited` |
+| 502 | `invalid_output` |
+| 503 | `unavailable` |
+
+### TypeScript walkthrough
+
+Run `node examples/plugin.ts` in a private terminal with Node 24. This **Example data** walkthrough uses an in-memory transport and a simulated review path. Type `read` to retrieve the awaiting-approval state once. Redirected output omits the review path. Run `node --test test/plugin-sdk.test.ts` for all four methods offline.
+
+In a supervised integration, call `createCommerceClient(new URL(origin), token)` with a trusted deployment origin such as `https://commerce.example` and an async callback returning the current short-lived Commerce access token. The client validates both directions, refuses redirects and never retries. The [example](../examples/plugin.ts) accepts an injected transport and a private prompt callback.
+
+The [shared contract](../src/plugin/contract.ts) enforces additional cross-field and privacy rules at runtime. After contract changes, regenerate with `node scripts/plugin-openapi.ts` and verify with `node scripts/plugin-openapi.ts --check`.
 
 ## Route summary
 
