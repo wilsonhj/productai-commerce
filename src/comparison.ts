@@ -28,7 +28,7 @@ const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, str
 function text(value: unknown, limit: number): string {
   return typeof value === 'string'
     ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
-      .replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
+      .replace(/<[^<>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
     : '';
 }
 

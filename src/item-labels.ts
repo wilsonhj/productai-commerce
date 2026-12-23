@@ -59,19 +59,25 @@ function itemEnd(title: string, request: string, partNumber?: string): number {
   return -1;
 }
 
-/** Whether the title sells something made for the requested item, named by its part number or first two words. */
+const lastWord = (value: string) => value.match(/\p{L}+/gu)?.at(-1);
+
+/** Whether the title sells something made for the requested item, named by its part number, model code or first two words. */
 function soldForItem(title: string, request: string, partNumber?: string): boolean {
   if (/\bfor\b/i.test(request)) return false;
   const names = [...spelled(partNumber), phrase(request.trim().split(/\s+/).slice(0, 2))].map(bounded);
+  // Sticky, so a name is tried only where "for" ends and a long title is not searched again from every one.
+  const here = names.map(name => new RegExp(name.source, 'iuy'));
+  const named = Math.min(...names.map(name => { const found = name.exec(title); return found ? found.index + found[0].length : Infinity; }));
   for (const match of title.matchAll(madeFor)) {
-    const before = title.slice(0, match.index), after = title.slice(match.index + match[0].length);
+    const at = match.index + match[0].length;
     // An item named before "for" is the thing sold: "ESP-900XL, the machine for Acme ESP-900XL owners".
-    if (!names.some(name => name.exec(after)?.index === 0) || names.some(name => name.test(before))) continue;
+    if (named <= match.index || !here.some(name => { name.lastIndex = at; return name.test(title); })) continue;
+    const before = title.slice(0, match.index);
     if (/\b(?:prices?|deals?|shop|buy|offers?)\s*$/i.test(before)) continue;
     // The requested words in another order: "Mario Kart 8 for Nintendo Switch".
-    const named = before.match(/[\p{L}\p{N}]+/gu);
-    if (named?.every(word => asks(request, word))) continue;
-    const head = /\p{L}+(?=[^\p{L}\p{N}]*$)/u.exec(before)?.[0];
+    const words = before.match(/[\p{L}\p{N}]+/gu);
+    if (words?.every(word => asks(request, word))) continue;
+    const head = /(?<!\p{L})\p{L}+$/u.exec(words?.at(-1) ?? '')?.[0];
     if (!head || !asks(request, head)) return true;
   }
   return false;
@@ -87,14 +93,27 @@ export function asks(request: string, word: string): boolean {
   return (request.match(/[\p{L}\p{N}]+/gu) ?? []).some(entry => words.includes(singular(entry)));
 }
 
-/** Whether the words around a mention say it comes along with the item ("with manual", "dust cover included"). */
-function bundled(title: string, start: number, length: number, end: number): boolean {
-  if (/^[\s)\]]*(?:(?:is|are) )?(?:included|inside|incl\b)|^\s*[+&]\s/i.test(title.slice(start + length))) return true;
-  const afterItem = end >= 0 && end <= start;
-  const before = title.slice(afterItem ? end : Math.max(0, start - 40), start);
+const comesWith = /\b(?:with|includes?|including|incl|inc|comes|bundled|bundle|complete|free|bonus|boxed?|and)\b|\bw\/|[+&]/i;
+const rightBefore = /\bin(?: (?:a|an|its))?\s*$|\bplus(?: (?:free|a|an|the))?\s*$/i;
+
+/**
+ * Reads whether the words around a mention say it comes along with the item ("with manual", "dust cover
+ * included"). What follows the item's name is searched once, not from every mention, so a long title of
+ * mentions costs no more than its length.
+ */
+function bundling(title: string, end: number) {
+  const rest = end < 0 ? '' : title.slice(end);
+  const kind = /\p{L}{3}/u.exec(rest);
   // Words for what the item is, then a comma, begin a list of what comes with it.
-  if (afterItem && /\p{L}{3}[^,]*,/u.test(before)) return true;
-  return /\b(?:with|includes?|including|incl|inc|comes|bundled|bundle|complete|free|bonus|boxed?|and)\b|\bw\/|[+&]|\bin(?: (?:a|an|its))?\s*$|\bplus(?: (?:free|a|an|the))?\s*$/i.test(before);
+  const comma = kind ? rest.indexOf(',', kind.index + 3) : -1;
+  const joined = comesWith.exec(rest);
+  const listed = Math.min(comma < 0 ? Infinity : end + comma + 1, joined ? end + joined.index + joined[0].length : Infinity);
+  return (start: number, length: number): boolean => {
+    if (/^[\s)\]]*(?:(?:is|are) )?(?:included|inside|incl\b)|^\s*[+&]\s/i.test(title.slice(start + length))) return true;
+    const afterItem = end >= 0 && end <= start;
+    const before = title.slice(Math.max(afterItem ? end : 0, start - 40), start);
+    return (afterItem ? listed <= start : comesWith.test(before)) || rightBefore.test(before);
+  };
 }
 
 /** Whether a title, or a catalog product's URL slug, sells something other than the requested item. */
@@ -107,6 +126,6 @@ export function notTheItem(title: string, request: string, partNumber?: string, 
   const mentions = [...title.matchAll(extras), ...(catalog ? title.matchAll(lastManual) : [])];
   const after = end < 0 ? null : (catalog ? catalogTrailing : trailing).exec(title.slice(end));
   if (after) mentions.push(Object.assign(after, { index: end }));
-  return mentions.some(mention => !asks(request, /\p{L}+(?=[^\p{L}]*$)/u.exec(mention[0])![0])
-    && !bundled(title, mention.index, mention[0].length, end));
+  const bundled = bundling(title, end);
+  return mentions.some(mention => !asks(request, lastWord(mention[0])!) && !bundled(mention.index, mention[0].length));
 }

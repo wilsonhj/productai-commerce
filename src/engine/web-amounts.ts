@@ -6,7 +6,8 @@ import { germanCondition } from '../condition-labels.ts';
 const international = /^(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{2}))?$/;
 const european = /^(\d{1,7}|\d{1,3}(?:\.\d{3}){1,2}|\d{1,3}(?:[\u00a0\u202f]\d{3}){1,2})(?:,(\d{2}))?$/;
 const germanQualifier = /\b(?:ab|statt|ehemals|vorher|uvp|bis zu|sparen|ersparnis|rabatt|gutschein|anzahlung|mitglied\w*|finanzierung|rate|raten\w*|monatsraten?|monatlich|mtl|(?:pro |im |je )(?:monat|woche|tag|jahr)|versand(?:kosten)?|lieferkosten|porto|gebühr\w*)\b/i;
-const amount = /([$£€]) ?(\d+(?:[.,\u00a0\u202f]+\d+)*)|(?<![\d.,])(\d+(?:[.,\u00a0\u202f]+\d+)*) ?€(?! ?\d)/g;
+// A trailing-symbol amount is read from its first digit only, so a long chain of digit groups is read once.
+const amount = /([$£€]) ?(\d+(?:[.,\u00a0\u202f]+\d+)*)|(?<![\d.,])(?<!\d[.,\u00a0\u202f]+)(\d+(?:[.,\u00a0\u202f]+\d+)*) ?€(?! ?\d)/g;
 
 // Keep all surrounding context including the title/snippet boundary. A
 // malformed or unpaired currency mark invalidates the whole observation.
@@ -38,6 +39,8 @@ export function webAmounts(text: string, symbol: string, currency: string) {
 
   // In '2.899 € 3 weeks', reading the delivery time as €3 would be unsafe.
   if (euro && /\d ?€ ?\d/.test(text)) return [];
+  // A page with this many amounts is a price list, not one listing's price.
+  if (text.split(symbol).length > 101) return [];
   const results = [];
   for (const match of text.matchAll(amount)) {
     const number = match[2] ?? match[3];

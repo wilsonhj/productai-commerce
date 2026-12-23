@@ -34,7 +34,8 @@ export function conflictingCurrencyField(currency: string, ...details: string[])
 export function isTablePrice(text: unknown): boolean {
   if (typeof text !== 'string') return false;
   if (/<\/?(?:table|thead|tbody|tr|td|th)\b/i.test(text)) return true;
-  if (/:?-+:?\s*\|\s*:?-+:?/.test(text)) return true;
+  // One dash on each side of the pipe is enough, so a long run of dashes is read once.
+  if (/-:?\s*\|\s*:?-/.test(text)) return true;
   const rows = text.split(/[\r\n]/).filter(row => row.includes('|'));
   if (rows.length > 1) return true;
   const row = rows[0]?.trim() ?? '';
@@ -137,7 +138,7 @@ const memberAmount = new RegExp(String.raw`^\s*(?:(?:club|loyalty|rewards|paid) 
 // A count can stand in the period ("$89.00 / 7 days"); a return, warranty or trial period after the amount is not a rate.
 const interval = String.raw`(?:\/\s*(?:\d+\s*)?|(?:per|each|a)\s+|(?:per|every)\s+\d+\s*)(?:${paymentPeriod}|wks?|mos?|yrs?)\b(?![\s-]*(?:free\s+)?(?:returns?|warranty|guarantee|trial)\b)`;
 const periodicAmount = new RegExp(String.raw`${money}\s*\(?(?:${interval}|daily|weekly|monthly|yearly|annually)\b`
-  + String.raw`|^\s*(?:price\s*:?\s*)?${interval}\s*$`, 'iu');
+  + String.raw`|^\s*(?:price\s*(?::\s*)?)?${interval}\s*$`, 'iu');
 
 // Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
 const clauses = /\b(?:but|yet|however)\b|[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/i;
@@ -147,7 +148,8 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
     const context = withoutUnrelatedTerms(detail);
     // Keep punctuation for amount labels. “Members: $99” is different
     // from a reference to staff or faculty members earlier in the sentence.
-    if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
+    // The amount takes every dot and comma after it, so a long run of them can be read only one way.
+    if (/[$€£]\s*[\d.,]+(?![\d.,])(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]*(?<!\d)(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     if (nonItemAmount.test(context) || memberAmount.test(context)) return true;
     return context.split(clauses).some(clause => {
       if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
@@ -168,7 +170,9 @@ const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusi
   + String.raw`|(?:\+|\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
 // "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount.
 const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b(?!-))`;
-const priced = String.raw`(?:\p{Sc}\s*\d[\d.,\u00a0\u202f]*(?:-|–)?|(?<![\d.,\u00a0\u202f])\d[\d.,\u00a0\u202f]*(?:-|–)?\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
+// An amount ends in a digit (or "499,-"), so the punctuation after it can be read only one way.
+const digits = String.raw`\d(?:[.,\u00a0\u202f]?\d)*(?:[.,]?[-–])?`;
+const priced = String.raw`(?:\p{Sc}\s*${digits}|(?<![\d.,\u00a0\u202f])${digits}\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
 const between = String.raw`[\s*()\[\]·|,:;.–—-]*`;
 const exclusiveAmount = new RegExp([
   String.raw`${priced}${between}(?:each )?${netMark}`,

@@ -90,7 +90,7 @@ async function postJson(fetchProvider: typeof fetch, url: string, headers: Recor
 function clean(value: unknown, limit: number): string {
   return typeof value === 'string'
     // HTML strikethrough is kept as Markdown's, so a replaced price still reads as one.
-    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<\/?(?:del|s|strike)\b[^>]*>/gi, '~~').replace(/<[^>]*>/g, '').replace(/\s+/gu,
+    ? value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu, ' ').replace(/<\/?(?:del|s|strike)\b[^<>]*>/gi, '~~').replace(/<[^<>]*>/g, '').replace(/\s+/gu,
       (space, at, text) => /^[\u00a0\u202f]$/.test(space) && /\d/.test(text[at - 1]) && /\d/.test(text[at + 1]) ? space : ' ').trim().slice(0, limit)
     : '';
 }

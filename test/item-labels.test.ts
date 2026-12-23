@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
 
 // Items outside the catalog, through the case search sources. Each call returns the lead's price,
@@ -180,4 +181,27 @@ test('other ways of saying ended, former, held or credited do not price the item
   for (const part of ['Portafilter', 'Water Tank', 'Drip Tray', 'Power Cord', 'Gasket', 'Carrying Bag', 'Stand', 'Accessories']) {
     assert.deepEqual(await web('Acme ESP-900XL ' + part), [null], part);
   }
+});
+
+// Each of these once took from a fifth of a second to four seconds a listing: commas, dashes or digit groups searched again
+// from every position, and dots or spaces that two patterns could share. Each bound is many times the time they
+// take now and a small part of what they took then.
+test('hostile listing text at the length limit does not stall a search', async () => {
+  const long = (head: string, atom: string) => (head + atom.repeat(8192)).slice(0, 8192);
+  const rows = Array.from({ length: 4 }, (_, i) => ({ source: 'Shop', link: `https://shop.example.de/p/${i}`, price: '499,00 €',
+    title: long('Acme Widget ', 'and lens cap | '), snippet: '499,00 €' }));
+  const fetch = async () => Response.json({ shopping: rows });
+  let started = performance.now();
+  await createShoppingOfferSource('example-only', { fetch }).find({ text: 'Acme Widget', country: 'DE', currency: 'EUR' });
+  assert.ok(performance.now() - started < 3000, 'title of mentions');
+  for (const snippet of [long('499,00 € ', '-'), long('€1', '.'), long('€1', ','), long('499,00 € ', '1\u00a0')]) {
+    const results = Array.from({ length: 10 }, (_, i) => ({ title: 'Acme Widget', url: `https://shop.example.de/p/${i}`, snippet }));
+    const web = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
+    started = performance.now();
+    await web.find({ text: 'Acme Widget', country: 'DE', currency: 'EUR' });
+    assert.ok(performance.now() - started < 800, snippet.slice(0, 16));
+  }
+  started = performance.now();
+  hasQualifiedPurchaseTerms('price' + ' '.repeat(32768) + 'x');
+  assert.ok(performance.now() - started < 500, 'spaces after a price word');
 });

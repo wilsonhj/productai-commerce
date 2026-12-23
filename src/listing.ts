@@ -80,9 +80,9 @@ const unavailable = new RegExp([
     + String.raw`|(?:item|product) (?:is )?(?:unavailable|not available))\b`,
   String.raw`\b(?:(?:this )?listing (?:has )?ended|no longer (?:carry|stock|sell)|when (?:it(?: i|['’])s )?back in stock|notify me when (?:it(?: i|['’])s )?available)\b`,
   // "Replaces the discontinued ESP-800" speaks of another item.
-  String.raw`(?<!\b(?:never|not)(?: been)? )(?<!\b(?:replaces|replacing|successor to|replacement for|upgrade from) (?:the |our )?)\bdiscontinued\b(?!(?: (?:by|from) (?:the )?manufacturer)?\s*[:?]?\s*no\b)`,
+  String.raw`(?<!\b(?:never|not)(?: been)? )(?<!\b(?:replaces|replacing|successor to|replacement for|upgrade from) (?:the |our )?)\bdiscontinued\b(?!(?: (?:by|from) (?:the )?manufacturer)?\s*(?:[:?]\s*)?no\b)`,
   // "Sold for $900", "Sold: $900", "Last sold price".
-  String.raw`\blast sold\b|(?<!\b(?:best|most|top)[ -])(?<!\d[km]?\+? )\bsold(?: on ebay)?(?: (?:for|at))?\s*[:–—-]?\s*`
+  String.raw`\blast sold\b|(?<!\b(?:best|most|top)[ -])(?<!\d[km]?\+? )\bsold(?: on ebay)?(?: (?:for|at))?\s*(?:[:–—-]\s*)?`
     + String.raw`(?=(?:(?:US|AU|C|CA|NZ) ?)?\p{Sc}\s*\d|\d[\d.,]*\s*(?:€|EUR\b|GBP\b))`,
   // A label of its own: "SOLD - …", "(sold)", "Item sold.", "… · Sold".
   String.raw`[([]\s*sold\s*[)\]]|^\s*sold\s*(?:[:!|]|[-–—]\s)|(?<=[.|·•]\s)sold(?=\s*(?:[.!|·•]|$))`
