@@ -112,12 +112,19 @@ const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch
 // not in "under 4k monitor", "under 2k euros" or "records video up to 4k".
 const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|body|on\s+(?:it|this|that)|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
 const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*|support\w*|handl\w*|display\w*|output\w*|play\w*|stream\w*|goes|does)\b[^.;!?,]*$/i;
+// "Not less than", "nothing under", "at least" and "don't want to spend under" state a floor.
+const floorBefore = /\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)\s+$/i;
+const spendFloor = /n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)\s+$/i;
 
 // A number without a dollar sign is read as money only when nothing after it names a unit,
 // and only up to four digits so that a ZIP code is not taken for a budget.
 function budget(prompt: string): number | null {
   const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
-    .filter(match => !foreignAmount.test(prompt.slice(match.index + match[0].length)))
+    .filter(match => {
+      const before = prompt.slice(0, match.index);
+      return !foreignAmount.test(prompt.slice(match.index + match[0].length)) && !floorBefore.test(before)
+        && !(spendFloor.test(before) && /^(?:under|below|less|<)/i.test(match[0]));
+    })
     .sort((a, b) => a.index - b.index);
   const found = candidates.find(match => match[1]) ?? candidates.find(match => {
     const after = prompt.slice(match.index + match[0].length);
