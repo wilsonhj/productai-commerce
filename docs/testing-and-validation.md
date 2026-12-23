@@ -781,7 +781,7 @@ Run `node --test test/plugin-review.test.ts test/reader.test.ts`. These tests us
 
 | State | What to check |
 | --- | --- |
-| Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
+| Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. A line above **Approve these checks** says checks can take up to three minutes and to keep the page open. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
 | Started | Press Enter on **Approve these checks**. “Checks started” directs you back to chat for the results. Replaying the form starts no further calls. |
 | Daily limit reached | Use up one source's daily limit, then open a preview. That source says “Daily limit reached”. When no planned source has room, there is no **Approve these checks** button, and approval submitted from an older page starts nothing. |
 | Checks saved | Let the access token lapse while a run is in flight. “Checks saved” says the sign-in lapsed and shows no product, client or evidence. |

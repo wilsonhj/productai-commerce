@@ -106,7 +106,8 @@ function controls(plan: Plan, csrf: string, window: Window, spent: Provider[]) {
     <form method="post" action="/review/${escape(plan.previewId)}">
       <input type="hidden" name="csrf" value="${escape(csrf)}">
       <input type="hidden" name="version" value="${escape(plan.version)}">
-      ${blocked ? '' : '<button type="submit" name="action" value="confirm">Approve these checks</button>'}
+      ${blocked ? '' : `<p>Checks can take up to three minutes. Keep this page open after you approve, until the next page appears.</p>
+      <button type="submit" name="action" value="confirm">Approve these checks</button>`}
       <button type="submit" name="action" value="cancel">Cancel</button>
     </form>
     ${blocked ? '' : '<p>Return to chat after approval and ask for the results.</p>'}

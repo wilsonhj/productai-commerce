@@ -112,6 +112,8 @@ test('the pending page discloses the frozen checks, escapes text and blocks exte
     '/settings/providers', 'chat history', 'Plus Jakarta Sans', 'Seller &lt;script&gt;&amp; &quot;store&quot;']) {
     assert(html.includes(text), text);
   }
+  // Approval holds the page for the whole run, with no script to show progress.
+  assert.match(html, /up to three minutes\. Keep this page open[^]*value="confirm"/);
   assert.doesNotMatch(html, /private-|<script|<img|href="https:/);
 });
 
@@ -263,6 +265,7 @@ test('a used-up daily limit is named, and an approval that can only fail is not 
   const html = await (await f.get()).text();
   assert.equal(html.match(/<strong class="notice">Daily limit reached<\/strong>/g)?.length, 2);
   assert.doesNotMatch(html, /value="confirm"/);
+  assert.doesNotMatch(html, /Keep this page open/);
   assert.match(html, /can run before midnight UTC/);
   assert.match(html, /value="cancel"/);
   assert.equal((await f.post(new URLSearchParams({ ...f.form, action: 'cancel' }))).status, 200);
