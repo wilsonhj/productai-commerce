@@ -26,6 +26,24 @@ const denied = (reason: string): Capability => ({ available: false, reason });
 const allowed: Capability = { available: true, reason: null };
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' };
 const redirect = (location = route) => new Response(null, { status: 303, headers: { ...headers, location } });
+const utc = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' at ') + ' UTC';
+
+// A failed renewal leaves the refresh token unused only when no byte of it reached the
+// issuer, or the issuer refused the request before looking at the token.
+function refusal(error: unknown): 'unused' | 'ended' | 'unknown' {
+  type Cause = { code?: string; syscall?: string; status?: number; errors?: Cause[] };
+  const cause = (error as { cause?: Cause }).cause;
+  const unsent = (c: Cause) => c.syscall === 'connect' || c.syscall === 'getaddrinfo' || c.code === 'UND_ERR_CONNECT_TIMEOUT';
+  if (error instanceof TypeError) {
+    return cause && (cause.errors ?? [cause]).every(unsent) ? 'unused' : 'unknown';
+  }
+  if (error instanceof oauth.ResponseBodyError) {
+    if (error.error === 'invalid_grant') return 'ended';
+    if (error.status === 429 || error.error === 'invalid_client') return 'unused';
+  }
+  if (error instanceof oauth.WWWAuthenticateChallengeError && error.status === 401) return 'unused';
+  return error instanceof oauth.ClientError && cause?.status === 429 ? 'unused' : 'unknown';
+}
 
 // Startup and periodic recovery. Write intents have a grace period longer than
 // the Vault timeout. DELETE is idempotent if multiple replicas recover a path.
@@ -132,7 +150,9 @@ export function createLinks(
       if (source === 'axioms' && !axioms) return denied('Axioms access is disabled on this deployment.');
       if (!link) return denied('Connect your account in provider settings.');
       if (!eligible(actor, link) || link.status === 'failed') return denied('Authorization failed. Reconnect your account.');
-      if (link.expires_at && Number(link.expires_at) <= now()) return denied('Access expired. Renew or reconnect your account.');
+      if (link.expires_at && Number(link.expires_at) <= now()) {
+        return denied(`Access expired. ${link.renewable ? 'Renew or reconnect' : 'Reconnect'} your account.`);
+      }
       if (link.status !== 'ready') return denied('Finish connecting your account in provider settings.');
       if (source === 'axioms' && !axioms!.scopes.every(s => link.scopes.includes(s))) {
         return denied('Required Axioms access was not granted.');
@@ -142,8 +162,11 @@ export function createLinks(
     const truth = available('axioms');
     const merchant = truth.available && merchantAllowed(actor) && axioms?.merchantScopes.length &&
       axioms.merchantScopes.every(s => records.axioms?.scopes.includes(s));
+    // `renewable` says only whether a renewal may still be tried. Claiming one must not
+    // end an approved run that is using the current access token.
+    const bindings = Object.fromEntries(links.rows.map(({ renewable, ...link }) => [link.provider, link]));
     const capabilities: Capabilities = {
-      revision: digest(searchPolicy, axiomsPolicy(actor), key(actor), actor.host, actor.scopes, records),
+      revision: digest(searchPolicy, axiomsPolicy(actor), key(actor), actor.host, actor.scopes, bindings),
       perplexity: available('perplexity'), axioms: truth,
       simplycodes: merchant ? allowed : denied('Store offers need separate permission and an eligible host.'),
     };
@@ -151,13 +174,11 @@ export function createLinks(
   }
 
   // A new attempt invalidates the old preview immediately, including on denial.
-  async function begin(actor: Actor, source: Source, login?: Authorization, previous?: string) {
+  async function begin(actor: Actor, source: Source, login?: Authorization) {
     const revision = randomUUID();
     const policy = source === 'axioms' ? axiomsPolicy(actor) : searchPolicy;
     await bound(actor, async tx => {
-      const prior = await tx.query(`DELETE FROM plugin_provider_links WHERE ${grant} AND provider=$5
-        RETURNING revision`, [...key(actor), source]);
-      if (previous && previous !== prior.rows[0]?.revision) throw new PluginError('conflict');
+      await tx.query(`DELETE FROM plugin_provider_links WHERE ${grant} AND provider=$5`, [...key(actor), source]);
       await tx.query(`INSERT INTO plugin_provider_links
         (tenant,subject,client_id,grant_version,provider,revision,policy,status,expires_at,state_hash,verifier)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -194,43 +215,137 @@ export function createLinks(
         if (!cleared.rowCount) throw new PluginError('conflict');
       });
     } catch {
-      // If a slow write outlived its intent, restore cleanup unless the commit
-      // succeeded despite a lost acknowledgement. Renew the intent even when a
-      // concurrent destroy has run but its acknowledgement is still in flight.
-      await pool.query(`INSERT INTO plugin_secret_cleanup (path)
-        SELECT $1::uuid WHERE NOT EXISTS
-          (SELECT 1 FROM plugin_provider_links WHERE revision=$1 AND status='ready')
-        ON CONFLICT (path) DO UPDATE SET intent=EXCLUDED.intent`, [revision]);
+      await abandon(revision);
       throw new PluginError('unavailable');
     }
     await sweepLinks(pool, vault);
     return redirect();
   }
 
-  // Discover before replacing a link, so failing to find the provider costs nothing.
-  // After that the refresh token may already be spent, so a failed exchange drops the link.
-  const discover = () => provider(config).catch(() => undefined);
-  const unreachable = () => new Response(
-    'Axioms cannot be reached. Your connection has not changed. Go back and try again later.', { status: 503, headers });
+  // If a slow write outlived its intent, restore cleanup unless the commit
+  // succeeded despite a lost acknowledgement. Renew the intent even when a
+  // concurrent destroy has run but its acknowledgement is still in flight.
+  async function abandon(revision: string) {
+    await pool.query(`INSERT INTO plugin_secret_cleanup (path)
+      SELECT $1::uuid WHERE NOT EXISTS
+        (SELECT 1 FROM plugin_provider_links WHERE revision=$1 AND status='ready')
+      ON CONFLICT (path) DO UPDATE SET intent=EXCLUDED.intent`, [revision]);
+  }
 
-  async function exchange(actor: Actor, revision: string, authorize: () =>
-    Promise<oauth.TokenEndpointResponse>, previous?: Secret) {
+  // Write the new secret first. The old link stays usable until one commit removes it,
+  // which queues the old secret, and publishes the new one.
+  async function replace(actor: Actor, old: string, secret: Secret) {
+    const revision = randomUUID(), intent = randomUUID();
+    await bound(actor, async tx => {
+      const staged = await tx.query(`INSERT INTO plugin_secret_cleanup (path,due,intent)
+        SELECT $6::uuid, clock_timestamp() + interval '1 minute', $7 FROM plugin_provider_links
+        WHERE ${grant} AND revision=$5 AND status='ready'`, [...key(actor), old, revision, intent]);
+      if (!staged.rowCount) throw new PluginError('conflict');
+    });
+    try {
+      await vault.put(revision, secret);
+      await bound(actor, async tx => {
+        const prior = await tx.query<{ policy: string }>(`DELETE FROM plugin_provider_links
+          WHERE ${grant} AND revision=$5 AND status='ready' RETURNING policy`, [...key(actor), old]);
+        if (!prior.rowCount) throw new PluginError('conflict');
+        await tx.query(`INSERT INTO plugin_provider_links
+          (tenant,subject,client_id,grant_version,provider,revision,policy,status,scopes,expires_at,renewable)
+          VALUES ($1,$2,$3,$4,'axioms',$5,$6,'ready',$7,$8,$9)`,
+        [...key(actor), revision, prior.rows[0].policy, secret.scopes, secret.expiresAt, !!secret.refreshToken]);
+        const cleared = await tx.query(`DELETE FROM plugin_secret_cleanup
+          WHERE path=$1 AND intent=$2 AND due > clock_timestamp()`, [revision, intent]);
+        if (!cleared.rowCount) throw new PluginError('conflict');
+      });
+    } catch (error) {
+      await abandon(revision);
+      throw error;
+    }
+  }
+
+  // Fail a ready link and queue its secret in one statement.
+  async function drop(actor: Actor, revision: string) {
+    await bound(actor, async tx => {
+      await tx.query(`WITH dropped AS (
+        UPDATE plugin_provider_links SET status='failed', renewable=false
+        WHERE ${grant} AND revision=$5 AND status='ready' RETURNING revision
+      ) INSERT INTO plugin_secret_cleanup (path) SELECT revision FROM dropped
+        ON CONFLICT DO NOTHING`, [...key(actor), revision]);
+    });
+  }
+
+  // Discover before touching a link, so failing to find the provider costs nothing.
+  const discover = () => provider(config).catch(() => undefined);
+  const unreachable = 'Axioms cannot be reached. Your connection has not changed. Try again later.';
+
+  // OAuth omits scope when it grants exactly what was requested.
+  const granted = (actor: Actor, token: oauth.TokenEndpointResponse, previous?: Secret) =>
+    token.scope?.split(' ') ?? previous?.scopes ?? [...grantScopes(actor)];
+  const permitted = (actor: Actor, scopes: string[], previous?: Secret) =>
+    axioms!.scopes.every(s => scopes.includes(s)) &&
+    scopes.every(s => grantScopes(actor).includes(s) && (!previous || previous.scopes?.includes(s)));
+  const usable = (token: oauth.TokenEndpointResponse) =>
+    token.token_type.toLowerCase() === 'bearer' && bearer.test(token.access_token) &&
+    !!token.expires_in && Number.isSafeInteger(token.expires_in) && token.expires_in > 0;
+
+  async function exchange(actor: Actor, revision: string, authorize: () => Promise<oauth.TokenEndpointResponse>) {
     try {
       const token = await authorize();
-      // OAuth omits scope when it grants exactly what was requested.
-      const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [...grantScopes(actor)];
-      if (token.token_type.toLowerCase() !== 'bearer' || !bearer.test(token.access_token) ||
-          !token.expires_in || !Number.isSafeInteger(token.expires_in) || token.expires_in < 1 ||
-          !axioms!.scopes.every(s => scopes.includes(s)) ||
-          scopes.some(s => !grantScopes(actor).includes(s) || (previous && !previous.scopes?.includes(s)))) {
-        return fail(revision);
-      }
+      const scopes = granted(actor, token);
+      if (!usable(token) || !permitted(actor, scopes)) return fail(revision);
       return await publish(actor, revision, {
-        value: token.access_token, expiresAt: now() + token.expires_in * 1000, scopes,
-        refreshToken: token.refresh_token ?? previous?.refreshToken,
+        value: token.access_token, expiresAt: now() + token.expires_in! * 1000, scopes,
+        refreshToken: token.refresh_token,
       });
     } catch {
       return fail(revision);
+    }
+  }
+
+  // One attempt per refresh token. Clearing `renewable` claims it before it is sent, so a
+  // timeout, a lost answer or a dead process keeps the access token and never sends the
+  // refresh token again. The claim is returned only when the token provably was not used.
+  async function renew(actor: Actor, link: Link | undefined, show: (notice: string, status: number) => Promise<Response>) {
+    if (!link || !eligible(actor, link)) throw new PluginError('forbidden');
+    const unavailable = () => show('Renewal is not available for this connection now. Its current status is below.', 409);
+    if (!link.renewable || link.status !== 'ready') return unavailable();
+    const previous = await vault.get(link.revision);
+    const client = await discover();
+    if (!client) return show(unreachable, 503);
+    const claim = (renewable: boolean) => bound(actor, async tx => (await tx.query(
+      `UPDATE plugin_provider_links SET renewable=$6 WHERE ${grant} AND revision=$5 AND status='ready'
+      AND renewable<>$6`, [...key(actor), link.revision, renewable])).rowCount);
+    if (!await claim(false)) return unavailable();
+    const end = async () => {
+      await drop(actor, link.revision);
+      await sweepLinks(pool, vault);
+      return show('This Axioms authorization can no longer be renewed. Reconnect your account.', 409);
+    };
+    if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return end();
+    try {
+      const token = await oauth.refreshTokenGrant(client, previous.refreshToken, { scope: link.scopes.join(' ') });
+      const scopes = granted(actor, token, previous);
+      // A grant outside what was approved ends the connection. An unreadable answer does not.
+      if (!permitted(actor, scopes, previous)) return await end();
+      if (!usable(token)) throw new PluginError('invalid_output');
+      await replace(actor, link.revision, {
+        value: token.access_token, expiresAt: now() + token.expires_in! * 1000, scopes,
+        refreshToken: token.refresh_token ?? previous.refreshToken,
+      });
+      await sweepLinks(pool, vault);
+      return redirect();
+    } catch (error) {
+      const outcome = refusal(error);
+      if (outcome === 'ended') return end();
+      if (outcome === 'unused' && await claim(true)) {
+        return show('Axioms could not renew your access right now. Your connection has not changed. Try again later.', 503);
+      }
+      // A reconnection or a commit whose acknowledgement was lost replaced the link.
+      const current = (await snapshot(actor)).records.axioms;
+      if (current?.revision !== link.revision) return redirect();
+      const until = Number(current.expires_at);
+      return show('Axioms did not confirm the renewal. ' + (until > now()
+        ? `Your current access keeps working until ${utc(until)}. After that, reconnect your account.`
+        : 'Your current access has expired. Reconnect your account.'), 503);
     }
   }
 
@@ -302,13 +417,7 @@ export function createLinks(
           const secret = await vault.get(link.revision);
           if (!secret) {
             // A definitive missing path is different from a transient Vault outage.
-            await bound(actor, async tx => {
-              await tx.query(`WITH missing AS (
-                UPDATE plugin_provider_links SET status='failed', renewable=false
-                WHERE ${grant} AND revision=$5 AND status='ready' RETURNING revision
-              ) INSERT INTO plugin_secret_cleanup (path) SELECT revision FROM missing
-                ON CONFLICT DO NOTHING`, [...key(actor), link.revision]);
-            });
+            await drop(actor, link.revision);
             throw new PluginError('unavailable');
           }
           if ((source === 'perplexity' ? !keyFormat.test(secret.value) : !bearer.test(secret.value)) ||
@@ -328,11 +437,17 @@ export function createLinks(
       const actor = await sessions.actor(request);
       if (url.pathname === callback && request.method === 'GET') return complete(actor, url, await sessions.csrf(request));
       if (url.pathname !== route || url.search) throw new PluginError('invalid_input');
-      const { records, capabilities } = await snapshot(actor);
-      if (request.method === 'GET') {
-        return page(actor, capabilities, await sessions.csrf(request), config,
-          !!records.axioms?.renewable && eligible(actor, records.axioms));
-      }
+      // The settings page itself explains a failed change, beside the current status.
+      const show = async (notice = '', status = 200) => {
+        const { records, capabilities } = await snapshot(actor);
+        const link = records.axioms;
+        return page(actor, capabilities, await sessions.csrf(request), config, {
+          renewable: !!link?.renewable && eligible(actor, link),
+          until: capabilities.axioms.available && link && !link.renewable ? Number(link.expires_at) : 0,
+          notice, status,
+        });
+      };
+      if (request.method === 'GET') return show();
       if (request.method !== 'POST' || request.headers.get('origin') !== origin ||
           request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
         throw new PluginError('forbidden');
@@ -355,7 +470,7 @@ export function createLinks(
       if (action === 'axioms') {
         const state = oauth.randomState(), verifier = oauth.randomPKCECodeVerifier();
         const client = await discover();
-        if (!client) return unreachable();
+        if (!client) return show(unreachable, 503);
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
           return redirect(oauth.buildAuthorizationUrl(client, {
@@ -364,24 +479,14 @@ export function createLinks(
           }).href);
         } catch { return fail(revision); }
       }
-      if (action === 'refresh') {
-        const link = records.axioms;
-        if (!link?.renewable || !eligible(actor, link)) throw new PluginError('forbidden');
-        const previous = await vault.get(link.revision);
-        const client = await discover();
-        if (!client) return unreachable();
-        const revision = await begin(actor, 'axioms', undefined, link.revision);
-        if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
-        return exchange(actor, revision, () => oauth.refreshTokenGrant(client, previous.refreshToken!, {
-          scope: link.scopes.join(' '),
-        }), previous);
-      }
+      if (action === 'refresh') return renew(actor, (await snapshot(actor)).records.axioms, show);
       throw new PluginError('forbidden');
     },
   };
 }
 
-function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig, renewable: boolean) {
+function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig,
+  view: { renewable: boolean; until: number; notice: string; status: number }) {
   const env = config.operator?.credentials;
   const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const form = (action: string, label: string, input = '') => `<form method="post" action="${route}">
@@ -394,20 +499,23 @@ function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Provider settings · Product.ai</title>
     <style nonce="${nonce}">body{font:1rem/1.6 "Plus Jakarta Sans",system-ui,sans-serif;color:#182635;margin:auto;padding:2rem 1rem;max-width:38rem}
     section{border-top:1px solid #ccd5db;padding:1rem 0}input,button{font:inherit;padding:.6rem;border-radius:.4rem;margin:.4rem 0}
-    input{width:95%}button{background:#163e36;color:white;border:0;padding:.65rem 1rem;cursor:pointer}</style>
+    input{width:95%}button{background:#163e36;color:white;border:0;padding:.65rem 1rem;cursor:pointer}
+    [role=alert]{border-left:4px solid #823408;background:#f5f7fa;padding:.75rem 1rem}</style>
     <main><strong>Product.ai</strong><h1>Provider settings</h1>
+    ${view.notice ? `<p role="alert">${view.notice}</p>` : ''}
     <p>Signed in for ${escape(actor.host)} · Client ${escape(actor.clientId)}</p>
     <p>Use your own accounts. After a change, request a fresh preview in your assistant.</p>
     <section><h2>Perplexity Search</h2><p>${caps.perplexity.available
       ? 'Key saved. Your next approved search will check access.' : status(caps.perplexity)}</p>
     ${config.perplexityAllowed && !env?.perplexity ? form('perplexity', 'Save private key',
       '<label>Your Perplexity API key<input type="password" autocomplete="off" name="key" required></label>') : ''}</section>
-    <section><h2>Axioms</h2><p>${status(caps.axioms)}</p><p>Store offers · ${status(caps.simplycodes)}</p>
+    <section><h2>Axioms</h2><p>${status(caps.axioms)}</p>
+    ${view.until ? `<p>Access ends on ${utc(view.until)}. Then reconnect your account.</p>` : ''}<p>Store offers · ${status(caps.simplycodes)}</p>
     ${config.axioms && !env?.axioms ? form('axioms', 'Connect Axioms') : ''}
-    ${renewable ? form('refresh', 'Renew Axioms access') : ''}</section>
+    ${view.renewable ? form('refresh', 'Renew Axioms access') : ''}</section>
     <section><h2>Disconnect</h2><p>End this connection, remove its credentials and clear its research workspace.</p>
     ${form('disconnect', 'Disconnect and clear research')}</section></main></html>`,
-  { headers: { ...headers, 'Referrer-Policy': 'strict-origin', 'Content-Type': 'text/html; charset=utf-8',
+  { status: view.status, headers: { ...headers, 'Referrer-Policy': 'strict-origin', 'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self' ${upstream}`,
   } });
 }

@@ -81,7 +81,18 @@ For containers, build `docker build -f Dockerfile.plugin -t commerce-plugin:pilo
 
 ### Link and disconnect
 
-Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when available. Request a fresh preview after changes. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
+Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when the connection has a refresh token that was never sent. Request a fresh preview after changes. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
+
+Each refresh token gets one renewal attempt. The current access token stays in use until the replacement is published.
+
+| What happened during renewal | What the shopper has afterwards |
+|---|---|
+| Renewed | A new connection. Request a fresh preview. |
+| No connection to the issuer (DNS, refused or connect timeout), HTTP 429 or `invalid_client` | The same connection. **Renew Axioms access** can be tried again. |
+| Timeout, reset, server error, unreadable answer, failed secret write or a stopped service | Access until the current token expires, then reconnect. The refresh token is not sent again. |
+| `invalid_grant`, or a grant outside the approved scopes | Disconnected and the secret is deleted. Reconnect. |
+
+A disconnect or revocation during renewal wins, and the late token is discarded.
 
 **Upgrading an earlier pilot?** Reconnect existing provider links. The new checks bind permissions separately for each provider. Axioms merchant permissions require an approved host at linking and renewal as well as at dispatch.
 
