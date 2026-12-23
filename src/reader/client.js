@@ -20,9 +20,9 @@ const stateLabels = {
 // What an answer without offers means for the shopper. The provider's own summary is written for
 // software, so the reader words each kind of answer itself.
 const stateNotes = {
-  empty: 'SimplyCodes returned no offers for this store.',
-  scoped_negative: 'SimplyCodes found no offers in the channels it checked. That does not mean no code exists.',
-  untested: 'SimplyCodes reports no passing checkout test for these codes. That does not mean none of them works.',
+  empty: 'SimplyCodes returned no code offers for this store.',
+  scoped_negative: 'SimplyCodes found no code offers in the channels it checked. That does not mean no code exists.',
+  untested: 'SimplyCodes has no claim either way about whether codes work at this store.',
   withheld: 'SimplyCodes did not release offer details for this store, so this says nothing about its codes.',
   unresolved: 'SimplyCodes could not match this store, so it has nothing to report about its codes.',
 };

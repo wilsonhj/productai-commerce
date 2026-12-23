@@ -597,8 +597,8 @@ test('the offers come first and the provenance of the check follows in a closed 
 
 test('a result without offers shows the provenance of the check open', () => {
   for (const [state, meaning] of [
-    ['empty', /returned no offers for this store/], ['scoped_negative', /does not mean no code exists/],
-    ['untested', /does not mean none of them works/], ['withheld', /did not release offer details/],
+    ['empty', /returned no code offers for this store/], ['scoped_negative', /does not mean no code exists/],
+    ['untested', /no claim either way/], ['withheld', /did not release offer details/],
     ['unresolved', /could not match this store/],
   ] as const) {
     const { html } = renderLookup({ ...exampleLookup, state, offers: [], channels: ['shopper_extension'], freshness: 'measured' });
@@ -613,6 +613,11 @@ test('About this check speaks to the shopper, never with the provider text writt
   for (const state of ['offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
     const { html } = renderLookup({ ...exampleLookup, state, capsule, offers: state === 'offers' ? exampleLookup.offers : [] });
     assert.doesNotMatch(html, /Treat that|asserts no|recorded checkout tests/, state);
+  }
+  // A code-free offer can be listed beside an empty or untested code answer, so the note speaks of codes only.
+  for (const state of ['empty', 'untested'] as const) {
+    const { html } = renderLookup({ ...exampleLookup, state, offers: [], deals: [deal], capsule, freshness: 'measured' });
+    assert.doesNotMatch(about(html), /no offers/, state);
   }
   // An out-of-date negative is no claim either way.
   for (const state of ['empty', 'scoped_negative'] as const) {
