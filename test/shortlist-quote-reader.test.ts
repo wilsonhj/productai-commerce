@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shortlistExamples } from '../src/shortlist/examples.js';
-import { readQuote, renderQuoteEditor, renderQuoteResults, saveQuote } from '../src/reader/shortlist-quotes.js';
+import { initQuotes, readQuote, renderQuoteEditor, renderQuoteResults, saveQuote } from '../src/reader/shortlist-quotes.js';
 
 const camera = shortlistExamples[0].create();
 const candidate = camera.candidates.find(item => item.id === 'fx5-body')!;
@@ -159,4 +159,96 @@ test('only a confirmed higher open-box cash total flags a premium against identi
   for (const other of [render('m5-48'), render('m5-24', false), render('m5-24', true, 120000)]) {
     assert.doesNotMatch(other, /Open-box premium/);
   }
+});
+
+// Just enough of the quote panel to drive initQuotes: its four regions, their listeners and FormData.
+function panel(t: { after(fn: () => void): void }) {
+  const controls = new Map<string, Record<string, unknown>>();
+  const control = (selector: string) => {
+    if (!controls.has(selector)) controls.set(selector, { value: '', disabled: false, focus() {}, reportValidity: () => true });
+    return controls.get(selector)!;
+  };
+  function region() {
+    const listeners: Record<string, (event: unknown) => unknown> = {};
+    return {
+      innerHTML: '', textContent: '', hidden: false, listeners, querySelector: control, focus() {},
+      addEventListener(type: string, listener: (event: unknown) => unknown) { listeners[type] = listener; },
+      replaceChildren() { this.innerHTML = ''; },
+    };
+  }
+  const parts = { controls: region(), editor: region(), results: region(), status: region() };
+  const root = { ...region(), querySelector: (id: string) => parts[id.slice('#quote-'.length) as keyof typeof parts] };
+  const { FormData, fetch } = globalThis;
+  const sent: { quotes: { id: string; candidateId: string }[] }[] = [];
+  globalThis.FormData = function (form: { fields: unknown }) { return form.fields; } as never;
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: false };
+  }) as never;
+  t.after(() => Object.assign(globalThis, { FormData, fetch }));
+  const quotes = initQuotes(root as never, {});
+  const click = (quote: string, key?: string) => root.listeners.click({ target: { closest: () => ({ dataset: { quote, key } }) } });
+  const save = (candidateId: string, values: Record<string, string> = {}) => {
+    control('[name=candidateId]').value = candidateId;
+    click('add');
+    parts.editor.listeners.submit({ preventDefault() {}, target: {
+      fields: new Map([...fields, ...Object.entries(values)]), reportValidity: () => true,
+      elements: { rate: { setCustomValidity() {} }, discount: { setCustomValidity() {} } },
+    } });
+  };
+  return { quotes, parts, root, sent, save, click, control };
+}
+
+const entries = camera.candidates.slice(0, 2).map(item => ({
+  candidate: item, hardware: camera.hardwareGroups.find(group => group.id === item.hardwareGroupId)!,
+}));
+const [first, second] = entries;
+
+test('quotes of a removed configuration wait in the tab, outside comparisons, and return with it', async t => {
+  const { quotes, parts, root, sent, save, click } = panel(t);
+  quotes.sync(camera.id, entries);
+  save(first.candidate.id);
+  save(second.candidate.id);
+  assert.deepEqual(quotes.sync(camera.id, [second]), { shelved: 1, restored: 0 });
+  assert.equal(parts.results.innerHTML.match(/Delete quote/g)?.length, 1);
+  assert.match(parts.controls.innerHTML, /1 saved quote is kept in this tab/);
+  await click('compare');
+  assert.deepEqual(sent.at(-1)!.quotes.map(quote => quote.candidateId), [second.candidate.id]);
+
+  // Clearing everything keeps them too, and says where they went.
+  assert.deepEqual(quotes.sync(camera.id, []), { shelved: 1, restored: 0 });
+  assert.equal(root.hidden, false);
+  assert.match(parts.controls.innerHTML, /2 saved quotes are kept in this tab/);
+  assert.deepEqual(quotes.sync(camera.id, entries), { shelved: 0, restored: 2 });
+  assert.equal(parts.results.innerHTML.match(/Delete quote/g)?.length, 2);
+  assert.doesNotMatch(parts.controls.innerHTML, /kept in this tab/);
+});
+
+test('a kept quote loses its confirmation to the same changes as a visible one', t => {
+  const confirmed = { confirmed: 'on', stockAt: '2026-12-19T12:00' };
+  for (const change of ['deadline', 'currency', 'sellout'] as const) {
+    const { quotes, parts, save } = panel(t);
+    quotes.sync(camera.id, entries);
+    save(first.candidate.id, confirmed);
+    assert.match(parts.results.innerHTML, /Terms confirmed/);
+    const finish = quotes.beginStockCheck(first.candidate.id, ['store-a']);
+    quotes.sync(camera.id, [second]);
+    if (change === 'deadline') parts.controls.listeners.input({ target: { name: 'neededBy', value: '2027-01-05' } });
+    if (change === 'currency') parts.controls.listeners.change({ target: { name: 'currency', value: 'EUR' } });
+    finish(new Map(change === 'sellout' ? [['store-a', Date.parse(now)]] : []));
+    quotes.sync(camera.id, entries);
+    assert.match(parts.results.innerHTML, /Needs confirmation/, change);
+  }
+});
+
+test('restored quotes past the limit hold the comparison and say how many to delete', t => {
+  const { quotes, parts, save, control } = panel(t);
+  quotes.sync(camera.id, entries);
+  save(first.candidate.id);
+  quotes.sync(camera.id, [second]);
+  for (let count = 0; count < 20; count++) save(second.candidate.id);
+  quotes.sync(camera.id, entries);
+  assert.match(parts.controls.innerHTML, /data-quote="compare"[^>]* disabled/);
+  assert.match(parts.controls.innerHTML, /Compare takes up to 20 quotes\. Delete 1 to compare\./);
+  assert.equal(control('[data-quote=compare]').disabled, false);
 });

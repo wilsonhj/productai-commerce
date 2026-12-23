@@ -688,6 +688,7 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 | Select **Only differences** and adjust requirements | Shared facts disappear. An unknown fact never becomes a verified match. |
 | Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
+| Save a seller quote, remove its configuration or clear the list, then add it again | The announcement says the quote is kept in this tab, and a line under Seller quotes counts it. It joins no comparison while removed, and returns with the configuration. |
 | Reload the page | The original examples return. No shortlist is saved. |
 
 #### Seller quote regression

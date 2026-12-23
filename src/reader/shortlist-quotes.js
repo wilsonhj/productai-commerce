@@ -273,6 +273,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   let timer;
 
   const checkingStock = () => [...stockChecks].some(matches => book.quotes.some(matches));
+  const canCompare = () => book.quotes.length > 0 && book.quotes.length <= 20 && !checkingStock();
   const waiting = 'Checking delivery stock. Compare quotes again when the check finishes.';
 
   function clearComparison(message) {
@@ -287,25 +288,41 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     editing = null;
     editor.replaceChildren();
     controls.hidden = results.hidden = false;
-    const { quotes, currency } = book;
+    const { quotes, currency, shelved: { length: kept } } = book;
     controls.innerHTML = entries.length ? `
       ${select('Configuration', 'candidateId', entries.map(entry => [entry.candidate.id, title(entry)]), book.selected)}
       ${select('Compare in', 'currency', currencies.map(c => [c, c]), currency)}
       ${dayInput('Needed by (optional, UTC)', 'neededBy', book.neededBy)}
       <button type="button" data-quote="add" class="action action-retailer"${quotes.length >= 20 ? ' disabled' : ''}>Add quote</button>
-      <button type="button" data-quote="compare" class="action action-check"${quotes.length && !checkingStock() ? '' : ' disabled'}>Compare quotes</button>` : '';
+      <button type="button" data-quote="compare" class="action action-check"${canCompare() ? '' : ' disabled'}>Compare quotes</button>` : '';
+    if (quotes.length > 20) {
+      controls.innerHTML += `<p class="quote-why">Compare takes up to 20 quotes. Delete ${quotes.length - 20} to compare.</p>`;
+    }
+    if (kept) {
+      controls.innerHTML += `<p class="quote-kept">${kept === 1
+        ? '1 saved quote is kept in this tab for a removed configuration. It returns when you add that configuration again.'
+        : `${kept} saved quotes are kept in this tab for removed configurations. They return when you add those configurations again.`}</p>`;
+    }
   }
 
   // The visible mobile pair is only a view. Keep quotes for every selected configuration.
+  // Quotes of a removed one are shelved in this tab, outside every comparison, count and
+  // limit, until it is added again. Returns how many moved, so the change can be announced.
   function sync(exampleId, selected) {
     if (book?.exampleId === exampleId && entries.length === selected.length &&
-        entries.every((entry, i) => entry === selected[i])) return;
+        entries.every((entry, i) => entry === selected[i])) return { shelved: 0, restored: 0 };
     entries = selected;
-    if (!books.has(exampleId)) books.set(exampleId, { exampleId, quotes: [], currency: 'USD' });
+    if (!books.has(exampleId)) books.set(exampleId, { exampleId, quotes: [], shelved: [], currency: 'USD' });
     book = books.get(exampleId);
-    book.quotes = book.quotes.filter(q => entries.some(entry => entry.candidate.id === q.candidateId));
-    root.hidden = !entries.length;
+    const ids = new Set(entries.map(entry => entry.candidate.id));
+    const listed = quote => ids.has(quote.candidateId);
+    const restored = book.shelved.filter(listed);
+    const shelved = book.quotes.filter(quote => !listed(quote));
+    book.quotes = [...book.quotes.filter(listed), ...restored];
+    book.shelved = [...book.shelved.filter(quote => !listed(quote)), ...shelved];
+    root.hidden = !entries.length && !book.shelved.length;
     reset();
+    return { shelved: shelved.length, restored: restored.length };
   }
 
   // A comparison ranks the whole book. Retire it before dispatch and block a
@@ -322,10 +339,10 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       const superseded = q => matches(q) && Date.parse(q.stockAt) <= sellouts.get(q.storeId);
       let changed = false;
       for (const decision of books.values()) {
-        for (const quote of decision.quotes) {
+        for (const quote of [...decision.quotes, ...decision.shelved]) {
           if (!superseded(quote)) continue;
           revoke(quote);
-          if (decision === book) changed = true;
+          if (decision === book && decision.quotes.includes(quote)) changed = true;
         }
       }
       if (editing?.entry.candidate.id === candidateId) {
@@ -339,7 +356,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       clearComparison(changed
         ? 'Seller information changed. Review the affected quote and confirm the terms again.'
         : 'Compare quotes again to check delivery stock against the latest seller information.');
-      controls.querySelector('[data-quote=compare]').disabled = !book.quotes.length || checkingStock();
+      controls.querySelector('[data-quote=compare]').disabled = !canCompare();
     };
   }
 
@@ -408,20 +425,20 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   controls.addEventListener('input', ({ target }) => {
     if (target.name !== 'neededBy') return;
     book.neededBy = target.value;
+    [...book.quotes, ...book.shelved].forEach(revoke);
     if (!book.quotes.length) return;
-    book.quotes.forEach(revoke);
     clearComparison('Deadline changed. Edit quotes to confirm fulfillment dates and terms again.');
-    controls.querySelector('[data-quote=compare]').disabled = checkingStock();
+    controls.querySelector('[data-quote=compare]').disabled = !canCompare();
   });
 
   controls.addEventListener('change', ({ target }) => {
     if (target.name === 'currency') {
       book.currency = target.value;
-      if (!book.quotes.length) return;
-      for (const quote of book.quotes) {
+      for (const quote of [...book.quotes, ...book.shelved]) {
         revoke(quote);
         delete quote.fx;
       }
+      if (!book.quotes.length) return;
       reset('Comparison currency changed. Edit quotes to review rates and confirm the terms again.');
       controls.querySelector('[name=currency]').focus();
     }
