@@ -335,9 +335,10 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       <button type="button" data-quote="compare" class="action action-check"${why ? ' aria-describedby="quote-why"' : ''}${canCompare() ? '' : ' disabled'}>Compare quotes</button>
       ${why ? `<p id="quote-why">${why}</p>` : ''}` : '';
     if (kept) {
-      controls.innerHTML += `<p class="quote-kept">${kept === 1
+      controls.innerHTML += `<p class="quote-kept"><span>${kept === 1
         ? '1 saved quote is kept in this tab for a removed configuration. It returns when you add that configuration again.'
-        : `${kept} saved quotes are kept in this tab for removed configurations. They return when you add those configurations again.`}</p>`;
+        : `${kept} saved quotes are kept in this tab for removed configurations. They return when you add those configurations again.`}</span>
+        <button type="button" data-quote="delete-kept" class="shortlist-text-button">Delete kept quotes</button></p>`;
     }
   }
 
@@ -540,6 +541,14 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       }
       reset(quote ? 'Quote deleted.' : '');
       controls.querySelector('[name=candidateId]').focus();
+    }
+    if (action === 'delete-kept') {
+      const { length } = book.shelved;
+      book.shelved = [];
+      // Only the line goes: a comparison on screen never included these.
+      controls.querySelector('.quote-kept').remove();
+      status.textContent = length === 1 ? '1 kept quote deleted.' : `${length} kept quotes deleted.`;
+      (entries.length ? controls.querySelector('[name=candidateId]') : status).focus();
     }
     if (action === 'compare') compare();
     if (action === 'print') window.print();

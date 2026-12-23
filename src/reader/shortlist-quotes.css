@@ -27,6 +27,7 @@
 
 #quote-controls { grid-template-columns: minmax(0, 28rem) minmax(7rem, 9rem) 13rem auto auto; justify-content: start; }
 #quote-controls p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
+#quote-controls .quote-kept { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; }
 .quote-grid { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
 #quote-editor fieldset { min-width: 0; padding: .5rem 0; margin: 1rem 0 0; border: 0; border-top: 1px solid var(--line); }
 #quote-editor legend { padding: 0 .7rem 0 0; font-weight: 720; }

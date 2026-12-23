@@ -266,6 +266,26 @@ test('restored quotes past the limit hold the comparison and say how many to del
   assert.equal(focused(), '[data-quote="edit"][data-key="q1"]');
 });
 
+test('kept quotes can be deleted without adding their configurations back', t => {
+  const { quotes, parts, save, click, focused } = panel(t);
+  quotes.sync(camera.id, entries);
+  save(first.candidate.id);
+  save(second.candidate.id);
+  quotes.sync(camera.id, [second]);
+  assert.match(parts.controls.innerHTML, /data-quote="delete-kept"[^>]*>Delete kept quotes<\/button>/);
+  click('delete-kept');
+  assert.equal(parts.status.textContent, '1 kept quote deleted.');
+  assert.equal(focused(), '[name=candidateId]');
+  assert.deepEqual(quotes.sync(camera.id, entries), { shelved: 0, restored: 0 });
+
+  // With the list cleared there are no controls left, so the message takes focus.
+  quotes.sync(camera.id, []);
+  click('delete-kept');
+  assert.equal(parts.status.textContent, '1 kept quote deleted.');
+  assert.equal(focused(), 'status');
+  assert.deepEqual(quotes.sync(camera.id, [second]), { shelved: 0, restored: 0 });
+});
+
 test('amounts read the way checkouts print them, and a decimal comma only counts in euros', () => {
   const item = (value: string, quoteCurrency = 'USD') =>
     readQuote(new Map(fields).set('item', value).set('quoteCurrency', quoteCurrency), entry, 'q1', now).item;
