@@ -626,23 +626,24 @@ async function compareNordListings(page, rows, decision) {
   await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Find buying options');
   assert.equal(await shortlist.count(), 0, 'a late response cannot recommend a sold-out listing');
+  // The listing is already in the second option, so it is focused and not copied again.
   await copySearch.click();
-  const duplicate = rows.nth(4);
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
-  assert.match(await duplicate.innerText(), /last known status is out of stock/i);
+  assert.equal(await rows.count(), 4);
+  assert.equal(await us.locator('[name="item"]').evaluate(field => field === document.activeElement), true);
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), true);
+  assert.match(await us.innerText(), /last known status is out of stock/i);
   // An inconclusive response cannot overturn the last known stock observation.
   await refresh();
   // A finished check leaves the keyboard where it was.
   assert.equal(await page.evaluate(() => document.activeElement.id), 'check-retailers');
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), true);
   assert.match(await decision.innerText(), /last known status is out of stock/i);
   // The next check also lists the euro offer at a new price.
   await eu.getByLabel('Offer status').selectOption('confirmed');
   await refresh();
   assert.equal(await eu.getByLabel('Offer status').inputValue(), 'pending');
   assert.match(await eu.innerText(), /Listed at EUR\s2,450\.00[\s\S]*Listed price changed from EUR\s2,400\.00 to EUR\s2,450\.00\. Confirm the quote again/);
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
-  assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
   // A quote copied while sold out should recover in place too.
   const recovered = rows.nth(2);
@@ -662,7 +663,7 @@ async function compareNordListings(page, rows, decision) {
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
   await us.locator('[name="approved"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');
-  assert.match(await decision.innerText(), /example\.com \(Option 2\) is the only confirmed total/);
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
   assert.doesNotMatch(await us.innerText(), /Stock is available again/);
 
   await manual.locator('[name="match"]').check();
@@ -688,6 +689,17 @@ async function compareNordListings(page, rows, decision) {
   assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
   assert.match(await us.innerText(), /Listed price changed from USD\s2,800\.00 to USD\s2,900\.00/);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+
+  // Added options can be removed, and the rest are renumbered. The first two stay.
+  const remove = page.getByRole('button', { name: /^Remove option/ });
+  assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3', 'Remove option 4']);
+  await remove.first().click();
+  assert.equal(await rows.count(), 3);
+  assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3']);
+  assert.equal(await rows.nth(2).locator('legend').innerText(), 'Option 3');
+  assert.equal(await rows.nth(2).getByLabel('Retailer or seller').inputValue(), 'G');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Add a retailer');
+  assert.doesNotMatch(await decision.innerText(), /example\.net/);
 }
 
 async function compareAcrossMarkets(page) {

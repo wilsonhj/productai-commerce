@@ -278,6 +278,14 @@ export function listingObservation(listing, observation) {
   };
 }
 
+// Whether an option already holds this listing. An estimate-only copy does not stand in for
+// the same page listed in a way that can be ranked.
+export function sameListing(row, listing) {
+  const { listingUrl, currency, estimateOnly } = row.dataset;
+  return URL.canParse(listing.url) && listingUrl === new URL(listing.url).href && currency === listing.currency
+    && (!estimateOnly || estimateOnly === listing.estimateOnly);
+}
+
 function showListing(row, listing) {
   const doc = row.ownerDocument;
   const estimate = doc.querySelector('#listing-estimate').content.firstElementChild.cloneNode(true);
@@ -326,10 +334,21 @@ function initComparison(form, stock) {
     row.querySelector('.plan-field').hidden = !coverage.checked;
     row.elements.plan.disabled = !coverage.checked;
   }
+  function numberRow(row, index) {
+    row.querySelector('legend').textContent = `Option ${index + 1}`;
+    const remove = row.querySelector('.remove-quote');
+    if (remove) remove.textContent = `Remove option ${index + 1}`;
+  }
   function addRow(replace) {
     const row = template.content.firstElementChild.cloneNode(true);
     const index = replace ? Array.from(grid.children).indexOf(replace) : grid.children.length;
-    row.querySelector('legend').textContent = `Option ${index + 1}`;
+    // The two starting options stay. Any option added after them can be removed.
+    if (index >= 2) {
+      const remove = researchElement(row.ownerDocument, 'button', 'remove-quote');
+      remove.setAttribute('type', 'button');
+      row.append(remove);
+    }
+    numberRow(row, index);
     setProtectionField(row);
     if (replace) replace.replaceWith(row);
     else grid.append(row);
@@ -359,6 +378,8 @@ function initComparison(form, stock) {
     if (result.textContent !== decision) result.textContent = decision;
   }
   form.closest('main').addEventListener('compare-listing', event => {
+    const held = Array.from(grid.children).find(row => sameListing(row, event.detail));
+    if (held) return held.querySelector('[name="item"]').focus();
     const empty = Array.from(grid.children).find(row => {
       const fields = row.elements;
       return !row.dataset.currency && !fields.seller.value && !fields.base.value && !fields.plan.value
@@ -372,8 +393,13 @@ function initComparison(form, stock) {
     if (result.textContent) updateResult();
   });
   grid.addEventListener('click', event => {
-    if (!event.target.matches('.clear-estimate')) return;
-    addRow(event.target.closest('.quote')).elements.seller.focus();
+    const row = event.target.closest('.quote');
+    if (event.target.matches('.clear-estimate')) addRow(row).elements.seller.focus();
+    else if (event.target.matches('.remove-quote')) {
+      row.remove();
+      Array.from(grid.children, numberRow);
+      form.querySelector('.add-quote').focus();
+    } else return;
     if (result.textContent) updateResult();
   });
   grid.addEventListener('input', event => {

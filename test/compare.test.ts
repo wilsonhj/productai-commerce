@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   bindResultUpdates, bindRetailerClicks, compareQuotes, listedText, listingObservation, renderRetailers, statusAfterEdit, summarizeEstimate,
-  unreadableCosts, updateEstimate,
+  sameListing, unreadableCosts, updateEstimate,
 } from '../src/reader/compare.js';
 import { renderComparison } from '../src/reader/page.ts';
 import { cards } from '../src/cards.ts';
@@ -167,6 +167,22 @@ test('a result that follows a committed change keeps its height, so the page can
   assert.equal(result.style.minHeight, '206px');
   form.dispatchEvent(new Event('submit', { cancelable: true }));
   assert.equal(result.style.minHeight, '', 'a result the shopper asks for is its own size');
+});
+
+test('a listing already in the worksheet is recognized, so it is not copied into a second option', () => {
+  const listing = { url: 'https://Example.org/item?variant=2', currency: 'USD', estimateOnly: '' };
+  const row = (held: Record<string, string>) => ({ dataset: held });
+  const held = { listingUrl: 'https://example.org/item?variant=2', currency: 'USD', estimateOnly: '' };
+  assert.equal(sameListing(row(held), listing), true);
+  assert.equal(sameListing(row({ ...held, estimateOnly: 'unverified product page' }),
+    { ...listing, estimateOnly: 'unverified product page' }), true);
+  // A rankable option also stands for an estimate-only result of the same page.
+  assert.equal(sameListing(row(held), { ...listing, estimateOnly: 'alternative model' }), true);
+  // An estimate-only copy must not block the listing that can be ranked.
+  assert.equal(sameListing(row({ ...held, estimateOnly: 'unverified product page' }), listing), false);
+  assert.equal(sameListing(row(held), { ...listing, url: 'https://example.org/item?variant=3' }), false);
+  assert.equal(sameListing(row(held), { ...listing, currency: 'EUR' }), false);
+  assert.equal(sameListing(row({}), listing), false);
 });
 
 test('a ranking that includes extra protection says so', () => {

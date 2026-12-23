@@ -888,4 +888,4 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .estimate-totals p { margin-bottom: 0; }
 .estimate-only { font-weight: 650; }
 .quote input[type="checkbox"] { display: inline-block; width: 1.1rem; min-height: 0; height: 1.1rem; vertical-align: middle; }
-.clear-estimate { min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; }
+.clear-estimate, .remove-quote { min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; }
