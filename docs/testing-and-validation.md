@@ -128,7 +128,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/engine-server-offers.test.ts` | 7 | none | Purchase-case offer search tool (`case_find_offers` in `src/engine/server.ts`): item-only queries, postal-code rejection, unrecorded search leads, query-stripped stored links and allowances. |
 | `test/engine-offers.test.ts` | 44 | none | Seller leads from web and shopping search (`src/engine/offers.ts`): part-number naming, currencies, and the amounts that never become a lead price (qualified, plan, table, member and non-new prices). |
 | `test/price-context.test.ts` | 12 | none | Split amounts, numeric policies, tables, breadcrumbs, requested lens kits and accessory prices. |
-| `test/item-labels.test.ts` | 9 | none | Titles and amounts that are not the requested item's price: accessories, parts, boxes, manuals and plans, other products' amounts, former prices and amounts without VAT or GST, with ordinary wording that must keep its price. |
+| `test/item-labels.test.ts` | 14 | none | Titles and amounts that are not the requested item's price: accessories, parts, boxes, manuals and plans, other products' amounts, former prices and amounts without VAT or GST, with ordinary wording that must keep its price, and hostile text at the length limit. |
 | `test/discovery.test.ts` | 15 | none | Local access, preview and approval, exact product and market matching, provider failures, shortlist links and local reader assets. |
 | `test/cross-border.test.ts` | 7 | none | Manual entry, conversion, Easter expiry, amount-first seller labels, current observations and seller withdrawal. |
 | `test/reference-rates.test.ts` | 7 | none | Local access, anonymous GET, cache boundaries, Easter, invalid tables and bounded error logs. |

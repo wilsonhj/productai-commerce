@@ -10,10 +10,16 @@ const only = String.raw`(?=\s*(?:$|[^\p{L}\p{N}\s]|(?:no|for)\b))`;
 const notOnlyABox = String.raw`(?<!\b(?:with|includes?|including|in|open|opened|new)\s(?:(?:the|its|original|retail)\s){0,2})`;
 const emptyBox = new RegExp(String.raw`\bempty (?:(?:retail|original|gift) )?(?:box|packaging)\b`
   + String.raw`|${notOnlyABox}\b(?:box|packaging) only${only}`
-  + String.raw`|(?<!\b(?:with|includes?|including) )\bonly the (?:(?:original|retail|empty) )?(?:box|packaging)${only}`, 'iu');
-const forParts = new RegExp(String.raw`\bfor (?:(?:spare )?parts|spares)(?=\s*(?:$|[^\p{L}\p{N}\s]|(?:or|and|only|not)\b))`
+  + String.raw`|(?<!\b(?:with|includes?|including) )\bonly the (?:(?:original|retail|empty) )?(?:box|packaging)${only}`
+  // "Box, manual and strap only", "original box and inserts only (no camera)".
+  + String.raw`|${notOnlyABox}\b(?:box|packaging)(?:,? (?:(?:and|&) )?(?:inserts?|instructions?|manuals?|papers?|paperwork|straps?))+ only${only}`
+  + String.raw`|\b(?:box|packaging)\b[^|]{0,40}\bno (?:camera|console|unit|device|headphones|bricks|item|product)\b(?!\s+(?:strap|bag|case|cap|charger|lens))`
+  + String.raw`|\b(?:bo[iî]te vide|scatola vuota|solo scatola|caja vac[ií]a|leerkarton|leere (?:ovp|verpackung)|nur (?:die )?(?:ovp|verpackung))(?!\p{L})`, 'iu');
+// A toolbox or organiser is "for parts, bits and fasteners".
+const forParts = new RegExp(String.raw`(?<!\b(?:toolbox|organi[sz]er|bins?|storage|trays?|drawers?) )\bfor (?:(?:spare )?parts|spares)(?=\s*(?:$|[^\p{L}\p{N}\s]|(?:or|and|only|not)\b))`
   + String.raw`|\bparts only\b|\bspares ?(?:or|and|\/|&) ?repairs?\b|\b(?:not working|non[- ]working|does not work|doesn['’]t work)\b`
-  + String.raw`|[([]\s*(?:broken|faulty|defective)\b`, 'iu');
+  + String.raw`|[([]\s*(?:broken|faulty|defective)\b|^\s*spares\s*:`
+  + String.raw`|\b(?:does not|doesn['’]t|will not|won['’]t|not) (?:turn(?:ing)?|power(?:ing)?) on\b`, 'iu');
 
 // A manual named for what it is. "User and service manual" is one manual.
 const booklet = String.raw`(?:(?:user|instructions?|owner(?:['’]?s)?|service|repair|operating|operation|quick[- ]start)(?: (?:and|&))? )+(?:manual|guide|handbook)`
@@ -23,7 +29,12 @@ const phraseEnd = String.raw`(?=\s*(?:$|[()\[\]|,:]|[-–—]\s|(?:for|fits|comp
 const accessory = String.raw`(?:(?:dust|protective|silicone|carry(?:ing)?|travel) (?:covers?|cases?)|decksaver(?: cover)?|screen protectors?|lens caps?`
   + String.raw`|(?:vinyl|skin) decals?|decal stickers?|(?:descaling|cleaning|service|repair|maintenance|accessory|seal|gasket) (?:kits?|solutions?|tablets?)`
   + String.raw`|spare parts?|replacement (?!(?:warranty|guarantee|policy)\b)(?:[\p{L}\p{N}-]+ ){0,2}?\p{L}+)${phraseEnd}`;
-const extras = new RegExp(String.raw`\b(?:${booklet}|${planLabel}|extended warrant(?:y|ies)|warranty (?:plan|extension)|${accessory})`, 'giu');
+// A plan that is only on offer ("Care Plan Eligible") comes beside the item.
+const plan = String.raw`(?:${planLabel}|extended warrant(?:y|ies)|warranty (?:plan|extension))(?!\s+(?:eligible|available|offers?|offered)\b)`;
+const download = String.raw`pdf download|replica(?![ -](?:jerseys?|shirts?|kits?)\b)`;
+const extras = new RegExp(String.raw`\b(?:${booklet}|${plan}|${download}|${accessory})`, 'giu');
+// Several of the item at one price.
+const units = /\(\s*([2-9]|[1-9]\d{1,2})[ -]?pack\s*\)|\blot of ([2-9]|[1-9]\d{1,2})\b/i;
 
 // An item that is never itself a manual (a camera, a keyboard, an interface): a title or slug ending in
 // "manual" sells the booklet. "Manual focus" and a "semi-automatic/manual" machine do not end that way.
@@ -59,12 +70,18 @@ function itemEnd(title: string, request: string, partNumber?: string): number {
   return -1;
 }
 
+// A code with letters and digits names a model on its own ("Battery for WH-1000XM5"). "1080p" is a measure.
+const measure = /^\d+(?:p|k|hz|ghz|v|w|mah|gb|tb|mm|cm|inch)$/i;
+const modelCodes = (request: string) => request.split(/\s+/)
+  .filter(word => word.length >= 5 && /\p{L}/u.test(word) && /\d/.test(word) && !measure.test(word));
+
 const lastWord = (value: string) => value.match(/\p{L}+/gu)?.at(-1);
 
 /** Whether the title sells something made for the requested item, named by its part number, model code or first two words. */
 function soldForItem(title: string, request: string, partNumber?: string): boolean {
   if (/\bfor\b/i.test(request)) return false;
-  const names = [...spelled(partNumber), phrase(request.trim().split(/\s+/).slice(0, 2))].map(bounded);
+  const sources = [...spelled(partNumber), ...modelCodes(request).flatMap(spelled), phrase(request.trim().split(/\s+/).slice(0, 2))];
+  const names = sources.map(bounded);
   // Sticky, so a name is tried only where "for" ends and a long title is not searched again from every one.
   const here = names.map(name => new RegExp(name.source, 'iuy'));
   const named = Math.min(...names.map(name => { const found = name.exec(title); return found ? found.index + found[0].length : Infinity; }));
@@ -84,7 +101,7 @@ function soldForItem(title: string, request: string, partNumber?: string): boole
 }
 
 const singular = (word: string) => word.toLowerCase().replace(/(?<=\p{L}{3})s$/u, '');
-const synonyms = [['manual', 'guide', 'handbook'], ['cover', 'decksaver'], ['warranty', 'plan', 'protection', 'coverage', 'care']];
+const synonyms = [['manual', 'guide', 'handbook', 'download'], ['cover', 'decksaver'], ['warranty', 'plan', 'protection', 'coverage', 'care']];
 
 /** Whether the requested name asks for what this word names, so a listing of it is the item. */
 export function asks(request: string, word: string): boolean {
@@ -117,7 +134,8 @@ function bundling(title: string, end: number) {
 }
 
 /** Whether a title, or a catalog product's URL slug, sells something other than the requested item. */
-export function notTheItem(title: string, request: string, partNumber?: string, catalog = false): boolean {
+export function notTheItem(name: string, request: string, partNumber?: string, catalog = false): boolean {
+  const title = name.normalize('NFC');
   // The box and a unit for parts are never a complete product with something added, so nothing bundles them.
   if (!/\b(?:box|packaging) only\b|\bempty box\b/i.test(request) && emptyBox.test(title)) return true;
   if (!/\b(?:parts|spares|repair)\b/i.test(request) && forParts.test(title)) return true;
@@ -128,4 +146,10 @@ export function notTheItem(title: string, request: string, partNumber?: string, 
   if (after) mentions.push(Object.assign(after, { index: end }));
   const bundled = bundling(title, end);
   return mentions.some(mention => !asks(request, lastWord(mention[0])!) && !bundled(mention.index, mention[0].length));
+}
+
+/** Whether the title prices several units where the shopper asked for no pack or lot. */
+export function severalUnits(title: string, request: string): boolean {
+  const count = units.exec(title);
+  return !!count && !/\b(?:packs?|lot)\b/i.test(request) && !new RegExp(String.raw`\b${count[1] ?? count[2]}\b`).test(request);
 }

@@ -183,6 +183,99 @@ test('other ways of saying ended, former, held or credited do not price the item
   }
 });
 
+const euros = { US: ['USD', 'com'], GB: ['GBP', 'co.uk'], DE: ['EUR', 'de'], FR: ['EUR', 'fr'], IT: ['EUR', 'it'], ES: ['EUR', 'es'], NL: ['EUR', 'nl'] } as const;
+async function read(country: keyof typeof euros, request: string, title: string, snippet: string) {
+  const [currency, host] = euros[country];
+  const fetch = async () => Response.json({ results: [{ title, url: `https://shop.example.${host}/p/x`, snippet }] });
+  const leads = await createPerplexityOfferSource('example-only', { fetch }).find({ text: request, country, currency });
+  return leads.map(lead => lead.priceCents);
+}
+const speaker = 'Acme Sound 5';
+
+// Words beside a price that are about a service, an extra or a tax, not about the item being sold or withdrawn.
+test('a service that is not offered, an extra that is included and a stated tax leave the price', async () => {
+  const usd: [string, number][] = [
+    ['Item is sold new in box. $328.00', 32800], ['This item is sold brand new and sealed. $328.00', 32800], ['This item is sold without battery. $328.00', 32800],
+    ['Item is sold individually. $328.00', 32800], ['Store pickup temporarily unavailable. $328.00 with free delivery.', 32800],
+    ['Gift wrap is no longer available. $328.00, ships today.', 32800], ['Same-day delivery is currently unavailable. $328.00', 32800],
+    ['Free delivery and installation - $1,149.00. In stock.', 114900], ['Includes free installation: $1,299.00', 129900],
+    ['Free delivery & installation, $479.00 today.', 47900], ['Free wall mount installation | $1,796.99', 179699], ['Earn cash back, $328.00', 32800],
+    ['Battery and charger sold separately, $99.00 at checkout.', 9900], ['Bare tool - battery sold separately - $99.00', 9900],
+    ['Disc drive sold separately - $749.99', 74999], ['Pairs well with any interface, $399.00', 39900], ['Goes well with a sub - $199.99 each', 19999],
+    ['Unbeatable value: $328.00', 32800], ['Outstanding value: $328.00', 32800], ['Order before $328.00', 32800], ['Pay $328.49 now and save on shipping', 32849],
+  ];
+  for (const [snippet, cents] of usd) assert.deepEqual(await read('US', speaker, speaker + ' Speaker', snippet), [cents], snippet);
+  for (const [country, snippet] of [
+    ['DE', 'Preis inklusive MwSt: 499,00 €'], ['DE', 'Preis inkl. gesetzlicher MwSt.: 499,00 €'], ['DE', 'Preis inkl. der MwSt.: 499,00 €'],
+    ['DE', '499,00 €. Online verfügbar. Abholung im Markt nicht verfügbar.'], ['DE', '499,00 € inkl. MwSt. Express-Lieferung nicht verfügbar.'],
+    ['FR', '499,00 €. En stock en ligne. Retrait magasin indisponible.'], ['IT', '499,00 €. Ritiro in negozio non disponibile.'],
+    ['ES', '499,00 €. Recogida en tienda no disponible.'], ['NL', '€ 499,00. Op voorraad. Ophalen in de winkel niet beschikbaar.'],
+    ['DE', '499,00 € - Netto Online-Shop'], ['DE', 'Jetzt für 499,00 € Netto Marken-Discount'], ['NL', 'Netto prijs € 499,00 na korting, incl. btw.'],
+    ['ES', 'Día sin IVA: 499,00 €'], ['DE', '499,00 € - Nahezu ausverkauft, jetzt bestellen'], ['FR', '499,00 €. Stock bientôt épuisé !'],
+  ] as const) assert.deepEqual(await read(country, speaker, speaker, snippet), [49900], snippet);
+  for (const title of [speaker + ' + VAT Invoice', speaker + ' Speaker / Care Plan Eligible']) {
+    assert.deepEqual(await read('GB', speaker, title, '£499.00 in stock'), [49900], title);
+  }
+  // A shopping result states its price apart from the snippet, where "+" after an amount is already refused.
+  const fetch = async () => Response.json({ shopping: [{ title: speaker, source: 'Shop', link: 'https://shop.example.co.uk/p/x', price: '£499.00', snippet: '£499.00 + VAT receipt supplied' }] });
+  const listed = await createShoppingOfferSource('example-only', { fetch }).find({ text: speaker, country: 'GB', currency: 'GBP' });
+  assert.deepEqual(listed.map(lead => lead.priceCents), [49900]);
+  // The catalog drops a plan listing altogether, so a plan merely on offer must not.
+  for (const title of ['Sony a7 V Body / Care Plan Eligible', 'Sony a7 V Body - Protection Plan Available', 'Sony a7 V Body - Warranty Extension Offer']) {
+    assert.deepEqual(await read('US', 'Sony a7 V', title, '$499.00'), [49900], title);
+  }
+  // Still nothing to buy, or still another item's amount.
+  for (const snippet of ['This item is sold. $328.00', 'Item sold out. $328.00', 'This item is currently unavailable. $328.00',
+    'Delivery is free but this item is no longer available. $328.00', 'Grinder sold separately $299.00', 'Grinder sold separately for $299.00',
+    'Pair it with a grinder for $299.00', 'Add installation for $99.00', 'Pay $374.75 today', 'Before $599.00', 'Cash back: $50.00']) {
+    assert.deepEqual(await read('US', speaker, speaker, snippet), [null], snippet);
+  }
+});
+
+test('a box without the item, a part for a model named alone and a dead unit do not price it', async () => {
+  for (const [request, title] of [
+    ['Sony a7 V', 'Sony a7 V original box and inserts only (no camera)'], ['Sony a7 V', 'Sony a7 V box, manual and strap only'],
+    ['Sony a7 V', 'Sony a7 V Box and Instructions, No Camera'], ['Sony a7 V', 'Sony a7 V Body - Untested, does not turn on'],
+    ['Sony a7 V', 'Sony a7 V OVP Leerkarton'], ['Sony a7 V', 'Sony a7 V boîte vide'], ['Sony a7 V', 'Sony a7 V solo scatola'], ['Sony a7 V', 'Sony a7 V caja vacía'],
+    ['Acme Sound AS-500X5', 'Battery for AS-500X5 Speaker'], ['Acme DCD791B', 'Acme 20V MAX Battery for DCD791B'],
+  ]) {
+    assert.ok((await read('US', request, title, '$25.00. Free shipping.')).every(cents => cents === null), title);
+  }
+  for (const [request, title] of [
+    ['Acme AS-500X5', 'Wireless Speaker for Travel - Acme AS-500X5'], ['Acme C920 1080p', 'Acme C920 HD Webcam for 1080p video'],
+    ['Acme Webcam 1080p', 'HD Webcam for 1080p Streaming - Acme'], ['Acme DCD791B', 'Acme DCD791B Drill - Great for Acme 20V MAX users'],
+  ]) {
+    assert.deepEqual(await read('US', request, title, '$499.00'), [49900], title);
+  }
+});
+
+test('returned and pre-loved units, amounts that were never asked, downloads, replicas and multiples do not price one new item', async () => {
+  for (const snippet of ['Gift with purchase (value $30.00)', 'Gift value $30.00', 'Price history: low $199.00', 'Price history $199.00',
+    'Price drop alert: target $199.00', 'Price alert target price $199.00']) {
+    assert.deepEqual(await read('US', speaker, speaker, snippet), [null], snippet);
+  }
+  for (const title of [speaker + ' (Returned)', speaker + ', pre-loved', speaker + ' PDF Download', speaker + ' Replica', 'Spares: ' + speaker,
+    speaker + ' (2-pack)', 'Lot of 3 ' + speaker]) {
+    assert.ok((await read('US', speaker, title, '$499.00')).every(cents => cents === null), title);
+  }
+  for (const [request, title] of [
+    [speaker, 'Buy at Target: ' + speaker], [speaker, speaker + ' - Easy Returns'], [speaker, speaker + ' Toolbox for parts, bits and fasteners'],
+    ['Acme AA 24', 'Acme AA batteries (24-pack)'], ['Acme X5 user manual', 'Acme X5 User Manual PDF Download'], ['Acme Home Replica Jersey', 'Acme Home Replica Jersey'],
+    ['Acme Home', 'Acme Home Replica Jersey'], ['Acme Tag 4-pack', 'Acme Tag (4-pack)'], ['Acme Brick Lot of 3', 'Acme Brick Lot of 3'],
+  ]) {
+    assert.deepEqual(await read('US', request, title, '$499.00'), [49900], title);
+  }
+  const fetch = async () => Response.json({ results: [{ title: speaker + ' (Returned)', url: 'https://shop.example.com/p/x', snippet: '$499.00' }] });
+  const [lead] = await createPerplexityOfferSource('example-only', { fetch }).find({ text: speaker, country: 'US', currency: 'USD' });
+  assert.equal(lead.condition, 'used');
+});
+
+test('a decomposed spelling reads like the composed one', async () => {
+  for (const [title, snippet] of [[speaker, '499,00 €. Épuisé'], [speaker + ' boîte vide', '499,00 €'], [speaker, '499,00 €. Nicht verfügbar']]) {
+    assert.deepEqual(await read('FR', speaker, title.normalize('NFD'), snippet.normalize('NFD')), [null], title + ' ' + snippet);
+  }
+});
+
 // Each of these once took from a fifth of a second to four seconds a listing: commas, dashes or digit groups searched again
 // from every position, and dots or spaces that two patterns could share. Each bound is many times the time they
 // take now and a small part of what they took then.

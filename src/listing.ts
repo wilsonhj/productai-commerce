@@ -1,7 +1,7 @@
 import { conditionsConflict, germanCondition, grade, negatedNew, openBox, priorUse, refurbished, statedCondition as productCondition, used } from './condition-labels.ts';
 export { productCondition };
 import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
-import { notTheItem } from './item-labels.ts';
+import { notTheItem, severalUnits } from './item-labels.ts';
 import { conflictingCurrencyField, excludesSalesTax, hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -86,13 +86,21 @@ const unavailable = new RegExp([
     + String.raw`(?=(?:(?:US|AU|C|CA|NZ) ?)?\p{Sc}\s*\d|\d[\d.,]*\s*(?:€|EUR\b|GBP\b))`,
   // A label of its own: "SOLD - …", "(sold)", "Item sold.", "… · Sold".
   String.raw`[([]\s*sold\s*[)\]]|^\s*sold\s*(?:[:!|]|[-–—]\s)|(?<=[.|·•]\s)sold(?=\s*(?:[.!|·•]|$))`
-    + String.raw`|\bitem (?:has (?:been )?|is )?sold\b(?! (?:by|and|in|with|separately|as|to)\b)`,
+    // "Item is sold new in box" and "sold without battery" say how it is sold, not that it was.
+    + String.raw`|\bitem (?:has (?:been )?|is )?sold(?=\s*(?:$|[.!,;|·•)\]]|[-–—]\s|out\b))`,
   // The same in the other supported markets' languages. \b does not see accented letters.
   // "Fast ausverkauft" is nearly, not yet, sold out.
-  String.raw`(?<!\p{L})(?<!\b(?:fast|bald|beinahe|presque|quasi|casi|bijna) )(?:ausverkauft|victime de son succès|nicht mehr im sortiment|(?:artikel|bereits) verkauft(?! von)|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich|auf lager)|épuisée?s?|rupture de stock|indisponible`
+  String.raw`(?<!\p{L})(?<!\b(?:fast|bald|beinahe|nahezu|presque|quasi|casi|bijna|bientôt) )(?:ausverkauft|victime de son succès|nicht mehr im sortiment|(?:artikel|bereits) verkauft(?! von)|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich|auf lager)|épuisée?s?|rupture de stock|indisponible`
     + String.raw`|non (?:più )?disponibil[ei]|non disponible|esaurito|agotado|no disponible|sin stock|uitverkocht`
     + String.raw`|niet (?:op voorraad|leverbaar|beschikbaar)|esgotado|indisponível)(?!\p{L})`,
 ].join('|'), 'iu');
+// A delivery option or a service that is not offered says nothing about the item: "Store pickup unavailable".
+const serviceNotOffered = new RegExp(String.raw`(?<!\p{L})(?:pick[ -]?up|click (?:and|&) collect|collection|delivery|shipping|gift[ -]?wrap(?:ping)?`
+  + String.raw`|abholung|lieferung|retrait|livraison|ritiro|spedizione|consegna|recogida|entrega|env[ií]o|ophalen|bezorging|levering)`
+  + String.raw`(?:[ :-]{1,3}(?!(?:item|product|artikel)\b)\p{L}+){0,4}?[ :]{1,3}`
+  + String.raw`(?:(?:(?:currently|temporarily) )?unavailable|no longer available|not currently available|nicht (?:mehr )?verfügbar`
+  + String.raw`|indisponible|non (?:più )?disponibil[ei]|non disponible|no disponible|niet (?:meer )?beschikbaar|indisponível)(?!\p{L})`, 'giu');
+const saysUnavailable = (text: string) => unavailable.test(text.replace(serviceNotOffered, ' '));
 // A separate new price can survive a sellout explicitly scoped to non-new units.
 const nonNewSellout = /\b(?:used|refurbished|open[ -]box)\s+(?:units?|models?)\s+(?:sold out|out of stock)\b/gi;
 
@@ -103,8 +111,9 @@ const japaneseVariant = /レンズキット|専用|対応|用ケース|保護(?:
 
 // Adapters validate links and parse the provider's price format in the requested market.
 // Evaluate the same facts before either interface selects listings or limits sellers.
-export function interpretListing({ product, partNumber, title: raw, url, snippet = '', country, currency, priceCents, priceIsNew }: ListingInput) {
-  const title = retailerPageTitle(raw, url.hostname);
+export function interpretListing({ product, partNumber, title: raw, url, snippet: given = '', country, currency, priceCents, priceIsNew }: ListingInput) {
+  // Composed accents, so a decomposed "Épuisé" reads like the usual one.
+  const title = retailerPageTitle(raw, url.hostname).normalize('NFC'), snippet = given.normalize('NFC');
   const catalog = catalogSearch(product);
   const kit = catalog?.kind === 'camera' ? requestedKit(product, partNumber) : undefined;
   const stated = productCondition(title);
@@ -141,10 +150,10 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
   const modelConflict = scarlett && snippet !== '' && mixedModels(expected + ' ' + snippet);
   const yenConflict = currency === 'JPY' && [japaneseNonNew, japaneseSaleTerms, japaneseUnavailable, japaneseVariant]
     .some(pattern => pattern.test(labels + ' ' + snippet));
-  const soldOut = unavailable.test(labels) || unavailable.test(priceIsNew ? snippet.replace(nonNewSellout, '') : snippet);
+  const soldOut = saysUnavailable(labels) || saysUnavailable(priceIsNew ? snippet.replace(nonNewSellout, '') : snippet);
   // Outside the catalog, a title selling something for the item keeps the lead and loses the price.
   const otherThing = !cataloged && notTheItem(title, product, partNumber);
-  const conflict = soldOut || otherThing || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
+  const conflict = soldOut || otherThing || severalUnits(title, product) || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
     || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || excludesSalesTax(country, title, snippet)
     || hasQualifiedPurchaseTerms(title, snippet) || (catalog && conflictingSnippet(title, snippet, kit)) || saleWarning

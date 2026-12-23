@@ -164,12 +164,14 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
 const taxInclusive = new Set(['AT', 'AU', 'BE', 'DE', 'ES', 'FI', 'FR', 'GB', 'GR', 'IE', 'IT', 'JP', 'LU', 'MX', 'NL', 'NZ', 'PT', 'SG']);
 // "ex VAT", "plus GST", "zzgl. 19% MwSt.", "sin IVA". Plain "tax" is left out: "plus tax" is a US shelf price.
 const salesTax = String.raw`(?:VAT|GST)`;
-const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusive of|before|plus|without)\b\.?|\+)\s*(?:UK |\d{1,2}(?:[.,]\d)?\s?% )?${salesTax}\b`
+// "+ VAT invoice" offers a document.
+const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusive of|before|plus|without)\b\.?|\+)\s*(?:UK |\d{1,2}(?:[.,]\d)?\s?% )?${salesTax}\b(?!\s+(?:invoice|receipt))`
   + String.raw`|\b${salesTax} (?:is )?(?:not included|excluded)\b`
   + String.raw`|\b(?:zzgl|exkl|exklusive|ohne|excl)\b\.?\s*(?:(?:der |die )?gesetzl(?:\.|ich\p{L}*)?\s*)?(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|Mehrwertsteuer|USt)\b`
-  + String.raw`|(?:\+|\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
-// "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount.
-const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b(?!-))`;
+  + String.raw`|(?:\+|(?<!\bd[ií]a )\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
+// "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount. Netto is a
+// German shop too.
+const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b(?![ -]?(?:online|marken))|\bHT\b(?!-))`;
 // An amount ends in a digit (or "499,-"), so the punctuation after it can be read only one way.
 const digits = String.raw`\d(?:[.,\u00a0\u202f]?\d)*(?:[.,]?[-–])?`;
 const priced = String.raw`(?:\p{Sc}\s*${digits}|(?<![\d.,\u00a0\u202f])${digits}\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
@@ -183,7 +185,7 @@ const exclusiveAmount = new RegExp([
 const exclusiveTitle = new RegExp(withoutTax, 'iu');
 
 // A snippet giving both amounts: the listing's own price is the one shoppers pay.
-const withTax = /\b(?:incl?\.?|including|inclusive of)\s*(?:\d{1,2}(?:[.,]\d)?\s?% )?(?:VAT|GST)\b|\b(?:VAT|GST) inc(?:luded\b|l\b)|\binkl\.?\s*(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|USt)|\bTTC\b|\bIVA (?:incluido|inclusa)\b/i;
+const withTax = /\b(?:incl?\.?|including|inclusive of)\s*(?:\d{1,2}(?:[.,]\d)?\s?% )?(?:VAT|GST)\b|\b(?:VAT|GST) inc(?:luded\b|l\b)|\binkl\.?\s*(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|USt)|\bTTC\b|\bIVA (?:incluido|inclusa)\b|\bincl\.?\s*btw\b/i;
 
 /** Whether the listing says its amount leaves out a tax that shoppers in this country pay in the shelf price. */
 export function excludesSalesTax(country: string, title: string, snippet: string): boolean {
