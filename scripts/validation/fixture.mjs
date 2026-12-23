@@ -871,6 +871,32 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         apiKey: 'example-only',
         fetch: async url => {
           const host = new URL(url).hostname;
+  // A search that ends while the shopper is in a price field leaves them there.
+  await page.selectOption('#home-offer', 'manual');
+  for (const [status, message] of [[500, 'Search unavailable'], [200, 'Search complete']]) {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/discovery/search', async route => {
+      await held;
+      await (status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'unavailable' } }));
+    }, { times: 1 });
+    await preview.click();
+    await send.click();
+    await page.locator('#home-price').focus();
+    release();
+    await page.locator('#status').getByText(message).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'home-price', message);
+  }
+  await page.selectOption('#home-offer', '');
+  // An expiry under the shopper's focus moves it to the message.
+  await page.route('**/api/discovery/preview', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), expiresAt: new Date(Date.now() + 1500).toISOString() } });
+  }, { times: 1 });
+  await name.fill('Orbit dock');
+  await preview.click();
+  await page.getByText(/This preview has expired/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
           dispatched.push(host);
           if (host === 'api.perplexity.ai') return Response.json({ results: [{ url: 'https://procam.com/pickup' }] });
           const reads = dispatched.filter(item => item === host).length;

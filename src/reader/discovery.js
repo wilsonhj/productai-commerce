@@ -56,10 +56,16 @@ function values() {
   return input;
 }
 
-// The pressed button is disabled or gone, so keyboard focus moves to what happened.
+// The pressed button is disabled or gone, so keyboard focus moves to what happened. A shopper who has
+// since started on something else, a price field further down, say, is left there.
+function follow(target) {
+  const at = document.activeElement;
+  if (at === document.body || form.contains(at) || plan.contains(at)) target.focus();
+}
+
 function fail(message) {
   statusLine.textContent = message;
-  statusLine.focus();
+  follow(statusLine);
 }
 
 async function run(message, action) {
@@ -241,7 +247,7 @@ form.addEventListener('submit', event => {
     byId('limits').textContent = 'Expires at ' + expires + ' · Searches left before this request: ' + preview.remaining;
     plan.hidden = false;
     statusLine.textContent = 'Review the request before sending.';
-    byId('send').focus();
+    follow(byId('send'));
     expiry = setTimeout(() => {
       const inside = plan.contains(document.activeElement);
       clearPreview();
@@ -278,6 +284,6 @@ byId('send').onclick = () => {
     reconcileSellers([...candidates.values()].map(candidate => candidate.sellers));
     render();
     statusLine.textContent = 'Search complete. Searches left: ' + result.remaining;
-    byId('results-title').focus();
+    follow(byId('results-title'));
   });
 };

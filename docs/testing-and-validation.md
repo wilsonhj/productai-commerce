@@ -1334,7 +1334,7 @@ Run `node --test test/discovery*.test.ts test/merchant-*.test.ts test/japan-came
 | Choose **Approve and search** | One search and only the previewed seller checks. Results show source links, observation time and original currency in provider order. Unresolved terms require review. |
 | Use a result as a starting point and approve another configuration | Both candidates remain visible. A fourth requires removing a candidate. A repeat check marks the earlier observations stale, even if it fails. A partial response identifies search failures separately. |
 | Choose **Remove** or reload | The selected comparison or the whole tab comparison clears without contacting the provider. |
-| Remove a result, or let a preview or search fail, using the keyboard | Focus moves to the next result, the results title or the name field. After a failure it is on the status message, not the top of the page. |
+| Remove a result, or let a preview or search fail, using the keyboard | Focus moves to the next result, the results title or the name field. After a failure it is on the status message, not the top of the page. A search that ends while you are in a price field further down leaves focus there. |
 
 ### Comparing markets
 
