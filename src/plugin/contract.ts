@@ -1,7 +1,7 @@
 // Remote v1 only. Tools, REST and the client share these strict wire schemas.
 import { z } from 'zod';
 import { parseDiscoveryItem } from '../discovery.ts';
-import { withoutProductNumbers } from '../product-numbers.ts';
+import { memoryPair, modelYear, withoutProductNumbers } from '../product-numbers.ts';
 import { offerMarkets, offerRequest } from '../engine/offers.ts';
 import { sellerDomain, sellerHost } from '../engine/policy.ts';
 import type { Actor, OperationSpec, SourceResult } from './ports.ts';
@@ -70,6 +70,11 @@ const laptop = new RegExp(String.raw`\b(?:XPS 1[3-7] 9[3-7]\d{2}|Inspiron 1[3-7]
 const tool = new RegExp(String.raw`(?<!(?:^|[^a-z\d])\d+[^a-z\d]+)(?<![\d-])(?:2[3-9]|3[0-7])\d{2}-2\d\b` + alone, 'gi');
 const drive = /\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}(?:hard|flash|thumb|usb|portable|external|internal|state)[ -]drive\b)/gi;
 
+// Common wording after a model name. Each is read past by the one kind of check it would trip.
+const region = /(?<=[^\d\s]|\d\d)\s+(?:EU|UK|US) (?:[Pp]lug|[Vv]ersion)\b/g;
+const overclocked = /\b(?:[GR]TX|RX) ?\d{4} OC\b/g;
+const stabilized = /\b\d{1,3}-\d{1,3}(?:mm)? (?:IS|STM)\b/g;
+
 function postalDetail(value: string, numbered: string) {
   const prepare = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
     .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ');
@@ -86,7 +91,7 @@ function postalDetail(value: string, numbered: string) {
   const unlensed = original.replace(/\bf\/(?:\d\.\d(?:-\d(?:\.\d)?)?|\d-\d\.\d)(?=$|[ ),])(?![^a-z\d]*\d[a-z]{2}\b)/gi, ' aperture ');
   // Milwaukee's M12 and M18 tools use numbers such as 2804-20. Only the digit check reads the
   // text without proven product numbers.
-  const counted = prepare(numbered);
+  const counted = prepare(numbered).replace(memoryPair, ' memory ').replace(modelYear, ' year ');
   const models = /\bM1[28]\b/i.test(original) ? counted.replace(tool, ' model ') : counted;
   const digits = /\b(?:\d ?){4,6}\d\b(?! (?:mm|gb|tb)\b)/i;
   const uk = /\b(?:g ?i ?r ?0 ?a ?a|[a-pr-uwyz] ?[a-hk-y]? ?\d ?[a-z\d]? ?\d ?[abd-hjlnp-uw-z] ?[abd-hjlnp-uw-z])\b/i;
@@ -96,9 +101,11 @@ function postalDetail(value: string, numbered: string) {
   const german = /\b[a-z]+ ?(?:strasse|str|weg|platz|gasse|allee) ?\d{1,5}[a-z]?\b/i;
   const australia = /\b(?:n ?s ?w|v ?i ?c|q ?l ?d|a ?c ?t|s ?a|w ?a|n ?t|t ?a ?s) ?(?:\d ?){3}\d\b/i;
   const netherlands = /\b[1-9] ?\d ?\d ?\d ?(?!(?:mm|gb|tb)\b)[a-z] ?[a-z]\b/i;
+  const lettered = unlensed.replace(region, ' region ');
   return digits.test(align(models.replace(laptop, ' laptop '))) || street.test(align(original.replace(drive, ' memory ')))
-    || netherlands.test(align(unlensed.replace(graphics, ' graphics ')))
-    || uk.test(align(unlensed)) || [canada, box, german, australia].some(pattern => pattern.test(words));
+    || netherlands.test(align(lettered.replace(graphics, ' graphics ').replace(overclocked, ' graphics ')
+      .replace(stabilized, ' lens ')))
+    || uk.test(align(lettered)) || [canada, box, german, australia].some(pattern => pattern.test(words));
 }
 
 function validatedProduct(fields: Item) {

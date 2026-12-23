@@ -393,3 +393,18 @@ test('each guard on a product number holds by itself', () => {
     { name: 'Camera 12100' },
   ]) rejectSearchAndClaim(fields);
 });
+
+test('common wording after a model name is not read as a postal code', () => {
+  for (const fields of [
+    { name: 'Sennheiser HD 600 EU plug' }, { name: 'Leica M11 UK version' }, { name: 'NVIDIA GeForce RTX 5090 US plug' },
+    { name: 'Sennheiser HD 600 2024 model' }, { name: 'Framework Laptop 13', variant: '2024 model' },
+    { name: 'Dell XPS 13 9350', variant: '16/512 GB' }, { name: 'ASUS Dual RTX 4060 OC' }, { name: 'Canon EOS R50 18-45 IS STM' },
+  ]) {
+    const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, JSON.stringify(fields));
+  }
+  for (const name of ['Camera SW1A 1AA UK version', 'Camera M1 1US version', 'Camera 1012 AB EU plug', 'Camera 1012 OC',
+    'Camera 1012 IS', 'Camera 90210 model', 'Camera 902 2024', 'Camera 2024 902 model', 'Camera 90 16/512 GB 210 45', 'Camera SW1A 1 US version']) {
+    rejectSearchAndClaim({ name });
+  }
+});
