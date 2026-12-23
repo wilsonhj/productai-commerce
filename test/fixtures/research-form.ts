@@ -5,7 +5,10 @@ export class ResearchNode {
   tag: string;
   children: ResearchNode[] = [];
   attrs: Record<string, string> = {};
-  textContent = '';
+  #text = '';
+  // As in a browser, setting the text replaces the children.
+  get textContent() { return this.#text; }
+  set textContent(value: string) { this.#text = value; this.children = []; }
   className = '';
   target = '';
   rel = '';

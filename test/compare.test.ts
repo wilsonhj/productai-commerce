@@ -441,3 +441,31 @@ test('research shows how the request was read above the results, even when nothi
   assert.equal(await read(['<b>mint</b>'], [], null), 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.');
   assert.equal(await shown(undefined), '');
 });
+
+test('the reading line stays with the listings it describes through a pending and a failed retry', async () => {
+  let attempts = 0;
+  let fail!: () => void;
+  const harness = researchForm(async () => {
+    if (attempts++ === 0) {
+      return Response.json({ mode: 'fixture', options: [], evidence: [],
+        interpretation: { requiredConditions: ['new'], excludedConditions: [], conflictingConditions: [], budgetCents: null } });
+    }
+    await new Promise<void>(resolve => { fail = resolve; });
+    return new Response(null, { status: 502 });
+  });
+  const line = () => harness.status.descendants.map(node => node.textContent).join('');
+  await harness.submit();
+  const retry = harness.submit();
+  assert.equal(line(), 'Read from your request: new only.');
+  fail();
+  await retry;
+  assert.match(harness.status.textContent, /previous search/);
+  assert.equal(line(), 'Read from your request: new only.');
+  // Another request clears the listings, and the line with them.
+  harness.form.elements.prompt.value = 'Something else';
+  const other = harness.submit();
+  assert.equal(line(), '');
+  fail();
+  await other;
+  assert.equal(line(), '');
+});

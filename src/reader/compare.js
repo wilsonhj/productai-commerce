@@ -630,10 +630,16 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
   let displayedRequest;
+  // The reading line describes the listings on screen, so it stays in the status for as long as they do.
+  let reading;
+  function say(text) {
+    status.textContent = text;
+    if (reading) status.append(researchElement(status.ownerDocument, 'span', 'research-reading', reading));
+  }
   function showInvalidInput() {
-    displayedRequest = undefined;
+    displayedRequest = reading = undefined;
     results.replaceChildren();
-    status.textContent = 'Enter a research request and, if helpful, a five-digit US ZIP.';
+    say('Enter a research request and, if helpful, a five-digit US ZIP.');
   }
   // Native validation fires on each invalid field, before submit, and does not bubble.
   form.addEventListener('invalid', showInvalidInput, true);
@@ -652,11 +658,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     const previousNote = displayedRequest === body ? ' Showing results from your previous search.' : '';
     if (!previousNote) {
       results.replaceChildren();
-      displayedRequest = undefined;
+      displayedRequest = reading = undefined;
     }
     button.disabled = true;
     results.setAttribute('aria-busy', 'true');
-    status.textContent = 'Looking up listings and retailer information…' + previousNote;
+    say('Looking up listings and retailer information…' + previousNote);
     try {
       const response = await request('/api/comparison', {
         method: 'POST',
@@ -667,17 +673,17 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       // A body that is not JSON is an unreadable answer, not an unreachable server.
       const answer = await response.json().catch(() => null);
       if (!response.ok) {
-        status.textContent = (response.status !== 429 ? 'Research is unavailable.'
+        say((response.status !== 429 ? 'Research is unavailable.'
           : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
           : 'Another research request is running or the page is sending too many. Try again in a moment.')
-          + ' You can still compare your checkout quotes below.' + previousNote;
+          + ' You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
           || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
           || (answer.priceUpdates !== undefined && !priceRows(answer.priceUpdates))
           || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
-        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
+        say('The research response could not be read. You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
@@ -689,13 +695,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       renderResearch(nextResults, answer, soldOut);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
-      status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
       // Inside the status, so it is announced, and shown even when no listing passed.
-      if (answer.interpretation) {
-        status.append(researchElement(status.ownerDocument, 'span', 'research-reading', readingNote(answer.interpretation)));
-      }
+      reading = answer.interpretation && readingNote(answer.interpretation);
+      say(answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.');
     } catch {
-      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
+      say('Research could not be reached. You can still compare your checkout quotes below.' + previousNote);
     } finally {
       button.disabled = false;
       results.setAttribute('aria-busy', 'false');
