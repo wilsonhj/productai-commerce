@@ -537,7 +537,13 @@ const claimNotices = {
   unavailable: 'The claim check is unavailable.',
 };
 
-export function renderClaimFindings(claims) {
+function ungradedNote(count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return '';
+  const [subject, object] = count === 1 ? ['statement from this claim, so it is', 'it'] : ['statements from this claim, so they are', 'them'];
+  return `<p class="muted">Axioms could not grade ${count} more ${subject} not listed. This says nothing for or against ${object}.</p>`;
+}
+
+export function renderClaimFindings(claims, unresolved = 0) {
   if (!Array.isArray(claims) || !claims.length) throw new Error('Missing findings');
   const clock = clockFor(Date.now());
   const findings = claims.map(claim => {
@@ -554,7 +560,7 @@ export function renderClaimFindings(claims) {
     return `<li><p>${escapeHtml(claim.text)}</p><strong>${grade}</strong>${notes.join('')}
       <p class="muted">${timestamp(claim.reuseUntil, '', clock, timing)}</p></li>`;
   });
-  return `<ol class="offer-list">${findings.join('')}</ol>`;
+  return `<ol class="offer-list">${findings.join('')}</ol>${ungradedNote(unresolved)}`;
 }
 
 export function bindClaimCheck(reader) {
@@ -575,7 +581,7 @@ export function bindClaimCheck(reader) {
       if (payload?.mode !== 'live') throw new Error('Invalid mode');
       const state = response.ok ? payload.status : payload.error;
       if (state === 'graded' && response.ok) {
-        results.innerHTML = renderClaimFindings(payload.claims);
+        results.innerHTML = renderClaimFindings(payload.claims, payload.unresolved);
         const assessed = payload.reused
           ? `Previous answer reused, checked ${clockFor(Date.now()).exact(Date.parse(payload.checkedAt))}. Axioms was not asked again.`
           : 'Axioms assessed the statements below.';

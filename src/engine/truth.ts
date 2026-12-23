@@ -28,8 +28,8 @@ export type GradedClaim = {
 };
 export type ClaimAnswer =
   | { status: 'pending'; checkId: string; retryAfterMs: number }
-  // reuseUntil is the answer's own reuse date, and partial marks statements the provider left ungraded.
-  | { status: 'graded'; checkId: string | null; claims: GradedClaim[]; reuseUntil?: string; partial?: true }
+  // reuseUntil is the answer's own reuse date, and unresolved counts statements the provider left ungraded.
+  | { status: 'graded'; checkId: string | null; claims: GradedClaim[]; reuseUntil?: string; unresolved?: number }
   | { status: 'not_covered' | 'check_failed' | 'budget_deferred' | 'refused'; reason: string | null };
 export class TruthError extends Error {
   code: 'access' | 'rate_limited' | 'unavailable';
@@ -131,7 +131,7 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
   return {
     status, checkId,
     ...(reuseUntil !== null && { reuseUntil }),
-    ...(Array.isArray(answer.unresolved) && answer.unresolved.length > 0 && { partial: true as const }),
+    ...(Array.isArray(answer.unresolved) && answer.unresolved.length > 0 && { unresolved: answer.unresolved.length }),
     claims: answer.claims.map(value => {
       if (!isRecord(value) || typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0) throw unavailable();
       const reuseUntil = text(value.reuse_until, 40);

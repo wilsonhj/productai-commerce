@@ -128,7 +128,7 @@ test('answers without a full, current reuse date are asked again', async () => {
     expiredAnswer,
     { status: 'graded', checkId, claims, reuseUntil: '2000-01-01T00:00:00Z' },
     { status: 'graded', checkId, claims, reuseUntil: 'soon' },
-    { status: 'graded', checkId, claims, partial: true },
+    { status: 'graded', checkId, claims, unresolved: 1 },
     { status: 'not_covered', reason: null },
   ];
   for (const answer of answers) {
@@ -139,7 +139,25 @@ test('answers without a full, current reuse date are asked again', async () => {
     assert.equal(calls, 2, JSON.stringify(answer));
   }
   const payload = { contract: 'axioms/1', status: 'graded', claims: [], unresolved: [{ index: 1 }], reuse_until: '2027-01-01T00:00:00Z' };
-  assert.deepEqual(mapCheck(payload, false), { status: 'graded', checkId: null, claims: [], reuseUntil: '2027-01-01T00:00:00Z', partial: true });
+  assert.deepEqual(mapCheck(payload, false), { status: 'graded', checkId: null, claims: [], reuseUntil: '2027-01-01T00:00:00Z', unresolved: 1 });
+});
+
+test('the shopper is told how many statements Axioms left ungraded, without the provider text for them', async () => {
+  const check = createClaimCheck({ check: async () => mapCheck({ contract: 'axioms/1', status: 'graded', check_id: checkId,
+    claims: [{ index: 0, text: 'Example statement.', state: 'verified', reuse_until: '2030-01-01T00:00:00Z' }],
+    unresolved: [1, 2].map(index => ({ index, text: 'PRIVATE ungraded text', status: 'check_failed', retry_after_ms: 1000 })),
+  }, false) });
+  const result = await check(card);
+  assert.equal(result.unresolved, 2);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|check_failed/);
+  const { renderClaimFindings } = await import('../src/reader/client.js');
+  const { renderEvidence } = await import('../src/reader/shortlist-live.js');
+  const line = /Axioms could not grade 2 more statements from this claim, so they are not listed\. This says nothing for or against them\./;
+  assert.match(renderClaimFindings(result.claims, result.unresolved), line);
+  assert.match(renderEvidence({ provider: 'claim', scope: 'claim', url: 'https://mcp.axioms.ai/mcp', status: 'graded',
+    retrievedAt: '2026-12-01T00:00:00Z', claim: result }), line);
+  assert.match(renderClaimFindings(result.claims, 1), /could not grade 1 more statement from this claim, so it is not listed\. This says nothing for or against it\./);
+  assert.doesNotMatch(renderClaimFindings(result.claims), /could not grade/);
 });
 
 test('claim allowance counts actual dispatches, including follow-ups, and prevents concurrent calls', async () => {

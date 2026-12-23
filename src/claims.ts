@@ -73,10 +73,11 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
       const expires = Math.min(...[...claims.map(claim => claim.reuseUntil), ...(answer.reuseUntil ? [answer.reuseUntil] : [])]
         .map(date => Date.parse(date)));
       const received = now();
-      if (!answer.partial && expires > received) {
+      if (!answer.unresolved && expires > received) {
         answers.set(claimStatement(card), { claims, checkedAt: new Date(received).toISOString(), expires });
       }
-      return { status: 'graded', claims } as const;
+      // Only the count of ungraded statements is passed on, never the provider's text for them.
+      return { status: 'graded', claims, ...(answer.unresolved && { unresolved: answer.unresolved }) } as const;
     } catch (error) {
       if (error instanceof TruthError && error.code === 'rate_limited') {
         const time = now();

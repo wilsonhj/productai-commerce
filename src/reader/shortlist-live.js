@@ -66,6 +66,12 @@ function finding(item, now) {
   return `<p><strong>${expired ? 'Recheck this claim' : grade}</strong> · ${conditions.map(text).join(' · ')}</p><small>${validity}</small>`;
 }
 
+function ungraded(count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return '';
+  const [subject, object] = count === 1 ? ['statement from this claim, so it is', 'it'] : ['statements from this claim, so they are', 'them'];
+  return `<p>Axioms could not grade ${count} more ${subject} not listed. This says nothing for or against ${object}.</p>`;
+}
+
 export function renderEvidence(result, now = Date.now(), outdated = false) {
   const { provider, scope, claim, listing, leads } = result;
   let detail = '';
@@ -77,7 +83,7 @@ export function renderEvidence(result, now = Date.now(), outdated = false) {
     detail = `<p>${label} · SKU ${text(result.sku)}</p>
       <p>Page evidence as of ${when(observation(result))}. The seller’s last inventory update is unknown. Call to confirm pickup.</p>`;
   } else if (claim?.claims) {
-    detail = claim.claims.map(item => finding(item, now)).join('');
+    detail = claim.claims.map(item => finding(item, now)).join('') + ungraded(claim.unresolved);
   } else if (leads) {
     detail = leads.length ? `<p>Leads to verify · ${leads.map(url => link(url)).join(' · ')}</p>` :
       '<p>No matching reviewed links. Check the seller directly.</p>';
