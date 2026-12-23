@@ -17,6 +17,8 @@ Help the shopper finish with a first choice, a fallback, and the one fact most l
 
 If tools named `case_open`, `case_record_offer` and `case_compare` are available, keep the comparison in a purchase case. The steps above still decide what is true; the case holds it, does the arithmetic and says why a path is not ranked. Read each tool's own description before its first call.
 
+Every `cents` amount is integer hundredths of the currency unit, for every currency including JPY: $1,499.00 is `149900` and ¥149,800 is `14980000`. For a JPY case, check the `readAs` amounts `case_record_offer` returns against the seller's page.
+
 | When | Tools | What to record or ask |
 |---|---|---|
 | Step 1 | `case_open` | One case per exact item, with its part number. Give the item's variant every attribute the shopper requires, such as voltage, region or configuration. A seller whose listing does not state one stays unresolved until its own page or cart confirms it; never drop the requirement to make a listing match. Leave the shelf `unresolved` until `case_ground_shelf` confirms it. |

@@ -928,3 +928,22 @@ test('a seller page for another host cannot confirm the item even if the product
     assert.equal((await call('case_checkout_brief', { caseId, pathId: 'shop' })).data.ranked, expected);
   }
 });
+
+test('case tools state that every amount is in hundredths, and hold a JPY case to whole yen', async () => {
+  const { client, call } = await connect();
+  const record = (await client.listTools()).tools.find(tool => tool.name === 'case_record_offer')!;
+  const cents = (record.inputSchema as any).properties.path.properties.lines.items.properties.cents.anyOf[0];
+  for (const words of [record.description!, cents.description as string]) {
+    assert.match(words, /hundredths/);
+    assert.match(words, /¥149,800 is 14980000/);
+  }
+  const yen = { ...context, currency: 'JPY', destination: { country: 'JP' } };
+  const { caseId } = (await call('case_open', { item, context: yen })).data;
+  const refused = await call('case_record_offer', { caseId, ...offer('shop', 14980, 0) });
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /whole yen.*¥149,800 is 14980000/);
+  assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);
+  // An agent that recorded yen as if they were hundredths can see what was stored.
+  const { data } = await call('case_record_offer', { caseId, ...offer('shop', 149800, 0) });
+  assert.deepEqual(data.readAs.slice(0, 1), ['item JPY 1,498']);
+});
