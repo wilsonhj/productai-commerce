@@ -142,10 +142,10 @@ export function relationOf(item: Item, offered: Path['offered']): Relation {
   // An identifier both records state must agree; at least one must be shared.
   const mpn = item.mpn && offered.mpn;
   if (mpn && !same(item.mpn, mpn)) return 'alternative';
-  if (item.gtin && offered.gtin) {
-    if (gtinKey(item.gtin) !== gtinKey(offered.gtin)) return 'alternative';
-  } else if (!mpn) return 'alternative';
+  if (item.gtin && offered.gtin && gtinKey(item.gtin) !== gtinKey(offered.gtin)) return 'alternative';
   if (offered.variant.condition !== item.variant.condition) return 'alternative';
+  // With no identifier both records state, nothing shows a different item, or the same one.
+  if (!mpn && !(item.gtin && offered.gtin)) return 'unresolved';
   for (const field of variantFields) {
     const wanted = item.variant[field];
     if (wanted == null) continue;
