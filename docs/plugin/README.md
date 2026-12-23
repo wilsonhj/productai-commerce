@@ -40,7 +40,7 @@ A registered chat client uses Streamable HTTP at `/mcp`. The [TypeScript SDK](..
 }
 ```
 
-1. Send only structured fields. Omit conversations, URLs, postal details, private quotes, credentials and payment data. Use a separate preview for a new US body without the Japanese part number.
+1. Send only structured fields. Omit conversations, URLs, postal details, private quotes, credentials and payment data. A five-digit set or model number passes only with the evidence that [local product discovery](../api.md#product-discovery) asks for, such as `partNumber` holding just that number. The postal checks also read past a few exact product phrases, such as `UK version`, `2024 model` or `16/512 GB`, each only for the check it would otherwise trip. Use a separate preview for a new US body without the Japanese part number.
 2. Open the review link in a browser, sign in as the requester and check the client, fields, unavailable sources and maxima. Opening costs no research calls. **Cancel** spends nothing. Only **Approve these checks** starts a run. Unused previews expire within two minutes. Every change, retry or pending claim follow-up needs new consent.
 3. Return to the same chat or app and request status. Reading adds no calls. Treat leads, claims and store offers separately from dated seller observations. Keep refusals and unknown stock visible.
 4. Select the US listing first for a US baseline. An import estimate requires exactly two seller observations, explicit charges and a dated rate across currencies. Keep missing costs unknown. Check language, warranty and shipping before relying on a comparison. The service never confirms a saving. Orders, payment, checkout, alerts and subscriptions are outside the pilot.

@@ -41,7 +41,9 @@ export function personalDetail(text: string, postalCode: string | undefined): st
   // "31 Rue Cambon" is a Chanel perfume named after its shop. Only that spelling, with no postcode.
   const unnamed = plain.replace(/\b31 (?:Rue Cambon|RUE CAMBON)\b(?!,?\s*\d{5})/, 'perfume');
   if (streets.some(pattern => pattern.test(unnamed))) return 'a street address';
-  if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(text)) return 'a person\'s name';
+  // Some brand names look like a titled person. Only this check skips them.
+  const unbranded = text.replace(/\b(?:Dr\.? (?:Martens|Dre|Scholl['’]?s)|Mr\.? (?:Coffee|Heater|Clean))\b/g, 'brand');
+  if (/\b(?:[Mm]y name is|[Ii] am|[Ii]'m)\s+[A-Z]|\b(?:[Mm]rs?|[Mm]s|[Dd]r)\.?\s+[A-Z][a-z]+/.test(unbranded)) return 'a person\'s name';
   if (hasPostalCode(text, postalCode)) return 'the postal code';
   return null;
 }

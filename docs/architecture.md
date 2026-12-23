@@ -56,6 +56,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [Product discovery](../src/discovery.ts) | Validates one product, previews the exact search and returns unranked leads for [tab comparison](../src/reader/discovery.js). | [Approvals](../src/approvals.ts), [case offer sources](../src/engine/offers.ts), [personal detail checks](../src/engine/privacy.ts) |
+| [Product numbers](../src/product-numbers.ts) | Lists the evidence that a five-digit number is a product number rather than a postal code, for local discovery and the plugin. Each use skips only the five-digit check. | None |
 | [Live catalog](../src/shortlist/catalog.ts) | Defines the six models, their conditions and comparison groups. | [Product cards](../src/cards.ts) |
 | [Check sellers](../src/reader/shortlist-live.js) | Previews one selection, cancels obsolete approvals and ages each source independently. | [Research API](api.md#shortlist-research) |
 | [Request planner](../src/shortlist/checks.ts) | Binds the approved fields to one reader, enforces budgets and times out each operation. | [Reviewed targets](../src/shortlist/check-targets.ts), [product checks](../src/claims.ts) |
