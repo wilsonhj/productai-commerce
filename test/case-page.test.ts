@@ -1021,3 +1021,13 @@ test('after the purchase date the page asks for a recheck beside the decision, a
   assert.doesNotMatch(await at('2026-12-15T14:59:59Z', '/cases/tokyo'), /has passed/);
   assert.match(await at('2026-12-15T15:00:00Z', '/cases/tokyo'), /has passed/);
 });
+
+test('the case list links an unreadable file to its reason, and neither page shows the file', async t => {
+  const app = await casesApp(t, { 'broken.json': '{"note": "private words"' });
+  const list = await page(app, '/cases');
+  assert.match(list.html, /<a href="\/cases\/broken">broken\.json<\/a> <span class="muted">cannot be read<\/span>/);
+  const reason = await page(app, '/cases/broken');
+  assert.equal(reason.status, 422);
+  assert.match(text(reason.html), /broken\.json : Invalid JSON/);
+  assert.doesNotMatch(list.html + reason.html, /private words/);
+});

@@ -309,7 +309,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
     ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(displayField(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
-    : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
+    : `<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.id)}.json</a> <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
       ${files.length ? `<ul class="case-list">\n${rows}\n</ul>` : '<p>No case files yet.</p>'}`);

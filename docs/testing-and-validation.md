@@ -747,7 +747,7 @@ The case pages are rendered on the server by `src/reader/case.ts`, not by the br
 
 | Page | What a valid page shows |
 |---|---|
-| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`. |
+| `/cases` | "Purchase cases", then one row per file: the item, the purchase date, "6 ways to buy" and **Example data**. A file that cannot be read is listed as `<name>.json cannot be read`, and its name links to a page that gives the reason without the file’s contents. |
 | `/cases/espresso-example` (confirmed totals) | **Example data** above the item. Decision: "Buy from Kitchen A for $1,616.95." and "Fallback: Maker direct at $1,890.27, $273.32 more." |
 | Competitor item or discount unconfirmed | The case and brief report `competitor_price` and ask for the competitor price. The sheet stays available, and the match stays out of both rankings. |
 | A lower confirmed total is on hold and there is no fallback | The decision names the lower offer, its amount and the outstanding check. The offer stays out of the ranking. |
