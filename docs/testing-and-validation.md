@@ -783,6 +783,7 @@ Run `node --test test/plugin-review.test.ts test/reader.test.ts`. These tests us
 | --- | --- |
 | Pending | Open the review link and sign in as the requester. Opening or reloading makes zero research calls. Check the product, market, merchant, client, permissions, expiry, unavailable checks, outgoing fields and destinations. Verify the call limits, separate setup counts, unknown balances and chat history notice. Tab to **Approve these checks**, then **Cancel**. Both have visible focus with JavaScript off. |
 | Started | Press Enter on **Approve these checks**. “Checks started” directs you back to chat for the results. Replaying the form starts no further calls. |
+| Checks saved | Let the access token lapse while a run is in flight. “Checks saved” says the sign-in lapsed and shows no product, client or evidence. |
 | Cancelled | Press Enter on **Cancel**. “Checks cancelled” replaces the form. No research calls occur, even on replay. |
 | Expired | Advance the fixture clock to the two-minute deadline. Opening or submitting shows “Preview expired” and directs you to request a new preview. A sign-in that returns after the deadline shows the same title. |
 | Workspace closing | With an active workspace the pending page also shows when all results expire. With under four minutes left, opening shows “Workspace closing” with no form, and submitting starts no calls. |

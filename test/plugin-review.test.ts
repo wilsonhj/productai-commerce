@@ -4,6 +4,7 @@ import test from 'node:test';
 import { PluginError } from '../src/plugin/contract.ts';
 import type { Actor, Plan, ReviewActions, Sessions } from '../src/plugin/ports.ts';
 import { createReview } from '../src/plugin/review.ts';
+import { SavedRun } from '../src/plugin/runs.ts';
 
 const origin = 'https://commerce.example';
 const previewId = randomUUID();
@@ -244,4 +245,14 @@ test('a removed preview reads like another account\'s, mentions expiry and offer
   const approved = await f.post();
   assert.equal(approved.status, 404);
   assert.match(await approved.text(), /preview expired or belongs to another account/);
+});
+
+test('results saved after access lapsed are announced without showing any of them', async () => {
+  const f = fixture();
+  f.actions.confirm = async () => { throw new SavedRun(); };
+  const page = await f.post();
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<h1>Checks saved<\/h1>[^]*sign-in lapsed[^]*Return to chat and ask for the results/);
+  assert.doesNotMatch(html, /Access denied|Example data|Example client|shop\.example|<form/);
 });

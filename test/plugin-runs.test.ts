@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
-import { createRuns } from '../src/plugin/runs.ts';
+import { createRuns, SavedRun } from '../src/plugin/runs.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
@@ -443,7 +443,8 @@ test('a lapsed access check after the provider answered keeps the evidence but n
     live = false;
     return rows;
   };
-  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version), { code: 'unauthorized' });
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version),
+    error => error instanceof SavedRun && error.code === 'unauthorized');
   await assert.rejects(f.api.research(actor, { previewId }), { code: 'unauthorized' });
   live = true;
   const answer = await f.api.research(actor, { previewId });

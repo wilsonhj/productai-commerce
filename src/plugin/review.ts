@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { escapeHtml as escape } from '../reader/client.js';
 import { errorStatus, PluginError, publicOperation, scopes, type ErrorCode } from './contract.ts';
 import type { Clock, OperationSpec, Plan, ReviewActions, Sessions } from './ports.ts';
+import { SavedRun } from './runs.ts';
 
 // Keep the signed-in page self-contained. It needs no public asset routes or scripts.
 const font = readFileSync(new URL('../reader/jakarta.woff2', import.meta.url), 'base64');
@@ -234,6 +235,9 @@ export function createReview(sessions: Sessions, review: ReviewActions, now: Clo
       if (result.state === 'unavailable') return page('Checks unavailable', 'Return to chat to see which checks failed.');
       return page('Checks started', 'Return to chat and ask for the results. Reading them will not repeat the checks.');
     } catch (error) {
+      if (error instanceof SavedRun) {
+        return page('Checks saved', 'Your sign-in lapsed while they ran. Return to chat and ask for the results. Reading them will not repeat the checks.');
+      }
       if (get && error instanceof PluginError) {
         const login = '/auth/login?previewId=' + previewId;
         if (error.code === 'unauthorized') {

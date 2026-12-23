@@ -155,6 +155,11 @@ function summarizeSources(sources: SourceResult[]): RunResult {
   return { state, summary, sources };
 }
 
+// Access lapsed while a run was in flight. Its results are saved but not shown.
+export class SavedRun extends PluginError {
+  constructor() { super('unauthorized'); }
+}
+
 export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
   const { store, identity, links, now } = deps;
   const ledgerTime = store.time ?? now;
@@ -313,7 +318,9 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
         // The calls are already spent. Save first, even if access lapsed meanwhile.
         // The ledger refuses revoked grants, and every read checks access again.
         await store.finish(actor, runId, visible(actor, output, plan.input.sources.merchant?.domain));
-        await check(actor, 'preview');
+        await check(actor, 'preview').catch(error => {
+          throw error instanceof PluginError && error.code === 'unauthorized' ? new SavedRun() : error;
+        });
       }
       return visible(actor, await store.status(actor, previewId), plan.input.sources.merchant?.domain);
     },
