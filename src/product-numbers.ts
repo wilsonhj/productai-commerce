@@ -35,8 +35,9 @@ const place = /\b(?:near|nearby|in|at|around|ship|shipped|shipping|send|deliver|
 const city = /\b(?:manhattan|brooklyn|queens|bronx|los angeles|beverly hills|chicago|houston|phoenix|philadelphia|san antonio|san diego|dallas|austin|san francisco|seattle|denver|boston|miami|atlanta|las vegas|portland|detroit|berlin|hamburg|munich|munchen|cologne|koln|frankfurt|stuttgart|dusseldorf|dortmund|essen|leipzig|dresden|hannover|nuremberg|nurnberg|bremen|paris|marseille|lyon|toulouse|nantes|strasbourg|bordeaux|lille|rome|roma|milan|milano|naples|napoli|turin|torino|palermo|genoa|genova|bologna|florence|firenze|venice|venezia|madrid|barcelona|valencia|seville|sevilla|zaragoza|malaga|bilbao|amsterdam|london|vienna|tokyo|sydney|melbourne|toronto|vancouver|montreal)\b/;
 // A numbered street, including a five-digit house number.
 const street = /\b\d{1,6} (?:[a-z0-9]+ ){1,4}(?:way|place|pl|circle|cir|terrace|ter|parkway|pkwy|trail|trl|st|rd|ave|ln|drive|dr|blvd|court|ct)\b/;
-// A house number: one to four digits, perhaps lettered, then a word that is not a unit or product word.
-const house = /(?<![\p{L}\d.])\d{1,4}[a-h]?[^\p{L}\p{N}]+(?!(?:gb|tb|ft|inch|pack|power)(?![\p{L}\d]))\p{L}{2}/iu;
+// A house number: one to four digits, perhaps lettered, then a word that is not a unit or product word,
+// perhaps after a compass letter or an initial.
+const house = /(?<![\p{L}\d.]|f\/)\d{1,4}[a-h]?[^\p{L}\p{N}]+(?!(?:gb|tb|ft|inch|pack|power)(?![\p{L}\d]))(?:\p{L}[^\p{L}\p{N}]+)?\p{L}{2}/iu;
 // State codes, in any case just before the number or at the end of another field.
 const codes = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR';
 // In capitals a code counts anywhere. "DC" is also a LEGO theme, so it only counts beside the number.

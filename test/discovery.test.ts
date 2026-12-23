@@ -357,6 +357,8 @@ test('discovery holds a unit, part number or set number to the same place checks
     { name: 'Camera 24,000 BTU' }, { name: 'Anker 737 power bank 24,000 mAh' }, { name: 'Anker 737 24000mAh', partNumber: 'A1289' },
     { name: 'iRobot Roomba 694', partNumber: '12345' }, { name: 'Anker Prime power bank', variant: '27650mAh' },
     { name: 'DeWalt 20V MAX 12000 BTU heater' }, { name: 'Window AC 12000 btu' },
+    // An aperture is not a house number.
+    { name: 'Nikon Z 24-120 f/4 S', variant: 'black' },
     { name: 'LEGO Titanic 10294', variant: '2 pack' }, { name: 'Anker power bank 26800 mAh', variant: '2 ft cable' },
     { name: 'Tamiya Wild One 1 Tb kit', partNumber: '58525' }, { name: 'Sony Xperia 256 GB bundle', partNumber: '10294' },
     { name: 'Anker 737 power bank 24,000 mAh', variant: '2024 model' }, { name: 'Anker 737 power bank 24,000 mAh', variant: '16/512 GB' },
@@ -375,6 +377,8 @@ test('discovery keeps a telephone number or a spaced-out house number beside a s
     { name: 'Camera Kalverstraat 9', partNumber: '10294' }, { name: 'Camera Herengracht 4', partNumber: '10294' },
     { name: 'Camera Tulpenlaan 4', partNumber: '10294' }, { name: 'Camera Lindenweg 4', partNumber: '10294' },
     { name: 'LEGO Park Ave 21201' }, { name: 'LEGO Sunset Blvd 21201' }, { name: 'LEGO Elm Rd 21201' }, { name: 'LEGO Oak Ln 21201' },
+    // A compass letter or an initial does not hide the house number.
+    { name: 'LEGO 14 W Elm Grove 10001' }, { name: 'Camera 108', partNumber: '10294', variant: 'J. Smith The Oaks' },
     // Street words that come before the house number.
     ...['Piazza', 'Piazzale', 'Viale', 'Vicolo', 'Corso', 'Strada', 'Paseo', 'Plaza', 'Avenida', 'Carrer', 'Camino',
       'Quai', 'Impasse', 'Chemin', 'Am Markt'].map(word => ({ name: `Camera ${word} 4`, partNumber: '10294' })),
