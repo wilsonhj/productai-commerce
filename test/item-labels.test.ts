@@ -107,3 +107,41 @@ test('a former price, by any of its labels or struck through, does not price the
     assert.deepEqual(await web(machine, snippet), [49900], snippet);
   }
 });
+
+// An amount without VAT or GST understates the shelf price wherever consumer prices include it.
+test('an amount marked as excluding sales tax does not price the item where shelf prices include it', async () => {
+  const at = async (country: string, currency: string, host: string, snippet: string, title = machine) => {
+    const link = 'https://shop.' + host + '/p/x';
+    const fetch = async () => Response.json({ results: [{ title, url: link, snippet }], shopping: [{ title, source: 'Shop', link, price: symbol[currency] + '499.00', snippet }] });
+    const query = { text: 'Acme ESP-900XL', partNumber: 'ESP-900XL', country, currency };
+    const leads = await createPerplexityOfferSource('example-only', { fetch }).find(query);
+    const listed = await createShoppingOfferSource('example-only', { fetch }).find(query);
+    return [leads[0]?.priceCents, listed[0]?.priceCents];
+  };
+  const symbol: Record<string, string> = { GBP: '£', EUR: '€', AUD: '$', USD: '$', CAD: '$' };
+  const gb = ['GB', 'GBP', 'co.uk'] as const, de = ['DE', 'EUR', 'de'] as const, au = ['AU', 'AUD', 'com.au'] as const;
+  for (const [market, snippet] of [
+    ...['£499.00 ex VAT', '£499.00 ex. VAT', '£499.00 excl VAT', '£499.00 (excl. VAT)', '£499.00 exc VAT', '£499.00 excluding VAT', 'Ex VAT: £499.00',
+      'Price excl. VAT: £499.00', '£499.00 plus VAT', '£499.00 + VAT', '£499.00 before VAT', '£499.00. VAT excluded.', 'All prices exclude VAT. £499.00']
+      .map(snippet => [gb, snippet] as const),
+    ...['499,00 € zzgl. MwSt.', '499,00 € zzgl. 19% MwSt.', '499,00 € zzgl. gesetzl. MwSt.', '499,00 € netto', 'netto 499,00 €', 'Nettopreis: 499,00 €',
+      '499,00 € exkl. MwSt.', '499,00 € ohne MwSt.', '499,00 €. Alle Preise zzgl. MwSt.', '499,00 € HT', '499,00 € + IVA', '499,00 € sin IVA', '499,00 € excl. btw']
+      .map(snippet => [de, snippet] as const),
+    ...['$499.00 ex GST', '$499.00 excl. GST', '$499.00 plus GST', 'Ex GST $499.00'].map(snippet => [au, snippet] as const),
+  ]) {
+    assert.deepEqual(await at(...market, snippet), [null, null], snippet);
+  }
+  assert.deepEqual(await at(...gb, '£499.00', machine + ' (ex VAT)'), [null, null]);
+  for (const [market, snippet] of [
+    [gb, '£499.00 inc VAT'], [gb, '£499.00 incl. VAT'], [de, '499,00 € inkl. MwSt.'], [de, '499,00 € inkl. MwSt., zzgl. Versand'],
+    [de, '499,00 €. Gewicht netto 5 kg.'], [au, '$499.00 inc GST'],
+  ] as const) {
+    assert.deepEqual((await at(...market, snippet))[0], 49900, snippet);
+  }
+  // North American shelf prices leave tax off, so saying so changes nothing.
+  for (const [country, currency, host] of [['US', 'USD', 'com'], ['CA', 'CAD', 'ca']] as const) {
+    for (const snippet of ['$499.00 plus tax', '$499.00 before tax', '$499.00 before GST']) {
+      assert.deepEqual(await at(country, currency, host, snippet), [49900, 49900], snippet);
+    }
+  }
+});

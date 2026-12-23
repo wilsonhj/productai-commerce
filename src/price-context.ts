@@ -157,3 +157,28 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
     });
   });
 }
+
+// Shelf prices in these countries include VAT or GST. In North America and Hong Kong they do not, or none applies.
+const taxInclusive = new Set(['AT', 'AU', 'BE', 'DE', 'ES', 'FI', 'FR', 'GB', 'GR', 'IE', 'IT', 'JP', 'LU', 'MX', 'NL', 'NZ', 'PT', 'SG']);
+// "ex VAT", "plus GST", "zzgl. 19% MwSt.", "sin IVA". Plain "tax" is left out: "plus tax" is a US shelf price.
+const salesTax = String.raw`(?:VAT|GST)`;
+const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusive of|before|plus|without)\b\.?|\+)\s*(?:UK |\d{1,2}(?:[.,]\d)?\s?% )?${salesTax}\b`
+  + String.raw`|\b${salesTax} (?:is )?(?:not included|excluded)\b`
+  + String.raw`|\b(?:zzgl|exkl|exklusive|ohne|excl)\b\.?\s*(?:(?:der |die )?gesetzl(?:\.|ich\p{L}*)?\s*)?(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|Mehrwertsteuer|USt)\b`
+  + String.raw`|(?:\+|\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
+// "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount.
+const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b|\bHT\b)`;
+const priced = String.raw`(?:\p{Sc}\s*\d[\d.,\u00a0\u202f]*(?:-|–)?|\d[\d.,\u00a0\u202f]*(?:-|–)?\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
+const between = String.raw`[\s*()\[\]·|,:;.–—-]*`;
+const exclusiveAmount = new RegExp([
+  String.raw`${priced}${between}(?:each )?${netMark}`,
+  String.raw`${netMark}(?: price)?${between}${priced}`,
+  // A statement about every price on the page: "All prices exclude VAT", "Alle Preise zzgl. MwSt."
+  String.raw`\b(?:prices?|preise?|prix|prezzi|precios)\b[^.!?|]{0,30}?${withoutTax}`,
+].join('|'), 'iu');
+const exclusiveTitle = new RegExp(withoutTax, 'iu');
+
+/** Whether the listing says its amount leaves out a tax that shoppers in this country pay in the shelf price. */
+export function excludesSalesTax(country: string, title: string, snippet: string): boolean {
+  return taxInclusive.has(country.toUpperCase()) && (exclusiveTitle.test(title) || exclusiveAmount.test(title) || exclusiveAmount.test(snippet));
+}
