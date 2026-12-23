@@ -7,6 +7,7 @@ import { createRuns, SavedRun } from '../src/plugin/runs.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
+import { createClaims } from '../src/plugin/claims.ts';
 import { discoveryItem, PluginError, publicOperation, publicSource } from '../src/plugin/contract.ts';
 import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
 
@@ -650,13 +651,69 @@ if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot
   };
   const claim: OperationSpec = { ...search, key: 'claim', provider: 'axioms', action: 'claim', url: truth };
   const plan: Plan = { ...f.plan(), operations: [search, claim],
-    limits: { ...limits, daily: { ...daily, perplexity: 1, axioms: 2 } } };
+    limits: { ...limits, daily: { ...daily, perplexity: 1, axioms: 3 } } };
   const allowance = createAllowance(f.store, { pool, now: f.deps.now, fetch: async () => Response.json({}) });
-  // A claim needs setup requests as well as the call, so two requests cannot finish one.
+  // A claim needs three setup requests before the call, so three requests cannot finish one.
   assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
   await allowance.authorize(actor, randomUUID(), plan, credentials).fetch(search.url!, post);
   assert.deepEqual(await allowance.spent!(actor, plan), ['perplexity', 'axioms']);
   assert.deepEqual(await allowance.spent!({ ...actor, subject: 'other' }, plan), ['axioms']);
   f.advance(86_400_000);
   assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
+});
+
+// Real claim adapter and ledger. The advice and the dispatch must agree on what one check costs.
+if (process.env.TEST_DATABASE_URL) test('a session opens only when the day has room to reach the check', async t => {
+  const url = URL.parse(process.env.TEST_DATABASE_URL!);
+  assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));
+  const schema = 'cost_' + randomUUID().replaceAll('-', '');
+  const pool = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+  t.after(async () => {
+    try { await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); } finally { await pool.end(); }
+  });
+  await pool.query('CREATE SCHEMA ' + schema);
+  await pool.query(await readFile(new URL('../src/plugin/sql/004-allowance.sql', import.meta.url), 'utf8'));
+  const claims = createClaims(policy, () => start);
+  for (const [provider, sources, cost] of [
+    ['axioms', { truth: { kind: 'guidance', category: 'laptops' } }, 4],
+    ['simplycodes', { merchant: { domain: 'example.com', verify: false } }, 5],
+  ] as const) {
+    // Room left today, from an empty ledger and from one already in use.
+    for (const [used, room] of [[0, cost - 1], [0, cost], [2, cost - 1], [2, cost]]) {
+      const f = fixture();
+      f.deps.claims = claims;
+      await f.api.preview(actor, { ...input, sources });
+      f.store.reserve = async (_owner, _run, _key, debit) => {
+        const tx = await pool.connect();
+        try { return await debit(tx); } finally { tx.release(); }
+      };
+      await pool.query('DELETE FROM plugin_allowance');
+      if (used) await pool.query(`INSERT INTO plugin_allowance (account_hash, provider, usage_day, used)
+        VALUES (sha256($1::bytea), $2, $3, $4)`,
+      [Buffer.from(JSON.stringify([actor.tenant, actor.subject])), provider, Math.floor(start / 86_400_000), used]);
+      const plan: Plan = { ...f.plan(), limits: { ...limits, daily: { ...daily, [provider]: used + room } } };
+      const sent: string[] = [];
+      const allowance = createAllowance(f.store, { pool, now: f.deps.now, fetch: async (_target, init) => {
+        if (init?.method !== 'POST') {
+          sent.push(init!.method!);
+          return new Response(null, { status: init?.method === 'GET' ? 405 : 204 });
+        }
+        const { id, method } = JSON.parse(String(init.body));
+        sent.push(method);
+        if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+        const result = method === 'initialize' ? { protocolVersion: '2025-06-18',
+          serverInfo: { name: 'Example data', version: '1' }, capabilities: { tools: {} } }
+          : method === 'tools/list' ? { tools: [{ name: 'axioms_resolve_checkout', inputSchema: { type: 'object' } }] }
+          : { content: [], isError: true };
+        return Response.json({ jsonrpc: '2.0', id, result }, { headers: { 'mcp-session-id': 'example-session' } });
+      } });
+      const label = provider + ' used ' + used + ' room ' + room;
+      assert.deepEqual(await allowance.spent!(actor, plan), room < cost ? [provider] : [], label);
+      const [row] = await claims.read(plan, allowance.authorize(actor, randomUUID(), plan, credentials));
+      if (room < cost) {
+        assert.deepEqual(sent, [], label);
+        assert.equal((await pool.query('SELECT coalesce(sum(used), 0)::int AS n FROM plugin_allowance')).rows[0].n, used, label);
+      } else assert.ok(sent.includes('tools/call'), label + ' ' + sent.join(',') + ' ' + row.status);
+    }
+  }
 });

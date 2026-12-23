@@ -24,6 +24,10 @@ const tools = {
 const initialize = { protocolVersion: '2025-11-25', capabilities: {},
   clientInfo: { name: 'productai-commerce', version: '0.1.0' } };
 
+// Requests needed to reach one check's answer. An MCP session sends initialize, initialized
+// and the standing stream before the call, and store checks also discover tools.
+const checkCost = { perplexity: 1, seller: 1, ecb: 1, axioms: 4, simplycodes: 5 } as const;
+
 function requireMatch(ok: unknown): asserts ok {
   if (!ok) throw new PluginError('forbidden');
 }
@@ -34,18 +38,19 @@ function account(actor: Actor) {
 
 // A single conditional upsert serializes the last remaining request across clients.
 // The store commits the debit together with the operation reservation, before I/O.
-function debit(actor: Actor, provider: Provider, max: number, now: Clock, onHold: () => void): Debit {
+// It takes one request, and only while the day has room for `room` of them.
+function debit(actor: Actor, provider: Provider, max: number, room: number, now: Clock, onHold: () => void): Debit {
   return async tx => {
     const result = await tx.query(`WITH stamp AS (
         SELECT COALESCE($4::bigint, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) AS ms)
       INSERT INTO plugin_allowance AS a (account_hash, provider, usage_day, used)
-        SELECT $1, $2, ms / 86400000, 1 FROM stamp
+        SELECT $1, $2, ms / 86400000, 1 FROM stamp WHERE $5::int <= $3::int
       ON CONFLICT (account_hash, provider) DO UPDATE
         SET usage_day = excluded.usage_day,
             used = CASE WHEN a.usage_day < excluded.usage_day THEN 1 ELSE a.used + 1 END
         WHERE a.held_until <= (SELECT ms FROM stamp)
-          AND (a.usage_day < excluded.usage_day OR (a.usage_day = excluded.usage_day AND a.used < $3))`,
-    [account(actor), provider, max, now === Date.now ? null : now()]);
+          AND (a.usage_day < excluded.usage_day OR (a.usage_day = excluded.usage_day AND a.used + $5::int <= $3))`,
+    [account(actor), provider, max, now === Date.now ? null : now(), room]);
     if (result.rowCount === 1) return true;
     const hold = await tx.query(`SELECT 1 FROM plugin_allowance
       WHERE account_hash = $1 AND provider = $2 AND held_until > $3`, [account(actor), provider, now()]);
@@ -60,9 +65,6 @@ export async function sweepAllowance(pool: Pool, now: Clock = Date.now) {
     DELETE FROM plugin_allowance USING stamp WHERE usage_day < ms / 86400000 AND held_until <= ms`,
   [now === Date.now ? null : now()]);
 }
-
-// Requests one check costs: an MCP check also initializes its session, and store checks discover tools.
-const checkCost = { perplexity: 1, seller: 1, ecb: 1, axioms: 3, simplycodes: 4 } as const;
 
 // True when the plan has checks to run and none of them can run today.
 export function exhausted(operations: readonly Pick<OperationSpec, 'available' | 'provider'>[], spent: Provider[]) {
@@ -125,7 +127,8 @@ function delay(result: RecordValue, now: number) {
   return Number.isFinite(reset) && reset > now ? Math.ceil((reset - now) / 1000) : detail.retryAfterSeconds ?? 30;
 }
 
-type Dispatch = { key: string; receive?: (response: Response, signal: AbortSignal) => Promise<number | undefined> };
+type Dispatch = { key: string; opens?: boolean;
+  receive?: (response: Response, signal: AbortSignal) => Promise<number | undefined> };
 
 function session(provider: Mcp, plan: Plan, operations: OperationSpec[], now: Clock) {
   const setup = plan.limits.setup.find(s => s.provider === provider);
@@ -183,7 +186,7 @@ function session(provider: Mcp, plan: Plan, operations: OperationSpec[], now: Cl
       key = op.key;
     }
     nextId++;
-    return { key, async receive(response, signal) {
+    return { key, opens: body.method === 'initialize', async receive(response, signal) {
       if (!response.ok) return;
       const result = await rpcResult(response, id, signal);
       requireMatch(result);
@@ -285,7 +288,8 @@ export function createAllowance(store: Store, options: Options = {}): Allowance 
           const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(init.signal ? [init.signal] : [])]);
           signal.throwIfAborted();
           let held = false;
-          const charge = debit(actor, provider, max, now, () => { held = true; });
+          // A session that cannot reach its check today is not opened.
+          const charge = debit(actor, provider, max, request.opens ? checkCost[provider] : 1, now, () => { held = true; });
           if (!await store.reserve(actor, runId, request.key, charge)) {
             if (held) return new Response(null, { status: 429 });
             throw new PluginError('rate_limited');
