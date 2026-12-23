@@ -295,6 +295,13 @@ test('a product name exemption never hides an address, postcode or phone number 
   ]) rejectSearchAndClaim({ name, market, ...(variant && { variant }) });
 });
 
+test('a lens aperture range is not read as a postal code', () => {
+  for (const name of ['Sigma 100-400mm f/5-6.3 DG DN OS', 'Nikon Z 100-400mm f/4.5-5.6 VR S', 'Tamron 70-300mm f/4.5-6.3 Di III RXD']) {
+    const raw = { item: { name, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, name);
+  }
+});
+
 test('a five-digit number with evidence of being a product number is not read as a postal code', () => {
   for (const fields of [
     { name: 'LEGO Titanic 10294' }, { name: 'LEGO Titanic', partNumber: '10294' }, { name: 'LEGO 75192' },
