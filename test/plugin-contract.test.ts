@@ -351,3 +351,45 @@ test('brand names that contain a pronoun, a question word or a title are product
     rejectSearchAndClaim({ name });
   }
 });
+
+test('a unit after a five-digit number never hides an address, place or phone number', () => {
+  for (const fields of [
+    { name: '55 rue Saint Honore 75001 lm' }, { name: 'Deliver to Jane Doe, Damrak 70 Amsterdam 10115 Wh' },
+    { name: '14 Elm Grove, apt 4, CA 90210 Wh' }, { name: 'Austin Texas 78701 lumens' }, { name: 'Pittsburgh 15213 Pa' },
+    { name: 'Tel 030 90182 Wh' }, { name: 'Camera 0171 23456 lb' }, { name: 'Camera 90210 Wh', partNumber: '10001' },
+    { name: 'Camera Berlin 10,115 Wh' },
+    // The same with units that stay, and round numbers.
+    { name: '55 rue Saint Honore 75000 lumens' }, { name: 'Deliver to Jane Doe 10100 mAh' }, { name: '14 Elm Grove 10100 lb' },
+    { name: 'Jane Doe Berlin 10100 mAh' }, { name: 'Jane Doe Austin Texas 78700 BTU' }, { name: 'Camera Tel 030 90100 lb' },
+    // A measurement is a round figure.
+    { name: 'Scranton 18509 mAh' }, { name: 'Camera 10001 lumens' }, { name: 'Camera 10,115 BTU' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('a house number beside a part number or set number keeps it refused', () => {
+  for (const fields of [
+    { name: 'Jane Doe 14 Elm Grove', partNumber: '02134' }, { name: '14 Elm Grove', partNumber: '10001' },
+    { name: 'Jane Doe 221B Baker', partNumber: '02134' }, { name: 'LEGO John Smith 14 Elm Grove 10001' },
+    { name: 'LEGO 14 Elm Grove 10001' }, { name: 'LEGO Jane Doe 14', variant: 'Elm Grove', partNumber: '10001' },
+    { name: '14-16 Elm Grove', partNumber: '02134' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('each guard on a product number holds by itself', () => {
+  for (const fields of [
+    // A numbered street whose number is the five digits.
+    { name: 'LEGO City 60380 Elm Way' },
+    // A telephone number in pairs.
+    { name: 'LEGO 10294 set 01 42 68' },
+    // A state code in another field.
+    { name: 'LEGO 10294 set', variant: 'NY' },
+    // A theme numbers its sets in one range.
+    { name: 'LEGO City 10294 black' },
+    // The fields are read in every order.
+    { name: 'NY Camera', partNumber: '10294' },
+    // Including the reverse order: only it puts this house number beside its street.
+    { name: 'Jane Doe 4', partNumber: '10001', variant: 'Elm Grove' },
+    // A processor number needs its tier.
+    { name: 'Camera 12100' },
+  ]) rejectSearchAndClaim(fields);
+});

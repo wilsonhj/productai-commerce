@@ -342,3 +342,43 @@ test('an underscore does not join a postal code to the word beside it', () => {
     assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
   }
 });
+
+test('discovery holds a unit, part number or set number to the same place checks', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: '55 rue Saint Honore 75001 lm' }, { name: 'Deliver to Jane Doe, Damrak 70 Amsterdam 10115 Wh' },
+    { name: '14 Elm Grove, apt 4, CA 90210 Wh' }, { name: 'Austin Texas 78701 lumens' }, { name: 'Tel 030 90182 Wh' },
+    { name: '14 Elm Grove 10100 lb' }, { name: 'Jane Doe Berlin 10100 mAh' },
+    { name: 'Jane Doe 14 Elm Grove', partNumber: '02134' }, { name: 'LEGO John Smith 14 Elm Grove 10001' },
+    { name: 'LEGO City 60380 Elm Way' }, { name: 'LEGO 10294 set 01 42 68' }, { name: 'LEGO 10294 set', variant: 'NY' },
+    { name: 'LEGO City 10294 black' }, { name: 'NY Camera', partNumber: '10294' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+  for (const fields of [
+    { name: 'Camera 24,000 BTU' }, { name: 'Anker 737 power bank 24,000 mAh' }, { name: 'Anker 737 24000mAh', partNumber: 'A1289' },
+    { name: 'iRobot Roomba 694', partNumber: '12345' }, { name: 'Anker Prime power bank', variant: '27650mAh' },
+    { name: 'DeWalt 20V MAX 12000 BTU heater' }, { name: 'Window AC 12000 btu' },
+    { name: 'LEGO Titanic 10294', variant: '2 pack' }, { name: 'Anker power bank 26800 mAh', variant: '2 ft cable' },
+    { name: 'Tamiya Wild One 1 Tb kit', partNumber: '58525' }, { name: 'Sony Xperia 256 GB bundle', partNumber: '10294' },
+    { name: 'Anker 737 power bank 24,000 mAh', variant: '2024 model' }, { name: 'Anker 737 power bank 24,000 mAh', variant: '16/512 GB' },
+  ]) assert.ok(!('error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields })), JSON.stringify(fields));
+});
+
+test('discovery keeps a telephone number or a spaced-out house number beside a set number refused', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: 'LEGO Classic 10294 06 12 34 56 78' }, { name: '01 42 68 53 00 - LEGO - 10001' },
+    { name: '7 - Damrak LEGO 70326' }, { name: '12a - Lindenweg Camera', partNumber: '10294' },
+    { name: 'LEGO 3/12 - Baker', partNumber: '10001' }, { name: 'Camera 14, Elm 24000 mAh' },
+    { name: 'Hauptstr. 5', partNumber: '10115' }, { name: 'Kalverstraat 92 Camera', partNumber: '10294' },
+    { name: 'LEGO Sunset Hwy 21201' }, { name: 'TX LEGO City 10001' }, { name: 'J Smith WA Camera', partNumber: '90210' },
+    // One word per case: a house number of one digit leaves only the street word to refuse on.
+    { name: 'Camera Kalverstraat 9', partNumber: '10294' }, { name: 'Camera Herengracht 4', partNumber: '10294' },
+    { name: 'Camera Tulpenlaan 4', partNumber: '10294' }, { name: 'Camera Lindenweg 4', partNumber: '10294' },
+    { name: 'LEGO Park Ave 21201' }, { name: 'LEGO Sunset Blvd 21201' }, { name: 'LEGO Elm Rd 21201' }, { name: 'LEGO Oak Ln 21201' },
+    // Street words that come before the house number.
+    ...['Piazza', 'Piazzale', 'Viale', 'Vicolo', 'Corso', 'Strada', 'Paseo', 'Plaza', 'Avenida', 'Carrer', 'Camino',
+      'Quai', 'Impasse', 'Chemin', 'Am Markt'].map(word => ({ name: `Camera ${word} 4`, partNumber: '10294' })),
+    // Lowercase state codes, beside the number or ending another field.
+    { name: 'LEGO Titanic ny 10001' }, { name: 'LEGO Titanic 10001', variant: 'ny' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+});
