@@ -39,7 +39,8 @@ async function fixture(t: TestContext, publicClient = false) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
-    methods: publicClient ? ['none'] : undefined, requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), afterRead: async () => {},
+    methods: publicClient ? ['none'] : undefined, metadata: {} as Record<string, unknown>,
+    requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -66,14 +67,15 @@ async function fixture(t: TestContext, publicClient = false) {
     pool, origin, profile: 'managed', promotions: ['claude'], now: () => state.time, perplexityAllowed: true,
     axioms: {
       clientId: 'provider', redirectUri: callback, issuer: providerIssuer,
-      ...(publicClient ? { tokenAuthMethod: 'none' as const, resource: 'https://mcp.example' } : { clientSecret: random() }),
+      ...(publicClient ? { tokenAuthMethod: 'none' as const, resource: 'https://mcp.axioms.ai' } : { clientSecret: random() }),
       scopes: ['truth'], merchantScopes: ['store'],
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
+      if (state.offline) throw new TypeError('fetch failed');
       if (String(url) === issuer + '/.well-known/oauth-authorization-server' + (publicClient ? '/api/auth' : '')) {
         return Response.json({ issuer: providerIssuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
-          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods });
+          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods, ...state.metadata });
       }
       assert.equal(String(url), issuer + '/token');
       state.authCalls++;
@@ -83,7 +85,7 @@ async function fixture(t: TestContext, publicClient = false) {
         assert.equal(auth, null);
         assert.equal(form.has('client_secret'), false);
         assert.deepEqual(form.getAll('client_id'), ['provider']);
-        assert.deepEqual(form.getAll('resource'), ['https://mcp.example']);
+        assert.deepEqual(form.getAll('resource'), ['https://mcp.axioms.ai']);
       } else {
         assert.ok(auth === 'Basic ' + Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
       }
@@ -97,7 +99,7 @@ async function fixture(t: TestContext, publicClient = false) {
         assert.ok(await calculatePKCECodeChallenge(form.get('code_verifier')!) === state.challenge);
       }
       return Response.json({ access_token: state.access, refresh_token: state.refresh, expires_in: 300,
-        token_type: 'Bearer', scope: state.scopes });
+        token_type: 'Bearer', ...(!state.omitScope && { scope: state.scopes }) });
     },
   };
   const sessions = {
@@ -118,7 +120,7 @@ async function fixture(t: TestContext, publicClient = false) {
     assert.equal(url.origin, issuer);
     assert.equal(url.searchParams.get('redirect_uri'), callback);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-    if (publicClient) assert.deepEqual(url.searchParams.getAll('resource'), ['https://mcp.example']);
+    if (publicClient) assert.deepEqual(url.searchParams.getAll('resource'), ['https://mcp.axioms.ai']);
     state.requested = url.searchParams.get('scope')!;
     state.challenge = url.searchParams.get('code_challenge')!;
     state.code = random();
@@ -319,6 +321,41 @@ test('a grant cannot request merchant scope on Gemini', integration, async t => 
   await links.settings(await start(links));
   assert.equal(state.requested, 'truth');
   assert.equal((await links.capabilities(actor)).simplycodes.available, false);
+});
+
+test('a token response may omit scope when it grants exactly what was requested', integration, async t => {
+  const { links, state, post, start } = await fixture(t);
+  state.omitScope = true;
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  await post('refresh');
+  assert.equal((await links.capabilities(alice)).simplycodes.available, true);
+  // An explicit empty grant is not an omitted one.
+  Object.assign(state, { omitScope: false, scopes: '' });
+  await links.settings(await start());
+  assert.equal((await links.capabilities(alice)).axioms.available, false);
+});
+
+test('failing to find the provider leaves the current connection in place', integration, async t => {
+  const { links, state, plan, post, start, storage } = await fixture(t);
+  await links.settings(await start());
+  const approved = await plan('axioms');
+  const calls = state.authCalls;
+  state.offline = true;
+  for (const action of ['refresh', 'axioms']) {
+    const response = await post(action);
+    assert.equal(response.status, 503);
+    assert.match(await response.text(), /connection has not changed/);
+  }
+  assert.equal(state.authCalls, calls);
+  assert.equal(storage.size, 1);
+  assert.equal((await links.capabilities(alice)).revision, approved.linkRevision);
+  assert.ok((await links.open(alice, approved)).axioms === state.access);
+  state.offline = false;
+  assert.equal((await post('refresh')).status, 303);
+  assert.equal((await links.capabilities(alice)).axioms.available, true);
+  assert.equal(storage.size, 1);
 });
 
 test('settings forms preserve their origin and all redirects suppress referrers', integration, async t => {
@@ -549,7 +586,34 @@ test('a provider method mismatch never triggers an authentication fallback', int
     const { post, state } = await fixture(t, publicClient);
     state.methods = publicClient ? ['client_secret_basic'] : ['none'];
     const res = await post('axioms');
-    assert.equal(res.headers.get('location'), '/settings/providers');
+    assert.equal(res.status, 503);
     assert.equal(state.authCalls, 0);
+  }
+});
+
+test('public grants bind to the dispatch origin even when bypassing startup settings', integration, async t => {
+  const { create } = await fixture(t);
+  assert.throws(() => create({ axioms: {
+    issuer, clientId: 'client', tokenAuthMethod: 'none', resource: 'https://other.example',
+    redirectUri: callback, scopes: ['truth'], merchantScopes: [],
+  } }), /Invalid provider settings/);
+});
+
+test('malformed discovery or conflicting endpoint parameters cannot start a provider link', integration, async t => {
+  for (const mode of [true, false]) {
+    const { post, state } = await fixture(t, mode);
+    for (const metadata of [
+      { token_endpoint_auth_methods_supported: null },
+      { token_endpoint_auth_methods_supported: [mode ? 'none' : 'client_secret_basic', null] },
+      { code_challenge_methods_supported: 'NOT-S256' },
+      { code_challenge_methods_supported: ['S256', false] },
+      { authorization_endpoint: issuer + '/authorize?resource=other' },
+      { authorization_endpoint: issuer + '/authorize?%73cope=store' },
+      { token_endpoint: issuer + '/token?resource=other' },
+    ]) {
+      state.metadata = metadata;
+      assert.equal((await post('axioms')).status, 503, Object.keys(metadata)[0]);
+      assert.equal(state.authCalls, 0);
+    }
   }
 });

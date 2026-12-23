@@ -193,6 +193,8 @@ if (process.env.TEST_DATABASE_URL) {
       }
       const data = result();
       await assert.rejects(a.finish(actor, runId, data), { code: 'invalid_output' });
+      // A result cannot silently drop a planned check.
+      await assert.rejects(a.finish(actor, runId, { ...data, sources: [] }), { code: 'invalid_output' });
       const pending = { optionId: randomUUID(), readyAt: start + 30_000, checkId: randomUUID() };
       await a.finish(actor, runId, { state: 'unavailable', summary: 'Example data',
         sources: [{ key: 'claim', status: 'pending', observedAt: null, limitations: [], evidence: [], pending }] });
@@ -249,10 +251,17 @@ if (process.env.TEST_DATABASE_URL) {
       assert.equal((await b.status(actor, p.previewId)).state, 'expired');
       await b.sweep();
       await assert.rejects(a.status(actor, p.previewId), notFound);
-      time = start + 1_799_999;
+      // Four minutes must remain to finish and read a run. One millisecond less spends nothing.
+      time = start + 1_560_001;
+      const late = plan(time);
+      await a.put(actor, late);
+      await assert.rejects(b.activate(actor, late.previewId, late.version), conflict);
+      assert.equal((await a.status(actor, late.previewId)).state, 'awaiting_approval');
+      time = start + 1_560_000;
       const last = plan(time);
       await a.put(actor, last);
       const { runId } = await b.activate(actor, last.previewId, last.version);
+      time = start + 1_799_999;
       const workspace = await b.workspace(actor);
       assert.equal(workspace.expiresAt, start + 1_800_000);
       assert.equal(workspace.comparisons.length, 1);

@@ -81,6 +81,9 @@ export interface ReviewActions {
   inspect: Store['inspect'];
   confirm(actor: Actor, previewId: string, version: string): Promise<Research>;
   cancel: Store['cancel'];
+  // The deadline a new run would inherit, or null when it would start a workspace.
+  // Not open means too little time remains to finish and read another run.
+  workspace(actor: Actor): Promise<{ expiresAt: number; open: boolean } | null>;
 }
 
 export type Registration = { clientId: string; host: Host; scopes: readonly Scope[] };

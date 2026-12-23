@@ -7,7 +7,7 @@ import { createRuns } from '../src/plugin/runs.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
-import { discoveryItem, publicOperation, publicSource } from '../src/plugin/contract.ts';
+import { discoveryItem, PluginError, publicOperation, publicSource } from '../src/plugin/contract.ts';
 import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
 
 // Example data. Every provider send is intercepted, including SDK setup and cleanup.
@@ -56,6 +56,8 @@ function fixture() {
       return true;
     },
     async finish(_actor, _run, output) {
+      // Like the ledger, refuse a late write for a revoked grant.
+      if (!active) throw new PluginError('not_found');
       result = output;
       workspace.runs.push({ ...output, runId: runId!, previewId: stored.previewId, item: stored.item, input: stored.input });
     },
@@ -427,6 +429,38 @@ test('zero remaining and unauthorized merchant checks never open a transport', a
   const result = await f.api.confirm(gemini, preview.previewId, f.plan().version);
   assert.deepEqual(result.sources.map(s => s.status), ['limit_reached', 'disabled']);
   assert.equal(f.calls(), 0);
+});
+
+test('a lapsed access check after the provider answered keeps the evidence but never returns it', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const { active } = f.deps.identity;
+  let live = true;
+  f.deps.identity.active = async owner => live && active(owner);
+  const read = f.deps.market.read;
+  f.deps.market.read = async (plan, io) => {
+    const rows = await read(plan, io);
+    live = false;
+    return rows;
+  };
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version), { code: 'unauthorized' });
+  await assert.rejects(f.api.research(actor, { previewId }), { code: 'unauthorized' });
+  live = true;
+  const answer = await f.api.research(actor, { previewId });
+  assert.equal(answer.state, 'complete');
+  assert.equal(answer.sources[0].evidence.length, 2);
+  assert.equal(f.calls(), 1);
+});
+
+test('the review window reports the deadline a new run would inherit', async () => {
+  const f = fixture();
+  assert.deepEqual(await f.api.workspace(actor), { expiresAt: start + 1_800_000, open: true });
+  f.advance(1_560_000);
+  assert.equal((await f.api.workspace(actor))?.open, true);
+  f.advance(1);
+  assert.equal((await f.api.workspace(actor))?.open, false);
+  f.advance(240_000);
+  assert.equal(await f.api.workspace(actor), null);
 });
 
 test('do not send when the workspace ended during the final authorization check', async () => {

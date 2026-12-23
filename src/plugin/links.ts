@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'openid-client';
 import type { Pool, PoolClient } from 'pg';
+import { axiomsResource } from './axioms.ts';
 import { PluginError } from './contract.ts';
 import { withGrantLock } from './identity.ts';
 import type {
@@ -49,6 +50,22 @@ export async function sweepLinks(pool: Pool, vault: Vault) {
   }));
 }
 
+// Discovery may specify routing parameters, but never parameters owned by this client.
+const grantParameters = new Set([
+  'client_id', 'client_secret', 'redirect_uri', 'response_type', 'resource', 'scope', 'state',
+  'code_challenge', 'code_challenge_method', 'code', 'code_verifier', 'grant_type', 'refresh_token',
+]);
+function providerEndpoint(value: unknown, issuer: URL) {
+  const url = typeof value === 'string' && URL.parse(value);
+  return url && url.origin === issuer.origin && !url.username && !url.password && !url.hash &&
+    !Array.from(url.searchParams.keys()).some(key => grantParameters.has(key));
+}
+
+function advertises(values: unknown, expected: string) {
+  return Array.isArray(values) && values.every(v => typeof v === 'string' && /^[!-~]+$/.test(v)) &&
+    values.includes(expected);
+}
+
 async function provider(config: LinkConfig) {
   const client = config.axioms!;
   const issuer = new URL(client.issuer);
@@ -64,10 +81,10 @@ async function provider(config: LinkConfig) {
       },
     });
   const metadata = discovered.serverMetadata();
-  const methods = metadata.token_endpoint_auth_methods_supported ?? ['client_secret_basic'];
-  if (!Array.isArray(methods) || !methods.includes(method) || metadata.issuer !== client.issuer ||
-      !metadata.authorization_endpoint || !metadata.token_endpoint || new URL(metadata.token_endpoint).origin !== issuer.origin ||
-      new URL(metadata.authorization_endpoint).origin !== issuer.origin || !metadata.supportsPKCE('S256')) {
+  const { token_endpoint_auth_methods_supported: methods = ['client_secret_basic'] } = metadata;
+  if (metadata.issuer !== client.issuer || !advertises(methods, method) ||
+      !advertises(metadata.code_challenge_methods_supported, 'S256') ||
+      !providerEndpoint(metadata.authorization_endpoint, issuer) || !providerEndpoint(metadata.token_endpoint, issuer)) {
     throw new PluginError('unavailable');
   }
   return discovered;
@@ -92,8 +109,7 @@ export function createLinks(
       (axioms && (new URL(axioms.issuer).protocol !== 'https:' || axioms.redirectUri !== origin + callback ||
         !axioms.clientId || !axioms.scopes.length ||
         (axioms.tokenAuthMethod === 'none'
-          ? axioms.clientSecret !== undefined || !axioms.resource?.startsWith('https://') ||
-            URL.parse(axioms.resource)?.origin !== axioms.resource
+          ? axioms.clientSecret !== undefined || axioms.resource !== axiomsResource
           : !axioms.clientSecret) ||
         axioms.merchantScopes.some(s => axioms.scopes.includes(s)) ||
         requested.some(s => !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(s))))) {
@@ -217,11 +233,18 @@ export function createLinks(
     return redirect();
   }
 
-  async function exchange(actor: Actor, revision: string, authorize: (client: oauth.Configuration) =>
+  // Discover before replacing a link, so failing to find the provider costs nothing.
+  // After that the refresh token may already be spent, so a failed exchange drops the link.
+  const discover = () => provider(config).catch(() => undefined);
+  const unreachable = () => new Response(
+    'Axioms cannot be reached. Your connection has not changed. Go back and try again later.', { status: 503, headers });
+
+  async function exchange(actor: Actor, revision: string, authorize: () =>
     Promise<oauth.TokenEndpointResponse>, previous?: Secret) {
     try {
-      const token = await authorize(await provider(config));
-      const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [];
+      const token = await authorize();
+      // OAuth omits scope when it grants exactly what was requested.
+      const scopes = token.scope?.split(' ') ?? previous?.scopes ?? [...grantScopes(actor)];
       if (token.token_type.toLowerCase() !== 'bearer' || !bearer.test(token.access_token) ||
           !token.expires_in || !Number.isSafeInteger(token.expires_in) || token.expires_in < 1 ||
           !axioms!.scopes.every(s => scopes.includes(s)) ||
@@ -250,7 +273,7 @@ export function createLinks(
       ({ revision, verifier } = result.rows[0]);
       await tx.query('UPDATE plugin_provider_links SET verifier=NULL WHERE revision=$1', [revision]);
     });
-    return exchange(actor, revision, client => oauth.authorizationCodeGrant(client, url,
+    return exchange(actor, revision, async () => oauth.authorizationCodeGrant(await provider(config), url,
       { expectedState: state, pkceCodeVerifier: verifier }, resource));
   }
 
@@ -357,9 +380,10 @@ export function createLinks(
       if (!axioms || env?.axioms) throw new PluginError('forbidden');
       if (action === 'axioms') {
         const state = oauth.randomState(), verifier = oauth.randomPKCECodeVerifier();
+        const client = await discover();
+        if (!client) return unreachable();
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
-          const client = await provider(config);
           return redirect(oauth.buildAuthorizationUrl(client, {
             ...resource, redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
             code_challenge_method: 'S256', code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
@@ -370,9 +394,11 @@ export function createLinks(
         const link = records.axioms;
         if (!link?.renewable || !eligible(actor, link)) throw new PluginError('forbidden');
         const previous = await vault.get(link.revision);
+        const client = await discover();
+        if (!client) return unreachable();
         const revision = await begin(actor, 'axioms', undefined, link.revision);
         if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return fail(revision);
-        return exchange(actor, revision, client => oauth.refreshTokenGrant(client, previous.refreshToken!, {
+        return exchange(actor, revision, () => oauth.refreshTokenGrant(client, previous.refreshToken!, {
           ...resource, scope: link.scopes.join(' '),
         }), previous);
       }

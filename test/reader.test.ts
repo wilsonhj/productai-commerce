@@ -1135,6 +1135,7 @@ test('signed-in Commerce review has pending, started, cancelled, expired and den
   let calls = 0, now = 0;
   const review = createReview(sessions, {
     async inspect() { return plan; },
+    async workspace() { return null; },
     async cancel() {},
     async confirm() {
       calls++;

@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { readUniqueJson } from './unique-json.ts';
 import { sellerDomain, sellerHost } from './engine/policy.ts';
+import { axiomsResource } from './plugin/axioms.ts';
 import { outputSchemas } from './plugin/contract.ts';
 import type { ServiceConfig } from './plugin/ports.ts';
 import type { Hosted, Pilot } from './app.ts';
@@ -144,7 +145,7 @@ export function pluginSettings(env: NodeJS.ProcessEnv): ServiceConfig {
     if (method !== 'none' && env.COMMERCE_AXIOMS_RESOURCE !== undefined) invalid('AXIOMS_RESOURCE');
     providers.axioms = {
       issuer: read('AXIOMS_ISSUER', https), clientId: read('AXIOMS_CLIENT_ID', identifier),
-      ...(method === 'none' ? { tokenAuthMethod: method, resource: read('AXIOMS_RESOURCE', endpoint) }
+      ...(method === 'none' ? { tokenAuthMethod: method, resource: read('AXIOMS_RESOURCE', z.literal(axiomsResource)) }
         : { clientSecret: read('AXIOMS_CLIENT_SECRET', secret) }),
       redirectUri: origin + '/settings/providers/callback',
       scopes, merchantScopes,
