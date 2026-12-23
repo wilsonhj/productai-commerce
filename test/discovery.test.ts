@@ -357,6 +357,8 @@ test('discovery holds a unit, part number or set number to the same place checks
     { name: 'Camera 24,000 BTU' }, { name: 'Anker 737 power bank 24,000 mAh' }, { name: 'Anker 737 24000mAh', partNumber: 'A1289' },
     { name: 'iRobot Roomba', partNumber: '12345' }, { name: 'Anker Prime power bank', variant: '27650mAh' },
     { name: 'DeWalt 20V MAX 12000 BTU heater' }, { name: 'Window AC 12000 btu' },
+    // DC is a LEGO theme, not only a state code.
+    { name: 'LEGO DC Batmobile 76139' },
     // An aperture is not a house number.
     { name: 'Nikon Z 24-120 f/4 S', variant: 'black' },
     { name: 'LEGO Titanic 10294', variant: '2 pack' }, { name: 'Anker power bank 26800 mAh', variant: '2 ft cable' },
