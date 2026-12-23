@@ -184,6 +184,27 @@ test('research headings call fixture policy text an example and keep live policy
   assert.deepEqual(await headings('live'), ['Published by retailer', 'Needs confirmation']);
 });
 
+test('retailer evidence is one card per seller, keeping every source and naming what still needs confirming', async () => {
+  const unconfirmed = (field: string, text: string) => ({ merchant: 'a.example', field, status: 'needs_confirmation', text, url: null });
+  const evidence = [
+    unconfirmed('online_availability', 'Confirm it can be ordered.'),
+    { merchant: 'a.example', field: 'returns', status: 'published', text: 'Return terms.', url: 'https://example.org/returns' },
+    unconfirmed('tax', 'Use a checkout quote.'),
+    { merchant: 'b.example', field: 'warranty', status: 'published', text: 'Warranty terms.', url: 'https://example.org/warranty' },
+  ];
+  const harness = researchForm(async () => Response.json({ mode: 'live', options: [], evidence }), 'live');
+  await harness.submit();
+  const cards = harness.results.descendants.filter(node => node.className === 'research-listing');
+  const text = (card: ResearchNode) => card.descendants.map(node => node.textContent).filter(Boolean).join(' ');
+  assert.deepEqual(cards.map(card => card.children[0].textContent), ['a.example', 'b.example']);
+  assert.match(text(cards[0]), /Returns Published by retailer Return terms\. Retailer source Needs confirmation : online availability, tax\./);
+  // The advice for each unconfirmed field stays available under that line.
+  assert.match(text(cards[0]), /Confirm it can be ordered\..*Use a checkout quote\./);
+  assert.doesNotMatch(text(cards[1]), /Needs confirmation/);
+  assert.deepEqual(cards.map(card => card.descendants.filter(node => node.tag === 'a').map(node => node.attrs.href)),
+    [['https://example.org/returns'], ['https://example.org/warranty']]);
+});
+
 test('a shortlist pick identifies the selected listing when retailers use the same title', async () => {
   const common = { title: 'Scarlett 2i2', relation: 'matching_title', currency: 'USD' };
   const options = [

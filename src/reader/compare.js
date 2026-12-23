@@ -643,26 +643,71 @@ function evidenceGroup(document, evidence, mode, pages = false) {
     return section;
   }
   const list = researchElement(document, 'ul', 'research-list');
-  for (const fact of evidence) {
-    const item = researchElement(document, 'li', 'research-listing');
-    const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
-    item.append(researchElement(document, 'h4', '', pages ? fact.merchant : [fact.merchant, field].filter(Boolean).join(' · ')),
-      // No retailer published the example text, so example data may not carry that heading.
-      researchElement(document, 'p', 'muted', pages ? 'Price and stock unconfirmed' : fact.status !== 'published' ? 'Needs confirmation'
-        : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
-      researchElement(document, 'p', '', fact.text));
-    const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
-    if (anchor) {
-      item.append(anchor);
-      if (pages) offerEstimate(item, {
-        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
-        currency: fact.currency ?? 'USD', relation: fact.relation,
-      }, { mode });
+  if (pages) {
+    for (const fact of evidence) list.append(pageCard(document, fact, mode));
+  } else {
+    const sellers = new Map();
+    for (const fact of evidence) {
+      if (!sellers.has(fact.merchant)) sellers.set(fact.merchant, []);
+      sellers.get(fact.merchant).push(fact);
     }
-    list.append(item);
+    for (const [merchant, facts] of sellers) list.append(sellerCard(document, merchant, facts, mode));
   }
   section.append(list);
   return section;
+}
+
+function pageCard(document, fact, mode) {
+  const item = researchElement(document, 'li', 'research-listing');
+  item.append(researchElement(document, 'h4', '', fact.merchant),
+    researchElement(document, 'p', 'muted', 'Price and stock unconfirmed'),
+    researchElement(document, 'p', '', fact.text));
+  const anchor = researchLink(document, fact.url, 'Open product page');
+  if (anchor) {
+    item.append(anchor);
+    offerEstimate(item, {
+      merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
+      currency: fact.currency ?? 'USD', relation: fact.relation,
+    }, { mode });
+  }
+  return item;
+}
+
+const researchField = field => Object.hasOwn(researchFields, field) ? researchFields[field] : 'Retailer information';
+
+// One card per seller. Each published or linked statement keeps its own status and source;
+// the rest is one line naming what still needs confirming, with the advice folded under it.
+function sellerCard(document, merchant, facts, mode) {
+  const card = researchElement(document, 'li', 'research-listing');
+  card.append(researchElement(document, 'h4', '', merchant));
+  const open = [];
+  for (const fact of facts) {
+    const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
+    if (fact.status !== 'published' && !anchor) {
+      open.push(fact);
+      continue;
+    }
+    const block = researchElement(document, 'div', 'seller-fact');
+    block.append(researchElement(document, 'h5', '', researchField(fact.field)),
+      // No retailer published the example text, so example data may not carry that heading.
+      researchElement(document, 'p', 'muted', fact.status !== 'published' ? 'Needs confirmation'
+        : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
+      researchElement(document, 'p', '', fact.text));
+    if (anchor) block.append(anchor);
+    card.append(block);
+  }
+  if (!open.length) return card;
+  const block = researchElement(document, 'div', 'seller-fact');
+  const line = researchElement(document, 'p');
+  line.append(researchElement(document, 'span', 'muted', 'Needs confirmation'),
+    researchElement(document, 'span', '', ': ' + open.map(fact => researchField(fact.field).toLowerCase()).join(', ') + '.'));
+  const details = researchElement(document, 'details');
+  const advice = researchElement(document, 'ul');
+  for (const fact of open) advice.append(researchElement(document, 'li', '', fact.text));
+  details.append(researchElement(document, 'summary', '', 'What to check'), advice);
+  block.append(line, details);
+  card.append(block);
+  return card;
 }
 
 function renderResearch(results, answer, soldOut) {
