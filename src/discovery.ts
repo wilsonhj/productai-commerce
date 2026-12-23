@@ -40,7 +40,7 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
     condition: condition as DiscoveryItem['condition'], ...market };
 }
 
-function plan(provider: 'perplexity' | 'serper', body: Record<string, unknown>, settings: SellerSettings) {
+export function plan(provider: 'perplexity' | 'serper', body: Record<string, unknown>, settings: SellerSettings) {
   const { checkSellers = false, ...fields } = body;
   if (typeof checkSellers !== 'boolean') return;
   const item = parseDiscoveryItem(fields);
@@ -56,7 +56,7 @@ function plan(provider: 'perplexity' | 'serper', body: Record<string, unknown>, 
 
 // A title can repeat the requested terms without establishing identity.
 // Keep partial matches as links only and never derive a ranking or total.
-function displayLead(item: DiscoveryItem, lead: OfferLead) {
+export function displayLead(item: DiscoveryItem, lead: OfferLead) {
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
     .replace(/(?:α|\ba)7\s*v\b/g, 'a7 v').replace(/(\d)\s+(gb|tb)\b/g, '$1$2');
   const words = (value: string): string[] => normalize(value).match(/[\p{L}\d]+/gu) ?? [];
