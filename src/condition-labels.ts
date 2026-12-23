@@ -38,7 +38,7 @@ export const priorUse = new RegExp(String.raw`(?:${use.source} (?:${byOwner}|on 
 const usedLabel = /(?! (?:by|to|with(?! (?:(?:original )?box|care)\b)|as(?! is\b)|on|for)\b)/;
 // "As new" can label a unit or introduce a clause about a future update.
 const asNew = /as[- ]+[(\["“]?\s*new(?=\s*(?:$|[.,;:!?|·•"”\])–—-]|condition\b))/;
-export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|\b(?:pre[- ]?owned|(?:second|2nd)[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
+export const used = new RegExp(String.raw`${priorUse.source}|${use.source}${usedLabel.source}\b|[([]\s*returned\s*[)\]]|\b(?:pre[- ]?owned|pre[- ]?loved|(?:gently|lightly)[- ]loved|(?:second|2nd)[- ]?hand|like[- ]+[(\["“]?\s*new|${asNew.source})\b`, 'i');
 export const grade = /\b(?:grade[- ]?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i;
 const statedNew = /\b(?:brand[- ]new|new in box|new condition)\b/i;
 const newLabel = /(?:\s[-–—|:]\s*new|\(new\))$/i;
