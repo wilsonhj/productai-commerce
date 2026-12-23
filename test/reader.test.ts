@@ -590,18 +590,35 @@ test('the offers come first and the provenance of the check follows in a closed 
   const section = about(html);
   for (const text of [
     'example.com', 'SimplyCodes', 'Last verified', 'datetime="2026-11-30T18:00:00Z"', 'May be out of date',
-    'Checked <time', 'Illustrative store-level evidence.', 'Checked through', 'Web', 'These codes have not been verified.',
+    'Checked <time', 'Checked through', 'Web', 'These codes have not been verified.',
   ]) assert(section.includes(text), text);
-  assert.doesNotMatch(html.slice(0, html.indexOf('<details class="about')), /Last verified|Illustrative store-level/);
+  assert.doesNotMatch(html.slice(0, html.indexOf('<details class="about')), /Last verified/);
 });
 
 test('a result without offers shows the provenance of the check open', () => {
-  for (const state of ['empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
-    const { html } = renderLookup({ ...exampleLookup, state, offers: [], channels: ['shopper_extension'] });
+  for (const [state, meaning] of [
+    ['empty', /returned no offers for this store/], ['scoped_negative', /does not mean no code exists/],
+    ['untested', /does not mean none of them works/], ['withheld', /did not release offer details/],
+    ['unresolved', /could not match this store/],
+  ] as const) {
+    const { html } = renderLookup({ ...exampleLookup, state, offers: [], channels: ['shopper_extension'], freshness: 'measured' });
     assert.match(html, /<details class="about" open>\s*<summary>About this check<\/summary>/, state);
-    assert.match(about(html), /SimplyCodes/, state);
-    assert.match(about(html), /Illustrative store-level evidence\./, state);
+    assert.match(about(html), meaning, state);
     assert.match(html, storeScope, state);
+  }
+});
+
+test('About this check speaks to the shopper, never with the provider text written for software', () => {
+  const capsule = '623 recorded checkout tests; this answer asserts no working-code count. Treat that as unknown, not as zero.';
+  for (const state of ['offers', 'empty', 'scoped_negative', 'untested', 'withheld', 'unresolved'] as const) {
+    const { html } = renderLookup({ ...exampleLookup, state, capsule, offers: state === 'offers' ? exampleLookup.offers : [] });
+    assert.doesNotMatch(html, /Treat that|asserts no|recorded checkout tests/, state);
+  }
+  // An out-of-date negative is no claim either way.
+  for (const state of ['empty', 'scoped_negative'] as const) {
+    const { html } = renderLookup({ ...exampleLookup, state, offers: [], channels: ['web'], freshness: 'stale' });
+    assert.match(about(html), /may be out of date, so it makes no claim either way/, state);
+    assert.doesNotMatch(about(html), /no code exists|returned no offers/, state);
   }
 });
 

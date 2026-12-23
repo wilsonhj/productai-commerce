@@ -17,6 +17,17 @@ const stateLabels = {
   withheld: 'Offer details withheld',
   unresolved: 'Store could not be matched',
 };
+// What an answer without offers means for the shopper. The provider's own summary is written for
+// software, so the reader words each kind of answer itself.
+const stateNotes = {
+  empty: 'SimplyCodes returned no offers for this store.',
+  scoped_negative: 'SimplyCodes found no offers in the channels it checked. That does not mean no code exists.',
+  untested: 'SimplyCodes reports no passing checkout test for these codes. That does not mean none of them works.',
+  withheld: 'SimplyCodes did not release offer details for this store, so this says nothing about its codes.',
+  unresolved: 'SimplyCodes could not match this store, so it has nothing to report about its codes.',
+};
+// An out-of-date negative is no claim at all.
+const staleNegative = 'This record may be out of date, so it makes no claim either way about codes for this store.';
 const freshnessLabels = { stale: 'May be out of date', unmeasured: 'Freshness not reported' };
 const channelLabels = { shopper_extension: 'Browser extension', expert_verification: 'Expert review' };
 const caveatLabels = { unverified_codes: 'These codes have not been verified.' };
@@ -293,7 +304,7 @@ export function renderLookupError(mode, code, { pilot = false, retryAfterSeconds
 }
 
 export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
-  const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
+  const { mode, state, merchant, channels, caveats, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const clock = clockFor(now, timeZone);
   const hasOffers = state === 'offers';
   const deals = (hasOffers || state === 'empty' || state === 'untested') && Array.isArray(lookup.deals) ? lookup.deals : [];
@@ -312,6 +323,8 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   // With deals to show, an untested store still says that its codes are untested.
   const result = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
   const reused = lookup.reused === true;
+  const note = freshness === 'stale' && (state === 'empty' || state === 'scoped_negative') ? staleNegative
+    : Object.hasOwn(stateNotes, state) ? stateNotes[state] : '';
   const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
     ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];
 
@@ -342,7 +355,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
             ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
         </dl>
         ${reused ? '' : checkedAt}
-        ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
+        ${note ? `<p>${note}</p>` : ''}
         ${channels.length ? `<p><strong>Checked through</strong> ${channels.map(channelLabel).join(', ')}</p>` : ''}
         ${caveatNotes.length ? `<ul class="caveats">${caveatNotes.map((note) => `<li>${note}</li>`).join('')}</ul>` : ''}
       </details>
