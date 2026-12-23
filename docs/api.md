@@ -671,8 +671,8 @@ A deal has no test status and never has a feedback token.
 | `state` | Meaning | `offers` | `deals` | What the shopper reads |
 |---|---|---|---|---|
 | `offers` | The provider has verified code offers for the store. | One or more | Possible | "2 store offers found", or "1 code offer and 2 code-free store offers found". A summary line says how many current offers passed their last checkout test. |
-| `empty` | The provider's answer is verified and lists no code offers. | None | Possible | "No offers returned", or "1 code-free store offer found" |
-| `scoped_negative` | The provider is confident there are no offers in the channels it checked. `channels` names them. | None | None | "No offers found in checked channels" |
+| `empty` | The provider's answer is verified and lists no code offers. | None | Possible | "No offers returned", or "1 code-free store offer found"; "No current claim about codes for this store" when `freshness` is `stale` and there is no code-free offer |
+| `scoped_negative` | The provider is confident there are no offers in the channels it checked. `channels` names them. | None | None | "No offers found in checked channels", or "No current claim about codes for this store" when `freshness` is `stale` |
 | `untested` | The provider has not tested the store's codes. | None | Possible | "Store offers are untested", or "Store codes are untested; 1 code-free store offer found" |
 | `withheld` | The provider holds back the offer details. | None | None | "Offer details withheld" |
 | `unresolved` | The provider could not match the store. `capsule` and `evidenceAt` are `null` and `freshness` is `unmeasured`. | None | None | "Store could not be matched" |

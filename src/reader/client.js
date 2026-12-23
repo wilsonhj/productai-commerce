@@ -279,8 +279,10 @@ const storeFindings = {
 function renderStoreCheck(store, mode, clock) {
   if (!store || typeof store !== 'object' || !Object.hasOwn(storeFindings, store.verdict)) return '';
   const count = store.workingCount;
-  const finding = store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count >= 0
-    ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
+  // An out-of-date negative is no claim at all, as the case page and the checkout brief also say.
+  const finding = store.verdict === 'CONFIDENT_NO' && store.stale === true ? 'No claim either way about codes for this store'
+    : store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count >= 0
+      ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
   const tested = timestamp(typeof store.lastTestedAt === 'string' ? store.lastTestedAt : null,
     'Test date unavailable', clock, 'Last tested ', true);
   const source = mode === 'fixture' ? 'Example store check' : 'Store check by SimplyCodes';
@@ -321,9 +323,10 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
   const found = counts.length ? `${counts.join(' and ')} found` : '';
   // With deals to show, an untested store still says that its codes are untested.
-  const result = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
+  const outOfDateNegative = freshness === 'stale' && (state === 'empty' || state === 'scoped_negative');
+  const result = !found ? (outOfDateNegative ? 'No current claim about codes for this store' : stateLabels[state]) : state === 'untested' ? `Store codes are untested; ${found}` : found;
   const reused = lookup.reused === true;
-  const note = freshness === 'stale' && (state === 'empty' || state === 'scoped_negative') ? staleNegative
+  const note = outOfDateNegative ? staleNegative
     : Object.hasOwn(stateNotes, state) ? stateNotes[state] : '';
   const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
     ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];

@@ -988,6 +988,21 @@ test('a live store check names SimplyCodes, states its finding and date, and sit
   assert.match(untested, /No passing checkout test on record · Test date unavailable · May be out of date<\/p>/);
 });
 
+test('an out-of-date negative makes no claim either way on a card page, and keeps its date', () => {
+  const store = { verdict: 'CONFIDENT_NO', workingCount: 0, lastTestedAt: '2026-11-29T12:00:00Z', stale: true } as const;
+  const line = renderLookup({ ...exampleLookup, mode: 'live', store }, undefined, 'UTC').html.match(/<p class="store-check">.*?<\/p>/)![0];
+  assert.match(line, /No claim either way about codes for this store · Last tested <time datetime="2026-11-29T12:00:00Z">[^<]+<\/time> · May be out of date/);
+  assert.doesNotMatch(line, /not working/);
+
+  // The answer above it follows the same rule when its own record is out of date.
+  for (const state of ['empty', 'scoped_negative'] as const) {
+    const stale = renderLookup({ ...exampleLookup, mode: 'live', state, offers: [], channels: ['web'], freshness: 'stale' });
+    assert.equal(stale.status, 'No current claim about codes for this store', state);
+  }
+  const current = renderLookup({ ...exampleLookup, mode: 'live', state: 'scoped_negative', offers: [], channels: ['web'], freshness: 'measured' });
+  assert.equal(current.status, 'No offers found in checked channels');
+});
+
 test('a store check stays inert and is absent when there is none, after an error or with an unknown verdict', () => {
   const hostile = renderLookup({
     ...exampleLookup, mode: 'live',
