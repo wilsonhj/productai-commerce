@@ -37,10 +37,11 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   const splitZip = /\b(?:\d[ ./_-]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
   // Only the five-digit checks skip proven product numbers, such as LEGO 10294 or 15000 BTU.
   const masked = withoutProductNumbers({ name, partNumber, variant });
-  // An underscore is a word character to the boundary checks, so read it as a space.
-  const digits = [masked.name, masked.partNumber, masked.variant].filter(Boolean).join(' ').replace(/_/g, ' ');
+  const digits = [masked.name, masked.partNumber, masked.variant].filter(Boolean).join(' ');
+  // An underscore is a word character to the boundary checks, so read it as a space too.
+  const spellings = [digits, digits.replace(/_/g, ' ')];
   if (personalDetail(text, undefined) || ukPostcode.test(text)
-      || splitZip.test(digits) || /\b\d{5,6}\b/.test(digits)
+      || spellings.some(value => splitZip.test(value) || /\b\d{5,6}\b/.test(value))
       || /\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };

@@ -318,6 +318,10 @@ test('discovery accepts product numbers that look like a ZIP code only with evid
     { name: 'LEGO Titanic 10294', variant: '1012AB' }, { name: 'LEGO Titanic 10294', variant: '01 42 68 53 00' },
     { name: 'LEGO Titanic 10294', variant: 'P O Box 9' }, { name: '123 Example Way', partNumber: '90210' },
     { name: 'LEGO Star Wars 75192 NSW 2000' },
+    // Punctuation that joins the number to something else, and an address split across the fields.
+    { name: 'LEGO.10115' }, { name: 'LEGO 1.10001' }, { name: 'LEGO City f/2.8.60380' }, { name: 'LEGO', partNumber: '10294', variant: 'DG.10294' },
+    { name: '123 Sunset', partNumber: '00184', variant: 'Dr' }, { name: 'LEGO Titanic 90', partNumber: '12345' },
+    { name: 'Camera_PO Box', partNumber: '90210' },
   ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
 });
 
@@ -334,7 +338,7 @@ test('discovery does not read a brand name as a titled person', () => {
 test('an underscore does not join a postal code to the word beside it', () => {
   const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
   for (const fields of [{ name: 'Camera_90210' }, { name: 'Camera 90210_' }, { name: 'Camera', variant: 'x_10001_y' },
-    { name: 'Camera 10294 lumens_90210' }]) {
+    { name: 'Camera 10294 lumens_90210' }, { name: 'Camera 24,000 - 12 TB_Dr' }]) {
     assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
   }
 });

@@ -7,7 +7,7 @@ type Fields = { name: string; partNumber?: string; variant?: string };
 
 // A unit or a lens aperture written directly after a number says it measures something.
 // "Pa" is case-sensitive: "PA" is Pennsylvania.
-const unit = /(?<![\p{L}\d.,])(?:\d{5}|\d{2},\d{3})(?=[ -]?(?:(?:[Mm][Aa][Hh]|mWh|Wh|BTU|btu|DPI|dpi|RPM|rpm|Hz|CFM|GPH|IOPS|(?:ANSI )?[Ll]umens?|lm|[Ww]atts?|lbs?|Pa)(?![\p{L}\d])))/gu;
+const unit = /(?<![\p{L}\d.,_])(?:\d{5}|\d{2},\d{3})(?=[ -]?(?:(?:[Mm][Aa][Hh]|mWh|Wh|BTU|btu|DPI|dpi|RPM|rpm|Hz|CFM|GPH|IOPS|(?:ANSI )?[Ll]umens?|lm|[Ww]atts?|lbs?|Pa)(?![\p{L}\d])))/gu;
 const focal = /(?<![\d.,-])\b\d{2,3}-\d{2,3}(?=(?:mm)? ?f\/\d)/g;
 
 // Lines whose own numbering has five digits. Each needs its brand earlier in the same field.
@@ -60,25 +60,37 @@ export function withoutProductNumbers(fields: Fields): Fields {
   const found = new Set(entries.flatMap(({ text }) => text.match(fiveDigits) ?? []));
   if (found.size !== 1) return result;
   const [number] = found;
+  // The fields are read in every order, so an address or a phone cannot hide by being split.
+  const texts = entries.map(entry => entry.text);
+  const orders = texts.flatMap((_, i) => {
+    const turned = [...texts.slice(i), ...texts.slice(0, i)];
+    return [turned.join(' '), turned.toReversed().join(' ')];
+  });
   // "3 in 1" is a product phrase, and Indiana Jones is not a state.
-  const plain = entries.map(({ text }) => fold(text).replace(/\d[ -]?in[ -]?1\b/g, ' ').replace(/indiana jones/g, ' '));
-  if (plain.some(text => context.test(text) || states.test(text) || address.test(text.replace(/[^a-z0-9]+/g, ' ')))) return result;
+  if (orders.some(order => {
+    const plain = fold(order).replace(/_/g, ' ').replace(/\d[ -]?in[ -]?1\b/g, ' ').replace(/indiana jones/g, ' ');
+    return context.test(plain) || states.test(plain) || address.test(plain.replace(/[^a-z0-9]+/g, ' '));
+  })) return result;
   // LEGO Architecture sets are named after cities and numbered 210xx.
-  const skyline = /^210/.test(number) && entries.some(({ text }) => /\bLEGO\b.*\bArchitecture\b/i.test(text));
+  const skyline = /^210/.test(number) && texts.some(text => /\bLEGO\b.*\bArchitecture\b/i.test(text));
   const whole = new RegExp(String.raw`(?<![\p{L}\d])${number}(?![\p{L}\d])`, 'gu');
-  const places = entries.flatMap(({ key, text }) => [...text.matchAll(whole)]
-    .map(match => ({ key, before: text.slice(0, match.index), after: text.slice(match.index + number.length) })));
+  const around = (text: string) => [...text.matchAll(whole)]
+    .map(match => ({ before: text.slice(0, match.index), after: text.slice(match.index + number.length) }));
+  const places = entries.flatMap(({ key, text }) => around(text).map(place => ({ key, ...place })));
+  // Only a number that stands as its own word can be explained. "LEGO.10115" is not one.
+  if (places.some(({ before, after }) => !/(?:^|[ (]|\bi[3579]-)$/i.test(before) || !/^(?:$|[ ),]|\.(?: |$))/.test(after))) return result;
 
   // Other digits, or a place beside the number or in another field, can make it a postal code or a phone.
-  if (entries.some(({ text }) => {
-    const rest = text.replace(whole, ' item ');
-    return fourDigits.test(rest) || grouped.test(rest);
+  if (orders.some(order => {
+    const rest = order.replace(whole, ' item ');
+    return fourDigits.test(rest) || grouped.test(rest)
+      || around(order).some(({ before, after }) => digitsBefore.test(before) || digitsAfter.test(after)
+        || lastCode.test(before) || nextCode.test(after));
   })) return result;
-  const apart = entries.filter(({ text }) => !text.match(whole));
-  if (apart.some(({ text }) => lastCode.test(text) || (!skyline && anyCity.test(fold(text))))) return result;
-  if (places.some(({ before, after }) => digitsBefore.test(before) || digitsAfter.test(after)
-    || lastCode.test(before) || nextCode.test(after)
-    || (!skyline && (cityBefore.test(fold(before)) || anyCity.test(fold(after)))))) return result;
+  const apart = texts.filter(text => !text.match(whole));
+  if (!skyline && (apart.some(text => anyCity.test(fold(text)))
+    || places.some(({ before, after }) => cityBefore.test(fold(before)) || anyCity.test(fold(after))))) return result;
+  if (apart.some(text => lastCode.test(text))) return result;
 
   const proven = places.some(({ key, before, after }) =>
     // The shopper labelled it as the part number.

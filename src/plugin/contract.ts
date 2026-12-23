@@ -83,7 +83,7 @@ function postalDetail(value: string, numbered: string) {
     .replace(/[^a-z0-9]+/gi, ' ');
   const words = align(original);
   // A lens aperture such as "f/2.8 DG" or "f/4.5-5.6 GM" spells a postcode once its separators are gone.
-  const unlensed = original.replace(/\bf\/\d\.\d(?:-\d\.\d)?(?!\d|[^a-z\d]*\d[a-z]{2}\b)/gi, ' aperture ');
+  const unlensed = original.replace(/\bf\/\d\.\d(?:-\d\.\d)?(?=$|[ ),])(?![^a-z\d]*\d[a-z]{2}\b)/gi, ' aperture ');
   // Milwaukee's M12 and M18 tools use numbers such as 2804-20. Only the digit check reads the
   // text without proven product numbers.
   const counted = prepare(numbered);
