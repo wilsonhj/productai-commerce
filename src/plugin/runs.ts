@@ -315,7 +315,10 @@ export function createRuns(deps: RunDependencies): PluginApi & ReviewActions {
       }
       await current(actor, plan);
       if (exhausted(plan.operations, await deps.allowance.spent?.(actor, plan) ?? [])) {
-        throw new PluginError('rate_limited');
+        // Another submit may have started the run and used the last requests since the read above.
+        const latest = await store.status(actor, previewId);
+        if (latest.state === 'awaiting_approval') throw new PluginError('rate_limited');
+        return visible(actor, latest, plan.input.sources.merchant?.domain);
       }
       const { winner, runId } = await store.activate(actor, previewId, version);
       if (winner) {

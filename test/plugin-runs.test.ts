@@ -633,6 +633,24 @@ test('confirm starts no run once every available source has used its daily limit
   assert.equal(f.calls(), 0);
 });
 
+test('a second submit reports the run the first one started, not a limit that stopped nothing', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const { version } = f.plan();
+  let other: Promise<unknown> | undefined;
+  // The other submit starts the run and takes the last request before this one reads the ledger.
+  f.deps.allowance.spent = async () => {
+    if (!other) {
+      other = Promise.resolve();
+      await (other = f.api.confirm(actor, previewId, version));
+    }
+    return f.calls() ? ['perplexity'] : [];
+  };
+  assert.equal((await f.api.confirm(actor, previewId, version)).state, 'complete');
+  await other;
+  assert.equal(f.calls(), 1);
+});
+
 if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot run again today', async t => {
   const url = URL.parse(process.env.TEST_DATABASE_URL!);
   assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));
