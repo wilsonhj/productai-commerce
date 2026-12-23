@@ -870,12 +870,33 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   .case-table tr.ranked th, .case-table tr.provisional th { border-inline-start: 0; }
 }
 
+.print-only, .compared-at { display: none; }
+
 @media print {
   :root { color-scheme: light; --canvas: #fff; --paper: #fff; --ink: #000; --muted: #333; --line: #999; }
   .no-print, .masthead { display: none; }
   .case-decision, .case-table { border-color: #999; }
   .case a { color: #000; }
   .case-sources a::after { content: " (" attr(href) ")"; }
+
+  /* The buying-options page prints as a record of entries, sources and the result. */
+  :root { --tint: #f3f5f8; --blue: #0a4a9e; --error: #9b3026; }
+  .print-only, .compared-at:not(:empty) { display: block; }
+  .comparison { overflow-wrap: anywhere; }
+  .comparison h2 { break-after: avoid; }
+  .comparison nav, .comparison button, .comparison .coverage, .comparison > p,
+  .comparison #automatic-comparison > :not(.research-results), .comparison .estimate > p:has(.currency),
+  .comparison .match-fields label:not(:has(:checked)),
+  .comparison .buying-research:not(:has(.research-listing)),
+  .comparison .quote:has([name="seller"]:placeholder-shown):has([name="base"]:placeholder-shown):has([name="plan"]:placeholder-shown) { display: none; }
+  .comparison a.source { display: inline; }
+  .comparison a.source::after { content: " (" attr(href) ")"; }
+  .comparison .quote-grid { grid-template-columns: 1fr; }
+  .comparison .quote, .comparison .research-listing { break-inside: avoid; }
+  .comparison .checkout { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; align-content: start; }
+  .comparison .checkout > label:first-child { grid-column: 1 / -1; }
+  .comparison .quote input:not([type="checkbox"]), .comparison .quote select { min-height: 0; padding: 0; border: 0; background: none; appearance: none; }
+  .comparison .quote input::placeholder { color: transparent; }
 }
 
 .compare-listing { display: block; margin-top: .5rem; font-size: .9rem; }

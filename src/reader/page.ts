@@ -250,6 +250,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
         <div>
           <h1>Compare buying options</h1>
           <h2>${product}</h2>
+          ${mode === 'fixture' ? '<p class="print-only">Example data</p>' : ''}
         </div>
         ${productPhoto(card)}
       </div>
@@ -264,6 +265,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
         <label class="coverage"><input type="checkbox" name="protected"> Include extra protection</label>
         <button class="action action-check" type="submit">Compare quotes</button>
         <p class="quote-result" role="status"></p>
+        <p class="compared-at"></p>
       </form>
       <template id="listing-estimate">
         <div class="estimate">
@@ -301,7 +303,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
         <fieldset class="quote">
           <legend></legend>
           <div class="checkout">
-            <label>Retailer or seller<input name="seller" autocomplete="off" maxlength="100"></label>
+            <label>Retailer or seller<input name="seller" autocomplete="off" maxlength="100" placeholder=" "></label>
             <label>Checkout total (USD)<input name="base" type="text" inputmode="decimal" placeholder="0.00" title="A dollar amount such as 2,799.99"></label>
             <label class="plan-field" hidden>Extra protection, including tax (USD)<input name="plan" type="text" inputmode="decimal" placeholder="Unknown" title="The extra amount added at checkout"></label>
             <label>Offer status<select name="eligibility">

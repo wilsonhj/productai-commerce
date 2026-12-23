@@ -330,6 +330,8 @@ function initComparison(form, stock) {
   const template = document.querySelector('#quote-row');
   const coverage = form.elements.protected;
   const result = form.querySelector('.quote-result');
+  // Shown only in print, so a saved or printed ranking says when it was made.
+  const comparedAt = form.querySelector('.compared-at');
   function setProtectionField(row) {
     row.querySelector('.plan-field').hidden = !coverage.checked;
     row.elements.plan.disabled = !coverage.checked;
@@ -376,6 +378,7 @@ function initComparison(form, stock) {
     });
     const decision = compareQuotes(quotes, coverage.checked);
     if (result.textContent !== decision) result.textContent = decision;
+    comparedAt.textContent = 'Compared ' + observationTime.format(new Date()) + '.';
   }
   form.closest('main').addEventListener('compare-listing', event => {
     const held = Array.from(grid.children).find(row => sameListing(row, event.detail));

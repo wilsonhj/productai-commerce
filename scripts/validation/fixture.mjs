@@ -700,6 +700,11 @@ async function compareNordListings(page, rows, decision) {
   assert.equal(await rows.nth(2).getByLabel('Retailer or seller').inputValue(), 'G');
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Add a retailer');
   assert.doesNotMatch(await decision.innerText(), /example\.net/);
+  // Listings already researched stay on paper with their sources; their buttons do not.
+  await page.emulateMedia({ media: 'print' });
+  assert.ok(await page.locator('.research-listing:visible a.source').count() > 0);
+  assert.equal(await page.locator('main button:visible').count(), 0);
+  await page.emulateMedia({ media: 'screen' });
 }
 
 async function compareAcrossMarkets(page) {
@@ -990,6 +995,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.keyboard.press('Enter');
     const decision = page.locator('.quote-result');
     assert.match(await decision.innerText(), /Seller A has the lowest confirmed total at \$219\.00.*\$10\.00 more/);
+    // The printed page is a record: the entries and result with their date, without controls.
+    const comparedAt = page.locator('.compared-at');
+    assert.equal(await comparedAt.isVisible(), false);
+    await page.emulateMedia({ media: 'print' });
+    assert.match(await comparedAt.innerText(), /^Compared .*\d{4}/);
+    assert.equal(await page.locator('main button:visible, main textarea:visible, main nav:visible').count(), 0);
+    assert.equal(await page.getByText('Example data').filter({ visible: true }).count(), 1);
+    assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), true);
+    assert.equal(await decision.isVisible(), true);
+    await page.emulateMedia({ media: 'screen' });
     // An amount the page cannot read is marked on its field, and no other seller wins without saying so.
     const typed = rows.first().getByRole('textbox', { name: 'Checkout total (USD)', exact: true });
     await typed.fill('219,50');
