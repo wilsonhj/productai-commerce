@@ -1289,7 +1289,7 @@ Freshness: when the provider marks evidence stale, "Offer evidence may be out of
 
 Run `node --test test/claims.test.ts test/reader.test.ts` for offline coverage. The reader suite imports [claim checks](../test/reader-claims.ts) and [research and retailer checks](../test/reader-research.ts). Check that the button is absent in fixture, hosted and pilot profiles and on a local live server without an Axioms key.
 
-For a manual live check with your own key, open a local live recommendation. Read **Why we picked it** and the notice naming Axioms. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
+For a manual live check with your own key, open a local live recommendation. Read the notice naming Axioms and the exact statement and manufacturer link beneath it. Choose **Check product claim** once. Expect one same-origin `POST /api/claims/check` containing only `cardId`. Leave pending results alone to confirm the page never polls. Use stubs for failure cases.
 
 | State | What to expect |
 |---|---|

@@ -3,6 +3,10 @@ import { TruthError, type TruthSource } from './engine/truth.ts';
 
 export type ClaimSource = Pick<TruthSource, 'check'>;
 
+// The exact text a claim check sends: the catalog statement and its manufacturer link, which
+// Axioms needs to read the product record. Both come from the server's catalog, never the browser.
+export const claimStatement = (card: Pick<Card, 'claim' | 'sourceUrl'>) => `${card.claim} ${card.sourceUrl}`;
+
 // Only fixed, public catalog claims are checked. A pending check belongs to the
 // card, so reloading the page cannot bypass the wait or start a duplicate.
 export function createClaimCheck(source: ClaimSource, now = Date.now) {
@@ -23,7 +27,7 @@ export function createClaimCheck(source: ClaimSource, now = Date.now) {
     active = true;
     remaining--;
     try {
-      const answer = await source.check(previous ? { checkId: previous.checkId } : { claim: card.claim }, signal);
+      const answer = await source.check(previous ? { checkId: previous.checkId } : { claim: claimStatement(card) }, signal);
       signal?.throwIfAborted();
       if (previous && 'checkId' in answer && answer.checkId && previous.checkId !== answer.checkId) {
         throw new TruthError('unavailable');

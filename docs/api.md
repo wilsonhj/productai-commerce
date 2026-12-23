@@ -334,7 +334,7 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 
 ### `POST /api/claims/check`
 
-On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scarlett-2i2"}`. The server reads the statement under **Why we picked it** from the catalog. This route requires loopback, `DEALS_MODE=live` and a nonblank `AXIOMS_API_KEY`. It works independently of store savings and comparison settings.
+On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scarlett-2i2"}`. The server reads the statement under **Why we picked it** and the manufacturer link from the catalog, and calls `axioms_check` with `{"claim":"<statement> <link>"}`. The page shows that exact text above the button. The browser cannot supply either part. This route requires loopback, `DEALS_MODE=live` and a nonblank `AXIOMS_API_KEY`. It works independently of store savings and comparison settings.
 
 | HTTP | Response with `mode: "live"` |
 |---|---|

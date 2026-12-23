@@ -101,11 +101,12 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
 
       ${options.claims && mode === 'live' && !options.pilot ? `<section class="savings" aria-labelledby="claim-heading">
         <div class="savings-header">
-          <div>
+          <div class="claim-intro">
             <h2 id="claim-heading">Product claim</h2>
-            <p id="claim-notice">This sends the statement under “Why we picked it” to Axioms for review.</p>
+            <p id="claim-notice">Choosing the button sends this statement and manufacturer link to Axioms for review:</p>
+            <p class="claim-sent" id="claim-sent">${escapeHtml(claim)} <a href="${escapeHtml(sourceUrl)}">${escapeHtml(sourceUrl)}</a></p>
           </div>
-          <button class="action action-retailer" id="check-claim" type="button" aria-describedby="claim-notice" aria-controls="claim-results" disabled>Check product claim</button>
+          <button class="action action-retailer" id="check-claim" type="button" aria-describedby="claim-notice claim-sent" aria-controls="claim-results" disabled>Check product claim</button>
         </div>
         <p class="status" id="claim-status" role="status"></p>
         <div id="claim-results"></div>

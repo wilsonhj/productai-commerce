@@ -124,7 +124,7 @@ The [startup adapter](../src/plugin/start.ts) accepts requests from one trusted 
 
 ### Local product claim checks
 
-On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
+On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim, followed by the card’s manufacturer link, to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
 
 Only one claim call runs at once. The ten attempts per start include follow-ups. Results preserve each statement’s grade, conditions and reuse deadline. They have no effect on store offers or worksheet totals.
 

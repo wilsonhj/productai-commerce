@@ -1,6 +1,6 @@
 import { createApprovals, fingerprint as requestFingerprint } from '../approvals.ts';
 import { cards } from '../cards.ts';
-import type { createClaimCheck } from '../claims.ts';
+import { claimStatement, type createClaimCheck } from '../claims.ts';
 import { boundedJson } from '../comparison.ts';
 import { perplexitySearch } from '../perplexity.ts';
 import { onlineStock, targets } from './check-targets.ts';
@@ -45,10 +45,8 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
   const hosts = pages.map(page => new URL(page.url).hostname);
   const requests: Request[] = [];
   const manual: string[] = [];
-  // Keep pending work for the source-backed statement separate from the
-  // publisher card's bare statement while sharing the same claim allowance.
-  const statement = { ...card, id: 'shortlist:' + card.id, claim: card.claim + ' Source: ' + card.sourceUrl };
-  const pending = providers.includes('claim') ? checkClaim?.pendingId(statement) : undefined;
+  // The card page sends the same statement, so both share one pending check and one allowance.
+  const pending = providers.includes('claim') ? checkClaim?.pendingId(card) : undefined;
   if (!pages.length) {
     manual.push('No reviewed seller in this market. Check a local quote manually.');
   } else {
@@ -73,7 +71,7 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
       if (!checkClaim) manual.push('Axioms is unavailable. Read the manufacturer’s statement directly.');
       else requests.push({
         provider: 'claim', scope: 'claim', method: 'axioms_check', url: 'https://mcp.axioms.ai/mcp',
-        fields: pending ? { check_id: '[server-held reference]' } : { claim: statement.claim },
+        fields: pending ? { check_id: '[server-held reference]' } : { claim: claimStatement(card) },
       });
     }
   }
@@ -81,7 +79,7 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
   const fingerprint = requestFingerprint({
     cardId, version, market, condition, intent, zip, providers, requests, pending,
   });
-  return { cardId: card.id, version, hosts, pages, requests, statement, manual, fingerprint };
+  return { card, cardId: card.id, version, hosts, pages, requests, manual, fingerprint };
 }
 
 type Plan = NonNullable<ReturnType<typeof plan>>;
@@ -133,7 +131,7 @@ export function createShortlistChecks({
   async function dispatch(request: Request, selection: Plan, signal: AbortSignal) {
     switch (request.provider) {
       case 'claim': {
-        const claim = await checkClaim!(selection.statement, signal);
+        const claim = await checkClaim!(selection.card, signal);
         return { status: claim.status ?? claim.error, claim };
       }
       case 'search': {

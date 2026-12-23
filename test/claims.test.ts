@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createApp } from '../src/app.ts';
+import { cards } from '../src/cards.ts';
 import { createClaimCheck } from '../src/claims.ts';
 import { createLiveTruth, mapCheck, TruthError, type ClaimAnswer } from '../src/engine/truth.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
@@ -15,6 +16,7 @@ const finding = {
 const graded: ClaimAnswer = { status: 'graded', checkId, claims: [{ index: 0, reason: 'private', ...finding }] };
 const path = '/api/claims/check';
 const request = { cardId: card.id };
+const statement = `${card.claim} ${card.sourceUrl}`;
 
 test('claim checks require explicit, same-origin catalog requests and never disclose check IDs', async t => {
   const calls: unknown[] = [];
@@ -37,13 +39,35 @@ test('claim checks require explicit, same-origin catalog requests and never disc
   assert.deepEqual(await readJson(first, 202), { mode: 'live', status: 'pending', retryAfterSeconds: 3 });
   time = 2299;
   assert.deepEqual(await readJson(await app.post(path, request), 202), { mode: 'live', status: 'pending', retryAfterSeconds: 1 });
-  assert.deepEqual(calls, [{ claim: card.claim }]);
+  assert.deepEqual(calls, [{ claim: statement }]);
   time++;
   assert.deepEqual(await readJson(await app.post(path, request), 200), { mode: 'live', status: 'graded', claims: [finding] });
-  assert.deepEqual(calls, [{ claim: card.claim }, { checkId }]);
+  assert.deepEqual(calls, [{ claim: statement }, { checkId }]);
   const log = logs.mock.calls.flatMap(call => call.arguments).join('');
   assert.match(log, /"operation":"claim"/);
   assert.doesNotMatch(log, /chk_|illustrative|private|Example statement/);
+});
+
+test('the reader shows the exact statement and catalog link before the click sends them', async t => {
+  t.mock.method(console, 'info', () => {});
+  const calls: { claim?: string }[] = [];
+  const app = await startApp(t, {
+    mode: 'live', cards: [card], deals: fixtureDeals,
+    claims: { check: async input => { calls.push(input as { claim: string }); return graded; } },
+  });
+  const { html } = await app.visit();
+  const shown = html.match(/id="claim-sent">([\s\S]*?)<\/p>/)?.[1].replace(/<[^>]+>/g, '');
+  await readJson(await app.post(path, { ...request, sourceUrl: 'https://example.net/other' }), 400);
+  await readJson(await app.post(path, request), 200);
+  assert.deepEqual(calls, [{ claim: statement }]);
+  assert.equal(shown, statement);
+});
+
+test('every catalog link sent with a claim is a public https page without a query or credentials', () => {
+  for (const { sourceUrl } of cards) {
+    const url = new URL(sourceUrl);
+    assert.deepEqual([url.protocol, url.username, url.password, url.search, url.hash], ['https:', '', '', '', ''], sourceUrl);
+  }
 });
 
 test('claim checks are absent without a source and rejected on fixture or public profiles', async t => {
@@ -87,7 +111,7 @@ test('pending checks stay bound to a card and wait for an explicit follow-up', a
   assert.deepEqual(await check(card), { status: 'pending', retryAfterSeconds: 1 });
   time++;
   assert.deepEqual(await check(card), { error: 'unavailable' });
-  assert.deepEqual(inputs, [{ claim: card.claim }, { claim: 'Different.' }, { checkId }]);
+  assert.deepEqual(inputs, [{ claim: statement }, { claim: `Different. ${card.sourceUrl}` }, { checkId }]);
 });
 
 test('claim checks suppress provider diagnostics, block repeated capped calls and reject malformed grades', async () => {

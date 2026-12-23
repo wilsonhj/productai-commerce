@@ -9,8 +9,8 @@ const card = cards[0];
 
 test('the local live claim button explains the exact statement sent to Axioms', () => {
   const page = renderReader(card, 'live', { claims: true });
-  assert.match(page, /This sends the statement under “Why we picked it” to Axioms for review/);
-  assert.match(page, /id="check-claim"[^>]*aria-describedby="claim-notice"[^>]*disabled>Check product claim/);
+  assert.match(page, /sends this statement and manufacturer link to Axioms for review/);
+  assert.match(page, /id="check-claim"[^>]*aria-describedby="claim-notice claim-sent"[^>]*disabled>Check product claim/);
   assert.doesNotMatch(renderReader(card, 'live'), /Check product claim/);
   assert.doesNotMatch(renderReader(card, 'fixture', { claims: true }), /Check product claim/);
   assert.doesNotMatch(renderReader(card, 'live', { claims: true, pilot: true }), /Check product claim/);
