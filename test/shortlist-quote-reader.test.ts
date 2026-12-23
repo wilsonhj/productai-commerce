@@ -266,6 +266,28 @@ test('restored quotes past the limit hold the comparison and say how many to del
   assert.equal(focused(), '[data-quote="edit"][data-key="q1"]');
 });
 
+test('an amount that cannot be read stops the save', t => {
+  const { quotes, parts, save } = panel(t);
+  quotes.sync(camera.id, entries);
+  save(first.candidate.id, { item: '19,50' });
+  assert.match(parts.controls.innerHTML, /Add a quote to compare\./);
+  save(first.candidate.id, { item: '19.50' });
+  assert.match(parts.results.innerHTML, /Item price USD 19\.50/);
+});
+
+test('a new comparison currency drops the exchange rate of a kept quote', async t => {
+  const { quotes, parts, sent, save, click } = panel(t);
+  quotes.sync(camera.id, entries);
+  save(first.candidate.id, { quoteCurrency: 'EUR', rate: '1.2', source: 'Bank', rateAt: '2026-12-19T12:00' });
+  await click('compare');
+  assert.ok(sent.at(-1)!.quotes[0].fx);
+  quotes.sync(camera.id, [second]);
+  parts.controls.listeners.change({ target: { name: 'currency', value: 'GBP' } });
+  quotes.sync(camera.id, entries);
+  await click('compare');
+  assert.equal(sent.at(-1)!.quotes[0].fx, undefined);
+});
+
 test('kept quotes can be deleted without adding their configurations back', t => {
   const { quotes, parts, save, click, focused } = panel(t);
   quotes.sync(camera.id, entries);
