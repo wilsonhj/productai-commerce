@@ -25,13 +25,36 @@ test('named camera comparison keeps only explicitly new seller prices, separate 
   const result = await lookup(sony, { prompt: 'Compare new Sony a7 V vs Canon R6 Mark III and Nikon Z6 III', zip: '90210' });
   assert.deepEqual(reads.sort(), ['canon-r6-iii', 'nikon-z6-iii', 'sony-a7-v']);
   assert.deepEqual(result.options, []);
-  assert.deepEqual(result.retailerObservations?.map(o => o.relation), ['matching_title', 'alternative', 'alternative']);
+  // Each product keeps its priced new offer and the page that had no price, as a link.
+  assert.deepEqual(result.retailerObservations?.map(o => [o.relation, o.priceCents]), [
+    ['matching_title', 19000], ['matching_title', null], ['alternative', 19000], ['alternative', null],
+    ['alternative', 19000], ['alternative', null],
+  ]);
   const form = researchForm(async () => Response.json(result), 'live');
   await form.submit();
   const text = form.results.descendants.map(node => node.textContent).join(' ');
   assert.match(text, /Alternative · Canon/);
   assert.match(text, /Listed as new/);
   assert.match(text, /USD\s*190\.00/);
+  assert.match(text, /Price unconfirmed at seller \(USD\) · Listed in stock/);
+  // A link with no price never reaches the worksheet.
+  assert.equal(form.results.descendants.filter(node => node.tag === 'button').length, 3);
+});
+
+test('a page without a current price stays a link only where its condition and market still fit', async () => {
+  const unpriced = { ...row, priceCents: null };
+  const rows = [unpriced, { ...unpriced, url: row.url + '-new', condition: 'new' as const },
+    { ...unpriced, url: row.url + '-de', currency: 'EUR' as const }];
+  const kept = async (prompt: string) => (await withRetailerObservations(search, async () => rows)(nord, { prompt }))
+    .retailerObservations?.map(o => o.url.slice(row.url.length)) ?? [];
+  assert.deepEqual(await kept('Compare US and German prices'), ['', '-new', '-de']);
+  assert.deepEqual(await kept('Compare US and German prices under $100'), ['', '-new']);
+  assert.deepEqual(await kept('Germany only'), ['-de']);
+  // No condition stated is unconfirmed, not new: it can be linked for a new-only search but not as used.
+  assert.deepEqual(await kept('new only'), ['', '-new']);
+  assert.deepEqual(await kept('used only'), []);
+  assert.deepEqual(await kept('open box only'), []);
+  assert.deepEqual(await kept('no new items'), ['']);
 });
 
 test('read one keyboard catalog across markets, retain stock, and never compare a foreign price to a dollar budget', async () => {
@@ -99,7 +122,7 @@ test('selected markets refresh stock independently of missing, over-budget and w
     ];
   });
   const result = await lookup(nord, { prompt: 'US and German prices, new only, under $100' });
-  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.retailerObservations?.map(o => [o.url, o.priceCents, o.stock]), [[row.url, null, 'out_of_stock']]);
   assert.deepEqual(result.stockUpdates, ['', '-expensive', '-unspecified', '-de'].map(suffix => ({
     url: row.url + suffix, stock: suffix === '-de' ? 'in_stock' : 'out_of_stock', checkedAt: row.checkedAt,
   })));
@@ -130,7 +153,7 @@ test('a stock-only observation survives search failure', async () => {
   const result = await lookup(nord, { prompt: 'Compare prices' });
   assert.match(result.notice, /Search unavailable/);
   assert.deepEqual(result.stockUpdates, [{ url: row.url, stock: row.stock, checkedAt: row.checkedAt }]);
-  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.retailerObservations?.map(o => [o.url, o.priceCents]), [[row.url, null]]);
   assert.deepEqual(result.options, []);
 });
 

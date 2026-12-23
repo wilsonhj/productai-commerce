@@ -712,9 +712,12 @@ export function renderRetailers(list, rows) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
     const stock = retailerStock(row);
-    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? listedAmount(row.currency, row.priceCents)
-      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
+    const priced = Number.isSafeInteger(row.priceCents) && row.priceCents > 0;
+    // Research kept this page although it showed no current price. It is a link, never an estimate.
+    const linkOnly = !priced && !!row.relation && !row.reason;
+    const price = priced ? listedAmount(row.currency, row.priceCents)
+      : linkOnly ? 'Price unconfirmed at seller (' + row.currency + ')'
+        : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     const reason = retailerReasons.get(row.reason);
@@ -724,7 +727,7 @@ export function renderRetailers(list, rows) {
     }
     if (row.relation) item.append(researchElement(doc, 'p', 'muted',
       row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
-    offerEstimate(item, row, { retailer: true, stock });
+    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock });
     items.push(item);
   }
   list.replaceChildren(...items);

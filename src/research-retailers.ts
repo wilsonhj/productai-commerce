@@ -33,8 +33,13 @@ export function withRetailerObservations(search: ComparisonAdapter, read: ReadCa
         // page is only a link, never evidence of price, stock or condition.
         if (row.reason) {
           if (row.reason === 'manual' || foreignBudget || priceCents !== null || stock !== 'unknown' || row.condition) return [];
+        } else if (priceCents === null) {
+          // A page read without a current price stays as a link. It is never priced or budgeted,
+          // and a shopper who requires new items sees it only as unconfirmed.
+          const condition = row.condition ?? 'unspecified';
+          if (foreignBudget || !(intent.accepts(null, condition) || intent.unconfirmedNew(condition))) return [];
         } else {
-          if (!Number.isSafeInteger(priceCents) || !priceCents || priceCents < 0) return [];
+          if (!Number.isSafeInteger(priceCents) || priceCents <= 0) return [];
           if (foreignBudget || !intent.accepts(priceCents, row.condition ?? 'unspecified')) {
             // A copied listing still needs a price recheck even when it no longer fits this search.
             priceUpdates.push({ url, checkedAt, currency, priceCents, stock, ...(exportFrom && { exportFrom }) });
