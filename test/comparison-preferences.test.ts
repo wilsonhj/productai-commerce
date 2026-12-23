@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createLiveComparison, fixtureComparison } from '../src/comparison.ts';
+import { createLiveComparison, fixtureComparison, preferences } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
 
 const card: Card = {
@@ -146,4 +146,34 @@ test('a compatibility phrase does not erase a separate used label', async () => 
   const title = 'Used Scarlett Solo USB audio interface that can be used with Mac';
   const { options } = await compareTitles([title], 'Used only');
   assert.deepEqual(options.map(option => option.title), [title]);
+});
+
+const everyCondition = ['new', 'open_box', 'refurbished', 'used', 'unspecified'] as const;
+const acceptedBy = (prompt: string) => everyCondition.filter(condition => preferences({ prompt }).accepts(null, condition));
+const allBut = (...dropped: string[]) => everyCondition.filter(condition => !dropped.includes(condition));
+
+test('a second negative welcomes a condition and a denied need excludes nothing', () => {
+  for (const prompt of [
+    "I'm not opposed to used", 'No problem with used', 'Nothing wrong with used', "I wouldn't say no to used",
+    'No issue with open box', 'Not against refurbished', 'I do not mind used', 'No objections to refurbished or open box',
+    'Why not used?', 'Not necessarily new', 'No need for new', 'No need to be new', 'Not only new',
+    'It does not have to be new', "It doesn't need to be brand new", 'New is not required', 'No matter if new or used',
+    'No preference between new and used', 'No need for a new Sony a7 V', "I don't need a new Sony a7 V",
+    'If not new, open box is fine', 'Not only new Sony a7 V bodies',
+  ]) {
+    assert.deepEqual(acceptedBy(prompt), everyCondition, prompt);
+    assert.ok(!preferences({ prompt }).unconfirmedNew('unspecified'), prompt);
+  }
+});
+
+test('a real negation still excludes its condition', () => {
+  for (const [prompt, ...dropped] of [
+    ['No used', 'used'], ['Not refurbished or used', 'refurbished', 'used'], ['Avoid used', 'used'],
+    ['I never buy used', 'used'], ['Nothing second-hand', 'used'], ["I don't want used", 'used'],
+    ['No used, refurbished or open box', 'open_box', 'refurbished', 'used'],
+    ['Nothing against open box, but no used', 'used'], ['No problem with open box, not refurbished', 'refurbished'],
+    ['No rush, not used', 'used'], ['I want to avoid problems with used', 'used'], ['Not keen on refurbished', 'refurbished'],
+  ] as const) {
+    assert.deepEqual(acceptedBy(prompt), allBut(...dropped), prompt);
+  }
 });

@@ -136,16 +136,45 @@ const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
+// Polarity is read first, then the condition it applies to. Only the negation nearest to a condition
+// term, at most three words before it, says anything about it.
+const negation = /^[\s\S]*\b(no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b((?:\s+\S+){0,3})\s*$/i;
+// A second negative welcomes the condition: "no problem with", "not opposed to", "nothing wrong with".
+const objection = /\b(?:opposed|against|averse|objections?|problems?|issues?|wrong|mind|bothered|worried|concerned)\b/i;
+const welcome = /(?:\bwhy\s+not\b|(?:\bnot|\bnever|n[’']t)\s+(?:\S+\s+){0,2}say(?:ing)?\s+no\s+to\b)/i;
+// A denied need or an open choice neither requires nor rules out: "no need for", "not necessarily", "not only".
+const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|fussed|sure|certain)\b/i;
+const openChoice = /\b(?:(?:whether or|if) not|need not)\b(?:\s+\S+){0,2}\s*$/i;
+const notNeeded = /^(?:(?:is|are)\s+)?(?:not|isn[’']?t|aren[’']?t)\s+(?:(?:a\s+)?(?:problem|issue|must)|required|needed|necessary|essential)\b/i;
+// "I don't need a new one" and "not only new" state no requirement.
+const denial = /(?:\b(?:not|never|cannot)\b|\b(?:do|does|did|is|are|would|will|ca|wo)n[’']?t\b|\bno\s+(?:need|reason|requirement)\b)(?:\s+\S+){0,3}\s*$/i;
+
+function polarity(before: string): 'excluded' | 'welcomed' | 'optional' | 'stated' {
+  if (openChoice.test(before)) return 'optional';
+  if (welcome.test(before)) return 'welcomed';
+  const [, negator, between] = negation.exec(before) ?? [];
+  if (!negator) return 'stated';
+  // "Avoid problems with used" still excludes: only a bare negative can be cancelled by an objection.
+  if (/^(?:no|not|nothing|never)$/i.test(negator) && objection.test(between)) return 'welcomed';
+  return optional.test(between) ? 'optional' : 'excluded';
+}
+
+// The words that govern the text at this point: its own clause, after any condition named earlier in it.
+function clauseBefore(prompt: string, index: number): string {
+  const clause = prompt.slice(0, index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
+  return clause.split(conditionTerms).at(-1)!;
+}
+
 export function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const required = new Set<ComparisonOption['condition']>(
-    [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
-  );
-  if (!required.size && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
+  const required = new Set<ComparisonOption['condition']>([...prompt.matchAll(onlyConditions)]
+    .filter(match => !denial.test(clauseBefore(prompt, match.index)))
+    .flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)));
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
   let excludedEnd = -1;
+  let wantsNew = false;
   for (const match of prompt.matchAll(conditionTerms)) {
     const kind = requestedCondition(match[0]);
     const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
@@ -154,15 +183,17 @@ export function preferences(input: ComparisonRequest) {
     const listContinues = excludedEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
     // An affirmative predicate or an explicit requirement can start a new request after an exclusion.
     const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
-    const accepted = acceptedCondition.test(predicate);
-    if (/\b(?:no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i.test(before)
-      || (listContinues && !accepted)) {
+    const accepted = acceptedCondition.test(predicate) || notNeeded.test(predicate);
+    const stated = polarity(before);
+    if (stated === 'excluded' || (stated === 'stated' && listContinues && !accepted)) {
       excluded.add(kind);
       excludedEnd = end;
-    } else if (kind !== 'new') {
-      preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
+    } else if (stated !== 'optional') {
+      if (kind === 'new') wantsNew ||= !denial.test(clauseBefore(prompt, match.index));
+      else preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
     }
   }
+  if (!required.size && wantsNew && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
   function accepts(priceCents: number | null, kind: ComparisonOption['condition']): boolean {
     return (priceCents === null || budgetCents === null || priceCents <= budgetCents)
       && (!required.size || required.has(kind)) && !excluded.has(kind);
