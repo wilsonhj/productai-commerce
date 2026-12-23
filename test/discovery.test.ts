@@ -330,3 +330,11 @@ test('discovery does not read a brand name as a titled person', () => {
     assert.deepEqual(discovery.preview('reader', { name, market: 'US', condition: 'new' }), { error: 'invalid' }, name);
   }
 });
+
+test('an underscore does not join a postal code to the word beside it', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [{ name: 'Camera_90210' }, { name: 'Camera 90210_' }, { name: 'Camera', variant: 'x_10001_y' },
+    { name: 'Camera 10294 lumens_90210' }]) {
+    assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+  }
+});
