@@ -35,18 +35,22 @@ const place = /\b(?:near|nearby|in|at|around|ship|shipped|shipping|send|deliver|
 const city = /\b(?:manhattan|brooklyn|queens|bronx|los angeles|beverly hills|chicago|houston|phoenix|philadelphia|san antonio|san diego|dallas|austin|san francisco|seattle|denver|boston|miami|atlanta|las vegas|portland|detroit|berlin|hamburg|munich|munchen|cologne|koln|frankfurt|stuttgart|dusseldorf|dortmund|essen|leipzig|dresden|hannover|nuremberg|nurnberg|bremen|paris|marseille|lyon|toulouse|nantes|strasbourg|bordeaux|lille|rome|roma|milan|milano|naples|napoli|turin|torino|palermo|genoa|genova|bologna|florence|firenze|venice|venezia|madrid|barcelona|valencia|seville|sevilla|zaragoza|malaga|bilbao|amsterdam|london|vienna|tokyo|sydney|melbourne|toronto|vancouver|montreal)\b/;
 // A numbered street, including a five-digit house number.
 const street = /\b\d{1,6} (?:[a-z0-9]+ ){1,4}(?:way|place|pl|circle|cir|terrace|ter|parkway|pkwy|trail|trl|st|rd|ave|ln|drive|dr|blvd|court|ct)\b/;
-// A house number: one to four digits, perhaps lettered, then a word that is not a unit or product word,
-// perhaps after a compass letter or an initial.
-const house = /(?<![\p{L}\d.]|f\/)\d{1,4}[a-h]?[^\p{L}\p{N}]+(?!(?:gb|tb|ft|inch|pack|power)(?![\p{L}\d]))(?:\p{L}[^\p{L}\p{N}]+)?\p{L}{2}/iu;
+// A house number: one to four digits, perhaps with "bis", "ter" or a letter, then a word that is not a
+// unit or product word, perhaps after compass letters or initials. Also "14Elm" and "14th Broadway", but not "12th Gen".
+const house = /(?:(?<![\p{L}\d.]|f\/)|(?<=\b(?:no|nr|n)\.))\d{1,4}(?:bis|ter|[a-h])?[^\p{L}\p{N}]+(?!(?:gb|tb|ft|inch|pack|power|ports?|volts?|v|pieces?|pcs|buttons?)(?![\p{L}\d]))(?:\p{L}[^\p{L}\p{N}]+){0,3}\p{L}{2}/iu;
+const gluedHouse = /(?<![\p{L}\d.]|f\/)\d{1,4}(?:\p{Lu}\p{Ll}{2}|(?:st|nd|rd|th)[^\p{L}\p{N}]+(?![Gg]en(?:eration)?\b)\p{L}{2})/u;
 // State codes, in any case just before the number or at the end of another field.
 const codes = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|PR';
 // In capitals a code counts anywhere. "DC" is also a LEGO theme, so it only counts beside the number.
 const anyCode = new RegExp(String.raw`(?<![\p{L}\d.-])(?:${codes.replace('|DC', '')})(?![\p{L}\d.-])`, 'u');
 const lastCode = new RegExp(String.raw`(?:^|[^\p{L}\d])(?:${codes})[^\p{L}\d]*$`, 'iu');
-// Other digits that could make a postal code or a telephone number. "Anker 737 24000 mAh" is a model.
+// Other digits that could make a postal code or a telephone number.
 const fourDigits = /(?<![\p{L}\d])\d{4}(?!\d)/u;
 const grouped = /(?<![\p{L}\d])\d{2,}[^\p{L}\d]+\d{2,}(?![\p{L}\d])/u;
 const digitsBefore = /(?<![\p{L}\d])(?:0\d+|\d{2})[^\p{L}\d]*$/u;
+// Evidence other than a unit also refuses a short number there, as in "Jungfernstieg 7". A unit keeps
+// "Anker 737 24000 mAh": a shopper does not write one after a postal code by accident.
+const shortBefore = /(?<![\p{L}\d]|\p{L}-)\d{1,3}[a-hA-C]?[^\p{L}\d]*$/u;
 
 // Product wording whose digits are no address: "11 in 1", "16/512 GB" and "2024 model".
 export const memoryPair = /\b(?:4|8|12|16|18|24|32|36|48|64|96|128)\/(?:128|256|512|1|2|4|8) ?(?:GB|TB)\b/gi;
@@ -74,7 +78,7 @@ export function withoutProductNumbers(fields: Fields): Fields {
   const placed = orders.some(joined => {
     const order = plainly(joined), plain = fold(joined), rest = order.replace(whole, ' item ');
     return place.test(plain) || anyCode.test(order) || (!skyline && city.test(plain)) || street.test(plain.replace(/[^a-z0-9]+/g, ' '))
-      || house.test(order) || fourDigits.test(rest) || grouped.test(rest)
+      || house.test(order) || gluedHouse.test(order) || fourDigits.test(rest) || grouped.test(rest)
       || around(order).some(({ before }) => digitsBefore.test(before)
         || lastCode.test(before));
   }) || texts.some(text => !text.match(whole) && lastCode.test(text));
@@ -85,14 +89,15 @@ export function withoutProductNumbers(fields: Fields): Fields {
   const places = entries.flatMap(({ key, text }) => around(text).map(found => ({ key, ...found })));
   // Only a number that stands as its own word can be explained. "LEGO.10115" is not one.
   const alone = places.every(({ before, after }) => /(?:^|[ (]|\bi[3579]-)$/i.test(before) && /^(?:$|[ ),]|\.(?: |$))/.test(after));
+  const short = orders.some(order => around(plainly(order)).some(({ before }) => shortBefore.test(before)));
   const proven = number && alone && places.some(({ key, before, after }) =>
     (/(?:00|50)$/.test(number) && unit.test(after))
     // The shopper labelled it as the part number. That field has no spaces, so it holds only this.
-    || (key === 'partNumber' && /\p{L}{2}/u.test(fields.name))
+    || !short && ((key === 'partNumber' && /\p{L}{2}/u.test(fields.name))
     || (coreModel.test(number) && coreTier.test(before))
     || lines.some(line => line.brand.test(before) && line.numbers.test(number)
       && (trailing.test(after)
-        || line.themes.some(([theme, range]) => theme.test(before.replace(/[ (]+$/, '')) && range.test(number)))));
+        || line.themes.some(([theme, range]) => theme.test(before.replace(/[ (]+$/, '')) && range.test(number))))));
   if (proven) for (const { key, text } of entries) result[key] = text.replace(whole, ' item ');
   return result;
 }
