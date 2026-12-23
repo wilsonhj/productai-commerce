@@ -3,6 +3,8 @@ export type Outcome = 'worked' | 'failed' | 'expired' | 'not_applicable';
 export type Card = {
   id: string; productName: string; claim: string; sourceUrl: string; retailerUrl: string; merchant: string;
 };
+// How a seller's own page data describes a unit that is not new.
+export type DeclaredCondition = 'used' | 'refurbished' | 'open_box' | 'damaged';
 export type RetailerSnapshot = {
   expiresAt?: string;
   exportFrom?: string;
@@ -11,8 +13,11 @@ export type RetailerSnapshot = {
   currency: 'USD' | 'EUR' | 'GBP';
   checkedAt: string;
 } & (
-  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never }
-  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous' }
+  | { priceCents: number | null; stock: 'in_stock' | 'out_of_stock' | 'unknown'; condition?: 'new'; reason?: never;
+      declaredCondition?: never }
+  // declaredCondition: the one matching offer says it is not new. Such a row never has a price or stock.
+  | { priceCents: null; stock: 'unknown'; condition?: never; reason: 'manual' | 'unavailable' | 'ambiguous';
+      declaredCondition?: DeclaredCondition }
 );
 
 export type Offer = {

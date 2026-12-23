@@ -17,6 +17,17 @@ const stateLabels = {
   withheld: 'Offer details withheld',
   unresolved: 'Store could not be matched',
 };
+// What an answer without offers means for the shopper. The provider's own summary is written for
+// software, so the reader words each kind of answer itself.
+const stateNotes = {
+  empty: 'SimplyCodes returned no code offers for this store.',
+  scoped_negative: 'SimplyCodes found no code offers in the channels it checked. That does not mean no code exists.',
+  untested: 'SimplyCodes has no claim either way about whether codes work at this store.',
+  withheld: 'SimplyCodes did not release offer details for this store, so this says nothing about its codes.',
+  unresolved: 'SimplyCodes could not match this store, so it has nothing to report about its codes.',
+};
+// An out-of-date negative is no claim at all.
+const staleNegative = 'This record may be out of date, so it makes no claim either way about codes for this store.';
 const freshnessLabels = { stale: 'May be out of date', unmeasured: 'Freshness not reported' };
 const channelLabels = { shopper_extension: 'Browser extension', expert_verification: 'Expert review' };
 const caveatLabels = { unverified_codes: 'These codes have not been verified.' };
@@ -268,8 +279,10 @@ const storeFindings = {
 function renderStoreCheck(store, mode, clock) {
   if (!store || typeof store !== 'object' || !Object.hasOwn(storeFindings, store.verdict)) return '';
   const count = store.workingCount;
-  const finding = store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count >= 0
-    ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
+  // An out-of-date negative is no claim at all, as the case page and the checkout brief also say.
+  const finding = store.verdict === 'CONFIDENT_NO' && store.stale === true ? 'No claim either way about codes for this store'
+    : store.verdict === 'VERIFIED_OK' && Number.isSafeInteger(count) && count >= 0
+      ? `${count} ${count === 1 ? 'code' : 'codes'} listed as working` : storeFindings[store.verdict];
   const tested = timestamp(typeof store.lastTestedAt === 'string' ? store.lastTestedAt : null,
     'Test date unavailable', clock, 'Last tested ', true);
   const source = mode === 'fixture' ? 'Example store check' : 'Store check by SimplyCodes';
@@ -293,7 +306,7 @@ export function renderLookupError(mode, code, { pilot = false, retryAfterSeconds
 }
 
 export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
-  const { mode, state, merchant, channels, caveats, capsule, evidenceAt, freshness, checkoutLink, offers } = lookup;
+  const { mode, state, merchant, channels, caveats, evidenceAt, freshness, checkoutLink, offers } = lookup;
   const clock = clockFor(now, timeZone);
   const hasOffers = state === 'offers';
   const deals = (hasOffers || state === 'empty' || state === 'untested') && Array.isArray(lookup.deals) ? lookup.deals : [];
@@ -310,8 +323,11 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   if (hasDeals) counts.push(countOffers(deals.length, 'code-free store offer'));
   const found = counts.length ? `${counts.join(' and ')} found` : '';
   // With deals to show, an untested store still says that its codes are untested.
-  const result = !found ? stateLabels[state] : state === 'untested' ? `Store codes are untested; ${found}` : found;
+  const outOfDateNegative = freshness === 'stale' && (state === 'empty' || state === 'scoped_negative');
+  const result = !found ? (outOfDateNegative ? 'No current claim about codes for this store' : stateLabels[state]) : state === 'untested' ? `Store codes are untested; ${found}` : found;
   const reused = lookup.reused === true;
+  const note = outOfDateNegative ? staleNegative
+    : Object.hasOwn(stateNotes, state) ? stateNotes[state] : '';
   const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
     ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];
 
@@ -342,7 +358,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
             ${freshnessLabel ? `<span class="freshness">${freshnessLabel}</span>` : ''}</dd></div>
         </dl>
         ${reused ? '' : checkedAt}
-        ${capsule ? `<p>${escapeHtml(capsule)}</p>` : ''}
+        ${note ? `<p>${note}</p>` : ''}
         ${channels.length ? `<p><strong>Checked through</strong> ${channels.map(channelLabel).join(', ')}</p>` : ''}
         ${caveatNotes.length ? `<ul class="caveats">${caveatNotes.map((note) => `<li>${note}</li>`).join('')}</ul>` : ''}
       </details>
@@ -507,6 +523,8 @@ const claimGrades = {
   checked_not_settled: 'Axioms checked this statement and found no conclusive answer.',
   not_covered: 'Axioms does not cover this statement.',
 };
+// A statement Axioms skipped because it had not read the product record. It is not a coverage limit.
+export const noProductRecord = 'Axioms did not read a product record for this statement, so it gave no grade. This says nothing against it; check the manufacturer’s specifications.';
 const claimNotices = {
   not_covered: 'Axioms does not cover this claim.',
   refused: 'Axioms declined this check.',
@@ -519,7 +537,13 @@ const claimNotices = {
   unavailable: 'The claim check is unavailable.',
 };
 
-export function renderClaimFindings(claims) {
+function ungradedNote(count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return '';
+  const [subject, object] = count === 1 ? ['statement from this claim, so it is', 'it'] : ['statements from this claim, so they are', 'them'];
+  return `<p class="muted">Axioms could not grade ${count} more ${subject} not listed. This says nothing for or against ${object}.</p>`;
+}
+
+export function renderClaimFindings(claims, unresolved = 0) {
   if (!Array.isArray(claims) || !claims.length) throw new Error('Missing findings');
   const clock = clockFor(Date.now());
   const findings = claims.map(claim => {
@@ -532,10 +556,11 @@ export function renderClaimFindings(claims) {
     ].filter(([, value]) => value).map(([label, value]) => `<p><strong>${label}</strong> — ${escapeHtml(value)}</p>`);
     const timing = Date.parse(claim.reuseUntil) <= clock.now
       ? 'This finding may be out of date. Axioms allowed reuse until ' : 'Axioms allows reuse until ';
-    return `<li><p>${escapeHtml(claim.text)}</p><strong>${claimGrades[claim.state]}</strong>${notes.join('')}
+    const grade = claim.needs === 'product_record' ? noProductRecord : claimGrades[claim.state];
+    return `<li><p>${escapeHtml(claim.text)}</p><strong>${grade}</strong>${notes.join('')}
       <p class="muted">${timestamp(claim.reuseUntil, '', clock, timing)}</p></li>`;
   });
-  return `<ol class="offer-list">${findings.join('')}</ol>`;
+  return `<ol class="offer-list">${findings.join('')}</ol>${ungradedNote(unresolved)}`;
 }
 
 export function bindClaimCheck(reader) {
@@ -556,12 +581,17 @@ export function bindClaimCheck(reader) {
       if (payload?.mode !== 'live') throw new Error('Invalid mode');
       const state = response.ok ? payload.status : payload.error;
       if (state === 'graded' && response.ok) {
-        results.innerHTML = renderClaimFindings(payload.claims);
-        status.textContent = 'Axioms assessed the statements below. Check the conditions before relying on each finding.';
+        results.innerHTML = renderClaimFindings(payload.claims, payload.unresolved);
+        const assessed = payload.reused
+          ? `Previous answer reused, checked ${clockFor(Date.now()).exact(Date.parse(payload.checkedAt))}. Axioms was not asked again.`
+          : 'Axioms assessed the statements below.';
+        status.textContent = `${assessed} Check the conditions before relying on each finding.`;
       } else if (state === 'pending' || state === 'rate_limited') {
         delay = retryDelay(payload.retryAfterSeconds);
         const message = state === 'pending' ? 'Axioms is still reviewing this claim.' : claimNotices.rate_limited;
         status.textContent = `${message} Check again in ${delay} ${delay === 1 ? 'second' : 'seconds'}.`;
+      } else if (state === 'not_covered' && payload.needs === 'product_record') {
+        status.textContent = noProductRecord;
       } else {
         status.textContent = Object.hasOwn(claimNotices, state) ? claimNotices[state] : claimNotices.unavailable;
       }

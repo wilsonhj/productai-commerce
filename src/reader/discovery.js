@@ -161,7 +161,7 @@ function appendSellers(card, sellers, stale) {
   for (const listing of inventory?.rows ?? []) rows.append(sellerRow(listing, 'Inventory file', stale));
   card.append(rows);
   if (inventory && inventory.status !== 'matched') {
-    card.append(node('p', inventory.status === 'unavailable' ? 'Local inventory unavailable.' : 'No current exact inventory match.'));
+    card.append(node('p', inventory.status === 'unavailable' ? 'The local inventory file could not be read.' : 'No current exact inventory match.'));
   }
   card.append(node('p', 'Local market only. Verify condition, shipping, taxes and warranty before comparing totals.', 'muted'));
 }

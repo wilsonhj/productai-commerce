@@ -687,6 +687,11 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   form.hidden = false;
 }
 
+const declaredConditions = new Map([
+  ['used', 'Listed as used'], ['refurbished', 'Listed as refurbished'],
+  ['open_box', 'Listed as open box'], ['damaged', 'Listed as damaged'],
+]);
+
 const retailerReasons = new Map([
   ['manual', 'Check this listing manually.'],
   ['unavailable', 'Could not reach the listing. Open it directly or try again later.'],
@@ -712,9 +717,12 @@ export function renderRetailers(list, rows) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
     const stock = retailerStock(row);
-    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? listedAmount(row.currency, row.priceCents)
-      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
+    const priced = Number.isSafeInteger(row.priceCents) && row.priceCents > 0;
+    // Research kept this page although it showed no current price. It is a link, never an estimate.
+    const linkOnly = !priced && !!row.relation && !row.reason;
+    const price = priced ? listedAmount(row.currency, row.priceCents)
+      : linkOnly ? 'Price unconfirmed at seller (' + row.currency + ')'
+        : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     const reason = retailerReasons.get(row.reason);
@@ -722,9 +730,10 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
-    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
-      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
-    offerEstimate(item, row, { retailer: true, stock });
+    const declared = declaredConditions.get(row.declaredCondition);
+    if (row.relation || declared) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : declared ?? 'Condition unconfirmed'));
+    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock, condition: declared });
     items.push(item);
   }
   list.replaceChildren(...items);
@@ -753,7 +762,7 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
       refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
-        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+        : 'No price or stock could be read from these pages. Check the seller pages directly.';
     } catch {
       status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
     } finally {

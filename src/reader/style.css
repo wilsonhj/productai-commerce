@@ -193,6 +193,16 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 
 .savings-header p { margin: .25rem 0 0; }
 
+.claim-intro { flex: 1 1 22rem; min-width: 0; }
+.savings-header .claim-sent {
+  max-width: 62ch;
+  margin-block-start: .65rem;
+  padding-inline-start: .8rem;
+  border-inline-start: 3px solid var(--line);
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
 .savings-header p, .muted, .offer-evidence { color: var(--muted); }
 
 .actions {

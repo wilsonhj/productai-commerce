@@ -284,6 +284,19 @@ test('retailer results keep currency and stock separate, replace stale rows and 
   assert.doesNotMatch(text(), /EUR|Checked/);
 });
 
+test('a direct retailer check says a page lists its offer as used, and the worksheet copy keeps that', () => {
+  const list = new ResearchNode('ul');
+  renderRetailers(list, [{ url: 'https://example.org/p', merchant: 'example.org', priceCents: null, currency: 'USD', stock: 'unknown',
+    checkedAt: '2026-12-15T12:00:00Z', reason: 'ambiguous', declaredCondition: 'used' }]);
+  assert.match(list.descendants.map(node => node.textContent).join(' '), /Listed as used/);
+  const button = list.descendants.find(node => node.tag === 'button') as ResearchNode & {
+    onclick(): void; dispatchEvent?: (event: CustomEvent) => void };
+  let copied = '';
+  button.dispatchEvent = event => { copied = event.detail.evidence; };
+  button.onclick();
+  assert.match(copied, /Listed as used$/);
+});
+
 test('a lower import never wins on a sticker price or an incomplete estimate', () => {
   const estimate = { currency: 'EUR', origin: 'import', item: '2400', shipping: '78', tax: '0', fees: '5', duty: '' };
   const imported = { ...delivery, seller: 'Importer', base: '2700', estimate };

@@ -1,5 +1,5 @@
 import type { Card } from '../contract.ts';
-import { deliverySnapshot } from '../retailer-snapshots.ts';
+import { deliverySnapshot, type StockMiss } from '../retailer-snapshots.ts';
 
 // A change to a worksheet's seller list must not expand an approved shortlist
 // check. Pin exact pages and markets here. Exports and manual links stay out.
@@ -34,6 +34,7 @@ export function targets(card: Card, market: string) {
 // rules as the worksheet. The transport also enforces the approval boundary.
 export async function onlineStock(
   cardId: string, url: string, send: typeof fetch, signal: AbortSignal, now: () => number, sku: string,
+  missed: (why: StockMiss) => void,
 ) {
   let dispatched = false;
   return deliverySnapshot(cardId, url, sku, (target, init) => {
@@ -43,5 +44,5 @@ export async function onlineStock(
       method: 'GET', redirect: 'error', credentials: 'omit', headers: { Accept: 'text/html' },
       signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
     });
-  }, now);
+  }, now, missed);
 }

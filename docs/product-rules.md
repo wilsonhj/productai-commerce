@@ -35,8 +35,8 @@ The bundled [Canon EOS R6 Mark III](https://commons.wikimedia.org/wiki/File:Cano
 
 ## What a product claim check means
 
-- Only a local live server with an Axioms key offers **Check product claim**. The shopper sees the catalog statement and who receives it before choosing to send it. The browser supplies only the card ID.
-- Axioms can grade individual statements. Keep each finding with its condition, qualifier, explanation and reuse deadline. A grade on one statement cannot establish the whole recommendation, the current price or stock.
+- Only a local live server with an Axioms key offers **Check product claim**. The check sends the catalog statement followed by the card’s public manufacturer link, which Axioms needs to read the product record. The shopper sees that exact text and who receives it before choosing to send it. The browser supplies only the card ID, and the server’s catalog supplies the statement and the link.
+- Axioms can grade individual statements. Keep each finding with its condition, qualifier, explanation and reuse deadline. A grade on one statement cannot establish the whole recommendation, the current price or stock. A graded answer is reused for the same request until the earliest reuse date Axioms gave, says so with its original check time, and spends nothing.
 - A pending result requires another click after the wait. The server holds the check ID and enforces a separate ten-call allowance. [Claim tests](../test/claims.test.ts) and [reader tests](../test/reader.test.ts) cover this flow.
 
 ## What local research may show

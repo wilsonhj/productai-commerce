@@ -280,10 +280,10 @@ Use the local live Perplexity profile and keep the cookie from [the shortlist pa
 
 - Supply a catalog ID, positive safe integer version, two uppercase market letters, `new` or `open-box`, and `shipping` or `pickup`. Select one or more distinct providers from the example. Only a US pickup search accepts the optional five-digit string `zip`. Only its policy query receives the ZIP.
 - Preview returns `200` with `requests`, `manual`, `approval` and `expiresAt`. Each planned operation lists its provider, scope, method, URL, fields and any retailer SKU. Unsupported markets return manual guidance and null approval and expiry. A new preview replaces this reader's earlier approval.
-- **`POST /api/shortlist/check`** requires the same fields plus the returned `approval`. The server verifies the exact plan and consumes the approval once within 120 seconds. It returns `200` with `cardId`, `version` and `results`. Inspect each status independently. Results carry a retrieval time and may contain approved links, a listing or a claim. The listing observation time accounts for HTTP cache age. Price stays unknown. A pending claim requires a new preview.
+- **`POST /api/shortlist/check`** requires the same fields plus the returned `approval`. The server verifies the exact plan and consumes the approval once within 120 seconds. It returns `200` with `cardId`, `version` and `results`. Inspect each status independently. Results carry a retrieval time and may contain approved links, a listing or a claim. The listing observation time accounts for HTTP cache age. A seller page that gave no stock observation has `status: "unavailable"` and `page`: `not_loaded` (no current copy was read), `not_stated` (the page gave no in-stock or sold-out status this check reads: none at all, or one such as `PreOrder`, `BackOrder`, `LimitedAvailability`, `OnlineOnly` or `InStock` without the schema.org prefix) or `unconfirmed` (its data did not identify a single offer for this model). The page words these differently, and none means the item is out of stock. Price stays unknown. A pending claim requires a new preview.
 - **`POST /api/shortlist/cancel`** accepts only `{"approval":"<returned token>"}` and returns `204`. It discards a matching unused approval. It cannot retract a request already sent.
 
-A preview lists up to four operations for one selection. Axioms may also connect and disconnect at its MCP host. The server allows up to 128 outstanding previews, one active check and 20 runs per process including failed attempts. Claims share the product-check allowance. Each operation has a 16-second outer timeout. The server never retries a check automatically.
+A preview lists up to four operations for one selection. Axioms may also connect and disconnect at its MCP host. The server allows up to 128 outstanding previews, one active check and 20 runs per process including failed attempts. Claims share the product-check allowance. When a [reusable claim answer](#post-apiclaimscheck) exists, the preview marks that request `reused` with the time of the original check, nothing is sent for it, and a run made only of saved answers spends none of the 20. Each operation has a 16-second outer timeout. The server never retries a check automatically.
 
 Malformed fields return `400`. An expired, replaced, changed or consumed approval returns `409` with `expired`. A busy server or spent check allowance returns `429` with `busy` or `allowance_used`. See the [request planner](../src/shortlist/checks.ts) and [offline regressions](../test/shortlist-checks.test.ts).
 
@@ -334,7 +334,7 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 
 ### `POST /api/claims/check`
 
-On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scarlett-2i2"}`. The server reads the statement under **Why we picked it** from the catalog. This route requires loopback, `DEALS_MODE=live` and a nonblank `AXIOMS_API_KEY`. It works independently of store savings and comparison settings.
+On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scarlett-2i2"}`. The server reads the statement under **Why we picked it** and the manufacturer link from the catalog, and calls `axioms_check` with `{"claim":"<statement> <link>"}`. The page shows that exact text above the button. The browser cannot supply either part. This route requires loopback, `DEALS_MODE=live` and a nonblank `AXIOMS_API_KEY`. It works independently of store savings and comparison settings.
 
 | HTTP | Response with `mode: "live"` |
 |---|---|
@@ -344,7 +344,9 @@ On the Scarlett 2i2 card, **Check product claim** sends exactly `{"cardId":"scar
 | `429` | `error` is `busy`, `allowance_used` or `rate_limited`. Only `rate_limited` carries a retry delay. |
 | `502` | `error` is `unavailable` for a failed request or invalid response. |
 
-Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, `qualifier`, `plainTruth` and `whatWouldChange`. Axioms grades each statement as `verified`, `failed_check`, `not_checkable`, `checked_not_settled` or `not_covered`. A verified finding applies only to the statement and circumstances shown.
+Each grade carries `text`, `state` and `reuseUntil`, plus nullable `condition`, `qualifier`, `plainTruth` and `whatWouldChange`. Axioms grades each statement as `verified`, `failed_check`, `not_checkable`, `checked_not_settled` or `not_covered`. A verified finding applies only to the statement and circumstances shown. A `not_covered` statement, or a `not_covered` response, carries `needs: "product_record"` when Axioms reports that it skipped the statement because it had not read a product record. The page then says that nothing was graded and that this says nothing against the statement. Provider reasons never reach the browser.
+
+A graded answer is reused for the same statement and link until the earliest reuse date Axioms gave on the answer or on any statement. The reused response adds `reused: true` and `checkedAt`, the time of the original check, and the page says so. It contacts no provider and spends nothing from the allowance. An answer with a missing, past or unreadable date, or with statements Axioms left ungraded, is asked again. A graded response with ungraded statements adds their count as `unresolved`; the page shows that count in one line and never the provider's text for them. Answers are kept in memory until the server restarts, at most one for each provider call.
 
 A follow-up needs a new click with the same body. Early clicks return the remaining wait without contacting Axioms. The server holds the provider ID per card and never returns it. One check can run at a time. The ten-call allowance per server start includes follow-ups and failed attempts. Logs use `claim`.
 
@@ -368,6 +370,8 @@ When both facts are unknown, the row keeps its seller link and supplies a fixed 
 | `unavailable` | The server could not read the page within the request and response limits. |
 | `ambiguous` | Missing or conflicting product data prevented the server from verifying a single offer. |
 
+An `ambiguous` row also carries `declaredCondition` when the one matching offer says in the seller's own data that it is not new: `used` (`UsedCondition`), `refurbished` (`RefurbishedCondition`), `damaged` (`DamagedCondition`) or `open_box` (`OpenBox`). It never has a price or stock, and the page shows "Listed as used" and so on. A page with two or more offers, or with copies of the offer that declare different conditions, declares nothing.
+
 Disabled profiles, unknown cards and cards without configured lookups return `404`. A second simultaneous action returns `429` with `busy`. After 20 actions per server start, `429` carries `allowance_used`. This limit is separate from search. There is no automatic retry.
 
 ### `POST /api/comparison`
@@ -376,7 +380,7 @@ The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
-Live research can also include `retailerObservations` from the server’s catalog pages. Each observation contains the model `title` and `relation`, `merchant`, `url`, `currency`, `priceCents`, `stock`, `checkedAt` and an optional `condition`. A failed or ambiguous catalog check can return the seller link with a `reason`, a null price and unknown stock. These observations stay separate from search listings. They can remain available when the provider fails. They cannot confirm a checkout total.
+Live research can also include `retailerObservations` from the server’s catalog pages. Each observation contains the model `title` and `relation`, `merchant`, `url`, `currency`, `priceCents`, `stock`, `checkedAt` and an optional `condition`. A failed or ambiguous catalog check can return the seller link with a `reason`, a null price and unknown stock. A page that was read but showed no current price stays as a link with a null price and the stock it stated, when its condition and market still fit the request. A link with a `declaredCondition` is left out when the request requires another condition or excludes that one; a damaged unit is treated like a used one. The page says its price is unconfirmed and offers no worksheet copy, and no budget, ranking or price field uses it. These observations stay separate from search listings. They can remain available when the provider fails. They cannot confirm a checkout total.
 
 When a requested catalog page reports known stock, live research also returns `stockUpdates`. Each entry contains only `url`, `stock` (`in_stock` or `out_of_stock`) and the ISO observation time `checkedAt`. Updates still reach the worksheet when a price is missing or a budget or condition filter hides the offer. The advisor skips sold-out listings. The worksheet uses the latest known stock per seller product page across research and direct checks. A tie favors sold out. A newer in-stock check allows the shopper to confirm the quote again.
 
@@ -618,7 +622,7 @@ curl -s -H 'Content-Type: application/json' -d '{"cardId":"scarlett-2i2"}' \
 | `mode` | `"fixture"` \| `"live"` | Where the answer came from. Always equal to the server's mode. |
 | `merchant` | string | The store the answer is about. Live: the card's merchant domain. Fixture: `example.com`. |
 | `state` | `"offers"` \| `"empty"` \| `"scoped_negative"` \| `"untested"` \| `"withheld"` \| `"unresolved"` | What kind of answer this is. See [Lookup states](#lookup-states). |
-| `capsule` | string \| `null` | The provider's one-line summary of the evidence. `null` when the store was not matched. Plain text. The reader escapes it. |
+| `capsule` | string \| `null` | The provider's one-line summary of the evidence. `null` when the store was not matched. Plain text. It is written for software, so the reader does not show it and words each `state` itself. |
 | `channels` | string[] | The channels the provider checked through, as provider identifiers such as `shopper_extension`. Never empty when `state` is `scoped_negative`. |
 | `caveats` | string[] | Provider caveat identifiers. The reader shows a fixed sentence for `unverified_codes` and a general sentence for any other. |
 | `evidenceAt` | string \| `null` | When the provider last verified its evidence for the store. A date (`YYYY-MM-DD`) or a timestamp with a zone. |
@@ -667,8 +671,8 @@ A deal has no test status and never has a feedback token.
 | `state` | Meaning | `offers` | `deals` | What the shopper reads |
 |---|---|---|---|---|
 | `offers` | The provider has verified code offers for the store. | One or more | Possible | "2 store offers found", or "1 code offer and 2 code-free store offers found". A summary line says how many current offers passed their last checkout test. |
-| `empty` | The provider's answer is verified and lists no code offers. | None | Possible | "No offers returned", or "1 code-free store offer found" |
-| `scoped_negative` | The provider is confident there are no offers in the channels it checked. `channels` names them. | None | None | "No offers found in checked channels" |
+| `empty` | The provider's answer is verified and lists no code offers. | None | Possible | "No offers returned", or "1 code-free store offer found"; "No current claim about codes for this store" when `freshness` is `stale` and there is no code-free offer |
+| `scoped_negative` | The provider is confident there are no offers in the channels it checked. `channels` names them. | None | None | "No offers found in checked channels", or "No current claim about codes for this store" when `freshness` is `stale` |
 | `untested` | The provider has not tested the store's codes. | None | Possible | "Store offers are untested", or "Store codes are untested; 1 code-free store offer found" |
 | `withheld` | The provider holds back the offer details. | None | None | "Offer details withheld" |
 | `unresolved` | The provider could not match the store. `capsule` and `evidenceAt` are `null` and `freshness` is `unmeasured`. | None | None | "Store could not be matched" |

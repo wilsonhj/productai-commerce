@@ -124,7 +124,7 @@ The [startup adapter](../src/plugin/start.ts) accepts requests from one trusted 
 
 ### Local product claim checks
 
-On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
+On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim, followed by the card’s manufacturer link, to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
 
 Only one claim call runs at once. The ten attempts per start include follow-ups. Results preserve each statement’s grade, conditions and reuse deadline. They have no effect on store offers or worksheet totals.
 
@@ -792,7 +792,7 @@ The server sends `Referrer-Policy: no-referrer` on its responses. The one except
 | Provider requests cannot be redirected | Every request uses `redirect: 'error'`. | `openSession` in `live.ts` |
 | Code references stay on the server | `checkOffers` strips `codeRef` from every offer. The browser gets an opaque token bound to its session, or `null`. | `checkOffers`, `Feedback` |
 | At most one write per feedback token | See [Feedback tokens](#feedback-tokens). | `Feedback.submit` |
-| Provider and card text is escaped in the reader | `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`. The server uses it for every card field in the page. The browser script uses it for titles, the capsule, the merchant, channel names, link addresses and date attributes. Unknown caveat identifiers are replaced by a fixed sentence and never shown. Status messages are set with `textContent`. | `client.js`, `page.ts` |
+| Provider and card text is escaped in the reader | `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`. The server uses it for every card field in the page. The browser script uses it for titles, the merchant, channel names, link addresses and date attributes. Unknown caveat identifiers are replaced by a fixed sentence and never shown. Status messages are set with `textContent`. | `client.js`, `page.ts` |
 | Errors are sanitized | Clients see only fixed error codes and receipt statuses. Provider messages and response bodies are never forwarded. | Error mapping in `app.ts`, `refusalError` in `result.ts` |
 | Responses carry hardening headers | `X-Content-Type-Options: nosniff` and `Referrer-Policy` on every response after the host check. HSTS when hosted. `Cache-Control: no-store` on every JSON and HTML response. | `createApp` |
 | A pilot is bounded | A cap on grants per process, a write limit per grant and a hard budget of provider requests. Reader, operator and provider secrets must all differ. | `app.ts`, `budget.ts`, `pilot.ts` |

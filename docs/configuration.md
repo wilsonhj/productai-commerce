@@ -133,7 +133,7 @@ A provider-stated lifetime can end an answer sooner. Errors are never stored. An
 | Invalid | In live pilot mode, a key equal to `ACCESS_TOKEN` or `PILOT_OPERATOR_TOKEN` is refused with the same error. The server cannot tell whether the provider accepts a key until the first check. |
 | Needed by | Local live, hosted live and pilot live. |
 
-On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim or checks its pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
+On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim and manufacturer link, or checks a pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
 
 See [provider access](provider-access.md) for how to get and protect a key.
 
