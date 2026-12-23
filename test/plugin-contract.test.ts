@@ -294,3 +294,42 @@ test('a product name exemption never hides an address, postcode or phone number 
     ['221 Sunset Drive 5 TB portable drive', 'US'], ['Camera apt.12', 'US'], ['Camera tel.415', 'US'],
   ]) rejectSearchAndClaim({ name, market, ...(variant && { variant }) });
 });
+
+test('a five-digit number with evidence of being a product number is not read as a postal code', () => {
+  for (const fields of [
+    { name: 'LEGO Titanic 10294' }, { name: 'LEGO Titanic', partNumber: '10294' }, { name: 'LEGO 75192' },
+    { name: 'LEGO Titanic 10294 building set' }, { name: 'LEGO Millennium Falcon (75192)' },
+    { name: 'LEGO Star Wars 75192 Millennium Falcon' }, { name: 'LEGO Technic 42143 Ferrari Daytona SP3' },
+    { name: 'LEGO City 60380 Downtown' }, { name: 'LEGO Creator 3 in 1 31208' }, { name: 'LEGO Creator 3-in-1 Tiger', partNumber: '31129' },
+    { name: 'LEGO Indiana Jones Temple of the Golden Idol 77015' }, { name: 'LEGO Architecture Paris 21044' },
+    { name: 'Playmobil Police Station 70326' }, { name: 'Intel Core i7 14700' }, { name: 'Intel Core i5-12400 processor' },
+    { name: 'Klein Tools 11-in-1 Screwdriver', partNumber: '32500' }, { name: 'Tamiya Wild One', partNumber: '58525' },
+    { name: 'Anker 737 power bank 24000 mAh' }, { name: 'Anker 737 power bank 24,000 mAh' },
+    { name: 'Frigidaire window AC 15000 BTU' }, { name: 'Razer DeathAdder V3', variant: '30000 DPI' },
+    { name: 'Arctic P12 fan 10000 RPM' }, { name: 'Shark robot vacuum 10000 Pa' }, { name: 'Optoma projector 10000 lumens' },
+    { name: 'Badland 12000 lb winch' }, { name: 'Sony FE 100-400 f/4.5-5.6 GM OSS' }, { name: 'Nikon Z 24-120 f/4 S' },
+    { name: 'Sigma 24-70mm f/2.8 DG DN' },
+  ]) {
+    const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, JSON.stringify(fields));
+  }
+});
+
+test('a product number exemption never admits a postal code, address or place', () => {
+  for (const fields of [
+    { name: 'Camera 90210' }, { name: 'LEGO Titanic 10294-1234' }, { name: 'LEGO Titanic 10294 1234' },
+    { name: 'LEGO Titanic', partNumber: '90210', variant: '6789' }, { name: 'LEGO Titanic 6789', partNumber: '90210' },
+    { name: 'LEGO 90210 10001' }, { name: 'LEGO Titanic 75192', partNumber: '10294' }, { name: 'LEGO New York 10001' },
+    { name: 'LEGO store 10001' }, { name: 'LEGO Store', partNumber: '10001' }, { name: 'LEGO Titanic near 10294' },
+    { name: 'LEGO Titanic ship to 10294' }, { name: 'LEGO Titanic 10294', variant: 'store pickup' }, { name: 'LEGO in 10001' },
+    { name: 'LEGO Titanic NY 10001' }, { name: 'Camera Portland OR', partNumber: '97201' }, { name: 'Camera Ohio', partNumber: '43004' },
+    { name: 'LEGO 10115 Berlin' }, { name: 'LEGO 75001 Paris' }, { name: 'LEGO 10294 Titanic' },
+    { name: 'LEGO Star Wars 75001 Paris' }, { name: 'LEGO Berlin 10115' }, { name: 'LEGO Chicago 60601' },
+    { name: 'LEGO Titanic', partNumber: '10115', variant: 'Berlin' }, { name: 'LEGO Titanic 90210' }, { name: 'LEGO Titanic 94103' },
+    { name: 'Playmobil 90210' }, { name: 'Intel Core i7 90210' }, { name: 'i7 14700 1234' }, { name: 'Camera Hauptstrasse', partNumber: '10115' },
+    { name: 'Camera 9021', partNumber: '0' }, { name: 'LEGO 12', partNumber: '345' }, { name: 'Camera 10115 pa' }, { name: 'Camera 19104 PA' },
+    { name: 'LEGO Titanic 10294 SW1A 1AA' }, { name: 'LEGO Titanic 10294 555 010 1234' }, { name: '12 Main Street', partNumber: '90210' },
+    { name: 'Camera 90210 mAh 10001' }, { name: 'x', partNumber: '90210' }, { name: '2', partNumber: '10001' },
+    { name: 'Intel Core i5 10001' }, { name: 'Intel Core i7 10115' }, { name: 'Camera f/2.8 1AA' },
+  ]) rejectSearchAndClaim(fields);
+});

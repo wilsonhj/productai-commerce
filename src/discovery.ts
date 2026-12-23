@@ -2,6 +2,7 @@ import { sellerPlan, readSellers, type SellerSettings } from './discovery-seller
 import { createApprovals, fingerprint } from './approvals.ts';
 import { offerMarkets, offerRequest, OfferError, type OfferSource, type OfferLead } from './engine/offers.ts';
 import { personalDetail } from './engine/privacy.ts';
+import { withoutProductNumbers } from './product-numbers.ts';
 
 const conditions = ['any', 'new', 'open-box', 'refurbished', 'used'] as const;
 
@@ -34,8 +35,12 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   const ukPostcode = /\b(?:gir ?0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? ?\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
   // A split ZIP can span fields. Keep measurements such as 24-105 mm and 16/512 GB.
   const splitZip = /\b(?:\d[ ./_-]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
+  // Only the five-digit checks skip proven product numbers, such as LEGO 10294 or 15000 BTU.
+  const masked = withoutProductNumbers({ name, partNumber, variant });
+  const digits = [masked.name, masked.partNumber, masked.variant].filter(Boolean).join(' ');
   if (personalDetail(text, undefined) || ukPostcode.test(text)
-      || splitZip.test(text) || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
+      || splitZip.test(digits) || /\b\d{5,6}\b/.test(digits)
+      || /\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };
 }

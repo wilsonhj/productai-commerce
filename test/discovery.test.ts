@@ -301,3 +301,22 @@ test('discovery only links an enabled shortlist, and the catalog serves local br
   assert.match(page, /id="cross-border"/);
   assert.equal((await withShortlist.request('/shortlist')).status, 200);
 });
+
+test('discovery accepts product numbers that look like a ZIP code only with evidence that they are product numbers', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: 'LEGO Titanic 10294' }, { name: 'LEGO Titanic', partNumber: '10294' }, { name: 'LEGO Star Wars 75192 Millennium Falcon' },
+    { name: 'Playmobil Police Station 70326' }, { name: 'Intel Core i7 14700' }, { name: 'Anker 737 power bank 24000 mAh' },
+    { name: 'Frigidaire 15000 BTU window AC' }, { name: 'Logitech Superlight 2', variant: '32000 DPI' },
+    { name: 'Sony FE 70-200 f/2.8 GM' },
+  ]) assert.ok(!('error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields })), JSON.stringify(fields));
+  for (const fields of [
+    { name: 'Camera 90210' }, { name: 'LEGO New York 10001' }, { name: 'LEGO store 10001' }, { name: 'LEGO 10115 Berlin' },
+    { name: 'LEGO Titanic 10294-1234' }, { name: 'LEGO Titanic 10294', variant: 'pickup' }, { name: 'LEGO 90210 10001' },
+    { name: 'LEGO Titanic NY 10001' }, { name: 'Camera near me', partNumber: '10001' }, { name: 'LEGO Titanic 90210' },
+    // This app has no Dutch, PO box or French phone check, so a product number must not open a path for them.
+    { name: 'LEGO Titanic 10294', variant: '1012AB' }, { name: 'LEGO Titanic 10294', variant: '01 42 68 53 00' },
+    { name: 'LEGO Titanic 10294', variant: 'P O Box 9' }, { name: '123 Example Way', partNumber: '90210' },
+    { name: 'LEGO Star Wars 75192 NSW 2000' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+});
