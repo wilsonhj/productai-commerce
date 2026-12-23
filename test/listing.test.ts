@@ -446,3 +446,28 @@ for (const provider of ['perplexity', 'serper'] as const) {
     }
   });
 }
+
+// A sale that already happened, or an item that cannot be bought, has no current price, in any supported language.
+test('sold, discontinued and unavailable listings keep no price', async () => {
+  const lead = async (title: string, snippet: string) => (await search('sony-a7-v', title, 'perplexity', 'item', snippet)).leads;
+  for (const snippet of [
+    'Sold for $2,499.00', 'Sold $2,499.00', 'Sold: $2,499.00', 'Sold at $2,499.00', 'Last sold price $2,499.00', '$2,499.00 (sold)', 'Item sold. $2,499.00',
+    'No longer available. $2,499.00', 'Discontinued - was available at $2,499.00', 'Discontinued. $2,499.00', 'Price: $2,499.00 · Discontinued',
+    'Temporarily unavailable $2,499.00', 'Not currently available. $2,499.00', 'This product is unavailable. $2,499.00',
+    'Price: $2,499.00. Ausverkauft', 'Price: $2,499.00. Nicht lieferbar', 'Price: $2,499.00. Derzeit nicht verfügbar', 'Price: $2,499.00. Épuisé',
+    'Price: $2,499.00. Rupture de stock', 'Price: $2,499.00. Indisponible', 'Price: $2,499.00. Non disponible', 'Price: $2,499.00. Non disponibile',
+    'Price: $2,499.00. Esaurito', 'Price: $2,499.00. Agotado', 'Price: $2,499.00. No disponible', 'Price: $2,499.00. Uitverkocht',
+  ]) {
+    assert.deepEqual(await lead(camera, snippet), [['unspecified', null]], snippet);
+  }
+  for (const title of ['SOLD - ' + camera, camera + ' (Sold)', camera + ' (Discontinued)']) {
+    assert.deepEqual((await lead(title, 'Price: $2,499.00')).map(row => row[1]), [null], title);
+  }
+  for (const snippet of [
+    'Price: $2,499.00. Sold by Camera Shop.', 'Price: $2,499.00. Sold and shipped by Shop.', 'Best sold at $2,499.00', '12 sold $2,499.00',
+    'Price: $2,499.00. Never discontinued.', 'Price: $2,499.00. Not discontinued.', 'Price: $2,499.00. Is Discontinued By Manufacturer : No.',
+    'Price: $2,499.00. Sold with a box.', 'Price: $2,499.00. Disponible.', 'Price: $2,499.00. Disponibile.',
+  ]) {
+    assert.deepEqual(await lead(camera, snippet), [['unspecified', 249900]], snippet);
+  }
+});
