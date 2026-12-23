@@ -89,7 +89,7 @@ const unavailable = new RegExp([
     + String.raw`|\bitem (?:has (?:been )?|is )?sold\b(?! (?:by|and|in|with|separately|as|to)\b)`,
   // The same in the other supported markets' languages. \b does not see accented letters.
   // "Fast ausverkauft" is nearly, not yet, sold out.
-  String.raw`(?<!\p{L})(?<!\b(?:fast|bald|beinahe|presque|quasi|casi|bijna) )(?:ausverkauft|victime de son succès|nicht mehr im sortiment|(?:artikel|bereits) verkauft(?! von)|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich)|épuisée?s?|rupture de stock|indisponible`
+  String.raw`(?<!\p{L})(?<!\b(?:fast|bald|beinahe|presque|quasi|casi|bijna) )(?:ausverkauft|victime de son succès|nicht mehr im sortiment|(?:artikel|bereits) verkauft(?! von)|nicht (?:mehr )?(?:lieferbar|verfügbar|erhältlich|auf lager)|épuisée?s?|rupture de stock|indisponible`
     + String.raw`|non (?:più )?disponibil[ei]|non disponible|esaurito|agotado|no disponible|sin stock|uitverkocht`
     + String.raw`|niet (?:op voorraad|leverbaar|beschikbaar)|esgotado|indisponível)(?!\p{L})`,
 ].join('|'), 'iu');

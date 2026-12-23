@@ -170,11 +170,14 @@ test('other ways of saying ended, former, held or credited do not price the item
     'Sold on eBay for $499.00', 'This listing has ended. $499.00', 'We no longer carry this product. $499.00', 'Notify me when back in stock. $499.00',
     'Notify me when available $499.00', 'Price when reviewed: $499.00', 'Launched at $499.00', 'Launch price $499.00', '$499.00 at launch in 2021',
     'Expected price: $499.00', 'Last known price: $499.00', 'Average price $499.00', 'Reserve for $100.00', 'Add installation for $99.00',
-    'Store credit: $50.00', 'Cashback $50.00', 'Trade in and get $150.00',
+    'Store credit: $50.00', 'Cashback $50.00', 'Trade in and get $150.00', '$599.00 before discount',
   ]) {
     assert.deepEqual(await web(machine, snippet), [null], snippet);
   }
-  for (const part of ['Portafilter', 'Water Tank', 'Drip Tray', 'Power Cord', 'Gasket']) {
+  for (const snippet of ['Derzeit nicht auf Lager. $499.00', 'Nicht mehr auf Lager. $499.00']) {
+    assert.deepEqual(await web(machine, snippet), [null], snippet);
+  }
+  for (const part of ['Portafilter', 'Water Tank', 'Drip Tray', 'Power Cord', 'Gasket', 'Carrying Bag', 'Stand', 'Accessories']) {
     assert.deepEqual(await web('Acme ESP-900XL ' + part), [null], part);
   }
 });

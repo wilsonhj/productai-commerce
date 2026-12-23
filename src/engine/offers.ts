@@ -272,7 +272,7 @@ const restLater = /\b(?:then|later|remaining|balance|the rest|interest[- ]free)\
 
 // An add-on, accessory or package named just before an amount ("Protection Plan: $249.00", "Descaler kit $19.99").
 const addOnBefore = new RegExp(String.raw`\b(?:${addOnLabel}|(?:e-?)?gift ?cards?(?: value)?|store credit|cash ?back|installation|trade[- ]in and get|reserve(?: it)?(?: now)?(?: for| with))(?:\s+for)?\s*[:,|–—-]?\s*$`, 'i');
-const qualifiedAfter = /^\s*(?:off\b|at launch\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
+const qualifiedAfter = /^\s*(?:off\b|at launch\b|before discounts?\b|monthly|\/\s*mo|per mo|a mo|mo\b|\/\s*wk|per week|weekly|down\b|back\b|credit|gift card|reward|or more|and up|\+|(?:in |instant |extra |additional |total |mail-in )?(?:savings|rebate|discount)\b|cash ?back|trade|(?:with|when)\b[^.;]{0,24}\b(?:trade|education|student|member)|for members|rental|for \d+\s*(?:months?|mos?\b|weeks?|payments?)|[x×]\s*\d)/i;
 
 function hasQualifierAfter(after: string): boolean {
   // Staff assistance is a service, not a membership requirement.
