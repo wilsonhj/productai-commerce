@@ -30,7 +30,7 @@ const accessory = String.raw`(?:(?:dust|protective|silicone|carry(?:ing)?|travel
   + String.raw`|(?:vinyl|skin) decals?|decal stickers?|(?:descaling|cleaning|service|repair|maintenance|accessory|seal|gasket) (?:kits?|solutions?|tablets?)`
   + String.raw`|spare parts?|replacement (?!(?:warranty|guarantee|policy)\b)(?:[\p{L}\p{N}-]+ ){0,2}?\p{L}+)${phraseEnd}`;
 // A plan that is only on offer ("Care Plan Eligible") comes beside the item.
-const plan = String.raw`(?:${planLabel}|extended warrant(?:y|ies)|warranty (?:plan|extension))(?!\s+(?:eligible|available|offers?|offered)\b)`;
+const plan = String.raw`(?:${planLabel}|extended warrant(?:y|ies)|warranty (?:plan|extension)s?)(?!\p{L}|\s+(?:eligible|available|offers?|offered)\b)`;
 const download = String.raw`pdf download|replica(?![ -](?:jerseys?|shirts?|kits?)\b)`;
 const extras = new RegExp(String.raw`\b(?:${booklet}|${plan}|${download}|${accessory})`, 'giu');
 // Several of the item at one price.

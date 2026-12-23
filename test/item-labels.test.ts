@@ -28,6 +28,7 @@ test('a title selling an accessory, parts, a box, a manual or a plan leaves a le
     'Acme ESP-900XL manual', 'Acme ESP-900XL for parts or repair', 'Acme ESP-900XL broken, parts only', 'Acme ESP-900XL (box only)',
     'Acme ESP-900XL empty box', 'Acme ESP-900XL cover', 'Acme ESP-900XL dust cover', 'Acme ESP-900XL case', 'Acme ESP-900XL skin decal',
     'Acme ESP-900XL extended warranty', 'Protection plan for Acme ESP-900XL', '3-Year Protection Plan for Acme ESP-900XL',
+    'Protection Plans for Acme ESP-900XL', 'Warranty Plans for Acme ESP-900XL', 'Extended Warranties for Acme ESP-900XL',
     'Acme ESP-900XL spare parts', 'Water tank for Acme ESP-900XL', 'Acme ESP-900XL replacement drip tray',
   ]) {
     assert.deepEqual(await web(title), [null], title);
@@ -41,6 +42,7 @@ test('a complete item keeps its price when its title mentions accessories, a war
     machine + ' includes cleaning kit', machine + ' with replacement gasket', machine + ' - 5 Year Warranty', machine + ' with extended warranty',
     machine + ' new in box', 'Acme ESP-900XL manual espresso machine', machine + ' semi-automatic/manual', machine + ' for Home Baristas',
     machine + ' compatible with ESE pods', machine + ' complete with accessories and manual',
+    machine + ' - Protection Plans Available', machine + ' - Care Plans Offered', machine + ' - Warranty Plans Available', machine + ' - Warranty Extensions Available',
   ]) {
     assert.deepEqual(await web(title), [49900], title);
     assert.deepEqual(await shopping(title), [49900], title);

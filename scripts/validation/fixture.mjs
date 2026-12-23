@@ -1013,6 +1013,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           mode: 'live', options: [], evidence: [{
             merchant: 'example.org', field: 'product_page', relation: 'alternative', status: 'published', url: 'https://example.org/body',
             text: 'Canon EOS R6 Mark III. Check the price at the seller.', observedAt: '2026-01-02T10:00:00Z',
+          }, {
+            merchant: 'example.org', field: 'pickup', relation: 'needs_confirmation', status: 'needs_confirmation',
+            text: 'Ask the seller about pickup before ordering.', observedAt: '2026-01-02T10:00:00Z',
           }],
         }),
         snapshots: async () => {
@@ -1088,15 +1091,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Add a retailer' }).click();
     await rows.nth(3).getByLabel('Offer status').selectOption('unavailable');
     assert.match(await decision.innerText(), /Option 4: unavailable by your deadline/);
-    // The advice folded under each seller is part of the record.
-    await page.getByRole('button', { name: 'Find buying options' }).click();
-    const advice = page.locator('.research-results details li').first();
-    await advice.waitFor({ state: 'attached' });
-    assert.equal(await advice.isVisible(), false);
     await page.emulateMedia({ media: 'print' });
     assert.equal(await comparedAt.isVisible(), true);
     assert.match(await comparedAt.innerText(), /^Compared .*\d{4}/);
-    assert.equal(await advice.isVisible(), true);
     assert.equal(await rows.nth(2).isVisible(), false);
     assert.equal(await rows.nth(3).isVisible(), true);
     assert.equal(await page.locator('main button:visible, main textarea:visible, main nav:visible').count(), 0);
@@ -1152,6 +1149,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await compareNordListings(page, rows, decision);
       } else {
         await page.getByRole('button', { name: 'Find buying options' }).click();
+        // The advice folded under each seller is part of the printed record.
+        const advice = page.locator('.research-results details li').first();
+        await advice.waitFor({ state: 'attached' });
+        assert.equal(await advice.isVisible(), false);
+        await page.emulateMedia({ media: 'print' });
+        assert.equal(await advice.isVisible(), true);
+        assert.equal(await page.locator('main button:visible').count(), 0);
+        await page.emulateMedia({ media: 'screen' });
         await page.locator('.research-results').getByRole('button', { name: /Compare this listing/i }).click();
         assert.match(await rows.first().innerText(), /Canon EOS R6 Mark III/);
         assert.match(await rows.first().innerText(), /Searched .*2026/);
