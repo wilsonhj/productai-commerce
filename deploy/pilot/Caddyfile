@@ -1,0 +1,47 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+
+	# Even upstream connection errors can contain private callback queries.
+	log {
+		output discard
+	}
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+		max_header_size 16KiB
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 4m
+			idle 1m
+		}
+	}
+}
+
+{$COMMERCE_ORIGIN} {
+	header >Cache-Control no-store
+	@tooLong expression `size({http.request.uri}) > 8192`
+	respond @tooLong 414
+	request_body {
+		max_size 64KiB
+	}
+
+	handle_errors {
+		header Cache-Control no-store
+		respond {err.status_code}
+	}
+
+	reverse_proxy plugin:3000 {
+		header_up -Forwarded
+		header_up -X-Forwarded-Host
+		header_up -X-Forwarded-For
+		header_up X-Forwarded-Proto https
+		lb_retries 0
+		transport http {
+			# Prevent transport retries on reused connections too.
+			keepalive off
+		}
+	}
+}
