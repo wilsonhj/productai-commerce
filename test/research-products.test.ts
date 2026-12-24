@@ -157,6 +157,13 @@ test('requires compatible types, normalized units, original measurements and ord
   }
 });
 
+test('rejects private identifiers in citation hostnames while allowing public user manuals', () => {
+  const from = (locator: string) => ({ ...decision, observations: [{ ...fact, locator }] });
+  assert.equal(assess(from('https://user-manual.example.org/spec')).results[0].status, 'fits');
+  reject(from('https://user-id-1234.manual.example/spec'), '$.observations[0].locator');
+  reject(from('https://manual.api-key.example.org/spec'), '$.observations[0].locator');
+});
+
 test('rejects unsafe public links and personal or path-like citation labels', () => {
   for (const locator of [
     'http://manual.example/', 'https://localhost/', 'https://files.local/', 'https://127.0.0.1/',

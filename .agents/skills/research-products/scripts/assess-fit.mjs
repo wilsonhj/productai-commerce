@@ -16,7 +16,7 @@ function safeLocator(value) {
   // Inspect the original path before URL parsing can remove private dot segments.
   const origin = /^https:\/\/[a-z\d][a-z\d.-]*[a-z\d](?=\/|$)/i.exec(value);
   const url = URL.parse(value);
-  if (!origin || !url || /[\s\\?#@]/u.test(value)) return false;
+  if (!origin || !url || /[\s\\?#@]/u.test(value) || privateMarker.test(url.hostname)) return false;
   const host = parse(url.hostname);
   if (!host.domain || !(host.isIcann || ['example', 'test'].includes(host.publicSuffix))) return false;
   let path;
