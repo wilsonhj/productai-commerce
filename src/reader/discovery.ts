@@ -4,7 +4,7 @@ import { escapeHtml } from './client.js';
 function priceSlot(side: string, title: string, markets: string) {
   return `<div class="price-slot" id="${side}-slot">
     <label>${title}
-      <select id="${side}-offer">
+      <select id="${side}-offer" aria-describedby="price-need">
         <option value="">Choose a price</option>
         <option value="manual">Enter a price manually</option>
       </select>
@@ -93,7 +93,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper', shortlist = f
           </div>
         </section>
       </form>
-      <p id="status" role="status"></p>
+      <p id="status" role="status" tabindex="-1"></p>
       <section id="results" hidden aria-labelledby="results-title">
         <div class="result-heading">
           <h2 id="results-title" tabindex="-1">Compare configurations</h2>
@@ -109,6 +109,7 @@ export function renderDiscovery(provider: 'perplexity' | 'serper', shortlist = f
           ${priceSlot('home', 'Home price', markets)}
           ${priceSlot('foreign', 'Second price', markets)}
         </div>
+        <p id="price-need" class="muted"></p>
         <div id="rate-controls" hidden>
           <div class="rate-row">
             <label><span id="rate-direction"></span>

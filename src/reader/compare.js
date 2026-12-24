@@ -5,18 +5,22 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' 
 const money = cents => usd.format(cents / 100);
 
 const symbols = { USD: '$', GBP: '£', EUR: '€' };
-const pointDecimal = /^([0-9]{1,9}|[0-9]{1,3}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/;
+// A group never starts with 0: "0,950" is not 950.
+const pointDecimal = /^([0-9]{1,9}|[1-9][0-9]{0,2}(,[0-9]{3}){1,2})(\.[0-9]{1,2})?$/;
 // A euro seller writes "1.999,00". A group of three after a separator is never a
 // fraction, so "1.999" and "1,999" both mean 1999 and "9,90" can only mean 9.90.
-const commaDecimal = /^([0-9]{1,9}|[0-9]{1,3}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
+const commaDecimal = /^([0-9]{1,9}|[1-9][0-9]{0,2}(\.[0-9]{3}){1,2})(,[0-9]{1,2})?$/;
 
 // Accepts amounts written the way checkouts and this page print them: "2799.99",
 // "2,799.99" or "$2,799.99", with the currency's own symbol before or after the
-// number. Euro amounts may also use a decimal comma. Another currency's symbol, or
-// anything else, is unknown, never zero.
+// number, its code after it ("2799.99 USD") or "US$" for dollars. Euro amounts may
+// also use a decimal comma. Another currency's symbol or code, or anything else, is
+// unknown, never zero.
 function cents(input, currency = 'USD') {
   const symbol = symbols[currency];
   let amount = String(input ?? '').trim();
+  if (symbol) amount = amount.replace(new RegExp(currency + '$', 'i'), '').trimEnd();
+  if (currency === 'USD') amount = amount.replace(/^US(?=\$)/i, '');
   if (symbol && amount.startsWith(symbol)) amount = amount.slice(symbol.length).trimStart();
   else if (symbol && amount.endsWith(symbol)) amount = amount.slice(0, -symbol.length).trimEnd();
   let whole, fraction;
@@ -27,6 +31,15 @@ function cents(input, currency = 'USD') {
 }
 
 const blank = value => !String(value ?? '').trim();
+// Typed, but not in a form this page reads. It is reported as such, never as missing.
+const unreadable = (value, currency) => !blank(value) && cents(value, currency) === null;
+
+const currencyNames = { USD: 'US dollars', GBP: 'pounds', EUR: 'euros' };
+const examples = { total: '219.00', plan: '29.00', line: '12.50' };
+function howToType(example, currency = 'USD') {
+  const comma = currency === 'EUR' ? ' or ' + example.replace('.', ',') : '';
+  return `Type it as a number in ${currencyNames[currency] ?? currency}, such as ${example}${comma}.`;
+}
 
 const costs = { item: 'item price', shipping: 'shipping', tax: 'destination tax', fees: 'fees', duty: 'duty' };
 
@@ -54,6 +67,13 @@ export function summarizeEstimate(estimate) {
   return { subtotal, missing };
 }
 
+// The lines of an import estimate that hold text this page cannot read. Each is also still missing.
+export function unreadableCosts(estimate) {
+  return Object.entries(costs)
+    .filter(([field]) => unreadable(estimate[field], estimate.currency))
+    .map(([, label]) => label);
+}
+
 function holdReason(quote) {
   const estimate = quote.estimate;
   if (estimate && isImport(estimate)) {
@@ -75,6 +95,7 @@ export function compareQuotes(quotes, withProtection) {
 
   const eligible = [];
   const notes = [];
+  let unread = 0;
   for (const [index, quote] of quotes.entries()) {
     // A plan typed before protection was switched off is hidden and does not count.
     const planEntered = withProtection && !blank(quote.plan);
@@ -89,6 +110,19 @@ export function compareQuotes(quotes, withProtection) {
       notes.push(`${name}: ${quote.estimate.estimateOnly} · estimate only.`);
       continue;
     }
+    // A quote the shopper ruled out needs no amounts. Any other may be the cheapest one.
+    if (quote.eligibility === 'pending' || quote.eligibility === 'confirmed') {
+      const problems = [];
+      const report = (label, example, currency) =>
+        problems.push(`${name}: the ${label} could not be read. ${howToType(example, currency)}`);
+      if (unreadable(quote.base)) report('checkout total', examples.total);
+      if (planEntered && unreadable(quote.plan)) report('protection quote', examples.plan);
+      if (quote.estimate && isImport(quote.estimate)) {
+        for (const label of unreadableCosts(quote.estimate)) report(label, examples.line, quote.estimate.currency);
+      }
+      if (problems.length) unread++;
+      notes.push(...problems);
+    }
     const hold = holdReason(quote);
     if (quote.eligibility !== 'confirmed') {
       const reasons = { pending: 'confirm the item, availability and price', unavailable: 'unavailable by your deadline',
@@ -97,8 +131,10 @@ export function compareQuotes(quotes, withProtection) {
     } else if (hold) {
       notes.push(`${name}: ${hold}.`);
     } else if (!quote.seller || base === null || plan === null) {
-      const missing = !quote.seller ? 'seller name' : base === null ? 'checkout total' : 'protection quote';
-      notes.push(`${name}: enter the ${missing}.`);
+      // An unreadable amount is already reported above, so only ask for what is absent.
+      const missing = !quote.seller ? 'seller name' : base === null && !unreadable(quote.base) ? 'checkout total'
+        : plan === null && !unreadable(quote.plan) ? 'protection quote' : '';
+      if (missing) notes.push(`${name}: enter the ${missing}.`);
     } else {
       eligible.push({ name, total: base + plan });
     }
@@ -116,6 +152,12 @@ export function compareQuotes(quotes, withProtection) {
   } else {
     const second = eligible.filter(item => item.total === next.total).map(item => item.name);
     decision = `${first.name} has the lowest ${total} at ${money(first.total)}. ${second.join(' and ')} ${second.length > 1 ? 'are' : 'is'} ${money(next.total)} (${money(next.total - first.total)} more).`;
+  }
+  // The result may name no winner or only total while hiding that another entry was not read.
+  if (unread) {
+    const left = unread === 1 ? 'One entry could not be read and is left out.'
+      : `${unread} entries could not be read and are left out.`;
+    decision = `${left} ${decision}`;
   }
   return [decision, ...notes].join('\n');
 }
@@ -139,6 +181,16 @@ export function bindResultUpdates(form, result, update) {
   form.addEventListener('change', () => {
     if (result.textContent) update();
   });
+}
+
+// A field commits on the pointer press, before the click lands. A shorter result at the end of
+// the page would scroll the control away, so the result keeps its height until the click is in.
+export function holdHeightDuringPress(page, element) {
+  page.addEventListener('pointerdown', () => { element.style.minHeight = element.offsetHeight + 'px'; });
+  // A touch that turns into a scroll is cancelled and never clicks.
+  for (const release of ['click', 'pointercancel']) {
+    page.addEventListener(release, () => { element.style.minHeight = ''; });
+  }
 }
 
 function readEstimate(row) {
@@ -165,6 +217,30 @@ function resetApprovals(fields) {
 // the shopper chose to exclude the offer stays, as it does on any other quote.
 export function statusAfterEdit(status, tracked) {
   return tracked && status === 'confirmed' ? 'pending' : status;
+}
+
+let amountErrors = 0;
+// Marks a field whose text is not a readable amount and describes why beside it. The
+// message is hidden from the label's name; the input points at it as its description.
+function flagAmount(input, example, currency = 'USD') {
+  const bad = unreadable(input.value, currency);
+  const label = input.parentElement;
+  let note = label.querySelector('.field-error');
+  if (!bad) {
+    note?.remove();
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+    return;
+  }
+  if (!note) {
+    note = researchElement(input.ownerDocument, 'span', 'field-error');
+    note.id = 'amount-error-' + ++amountErrors;
+    note.setAttribute('aria-hidden', 'true');
+    label.append(note);
+  }
+  note.textContent = 'Could not read this amount. ' + howToType(example, currency);
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', note.id);
 }
 
 export function updateEstimate(row) {
@@ -204,10 +280,18 @@ export function listingObservation(listing, observation) {
   };
 }
 
+// Whether an option already holds this listing. An estimate-only copy does not stand in for
+// the same page listed in a way that can be ranked.
+export function sameListing(row, listing) {
+  const { listingUrl, currency, estimateOnly } = row.dataset;
+  return URL.canParse(listing.url) && listingUrl === new URL(listing.url).href && currency === listing.currency
+    && (!estimateOnly || estimateOnly === listing.estimateOnly);
+}
+
 function showListing(row, listing) {
   const doc = row.ownerDocument;
   const estimate = doc.querySelector('#listing-estimate').content.firstElementChild.cloneNode(true);
-  const { seller, url, title, evidence, currency, price, priceCents, observedAt, estimateOnly } = listing;
+  const { seller, url, title, evidence, currency, price, priceCents, observedAt, estimateOnly, condition = '' } = listing;
   const source = researchLink(doc, url, 'View listing at ' + seller);
   if (!source) return;
   row.dataset.listingUrl = source.href;
@@ -215,6 +299,7 @@ function showListing(row, listing) {
   row.dataset.estimateOnly = estimateOnly;
   row.dataset.observedAt = Date.parse(observedAt);
   row.dataset.priceCents = priceCents;
+  row.dataset.condition = condition;
   row.querySelector('legend').after(estimate);
   if (title && title !== estimate.querySelector('.model').textContent) {
     estimate.querySelector('.listing-title').textContent = title;
@@ -248,14 +333,27 @@ function initComparison(form, stock) {
   const template = document.querySelector('#quote-row');
   const coverage = form.elements.protected;
   const result = form.querySelector('.quote-result');
+  // Shown only in print, so a saved or printed ranking says when it was made.
+  const comparedAt = form.querySelector('.compared-at');
   function setProtectionField(row) {
     row.querySelector('.plan-field').hidden = !coverage.checked;
     row.elements.plan.disabled = !coverage.checked;
   }
+  function numberRow(row, index) {
+    row.querySelector('legend').textContent = `Option ${index + 1}`;
+    const remove = row.querySelector('.remove-quote');
+    if (remove) remove.textContent = `Remove option ${index + 1}`;
+  }
   function addRow(replace) {
     const row = template.content.firstElementChild.cloneNode(true);
     const index = replace ? Array.from(grid.children).indexOf(replace) : grid.children.length;
-    row.querySelector('legend').textContent = `Option ${index + 1}`;
+    // The two starting options stay. Any option added after them can be removed.
+    if (index >= 2) {
+      const remove = researchElement(row.ownerDocument, 'button', 'remove-quote');
+      remove.setAttribute('type', 'button');
+      row.append(remove);
+    }
+    numberRow(row, index);
     setProtectionField(row);
     if (replace) replace.replaceWith(row);
     else grid.append(row);
@@ -283,8 +381,18 @@ function initComparison(form, stock) {
     });
     const decision = compareQuotes(quotes, coverage.checked);
     if (result.textContent !== decision) result.textContent = decision;
+    comparedAt.textContent = 'Compared ' + observationTime.format(new Date()) + '.';
   }
   form.closest('main').addEventListener('compare-listing', event => {
+    const held = Array.from(grid.children).find(row => sameListing(row, event.detail));
+    if (held) {
+      // The same page listed with a newer date or price brings the option up to date.
+      const { observedAt, priceCents, evidence, currency, condition } = event.detail;
+      const time = Date.parse(observedAt);
+      if (time) follow(held, { time, currency, priceCents }, { evidence, condition });
+      if (result.textContent) updateResult({ keepCommitted: true });
+      return held.querySelector('[name="item"]').focus();
+    }
     const empty = Array.from(grid.children).find(row => {
       const fields = row.elements;
       return !row.dataset.currency && !fields.seller.value && !fields.base.value && !fields.plan.value
@@ -298,14 +406,24 @@ function initComparison(form, stock) {
     if (result.textContent) updateResult();
   });
   grid.addEventListener('click', event => {
-    if (!event.target.matches('.clear-estimate')) return;
-    addRow(event.target.closest('.quote')).elements.seller.focus();
+    const row = event.target.closest('.quote');
+    if (event.target.matches('.clear-estimate')) addRow(row).elements.seller.focus();
+    else if (event.target.matches('.remove-quote')) {
+      row.remove();
+      Array.from(grid.children, numberRow);
+      form.querySelector('.add-quote').focus();
+    } else return;
     if (result.textContent) updateResult();
   });
   grid.addEventListener('input', event => {
     const row = event.target.closest('.quote');
     const fields = row.elements;
     const name = event.target.name;
+    // A correction clears its mark at once. A new mark waits until the amount is committed.
+    if (event.target.getAttribute('aria-invalid')) {
+      const currency = Object.hasOwn(costs, name) ? row.dataset.currency : 'USD';
+      if (!unreadable(event.target.value, currency)) flagAmount(event.target, examples.total, currency);
+    }
     if (['seller', 'base', 'origin', 'match'].includes(name) || Object.hasOwn(costs, name)) {
       resetApprovals(fields);
       const status = fields.eligibility.value;
@@ -322,44 +440,60 @@ function initComparison(form, stock) {
     if (event.target === fields.eligibility && fields.eligibility.value === 'confirmed'
         && row.dataset.listingUrl && !row.dataset.estimateOnly && !row.dataset.stockHold) {
       row.querySelector('.estimate-only').textContent = '';
-      row.querySelector('.price-change')?.remove();
+      row.querySelector('.price-change').textContent = '';
     }
   });
-  // Enter can submit a text input before the browser emits its change event.
+  // Unreadable amounts are marked only here: a message that appeared on leaving a field would
+  // move the control being clicked. Enter can also submit before the change event.
   form.addEventListener('submit', () => {
-    for (const row of grid.children) if (row.dataset.currency) updateEstimate(row);
+    for (const row of grid.children) {
+      flagAmount(row.elements.base, examples.total);
+      flagAmount(row.elements.plan, examples.plan);
+      if (!row.dataset.currency) continue;
+      updateEstimate(row);
+      for (const name of Object.keys(costs)) flagAmount(row.elements.namedItem(name), examples.line, row.dataset.currency);
+    }
   });
   bindResultUpdates(form, result, updateResult);
+  holdHeightDuringPress(form.ownerDocument, result);
   form.hidden = false;
 
-  // A copied listing follows the newest retailer check of its page. A different listed
-  // price withdraws a confirmation, which was given against the earlier price.
   function applyObservation(row) {
-    if (!row.dataset.listingUrl) return;
+    if (row.dataset.listingUrl) follow(row, stock.latest(row.dataset.listingUrl));
+  }
+
+  // A copied listing follows the newest retailer check or search result of its page. A
+  // different listed price or condition withdraws a confirmation, which was given against the earlier one.
+  function follow(row, seen, { evidence, condition } = {}) {
     const { currency } = row.dataset;
     const listing = { observedAt: Number(row.dataset.observedAt), currency, priceCents: Number(row.dataset.priceCents) || 0 };
-    const update = listingObservation(listing, stock.latest(row.dataset.listingUrl));
+    const update = listingObservation(listing, seen);
     if (!update) return;
     row.dataset.observedAt = update.observedAt;
-    row.querySelector('.evidence').textContent = update.evidence;
-    if (update.priceCents === listing.priceCents) return;
-    row.dataset.priceCents = update.priceCents;
-    const original = row.querySelector('.original');
-    original.firstChild.textContent = listedText(currency, update.priceCents);
+    row.querySelector('.evidence').textContent = evidence ?? update.evidence;
     const fields = row.elements;
-    // Only a prefilled or blank price follows the listing. An amount the shopper typed stays.
-    const item = fields.namedItem('item');
-    const prefilled = listing.priceCents ? cents(item.value, currency) === listing.priceCents : blank(item.value);
-    if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
-    updateEstimate(row);
-    if (update.previousCents === undefined) return;
-    let note = row.querySelector('.price-change');
-    if (!note) {
-      note = researchElement(row.ownerDocument, 'p', 'price-change');
-      original.after(note);
+    const changes = [];
+    if (condition && condition !== row.dataset.condition) {
+      changes.push(row.dataset.condition ? `Listed condition changed from ${row.dataset.condition} to ${condition}.`
+        : `Listed condition is now ${condition}.`);
+      row.dataset.condition = condition;
     }
-    note.textContent = 'Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
-      + listedAmount(currency, update.priceCents) + '.' + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
+    if (update.priceCents !== listing.priceCents) {
+      row.dataset.priceCents = update.priceCents;
+      row.querySelector('.original').firstChild.textContent = listedText(currency, update.priceCents);
+      // Only a prefilled or blank price follows the listing. An amount the shopper typed stays.
+      const item = fields.namedItem('item');
+      const prefilled = listing.priceCents ? cents(item.value, currency) === listing.priceCents : blank(item.value);
+      if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
+      updateEstimate(row);
+      if (update.previousCents !== undefined) {
+        changes.push('Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
+          + listedAmount(currency, update.priceCents) + '.');
+      }
+    }
+    if (!changes.length) return;
+    row.querySelector('.price-change').textContent = changes.join(' ')
+      + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
     fields.eligibility.value = statusAfterEdit(fields.eligibility.value, true);
     resetApprovals(fields);
   }
@@ -419,6 +553,7 @@ const researchFields = {
   tax: 'Tax',
 };
 const listingConditions = { new: 'New', open_box: 'Open box', used: 'Used', refurbished: 'Refurbished' };
+const statedConditions = { ...listingConditions, damaged: 'Damaged' };
 
 function researchElement(document, tag, className, text) {
   const element = document.createElement(tag);
@@ -483,12 +618,14 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
   button.onclick = () => {
     const estimateOnly = mode === 'fixture' ? 'example listing' : row.field === 'product_page'
       ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model' : '';
+    const stated = row.declaredCondition ?? row.condition;
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly, exportFrom: row.exportFrom,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
       priceCents: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? row.priceCents : 0,
       observedAt: mode === 'fixture' ? undefined : retailer ? row.checkedAt : row.observedAt,
       evidence: [listingSource(row, mode, retailer), stock, condition].filter(Boolean).join(' · '),
+      condition: Object.hasOwn(statedConditions, stated) ? statedConditions[stated] : '',
     };
     button.dispatchEvent(new CustomEvent('compare-listing', { bubbles: true, detail }));
   };
@@ -530,26 +667,84 @@ function evidenceGroup(document, evidence, mode, pages = false) {
     return section;
   }
   const list = researchElement(document, 'ul', 'research-list');
-  for (const fact of evidence) {
-    const item = researchElement(document, 'li', 'research-listing');
-    const field = Object.hasOwn(researchFields, fact.field) ? researchFields[fact.field] : 'Retailer information';
-    item.append(researchElement(document, 'h4', '', pages ? fact.merchant : [fact.merchant, field].filter(Boolean).join(' · ')),
-      // No retailer published the example text, so example data may not carry that heading.
-      researchElement(document, 'p', 'muted', pages ? 'Price and stock unconfirmed' : fact.status !== 'published' ? 'Needs confirmation'
-        : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
-      researchElement(document, 'p', '', fact.text));
-    const anchor = researchLink(document, fact.url, pages ? 'Open product page' : mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
-    if (anchor) {
-      item.append(anchor);
-      if (pages) offerEstimate(item, {
-        merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
-        currency: fact.currency ?? 'USD', relation: fact.relation,
-      }, { mode });
+  if (pages) {
+    for (const fact of evidence) list.append(pageCard(document, fact, mode));
+  } else {
+    const sellers = new Map();
+    for (const fact of evidence) {
+      if (!sellers.has(fact.merchant)) sellers.set(fact.merchant, []);
+      sellers.get(fact.merchant).push(fact);
     }
-    list.append(item);
+    for (const [merchant, facts] of sellers) list.append(sellerCard(document, merchant, facts, mode));
   }
   section.append(list);
   return section;
+}
+
+function pageCard(document, fact, mode) {
+  const item = researchElement(document, 'li', 'research-listing');
+  item.append(researchElement(document, 'h4', '', fact.merchant),
+    researchElement(document, 'p', 'muted', 'Price and stock unconfirmed'),
+    researchElement(document, 'p', '', fact.text));
+  const anchor = researchLink(document, fact.url, 'Open product page');
+  if (anchor) {
+    item.append(anchor);
+    offerEstimate(item, {
+      merchant: fact.merchant, url: fact.url, field: fact.field, title: fact.text, observedAt: fact.observedAt,
+      currency: fact.currency ?? 'USD', relation: fact.relation,
+    }, { mode });
+  }
+  return item;
+}
+
+const researchField = field => Object.hasOwn(researchFields, field) ? researchFields[field] : 'Retailer information';
+
+// One card per seller. Each published or linked statement keeps its own status and source;
+// the rest is one line naming what still needs confirming, with the advice folded under it.
+function sellerCard(document, merchant, facts, mode) {
+  const card = researchElement(document, 'li', 'research-listing');
+  card.append(researchElement(document, 'h4', '', merchant));
+  const open = [];
+  for (const fact of facts) {
+    const anchor = researchLink(document, fact.url, mode === 'fixture' ? 'Example retailer source' : 'Retailer source');
+    if (fact.status !== 'published' && !anchor) {
+      open.push(fact);
+      continue;
+    }
+    const block = researchElement(document, 'div', 'seller-fact');
+    block.append(researchElement(document, 'h5', '', researchField(fact.field)),
+      // No retailer published the example text, so example data may not carry that heading.
+      researchElement(document, 'p', 'muted', fact.status !== 'published' ? 'Needs confirmation'
+        : mode === 'fixture' ? 'Example policy text' : 'Published by retailer'),
+      researchElement(document, 'p', '', fact.text));
+    if (anchor) block.append(anchor);
+    card.append(block);
+  }
+  if (!open.length) return card;
+  const block = researchElement(document, 'div', 'seller-fact');
+  const line = researchElement(document, 'p');
+  line.append(researchElement(document, 'span', 'muted', 'Needs confirmation'),
+    researchElement(document, 'span', '', ': ' + open.map(fact => researchField(fact.field).toLowerCase()).join(', ') + '.'));
+  const details = researchElement(document, 'details');
+  const advice = researchElement(document, 'ul');
+  for (const fact of open) advice.append(researchElement(document, 'li', '', fact.text));
+  details.append(researchElement(document, 'summary', '', 'What to check'), advice);
+  block.append(line, details);
+  card.append(block);
+  return card;
+}
+
+// Built from typed values only, never the shopper's words, so a misread request is not silent.
+const conditionNames = { new: 'new', open_box: 'open box', refurbished: 'refurbished', used: 'used' };
+function readingNote({ requiredConditions, excludedConditions, conflictingConditions, budgetCents }) {
+  const named = kinds => new Intl.ListFormat('en-US', { type: 'disjunction' })
+    .format((Array.isArray(kinds) ? kinds : []).filter(kind => Object.hasOwn(conditionNames, kind)).map(kind => conditionNames[kind]));
+  const [required, excluded, conflicting] = [requiredConditions, excludedConditions, conflictingConditions].map(named);
+  const read = [required ? required + ' only' : excluded && 'no ' + excluded,
+    Number.isSafeInteger(budgetCents) && 'up to ' + money(budgetCents)].filter(Boolean);
+  const note = [read.length && `Read from your request: ${read.join(', ')}.`,
+    conflicting && `Your request both asks for and rules out ${conflicting}, so listings are not filtered on it.`].filter(Boolean).join(' ');
+  return note || 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
 }
 
 function renderResearch(results, answer, soldOut) {
@@ -617,16 +812,24 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
   const results = form.querySelector('.research-results');
   const button = form.querySelector('button[type="submit"]');
   let displayedRequest;
+  // The reading line describes the listings on screen, so it stays in the status for as long as they do.
+  let reading;
+  function say(text) {
+    status.textContent = text;
+    if (reading) status.append(researchElement(status.ownerDocument, 'span', 'research-reading', reading));
+  }
   function showInvalidInput() {
-    displayedRequest = undefined;
+    displayedRequest = reading = undefined;
     results.replaceChildren();
-    status.textContent = 'Enter a research request and, if helpful, a five-digit US ZIP.';
+    say('Enter a research request and, if helpful, a five-digit US ZIP.');
   }
   // Native validation fires on each invalid field, before submit, and does not bubble.
-  form.addEventListener('invalid', showInvalidInput, true);
+  form.addEventListener('invalid', () => {
+    if (!button.hasAttribute('aria-disabled')) showInvalidInput();
+  }, true);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (button.hasAttribute('aria-disabled')) return;
     const prompt = form.elements.prompt.value.trim();
     const zip = form.elements.zip.value.trim();
     if (!prompt || prompt.length > 600 || (zip && !/^[0-9]{5}$/.test(zip))) {
@@ -639,11 +842,12 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     const previousNote = displayedRequest === body ? ' Showing results from your previous search.' : '';
     if (!previousNote) {
       results.replaceChildren();
-      displayedRequest = undefined;
+      displayedRequest = reading = undefined;
     }
-    button.disabled = true;
+    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+    button.setAttribute('aria-disabled', 'true');
     results.setAttribute('aria-busy', 'true');
-    status.textContent = 'Looking up listings and retailer information…' + previousNote;
+    say('Looking up listings and retailer information…' + previousNote);
     try {
       const response = await request('/api/comparison', {
         method: 'POST',
@@ -654,17 +858,17 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       // A body that is not JSON is an unreadable answer, not an unreachable server.
       const answer = await response.json().catch(() => null);
       if (!response.ok) {
-        status.textContent = (response.status !== 429 ? 'Research is unavailable.'
+        say((response.status !== 429 ? 'Research is unavailable.'
           : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
           : 'Another research request is running or the page is sending too many. Try again in a moment.')
-          + ' You can still compare your checkout quotes below.' + previousNote;
+          + ' You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
           || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
           || (answer.priceUpdates !== undefined && !priceRows(answer.priceUpdates))
           || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
-        status.textContent = 'The research response could not be read. You can still compare your checkout quotes below.' + previousNote;
+        say('The research response could not be read. You can still compare your checkout quotes below.' + previousNote);
         return;
       }
       const nextResults = results.ownerDocument.createElement('div');
@@ -676,16 +880,23 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
       renderResearch(nextResults, answer, soldOut);
       results.replaceChildren(...nextResults.children);
       displayedRequest = body;
-      status.textContent = answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.';
+      // Inside the status, so it is announced, and shown even when no listing passed.
+      reading = answer.interpretation && readingNote(answer.interpretation);
+      say(answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.');
     } catch {
-      status.textContent = 'Research could not be reached. You can still compare your checkout quotes below.' + previousNote;
+      say('Research could not be reached. You can still compare your checkout quotes below.' + previousNote);
     } finally {
-      button.disabled = false;
+      button.removeAttribute('aria-disabled');
       results.setAttribute('aria-busy', 'false');
     }
   });
   form.hidden = false;
 }
+
+const declaredConditions = new Map([
+  ['used', 'Listed as used'], ['refurbished', 'Listed as refurbished'],
+  ['open_box', 'Listed as open box'], ['damaged', 'Listed as damaged'],
+]);
 
 const retailerReasons = new Map([
   ['manual', 'Check this listing manually.'],
@@ -712,9 +923,12 @@ export function renderRetailers(list, rows) {
     const link = researchLink(doc, row.url, 'View at ' + row.merchant);
     if (!link || !supportedCurrency(row.currency)) continue;
     const stock = retailerStock(row);
-    const price = Number.isSafeInteger(row.priceCents) && row.priceCents > 0
-      ? listedAmount(row.currency, row.priceCents)
-      : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
+    const priced = Number.isSafeInteger(row.priceCents) && row.priceCents > 0;
+    // Research kept this page although it showed no current price. It is a link, never an estimate.
+    const linkOnly = !priced && !!row.relation && !row.reason;
+    const price = priced ? listedAmount(row.currency, row.priceCents)
+      : linkOnly ? 'Price unconfirmed at seller (' + row.currency + ')'
+        : row.relation ? 'Check price at seller (' + row.currency + ')' : 'Check price at seller';
     const item = researchElement(doc, 'li', 'research-listing');
     item.append(link, researchElement(doc, 'p', '', price + ' · ' + stock));
     const reason = retailerReasons.get(row.reason);
@@ -722,9 +936,10 @@ export function renderRetailers(list, rows) {
     if (observed(row) && Number.isFinite(Date.parse(row.checkedAt))) {
       item.append(researchElement(doc, 'p', 'muted', listingSource(row, 'live', true)));
     }
-    if (row.relation) item.append(researchElement(doc, 'p', 'muted',
-      row.condition === 'new' ? 'Listed as new' : 'Condition unconfirmed'));
-    offerEstimate(item, row, { retailer: true, stock });
+    const declared = declaredConditions.get(row.declaredCondition);
+    if (row.relation || declared) item.append(researchElement(doc, 'p', 'muted',
+      row.condition === 'new' ? 'Listed as new' : declared ?? 'Condition unconfirmed'));
+    if (!linkOnly) offerEstimate(item, row, { retailer: true, stock, condition: declared });
     items.push(item);
   }
   list.replaceChildren(...items);
@@ -733,8 +948,8 @@ export function renderRetailers(list, rows) {
 export function bindRetailers(button, status, list, request = globalThis.fetch, refreshStock = () => {}) {
   button.disabled = false;
   button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (button.hasAttribute('aria-disabled')) return;
+    button.setAttribute('aria-disabled', 'true');
     list.replaceChildren();
     status.textContent = 'Checking retailer pages…';
     try {
@@ -753,11 +968,11 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
       refreshStock(result.retailers);
       status.textContent = result.retailers.some(observed)
         ? 'Store listings can change. Verify the final price and delivery with each retailer.'
-        : 'Live prices and stock are unavailable. Check the seller pages directly.';
+        : 'No price or stock could be read from these pages. Check the seller pages directly.';
     } catch {
       status.textContent = 'Retailer checks are unavailable. You can still compare quotes below.';
     } finally {
-      button.disabled = false;
+      button.removeAttribute('aria-disabled');
     }
   });
 }

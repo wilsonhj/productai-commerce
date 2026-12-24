@@ -1,5 +1,5 @@
 import { renderLandedCosts } from './landed-costs.js';
-import { mountCrossBorder } from './cross-border.js';
+import { localTime, mountCrossBorder } from './cross-border.js';
 import { reconcileSellers } from './discovery-stock.js';
 
 const byId = id => document.getElementById(id);
@@ -20,7 +20,7 @@ function node(tag, text, className) {
 }
 
 const errors = {
-  invalid: 'Check your product terms. Remove personal details, long numbers, links or special characters.',
+  invalid: 'Check your product terms. Remove addresses, postal codes, phone numbers, personal details, links and symbols like ! or #. If it is a five-digit set or model number, try entering just that number in Part number.',
   expired: 'This preview has expired. Preview the search again.',
   allowance_used: 'All ten searches have been used for this server run.',
   busy: 'Another search is running. Preview again when it finishes.',
@@ -56,6 +56,18 @@ function values() {
   return input;
 }
 
+// The pressed button is disabled or gone, so keyboard focus moves to what happened. A shopper who has
+// since started on something else, a price field further down, say, is left there.
+function follow(target) {
+  const at = document.activeElement;
+  if (at === document.body || form.contains(at) || plan.contains(at)) target.focus();
+}
+
+function fail(message) {
+  statusLine.textContent = message;
+  follow(statusLine);
+}
+
 async function run(message, action) {
   if (busy) return;
   busy = true;
@@ -64,7 +76,7 @@ async function run(message, action) {
   try {
     await action();
   } catch (error) {
-    statusLine.textContent = errors[error.message] ?? errors.unavailable;
+    fail(errors[error.message] ?? errors.unavailable);
   } finally {
     form.querySelector('fieldset').disabled = false;
     busy = false;
@@ -136,7 +148,7 @@ function sellerRow(listing, source, stale) {
     facts.append(stock + ' · ' + (listing.condition ?? 'Confirm condition'));
     if (listing.priceCents === null && listing.stock === 'in_stock') facts.append(' · Check price at seller');
   }
-  row.append(facts, node('p', 'Observed ' + new Date(observed).toLocaleString(), 'muted'));
+  row.append(facts, node('p', 'Observed ' + localTime(observed), 'muted'));
   return row;
 }
 
@@ -161,7 +173,7 @@ function appendSellers(card, sellers, stale) {
   for (const listing of inventory?.rows ?? []) rows.append(sellerRow(listing, 'Inventory file', stale));
   card.append(rows);
   if (inventory && inventory.status !== 'matched') {
-    card.append(node('p', inventory.status === 'unavailable' ? 'Local inventory unavailable.' : 'No current exact inventory match.'));
+    card.append(node('p', inventory.status === 'unavailable' ? 'The local inventory file could not be read.' : 'No current exact inventory match.'));
   }
   card.append(node('p', 'Local market only. Verify condition, shipping, taxes and warranty before comparing totals.', 'muted'));
 }
@@ -174,9 +186,11 @@ function render() {
   for (const [key, { item, leads, retrievedAt, provider, sellers, stale, searchError }] of candidates) {
     const card = node('article');
     const details = [item.partNumber, item.variant, item.condition === 'any' ? 'Any condition' : item.condition];
-    card.append(node('p', item.market + ' · ' + item.currency, 'category'), node('h3', item.name),
+    const title = node('h3', item.name);
+    title.tabIndex = -1;
+    card.append(node('p', item.market + ' · ' + item.currency, 'category'), title,
       node('p', details.filter(Boolean).join(' · ')),
-      node('p', (provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping') + ' · ' + new Date(retrievedAt).toLocaleString(), 'muted'));
+      node('p', (provider === 'perplexity' ? 'Perplexity Search' : 'Serper Shopping') + ' · ' + localTime(retrievedAt), 'muted'));
     const actions = node('div', '', 'actions');
     const edit = node('button', 'Use as starting point', 'action action-retailer');
     edit.onclick = () => {
@@ -189,9 +203,12 @@ function render() {
     const remove = node('button', 'Remove', 'action action-retailer');
     remove.onclick = () => {
       if (busy) return;
+      const index = [...candidates.keys()].indexOf(key);
       candidates.delete(key);
       render();
       statusLine.textContent = 'Removed from this tab.';
+      const next = byId('candidates').children[index];
+      (next?.querySelector('h3') ?? (candidates.size ? byId('results-title') : form.elements.name)).focus();
     };
     actions.append(edit, remove);
     card.append(actions);
@@ -226,13 +243,16 @@ form.addEventListener('submit', event => {
     byId('endpoint').textContent = preview.request.method + ' ' + preview.request.url;
     byId('fields').textContent = JSON.stringify(preview.request.fields, null, 2);
     sellerPreview(preview.sellers);
-    byId('limits').textContent = 'Expires at ' + new Date(preview.expiresAt).toLocaleTimeString() + ' · Searches left before this request: ' + preview.remaining;
+    const expires = new Date(preview.expiresAt).toLocaleTimeString(undefined, { timeZoneName: 'short' });
+    byId('limits').textContent = 'Expires at ' + expires + ' · Searches left before this request: ' + preview.remaining;
     plan.hidden = false;
     statusLine.textContent = 'Review the request before sending.';
-    byId('send').focus();
+    follow(byId('send'));
     expiry = setTimeout(() => {
+      const inside = plan.contains(document.activeElement);
       clearPreview();
       statusLine.textContent = errors.expired;
+      if (inside) statusLine.focus();
     }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
   });
 });
@@ -257,13 +277,13 @@ byId('send').onclick = () => {
     }
     const result = await post('search', { ...input, approval });
     if (!result.leads.length && !result.sellers?.listings.length && !result.sellers?.inventory) {
-      statusLine.textContent = 'No usable leads for this search. Check the model or try fewer terms.';
+      fail('No usable leads for this search. Check the model or try fewer terms.');
       return;
     }
     candidates.set(key, result);
     reconcileSellers([...candidates.values()].map(candidate => candidate.sellers));
     render();
     statusLine.textContent = 'Search complete. Searches left: ' + result.remaining;
-    byId('results-title').focus();
+    follow(byId('results-title'));
   });
 };

@@ -20,28 +20,63 @@ function storesFor(candidate, stores) {
   return seller ? [{ id: seller.storeId, name: seller.name }] : [...stores, ...aliases];
 }
 
-// Parse digits before doing arithmetic. A missing charge is never free.
-function cents(value) {
-  if (!value) return null;
-  if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(value)) throw new Error('Invalid amount');
-  const [whole, fraction = ''] = value.split('.');
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+const symbols = { USD: '$', CAD: '$', GBP: '£', EUR: '€' };
+// Thousands may be grouped, the currency's own symbol may lead or trail, and only a
+// euro amount may use a decimal comma. A group never starts with 0: "0,950" is not 950.
+const pointDecimal = /^([0-9]+|[1-9][0-9]{0,2}(,[0-9]{3})+)(\.[0-9]{1,2})?$/;
+const commaDecimal = /^([0-9]+|[1-9][0-9]{0,2}(\.[0-9]{3})+)(,[0-9]{1,2})?$/;
+const moneyField = /^(item|tax|shipping|duty|fee|discount|appraisal|bonus|accessory\d+)$/;
+
+// Parse digits before doing arithmetic. Returns null for anything unreadable.
+function amountCents(value, currency) {
+  const symbol = symbols[currency];
+  let amount = value.trim();
+  if (amount.startsWith(symbol)) amount = amount.slice(symbol.length).trimStart();
+  else if (amount.endsWith(symbol)) amount = amount.slice(0, -symbol.length).trimEnd();
+  const parts = pointDecimal.test(amount) ? amount.replaceAll(',', '').split('.')
+    : currency === 'EUR' && commaDecimal.test(amount) ? amount.replaceAll('.', '').split(',') : null;
+  if (!parts || parts[0].length > 7) return null;
+  return Number(parts[0]) * 100 + Number((parts[1] ?? '').padEnd(2, '0'));
+}
+
+// A missing charge is never free.
+function cents(value, currency) {
+  if (!value?.trim()) return null;
+  const parsed = amountCents(value, currency);
+  if (parsed === null) throw new Error('Invalid amount');
+  return parsed;
+}
+
+/** Why an amount cannot be read in this currency, or '' when it can or is blank. */
+export function amountError(value, currency) {
+  if (!value.trim() || amountCents(value, currency) !== null) return '';
+  if ((value.match(/[$£€]/g) ?? []).some(symbol => symbol !== symbols[currency])) {
+    return `This quote is in ${currency}. Change Quote currency or remove the other symbol.`;
+  }
+  if (/(^|[^0-9.,])0[0-9]{0,2}[.,][0-9]{3}(?![0-9])/.test(value)) {
+    return 'Thousands cannot start with 0. Write cents with two digits, such as 0.95.';
+  }
+  if (currency !== 'EUR' && /,[0-9]{1,2}(?![0-9])/.test(value)) {
+    return `Use a point for cents in ${currency}, such as 19.50. A comma only separates thousands.`;
+  }
+  return 'Enter up to seven digits and two decimal places, such as 1,950.00.';
 }
 
 export function readQuote(fields, { candidate }, id, now) {
   const date = name => fields.get(name) ? new Date(fields.get(name)).toISOString() : null;
+  const money = name => cents(fields.get(name), fields.get('quoteCurrency'));
   const quote = {
     id, candidateId: candidate.id, condition: candidate.condition,
     ...(candidate.seller?.unitId && { unitId: candidate.seller.unitId }),
     storeId: fields.get('storeId'), partNumber: fields.get('partNumber'), method: fields.get('method'),
     stock: fields.get('stock'), stockAt: date('stockAt'), observedAt: date('observedAt'), expiresAt: date('expiresAt'),
     currency: fields.get('quoteCurrency'),
-    accessories: candidate.requiredAccessories.map((_, index) => cents(fields.get(`accessory${index}`))),
-    appraisal: cents(fields.get('appraisal')), bonus: cents(fields.get('bonus')),
+    accessories: candidate.requiredAccessories.map((_, index) => money(`accessory${index}`)),
+    appraisal: money('appraisal'), bonus: money('bonus'),
     redeem: fields.get('redeem'), bonusRedeem: fields.get('bonusRedeem'),
     stackingConfirmed: fields.has('stackingConfirmed'), confirmedAt: fields.has('confirmed') ? now : null,
   };
-  for (const key of Object.keys(amounts)) quote[key] = cents(fields.get(key));
+  for (const key of Object.keys(amounts)) quote[key] = money(key);
   if (fields.get('promisedBy')) quote.promisedBy = fields.get('promisedBy');
   if (fields.get('rate')) {
     quote.fx = { rate: fields.get('rate'), source: fields.get('source'), observedAt: date('rateAt') };
@@ -56,8 +91,8 @@ function select(label, name, options, value) {
 }
 
 function moneyInput(label, name, value) {
-  return `<label>${escape(label)}<input name="${name}" inputmode="decimal" pattern="[0-9]{1,7}([.][0-9]{1,2})?"
-    title="Enter up to seven digits and two decimal places, such as 1200.50" value="${value == null ? '' : (value / 100).toFixed(2)}"></label>`;
+  return `<label>${escape(label)}<input name="${name}" inputmode="decimal" maxlength="20"
+    title="Enter up to seven digits and two decimal places, such as 1,200.50" value="${value == null ? '' : (value / 100).toFixed(2)}"></label>`;
 }
 
 function dateInput(label, name, iso) {
@@ -273,6 +308,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   let timer;
 
   const checkingStock = () => [...stockChecks].some(matches => book.quotes.some(matches));
+  const canCompare = () => book.quotes.length > 0 && book.quotes.length <= 20 && !checkingStock();
   const waiting = 'Checking delivery stock. Compare quotes again when the check finishes.';
 
   function clearComparison(message) {
@@ -287,25 +323,43 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     editing = null;
     editor.replaceChildren();
     controls.hidden = results.hidden = false;
-    const { quotes, currency } = book;
+    const { quotes, currency, shelved: { length: kept } } = book;
+    // A running stock check explains itself in the status line.
+    const why = !quotes.length ? 'Add a quote to compare.'
+      : quotes.length > 20 ? `Compare takes up to 20 quotes. Delete ${quotes.length - 20} to compare.` : '';
     controls.innerHTML = entries.length ? `
       ${select('Configuration', 'candidateId', entries.map(entry => [entry.candidate.id, title(entry)]), book.selected)}
       ${select('Compare in', 'currency', currencies.map(c => [c, c]), currency)}
       ${dayInput('Needed by (optional, UTC)', 'neededBy', book.neededBy)}
       <button type="button" data-quote="add" class="action action-retailer"${quotes.length >= 20 ? ' disabled' : ''}>Add quote</button>
-      <button type="button" data-quote="compare" class="action action-check"${quotes.length && !checkingStock() ? '' : ' disabled'}>Compare quotes</button>` : '';
+      <button type="button" data-quote="compare" class="action action-check"${why ? ' aria-describedby="quote-why"' : ''}${canCompare() ? '' : ' disabled'}>Compare quotes</button>
+      ${why ? `<p id="quote-why">${why}</p>` : ''}` : '';
+    if (kept) {
+      controls.innerHTML += `<p class="quote-kept"><span>${kept === 1
+        ? '1 saved quote is kept in this tab for a removed configuration. It returns when you add that configuration again.'
+        : `${kept} saved quotes are kept in this tab for removed configurations. They return when you add those configurations again.`}</span>
+        <button type="button" data-quote="delete-kept" class="shortlist-text-button">Delete kept quotes</button></p>`;
+    }
   }
 
   // The visible mobile pair is only a view. Keep quotes for every selected configuration.
+  // Quotes of a removed one are shelved in this tab, outside every comparison, count and
+  // limit, until it is added again. Returns how many moved, so the change can be announced.
   function sync(exampleId, selected) {
     if (book?.exampleId === exampleId && entries.length === selected.length &&
-        entries.every((entry, i) => entry === selected[i])) return;
+        entries.every((entry, i) => entry === selected[i])) return { shelved: 0, restored: 0 };
     entries = selected;
-    if (!books.has(exampleId)) books.set(exampleId, { exampleId, quotes: [], currency: 'USD' });
+    if (!books.has(exampleId)) books.set(exampleId, { exampleId, quotes: [], shelved: [], currency: 'USD' });
     book = books.get(exampleId);
-    book.quotes = book.quotes.filter(q => entries.some(entry => entry.candidate.id === q.candidateId));
-    root.hidden = !entries.length;
+    const ids = new Set(entries.map(entry => entry.candidate.id));
+    const listed = quote => ids.has(quote.candidateId);
+    const restored = book.shelved.filter(listed);
+    const shelved = book.quotes.filter(quote => !listed(quote));
+    book.quotes = [...book.quotes.filter(listed), ...restored];
+    book.shelved = [...book.shelved.filter(quote => !listed(quote)), ...shelved];
+    root.hidden = !entries.length && !book.shelved.length;
     reset();
+    return { shelved: shelved.length, restored: restored.length };
   }
 
   // A comparison ranks the whole book. Retire it before dispatch and block a
@@ -322,10 +376,10 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       const superseded = q => matches(q) && Date.parse(q.stockAt) <= sellouts.get(q.storeId);
       let changed = false;
       for (const decision of books.values()) {
-        for (const quote of decision.quotes) {
+        for (const quote of [...decision.quotes, ...decision.shelved]) {
           if (!superseded(quote)) continue;
           revoke(quote);
-          if (decision === book) changed = true;
+          if (decision === book && decision.quotes.includes(quote)) changed = true;
         }
       }
       if (editing?.entry.candidate.id === candidateId) {
@@ -339,7 +393,7 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       clearComparison(changed
         ? 'Seller information changed. Review the affected quote and confirm the terms again.'
         : 'Compare quotes again to check delivery stock against the latest seller information.');
-      controls.querySelector('[data-quote=compare]').disabled = !book.quotes.length || checkingStock();
+      controls.querySelector('[data-quote=compare]').disabled = !canCompare();
     };
   }
 
@@ -408,20 +462,20 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
   controls.addEventListener('input', ({ target }) => {
     if (target.name !== 'neededBy') return;
     book.neededBy = target.value;
+    [...book.quotes, ...book.shelved].forEach(revoke);
     if (!book.quotes.length) return;
-    book.quotes.forEach(revoke);
     clearComparison('Deadline changed. Edit quotes to confirm fulfillment dates and terms again.');
-    controls.querySelector('[data-quote=compare]').disabled = checkingStock();
+    controls.querySelector('[data-quote=compare]').disabled = !canCompare();
   });
 
   controls.addEventListener('change', ({ target }) => {
     if (target.name === 'currency') {
       book.currency = target.value;
-      if (!book.quotes.length) return;
-      for (const quote of book.quotes) {
+      for (const quote of [...book.quotes, ...book.shelved]) {
         revoke(quote);
         delete quote.fx;
       }
+      if (!book.quotes.length) return;
       reset('Comparison currency changed. Edit quotes to review rates and confirm the terms again.');
       controls.querySelector('[name=currency]').focus();
     }
@@ -440,6 +494,10 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     }
     target.setCustomValidity('');
     form.elements.discount.setCustomValidity('');
+    // Another currency reads the same text differently, so judge amounts again on save.
+    if (target.name === 'quoteCurrency') {
+      for (const field of form.elements) if (moneyField.test(field.name)) field.setCustomValidity('');
+    }
   });
 
   editor.addEventListener('submit', event => {
@@ -447,6 +505,11 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     const { entry, quote } = editing;
     const form = event.target;
     const input = new FormData(form);
+    for (const [name, value] of input) {
+      // namedItem: elements.item is the collection's own method, not the price field.
+      if (moneyField.test(name)) form.elements.namedItem(name).setCustomValidity(amountError(value, input.get('quoteCurrency')));
+    }
+    if (!form.reportValidity()) return;
     const saved = readQuote(input, entry, quote?.id ?? `q${nextId}`, new Date().toISOString());
     if (saved.fx && Number(saved.fx.rate) <= 0) {
       form.elements.rate.setCustomValidity('Enter a positive exchange rate.');
@@ -457,8 +520,11 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     if (!form.reportValidity()) return;
     book.quotes = saveQuote(book.quotes, saved);
     if (!quote) nextId++;
-    reset('Quote saved in this tab. Compare to review totals and outstanding checks.');
-    controls.querySelector('[data-quote=compare]').focus();
+    const over = book.quotes.length - 20;
+    reset('Quote saved in this tab. ' + (over > 0 ? `Delete ${over} to compare.` : 'Compare to review totals and outstanding checks.'));
+    // A disabled button cannot take focus, so stay on the saved row instead.
+    (canCompare() ? controls.querySelector('[data-quote=compare]')
+      : results.querySelector(`[data-quote="edit"][data-key="${saved.id}"]`)).focus();
   });
 
   root.addEventListener('click', event => {
@@ -475,6 +541,14 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
       }
       reset(quote ? 'Quote deleted.' : '');
       controls.querySelector('[name=candidateId]').focus();
+    }
+    if (action === 'delete-kept') {
+      const { length } = book.shelved;
+      book.shelved = [];
+      // Only the line goes: a comparison on screen never included these.
+      controls.querySelector('.quote-kept').remove();
+      status.textContent = length === 1 ? '1 kept quote deleted.' : `${length} kept quotes deleted.`;
+      (entries.length ? controls.querySelector('[name=candidateId]') : status).focus();
     }
     if (action === 'compare') compare();
     if (action === 'print') window.print();

@@ -16,7 +16,7 @@ Which offer would you choose if the cheaper one arrived too late? Use these inve
 ## Compare this listing
 
 1. Scroll up to **Research buying options** or open the [Scarlett worksheet](http://127.0.0.1:3000/cards/scarlett-2i2/compare). Replace the text under **What matters to you?** with `Open-box only, under $120`. Leave the ZIP blank and choose **Find buying options**.
-2. Under **Alternatives**, choose **Compare this listing** on the $99 example. Focus moves to **Item price** in the first unused option. Any quotes you already entered stay in place.
+2. Under **Alternatives**, choose **Compare this listing** on the $99 example. Focus moves to **Item price** in the first unused option. Any quotes you already entered stay in place. Choosing it again returns to that option instead of copying the listing twice, and brings it a newer search price without replacing an amount you typed.
 3. Enter `8` for **Shipping** and press Tab. **Known subtotal** rises to USD 107.00. The original listing still shows USD 99.00. **Still needed** lists the missing costs. Enter `0` only for a charge you know is included.
 4. Choose **Compare quotes**. Example listings stay **Estimate only** and never rank. Use **Clear this option** to remove the estimate.
 

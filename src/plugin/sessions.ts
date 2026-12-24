@@ -3,6 +3,7 @@ import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client'
 import type { Pool } from 'pg';
 import { withGrantLock } from './identity.ts';
 import { PluginError } from './contract.ts';
+import { notice } from './review.ts';
 import type { Actor, Identity, Login, ReviewOwner, Sessions } from './ports.ts';
 
 const loginCookie = '__Host-commerce-login';
@@ -89,6 +90,14 @@ export function createSessions(identity: Identity, pool: Pool, owner: ReviewOwne
         WHERE cookie_hash=$1 AND state=$2 AND expires_at > clock_timestamp()
         RETURNING state, nonce, verifier, preview_id AS preview`, [digest, url.searchParams.get('state')])).rows[0];
       if (!login) throw new PluginError('unauthorized');
+      // The identity provider reports a cancelled or refused sign-in with an error and no code.
+      const refusal = url.searchParams.get('error');
+      if (refusal) {
+        const response = notice(refusal === 'access_denied' ? 'Sign-in cancelled' : 'Sign-in did not finish',
+          'Nothing was approved. Open the review link from your assistant when you want to continue.', 401);
+        response.headers.set('Set-Cookie', cookie(loginCookie, '', 0));
+        return response;
+      }
       const { tenant, subject } = await identity.exchange(url, login);
       const actor = await resolve(tenant, subject, login.preview);
       if (!await identity.active(actor)) throw new PluginError('unauthorized');

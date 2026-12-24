@@ -56,6 +56,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/feedback.ts`](../src/feedback.ts) | `Feedback`: issues feedback tokens, binds them to a reader session, and makes sure each token leads to at most one provider write. | `node:crypto`, `contract.ts` |
 | [`../src/metrics.ts`](../src/metrics.ts) | `Metrics`: counts per card and event. Exports the list of click event names. | Nothing |
 | [Product discovery](../src/discovery.ts) | Validates one product, previews the exact search and returns unranked leads for [tab comparison](../src/reader/discovery.js). | [Approvals](../src/approvals.ts), [case offer sources](../src/engine/offers.ts), [personal detail checks](../src/engine/privacy.ts) |
+| [Product numbers](../src/product-numbers.ts) | Lists the evidence that a five-digit number is a product number rather than a postal code, for local discovery and the plugin. Each use skips only the five-digit check. | None |
 | [Live catalog](../src/shortlist/catalog.ts) | Defines the six models, their conditions and comparison groups. | [Product cards](../src/cards.ts) |
 | [Check sellers](../src/reader/shortlist-live.js) | Previews one selection, cancels obsolete approvals and ages each source independently. | [Research API](api.md#shortlist-research) |
 | [Request planner](../src/shortlist/checks.ts) | Binds the approved fields to one reader, enforces budgets and times out each operation. | [Reviewed targets](../src/shortlist/check-targets.ts), [product checks](../src/claims.ts) |
@@ -83,9 +84,10 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/price-context.ts`](../src/price-context.ts) | Checks table structure, currency codes, split amounts and purchase requirements clause by clause. | None |
 | [`../src/condition-labels.ts`](../src/condition-labels.ts) | Reads stated conditions on titles, paths and snippets, including German units, prior use and negation. | None |
 | [`../src/engine/web-amounts.ts`](../src/engine/web-amounts.ts) | Reads complete price tokens in the requested currency. | `condition-labels.ts`, `price-context.ts` |
-| [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `condition-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
-| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `cards.ts`, `listing.ts`, `models.ts`, `price-context.ts`, `engine/web-amounts.ts`, types from `case.ts` |
-| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market descriptions (`saleIssue`). | `cards.ts`, `condition-labels.ts`, `model-families.ts` |
+| [`../src/item-labels.ts`](../src/item-labels.ts) | Reads titles that sell something other than the item: its empty box, a unit for parts, a manual, a plan or an accessory. | `price-context.ts` |
+| [`../src/listing.ts`](../src/listing.ts) | Interprets condition, model, sale terms and price conflicts for browser research and case searches. | `condition-labels.ts`, `item-labels.ts`, `models.ts`, `price-context.ts`, types from `engine/case.ts` |
+| [`../src/engine/offers.ts`](../src/engine/offers.ts) | Finds seller leads, matches part numbers and parses prices in the case currency. | `cards.ts`, `item-labels.ts`, `listing.ts`, `models.ts`, `price-context.ts`, `engine/web-amounts.ts`, types from `case.ts` |
+| [`../src/models.ts`](../src/models.ts) | Selects the product category and seller sites, separates camera bodies from kits and checks the HP variant. Flags rental, lease and grey-market descriptions (`saleIssue`). | `cards.ts`, `condition-labels.ts`, `item-labels.ts`, `model-families.ts` |
 | [`../src/retailer-snapshots.ts`](../src/retailer-snapshots.ts) | Selects approved storefronts, checks exact product pages and dates each observation using HTTP cache metadata. | `retailer-terms.ts`, `node:util`, `cards.ts`, `models.ts`, types from `contract.ts` |
 | [Cross-border comparison](../src/reader/cross-border.js) | Compares selected in-stock prices or manual amounts in the first currency. An explicit request reads the [ECB table](../src/reference-rates.ts). | [Rate contract](api.md#reference-rates), [offer retirement](../src/reader/discovery-stock.js) |
 | [Landed costs](../src/reader/landed-costs.js) | Estimates totals for one selected price pair using explicit local inputs. Retires totals with the underlying comparison. | [Cost assumptions](merchant-inventory.md#estimate-landed-costs), [regressions](../test/landed-costs.test.ts) |
@@ -124,7 +126,7 @@ The [startup adapter](../src/plugin/start.ts) accepts requests from one trusted 
 
 ### Local product claim checks
 
-On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
+On loopback with `DEALS_MODE=live` and `AXIOMS_API_KEY`, **Check product claim** posts only the card ID to [`/api/claims/check`](api.md#post-apiclaimscheck). The first click sends the displayed catalog claim, followed by the card’s manufacturer link, to `axioms_check`. The server keeps a pending ID per card and accepts a follow-up only after the wait. It never polls automatically. The adapter bounds the requested wait to 1–120 seconds, defaulting to three. A provider rate limit pauses all claims until the stated reset or for 30 seconds by default.
 
 Only one claim call runs at once. The ten attempts per start include follow-ups. Results preserve each statement’s grade, conditions and reuse deadline. They have no effect on store offers or worksheet totals.
 
@@ -441,7 +443,7 @@ The SDK starts request 3 without waiting for it, so it can overlap request 4. Th
 **Result mapping.** `mapCheckout` in [`../src/deals/result.ts`](../src/deals/result.ts) validates the provider's envelope and fails closed. A result that does not match the expected contract becomes `502 unavailable`. It never becomes a partial answer.
 
 - The envelope must have `contract: "axioms/1"`, `price: null` and `price_status: "no_live_price_source"`.
-- The returned merchant domain must be a reviewed spelling of the card's merchant: an optional `http://` or `https://`, an optional `www.`, the domain, an optional single trailing `/`.
+- The returned merchant domain must be a reviewed spelling of the card's merchant: an optional `http://` or `https://`, an optional `www.`, the domain, an optional regional start page such as `/en-au`, an optional single trailing `/`. A regional page adds the caveat `regional_storefront`, because a code may be for another country. The separate store check accepts no regional page: it has no place for that warning.
 - The verdict sets the state: `VERIFIED_OK` gives `offers` or, with no offers, `empty`. `CONFIDENT_NO` gives `scoped_negative` and must name at least one channel. `UNTESTED` gives `untested`. `WITHHELD` gives `withheld`. Any other verdict is refused.
 - A merchant the provider does not know gives the state `unresolved`.
 - Named access refusals become `403 access`. Named rate refusals become `429 rate_limited`.
@@ -792,7 +794,7 @@ The server sends `Referrer-Policy: no-referrer` on its responses. The one except
 | Provider requests cannot be redirected | Every request uses `redirect: 'error'`. | `openSession` in `live.ts` |
 | Code references stay on the server | `checkOffers` strips `codeRef` from every offer. The browser gets an opaque token bound to its session, or `null`. | `checkOffers`, `Feedback` |
 | At most one write per feedback token | See [Feedback tokens](#feedback-tokens). | `Feedback.submit` |
-| Provider and card text is escaped in the reader | `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`. The server uses it for every card field in the page. The browser script uses it for titles, the capsule, the merchant, channel names, link addresses and date attributes. Unknown caveat identifiers are replaced by a fixed sentence and never shown. Status messages are set with `textContent`. | `client.js`, `page.ts` |
+| Provider and card text is escaped in the reader | `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`. The server uses it for every card field in the page. The browser script uses it for titles, the merchant, channel names, link addresses and date attributes. Unknown caveat identifiers are replaced by a fixed sentence and never shown. Status messages are set with `textContent`. | `client.js`, `page.ts` |
 | Errors are sanitized | Clients see only fixed error codes and receipt statuses. Provider messages and response bodies are never forwarded. | Error mapping in `app.ts`, `refusalError` in `result.ts` |
 | Responses carry hardening headers | `X-Content-Type-Options: nosniff` and `Referrer-Policy` on every response after the host check. HSTS when hosted. `Cache-Control: no-store` on every JSON and HTML response. | `createApp` |
 | A pilot is bounded | A cap on grants per process, a write limit per grant and a hard budget of provider requests. Reader, operator and provider secrets must all differ. | `app.ts`, `budget.ts`, `pilot.ts` |

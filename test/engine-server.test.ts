@@ -607,6 +607,21 @@ test('a code check sends one lookup for the one seller and returns the offers in
   assert.ok(!JSON.stringify(data).includes('synthetic-ref-a'));
 });
 
+test('a store recorded under a regional page comes with a warning about the country', async () => {
+  const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ caveats: ['regional_storefront'] })));
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.match(String(data.summary), /regional page, so check that a code applies in the shopper's country/);
+  // The warning stays with the saved check, so a later brief and a reopened case repeat it.
+  const brief = (await call('case_checkout_brief', { caseId, pathId: 'best-buy' })).data;
+  assert.match(JSON.stringify(brief.codeCheck), /regional page/);
+});
+
+test('a channel name the provider uses internally is written in plain words', async () => {
+  const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ state: 'scoped_negative', offers: [], deals: [], channels: ['scssl_catalog', 'web'] })));
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal(data.summary, 'SimplyCodes found no offers in the channels it checked: the SimplyCodes catalog, web. That does not mean no code exists.');
+});
+
 test('an out-of-date negative code check keeps its freshness and the provider date, so the brief can tell it from a current one', async () => {
   const stub = checkoutStub(() => codesFound({ state: 'empty', offers: [], freshness: 'stale', evidenceAt: '2026-11-01T00:00:00Z', store: null }));
   const { call, caseId } = await withCheckout(stub);
@@ -929,4 +944,28 @@ test('a seller page for another host cannot confirm the item even if the product
     assert.equal(recorded.relation, expected ? 'match' : 'unresolved');
     assert.equal((await call('case_checkout_brief', { caseId, pathId: 'shop' })).data.ranked, expected);
   }
+});
+
+test('case tools state that every amount is in hundredths, and hold a JPY case to whole yen', async () => {
+  const { client, call } = await connect();
+  const record = (await client.listTools()).tools.find(tool => tool.name === 'case_record_offer')!;
+  const cents = (record.inputSchema as any).properties.path.properties.lines.items.properties.cents.anyOf[0];
+  for (const words of [record.description!, cents.description as string]) {
+    assert.match(words, /hundredths/);
+    assert.match(words, /¥149,800 is 14980000/);
+  }
+  const yen = { ...context, currency: 'JPY', destination: { country: 'JP' } };
+  const { caseId } = (await call('case_open', { item, context: yen })).data;
+  const refused = await call('case_record_offer', { caseId, ...offer('shop', 14980, 0) });
+  assert.equal(refused.data.error, 'invalid_input');
+  assert.match(refused.data.message, /whole yen.*¥149,800 is 14980000/);
+  // The amount a seller showed in yen is held to whole yen too.
+  const observed = offer('shop', 1_498_000, 0);
+  Object.assign(observed.path.lines[0]!, { observed: { cents: 14981, currency: 'JPY', rate: 1, rateEvidence: 'e1' } });
+  assert.match((await call('case_record_offer', { caseId, ...observed })).data.message, /whole yen/);
+  assert.match((record.inputSchema as any).properties.path.properties.lines.items.properties.observed.properties.cents.description, /hundredths/);
+  assert.deepEqual((await call('case_compare', { caseId })).data.unranked, []);
+  // An agent that recorded yen as if they were hundredths can see what was stored.
+  const { data } = await call('case_record_offer', { caseId, ...offer('shop', 149800, 0) });
+  assert.deepEqual(data.readAs.slice(0, 1), ['item JPY 1,498']);
 });

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { PluginError } from '../src/plugin/contract.ts';
 import type { Actor, Plan, ReviewActions, Sessions } from '../src/plugin/ports.ts';
 import { createReview } from '../src/plugin/review.ts';
+import { SavedRun } from '../src/plugin/runs.ts';
 
 const origin = 'https://commerce.example';
 const previewId = randomUUID();
@@ -104,13 +105,15 @@ test('the pending page discloses the frozen checks, escapes text and blocks exte
     assert(csp.includes(part));
   }
   const html = await page.text();
-  for (const text of ['Example client', 'commerce:preview', 'commerce:read', 'body only', 'EX-A', 'JP', 'JPY',
+  for (const text of ['Example client', 'Request checks (commerce:preview)', 'Read results (commerce:read)', 'body only', 'EX-A', 'JP', 'JPY',
     'warranty', 'shop.example', 'SimplyCodes', 'verification', 'https://deals.example/check', 'Perplexity',
     'query', 'country', 'Unavailable', 'Remaining unknown', '3 remaining', '25', 'Discovery 10', 'count toward the daily limit', 'may earn a commission',
     'Initialize 1', 'Initialized 1', 'Stream 1', 'Cleanup 1', '1970-01-01T00:02:00.000Z',
     '/settings/providers', 'chat history', 'Plus Jakarta Sans', 'Seller &lt;script&gt;&amp; &quot;store&quot;']) {
     assert(html.includes(text), text);
   }
+  // Approval holds the page for the whole run, with no script to show progress.
+  assert.match(html, /up to three minutes\. Keep this page open[^]*value="confirm"/);
   assert.doesNotMatch(html, /private-|<script|<img|href="https:/);
 });
 
@@ -228,4 +231,54 @@ test('a pending grade explains the wait and requires a fresh approval without ex
   assert.match(html, /pending/i);
   assert.match(html, /new approval/i);
   assert.doesNotMatch(html, /failed|private-marker|<form/);
+});
+
+test('a removed preview reads like another account\'s, mentions expiry and offers no loop', async () => {
+  const f = fixture();
+  // The sweep deletes expired previews, so the store can no longer tell the two apart.
+  f.actions.inspect = async () => { throw new PluginError('not_found'); };
+  const opened = await f.get();
+  assert.equal(opened.status, 404);
+  const html = await opened.text();
+  assert.match(html, /<h1>Preview unavailable<\/h1>/);
+  assert.match(html, /preview expired or belongs to another account[^]*ask your assistant for a new one/);
+  assert.match(html, />Sign in with another account<\/a>/);
+  assert.doesNotMatch(html, /Access denied|Example data|Example client/);
+  const approved = await f.post();
+  assert.equal(approved.status, 404);
+  assert.match(await approved.text(), /preview expired or belongs to another account/);
+});
+
+test('results saved after access lapsed are announced without showing any of them', async () => {
+  const f = fixture();
+  f.actions.confirm = async () => { throw new SavedRun(); };
+  const page = await f.post();
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<h1>Checks saved<\/h1>[^]*sign-in lapsed[^]*Return to chat and ask for the results/);
+  assert.doesNotMatch(html, /Access denied|Example data|Example client|shop\.example|<form/);
+});
+
+test('a used-up daily limit is named, and an approval that can only fail is not offered', async () => {
+  const f = fixture();
+  f.actions.spent = async () => ['simplycodes'];
+  const html = await (await f.get()).text();
+  assert.equal(html.match(/<strong class="notice">Daily limit reached<\/strong>/g)?.length, 2);
+  assert.doesNotMatch(html, /value="confirm"/);
+  assert.doesNotMatch(html, /Keep this page open/);
+  assert.match(html, /can run before midnight UTC/);
+  assert.match(html, /value="cancel"/);
+  assert.equal((await f.post(new URLSearchParams({ ...f.form, action: 'cancel' }))).status, 200);
+  // Another source still has room, so the run is worth approving.
+  const search = { ...plan.operations[0], available: true, cap: 1 as const, reason: null };
+  const mixed = fixture({ ...plan, operations: [search, ...plan.operations.slice(1)] });
+  mixed.actions.spent = async () => ['simplycodes'];
+  const offered = await (await mixed.get()).text();
+  assert.match(offered, /Daily limit reached/);
+  assert.match(offered, /value="confirm"/);
+  const raced = fixture();
+  raced.actions.confirm = async () => { throw new PluginError('rate_limited'); };
+  const refused = await raced.post();
+  assert.equal(refused.status, 429);
+  assert.match(await refused.text(), /<h1>Daily limit reached<\/h1>[^]*No checks started/);
 });

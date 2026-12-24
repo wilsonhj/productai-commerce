@@ -12,8 +12,8 @@ import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
+import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { purchaseCaseInfo } from '../mcp-info.ts';
-import { BriefError, checkoutBrief, codeSummary, pathOf, storeScope } from './brief.ts';
 import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
@@ -24,7 +24,7 @@ import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
-import { checkIdPattern, shelfSlug, TruthError } from './truth.ts';
+import { checkIdPattern, claimReason, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
 
 // Keep the existing import available to clients of this module.
@@ -107,10 +107,10 @@ function checkoutEvidence(host: string, check: CodeCheckRecord, offers: Provider
   const date = observed ? `SimplyCodes evidence dated ${observed}.` : 'SimplyCodes gave no evidence date.';
   const stale = check.freshness === 'stale';
   const scoped = check.state === 'scoped_negative' && !stale && channels.length > 0;
-  const finding = scoped ? 'No offers in the channels listed below. That does not mean no code exists.' : summary;
+  const finding = scoped ? `No offers in the channels listed below. That does not mean no code exists.${check.regional ? ` ${regionalStoreNote}` : ''}` : summary;
   const entries = [record(evidence, `SimplyCodes checkout lookup for ${host}. ${finding} ${date}`)];
   // The complete list of up to ten 40-character names fits in a separate entry.
-  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channels.join(', ')}.`));
+  if (scoped) entries.push(record(`${evidence}:scope`, `Channels checked: ${channelList(channels)}.`));
   // Preserve only typed terms and test facts in provider order. Free-form titles can contain codes.
   const status = { green: 'Last test worked', yellow: 'Mixed or uncertain test results', red: 'Last test failed', untested: 'No checkout test on record' };
   offers.forEach((offer, i) => {
@@ -139,7 +139,7 @@ const caseId = str('The id case_open returned'), pathId = str('The id of a recor
 const tools = [
   { name: 'case_open', description: 'Open a purchase case for one item and one buying context. Returns the case id. Makes no outside call.',
     inputSchema: obj({ item: itemSchema, context: contextSchema }) },
-  { name: 'case_record_offer', description: 'Record or replace one way to buy the item (a path) with its cost lines, and the evidence those lines cite. Amounts are nonnegative integer cents; an unknown amount is null, never zero.',
+  { name: 'case_record_offer', description: 'Record or replace one way to buy the item (a path) with its cost lines, and the evidence those lines cite. Every cents amount is in integer hundredths of the currency unit, for every currency including JPY: $1,499.00 is 149900 and ¥149,800 is 14980000. An unknown amount is null, never zero.',
     inputSchema: obj({ caseId, path: pathSchema, evidence: evidenceList }) },
   { name: 'case_check_eligibility', description: 'Set the eligibility rule for one path, such as a price-match policy with its excluded dates, and say whether the path is now ranked.',
     inputSchema: obj({ caseId, pathId, eligibility: eligibilitySchema, evidence: evidenceList }) },
@@ -286,9 +286,18 @@ export function createCaseServer(options: {
       const domain = domainProblem(path.domain);
       if (domain) throw invalid(`case_record_offer: path.${domain}`);
       const c = caseOf(caseId);
+      // There is no smaller unit than one yen, so a JPY amount that is not whole yen was written in the wrong unit.
+      const lines: Path['lines'] = path.lines;
+      if (lines.some(line => [[line.cents, c.context.currency], [line.observed?.cents, line.observed?.currency]]
+        .some(([cents, currency]) => currency === 'JPY' && typeof cents === 'number' && cents % 100 !== 0))) {
+        throw invalid('case_record_offer: a JPY amount must be whole yen. Amounts are integer hundredths, so ¥149,800 is 14980000.');
+      }
       const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
       commit(next);
-      return { caseId, pathId: path.id, relation: listingRelation(next, path) };
+      // Yen read back as currency show a hundredfold slip that no whole-yen check can catch.
+      const readAs = c.context.currency === 'JPY' ? lines.flatMap(line => line.cents === null ? []
+        : [`${line.kind} JPY ${(line.cents / 100).toLocaleString('en-US')}`]) : undefined;
+      return { caseId, pathId: path.id, relation: listingRelation(next, path), ...(readAs && { readAs }) };
     },
     case_check_eligibility(args) {
       const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');
@@ -419,7 +428,8 @@ export function createCaseServer(options: {
     const deals = shown.deals.map(({ destination, title, ...terms }) => ({ title: title.slice(0, 200), ...terms, link: destination }));
     // The case keeps the dated result, never a link or a code reference. It is read again: it may have changed during the call.
     const current = caseOf(caseId);
-    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt };
+    const codeCheck: CodeCheckRecord = { state: shown.state, offers: offers.length, channels, checkedAt, evidence, freshness: shown.freshness, evidenceAt: shown.evidenceAt,
+      ...(shown.caveats.includes('regional_storefront') && { regional: true }) };
     const summary = codeSummary(codeCheck);
     const recorded: PurchaseCase = {
       ...current, evidence: withEvidence(current, checkoutEvidence(host, codeCheck, shown.offers, summary)),
@@ -619,10 +629,10 @@ export function createCaseServer(options: {
     const checkId = polled ?? (answer.status === 'graded' ? answer.checkId : null);
     let result: object;
     if (answer.status !== 'graded') {
-      result = { caseId: id, status: answer.status, checkId, reason: answer.reason, note: 'The claim was not graded. This says nothing for or against it.' };
+      result = { caseId: id, status: answer.status, checkId, reason: claimReason(answer.reason), note: 'The claim was not graded. This says nothing for or against it.' };
     } else {
       const observedAt = now().toISOString();
-      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim }));
+      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
         // When the grade applies and what the provider found travel with it, so a saved case keeps them.

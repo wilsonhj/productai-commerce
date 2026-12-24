@@ -79,6 +79,7 @@ export interface Store {
 }
 export interface ReviewActions {
   inspect: Store['inspect'];
+  spent?: Allowance['spent'];
   confirm(actor: Actor, previewId: string, version: string): Promise<Research>;
   cancel: Store['cancel'];
   // The deadline a new run would inherit, or null when it would start a workspace.
@@ -157,6 +158,8 @@ export interface AuthorizedIO {
 }
 export interface Allowance {
   authorize(actor: Actor, runId: string, plan: Plan, credentials: Credentials): AuthorizedIO;
+  // Sources whose daily limit leaves no room for one more check today.
+  spent?(actor: Actor, plan: Plan): Promise<Provider[]>;
 }
 export interface Market {
   plan(input: PreviewInput): OperationSpec[];

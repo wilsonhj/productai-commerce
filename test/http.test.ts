@@ -208,3 +208,27 @@ test('live readers never advertise or serve the example shortlist or its modules
   assert.doesNotMatch((await visit()).html, /href="\/shortlist"/);
   for (const path of shortlistPaths) assert.equal((await request(path)).status, 404, path);
 });
+
+test('a mistyped page address gets a page with a way home, and every other request the plain 404', async (t) => {
+  const calls = recordCalls();
+  const { request } = await startApp(t, { mode: 'fixture', deals: calls.deals });
+  const browser = { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
+
+  const page = await request('/cards/typed%3Cby-hand%3E?note=private', { headers: browser });
+  assert.equal(page.status, 404);
+  assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8');
+  const body = await page.text();
+  assert.match(body, /<a class="wordmark" href="\/">/);
+  assert.match(body, /<h1>Page not found<\/h1>/);
+  assert.match(body, /<a class="index-link" href="\/">/);
+  assert.doesNotMatch(body, /typed|by-hand|private/);
+
+  for (const [path, headers] of [
+    ['/missing', {}], ['/missing', { Accept: '*/*' }], ['/api/missing', browser], ['/reader/missing.js', browser],
+  ] as const) {
+    const plain = await request(path, { headers });
+    assert.equal(plain.status, 404, path);
+    assert.equal(await plain.text(), 'Not found', path);
+  }
+  assert.deepEqual(calls.lookups, []);
+});

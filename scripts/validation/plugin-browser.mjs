@@ -110,7 +110,10 @@ for (const profile of ['managed', 'self-hosted']) {
       await chat.bringToFront();
     }
     const settings = await context.newPage();
+    await settings.setViewportSize({ width: 390, height: 844 });
     await settings.goto(f.origin + '/settings/providers');
+    const [field, column] = await Promise.all(['input[name=key]', 'main'].map(s => settings.locator(s).boundingBox()));
+    assert.ok(field.x >= column.x && field.x + field.width <= column.x + column.width, 'key field leaves the column');
     await settings.locator('input[name=key]').fill('pplx-' + randomBytes(16).toString('hex'));
     await settings.locator('button[value=perplexity]').click();
     assert.equal(f.state.secrets.size, 1);

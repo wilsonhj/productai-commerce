@@ -259,6 +259,17 @@ test('an untested store record keeps its test date and out-of-date warning', asy
   assert.match(text((await page(app, '/cases/macbook')).html), /SimplyCodes has no claim either way for this store, last tested Nov 20, 2026 \(may be out of date\)/);
 });
 
+test('an out-of-date negative store check makes no claim either way and keeps its test date', async t => {
+  const macbook = fixture('macbook-2026-12-12.json');
+  macbook.platform = { stores: {
+    'bestbuy.example': { check: { verdict: 'CONFIDENT_NO', workingCount: 0, lastTestedAt: '2026-10-25T00:00:00Z', stale: true }, checkedAt: '2026-12-15T08:00:00Z' },
+  } };
+  const app = await casesApp(t, { 'macbook.json': macbook });
+  const shown = text((await page(app, '/cases/macbook')).html);
+  assert.match(shown, /SimplyCodes has no claim either way for this store, last tested Oct 25, 2026 \(may be out of date\)/);
+  assert.doesNotMatch(shown, /no working codes/);
+});
+
 test('a positive store check that counts zero codes keeps the positive wording', async t => {
   const macbook = fixture('macbook-2026-12-12.json');
   macbook.platform = { stores: {
@@ -998,4 +1009,45 @@ test('the pending match row explains why the competitor needs a stock recheck', 
   assert.match(status, /competitor.*recheck stock.*24 hours/i);
   assert.doesNotMatch(html, /\/counter\/bb-match/);
   assert.equal((await page(app, '/cases/pending/counter/bb-match')).status, 404);
+});
+
+test('after the purchase date the page asks for a recheck beside the decision, and nothing else changes', async t => {
+  const dated = fixture('espresso-example.json');
+  const zoned = (asOf: string) => ({ ...dated, context: { ...dated.context, asOf } });
+  const dir = caseDir(t, {
+    'espresso.json': dated, 'tokyo.json': zoned('2026-12-15T10:00:00+09:00'),
+    'utc.json': zoned('2026-12-15T18:00:00Z'), 'offset-zero.json': zoned('2026-12-15T18:00:00+00:00'),
+  });
+  const at = async (instant: string, path: string) => {
+    const app = await startApp(t, { mode: 'fixture', deals: noProvider, cases: { dir }, now: () => Date.parse(instant) });
+    return (await app.request(path)).text();
+  };
+  const notice = /\n\s*<p><strong>The purchase date, Dec 15, 2026, has passed\.<\/strong> Recheck totals and stock with each seller before buying\.<\/p>/;
+
+  // With no time zone on file the date is over only once it has ended everywhere (UTC-12).
+  const before = await at('2026-12-16T11:59:59Z', '/cases/espresso');
+  assert.doesNotMatch(before, /has passed/);
+  const after = await at('2026-12-16T12:00:00Z', '/cases/espresso');
+  assert.match(after, new RegExp('id="decision-heading">Decision</h2>' + notice.source));
+  assert.equal(after.replace(notice, ''), before);
+
+  // A decision time carries the shopper's offset, so the date ends at their midnight.
+  assert.doesNotMatch(await at('2026-12-15T14:59:59Z', '/cases/tokyo'), /has passed/);
+  assert.match(await at('2026-12-15T15:00:00Z', '/cases/tokyo'), /has passed/);
+
+  // A UTC time says nothing about where the shopper is, so it waits like a file with none.
+  for (const path of ['/cases/utc', '/cases/offset-zero']) {
+    assert.doesNotMatch(await at('2026-12-16T11:59:59Z', path), /has passed/, path);
+    assert.match(await at('2026-12-16T12:00:00Z', path), /has passed/, path);
+  }
+});
+
+test('the case list links an unreadable file to its reason, and neither page shows the file', async t => {
+  const app = await casesApp(t, { 'broken.json': '{"note": "private words"' });
+  const list = await page(app, '/cases');
+  assert.match(list.html, /<a href="\/cases\/broken">broken\.json<\/a> <span class="muted">cannot be read<\/span>/);
+  const reason = await page(app, '/cases/broken');
+  assert.equal(reason.status, 422);
+  assert.match(text(reason.html), /broken\.json : Invalid JSON/);
+  assert.doesNotMatch(list.html + reason.html, /private words/);
 });

@@ -28,7 +28,7 @@ const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, str
 function text(value: unknown, limit: number): string {
   return typeof value === 'string'
     ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
-      .replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
+      .replace(/<[^<>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
     : '';
 }
 
@@ -102,67 +102,241 @@ function related(title: string, productName: string): boolean {
   return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
 }
 
-const leadBudget = /\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\p{L}\d%]|[.,]\d)/giu;
-const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:max(?:imum)?|or less)\b/giu;
-const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
+const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
+const trailingBudget = /(\$)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?\s*(?:max(?:imum)?\b|or less\b|budget(?=\s*(?:$|[.,;:!?)]|(?:and|but|max)\b)))/giu;
+// An amount in another currency is left unread rather than taken for dollars.
+const foreignAmount = /^\s*(?:[€£¥]|(?:euros?|eur|gbp|sterling|quid|yen|jpy|chf|francs?|(?:dollars\s+)?(?:canadian|australian)|aud|cad|nzd|inr|rupees?|krw|sek|nok|dkk|yuan|cny)\b)/i;
+const measure = /^\s*(?:[-–]\s*)?(?:lbs?|pounds?|oz|kg|g|in(?!\s+total\b)|inch(?:es)?|ft|feet|mm|cm|m|gb|tb|mb|ch|channels?|inputs?|outputs?|hz|khz|fps|w|watts?|v|volts?|db|ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|(?:(?:business|working)\s+)?days?|wks?|weeks?|months?|years?)\b/i;
 
-// A number without a dollar sign is read as money only when nothing after it names a unit,
-// and only up to four digits so that a ZIP code is not taken for a budget.
+// "2k" without a dollar sign is money only when the clause ends there or goes on like a price,
+// not in "under 4k monitor", "under 2k euros" or "records video up to 4k".
+const moneyFollows = /^\s*(?:$|[.,;:!?)]|(?:max(?:imum)?|budget|total|in total|tops|or less|please|and|but|if|with|body|on\s+(?:it|this|that)|for(?!\s+(?:video|recording|filming|footage)\b)|all[- ]in|incl(?:uding)?|shipped|delivered|dollars|bucks|usd)\b)/i;
+const captureTalk = /\b(?:video|record\w*|shoot\w*|film\w*|footage|resolution|upscal\w*|support\w*|handl\w*|display\w*|output\w*|play\w*|stream\w*|goes|does)\b[^.;!?,]*$/i;
+// "Not less than", "at least" and "don't want to spend under" state a floor.
+const floorBefore = /(?:\b(?:not|no|nothing|never|(?:at least|more than)(?:\s+an?)?)|n[’']t(?:\s+want\s+to)?\s+(?:spend|pay)|n[’']t\s+want\s+anything)\s+$/i;
+// An amount the shopper once paid is not what they will pay now.
+const pastAmount = /\b(?:paid|sold|was|were|got|had|cost\w*|last|ago)\b/i;
+// A saving, a delivery cost or an instalment is not the price of the item. "Fast delivery under $500" is.
+const otherAmountBefore = /\b(?:sav(?:e|es|ing|ings)|payments?|instal?lments?)(?:\s+(?:is|of|at))?\s+$/i;
+const deliveryBefore = /\b(?:shipping|delivery|fees?)(?:\s+(?:is|of|at))?\s+$/i;
+const otherAmountAfter = /^\s*(?:off(?![- ]?(?:brand|camera|white|road|grid))|savings?|discount|rebate|(?:shipping|delivery)(?!\s+(?:is\s+)?included)|monthly|(?:a|per)\s+month)\b/i;
+// "Less than $900" counts on its own or after words about spending, not in "a lens costs less than $300".
+const spendFrame = /^\s*(?:(?:and|so|but|ideally|preferably|please)\s+)?(?:(?:I|we|looking|hoping)\b[^]*\b(?:spend|pay)|(?:spend|pay)(?:ing)?|(?:(?:my|our)\s+)?budget(?:\s+is)?:?|keep it)?\s*$/i;
+
+// The amount in cents, or null when the words around it do not make it a maximum for this purchase.
+// A number without a dollar sign is money only when no unit follows it, and up to four digits so a ZIP code is not.
+function maximum(prompt: string, match: RegExpExecArray): number | null {
+  const [written, dollar, number, fraction = '', thousands] = match;
+  const before = prompt.slice(0, match.index);
+  const after = prompt.slice(match.index + written.length);
+  const clause = before.split(/[.;!?,]/).at(-1)!;
+  const loose = /^(?:less than|<)/i.test(written);
+  if (otherAmountBefore.test(before) || otherAmountAfter.test(after)) return null;
+  if (deliveryBefore.test(before) && !thousands && Number(number!.replaceAll(',', '')) < 100) return null;
+  if (foreignAmount.test(after) || floorBefore.test(before) || ((loose || thousands) && pastAmount.test(clause))
+    || (loose && !spendFrame.test(clause))) return null;
+  if (!dollar && !thousands && (/^\d{5,}$/.test(number!) || measure.test(after))) return null;
+  // "Under 4k?" asks about a resolution, and 4k to 8k need a word about money.
+  if (!dollar && thousands && (!moneyFollows.test(after) || /^[^.;!?]*\?/.test(after)
+    || (/^(?:up to|max)/i.test(written) && captureTalk.test(before))
+    || (/^(?:[4568]|12)$/.test(number!) && !/\b(?:budget|spend|pay|bucks|dollars|usd)\b/i.test(clause + written)))) return null;
+  const cents = dollars(`$${number}${fraction}`);
+  if (cents === null || !thousands) return cents;
+  return cents * 1000 <= 100_000_000 ? cents * 1000 : null;
+}
+
+// "$2k-$3k", "$1,500 to 2000" and "2-3k" are ranges, and the higher amount is the most the shopper will
+// pay. The second amount needs a mark, or words after it that go with money.
+const rangeEnd = /^\s*(?:[-–—]|to\b)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/iu;
+function rangeMaximum(prompt: string, match: RegExpExecArray): number {
+  const after = prompt.slice(match.index + match[0].length);
+  const second = rangeEnd.exec(after);
+  if (!second) return 0;
+  const [written, dollar, number, fraction = '', thousands] = second;
+  const rest = after.slice(written.length);
+  if (otherAmountAfter.test(rest) || foreignAmount.test(rest) || (!dollar && !thousands && !moneyFollows.test(rest))) return 0;
+  const cents = (dollars(`$${number}${fraction}`) ?? 0) * (thousands ? 1000 : 1);
+  return cents <= 100_000_000 ? cents : 0;
+}
+
+// Two different maximum amounts give none: the shopper sees that nothing was read, and nothing is hidden.
 function budget(prompt: string): number | null {
-  const candidates = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)]
-    .sort((a, b) => a.index - b.index);
-  const found = candidates.find(match => match[1])
-    ?? candidates.find(match => !/^\d{5,}$/.test(match[2]) && !measure.test(prompt.slice(match.index + match[0].length)));
-  return found ? dollars(`$${found[2]}${found[3] ?? ''}`) : null;
+  const found = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)].flatMap(match => {
+    const cents = maximum(prompt, match);
+    if (cents === null) return [];
+    const end = rangeMaximum(prompt, match);
+    return [{ cents: Math.max(cents, end), marked: end > cents || Boolean(match[1] ?? match[4]) }];
+  });
+  // A dollar sign or a "k" marks money. Without one, a count such as "max 5 lenses" yields to a larger amount.
+  const pool = [found.filter(row => row.marked), found.filter(row => row.cents >= 10_000), found].find(rows => rows.length);
+  const amounts = new Set(pool?.map(row => row.cents));
+  return amounts.size === 1 ? [...amounts][0]! : null;
 }
 
 // A shopper can request "new" even though the same word in a model name proves nothing.
 const promptConditions: Record<string, ComparisonOption['condition']> = {
   'open box': 'open_box',
-  refurbished: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
+  refurbished: 'refurbished', refurb: 'refurbished', refurbs: 'refurbished', renewed: 'refurbished', reconditioned: 'refurbished',
   used: 'used', preowned: 'used', 'pre owned': 'used', secondhand: 'used', 'second hand': 'used', 'like new': 'used',
   'brand new': 'new', 'new in box': 'new', 'new condition': 'new', new: 'new',
 };
-const conditionTerm = String.raw`\b(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
+// "No new old stock" and "not new-open box" do not speak about new items.
+const conditionTerm = String.raw`\b(?!new[- ](?:old[- ]stock|open))(?:${Object.keys(promptConditions).join('|').replaceAll(' ', '[- ]')})\b`;
 const conditionTerms = new RegExp(conditionTerm, 'gi');
 
 function requestedCondition(term: string) {
   return promptConditions[term.toLowerCase().replaceAll('-', ' ')];
 }
 
-const conditionNoun = String.raw`(?:units?|items?|listings?|options?)`;
+const conditionNoun = String.raw`(?:units?|items?|listings?|options?|ones?|(?:and|&)\s+(?:(?:factory[- ])?sealed|unopened))`;
 const conditionItem = String.raw`${conditionTerm}(?:\s+${conditionNoun}\b)?`;
 const conditionList = String.raw`${conditionItem}(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\b(?:or|and)\s+)${conditionItem})*`;
 const onlyConditions = new RegExp(String.raw`\bonly\s+(${conditionList})|(${conditionList})\s+only\b(?!\s+if\b)`, 'gi');
 const acceptedCondition = new RegExp(String.raw`^(?:(?:or|and)\s+)*(?:${conditionNoun}\s+)?(?:(?:is|are|would be)\s+)?(?:only(?!\s+if\b)|fine|ok(?:ay)?|acceptable|preferred|works?)\b`, 'i');
 
+// Ways of requiring a condition besides "only". Each captures a condition list. Nothing but a connecting
+// word may follow, so "new to photography" and "a new lens" state no condition.
+const conditionEnd = String.raw`(?=\s*(?:$|[.,;:!?)]|(?:only|please|and|not|no|with|from|in|for)\b))`;
+const listed = `(${conditionList})`;
+const must = new RegExp(String.raw`\b(?:must|needs?\s+to|has\s+to|have\s+to|got\s+to|gotta)\s+(?:be|come|arrive)\s+(?:(?:in|an?)\s+)?(?:(?:completely|totally|absolutely|actually|really)\s+)?${listed}${conditionEnd}`, 'gid');
+// Weaker wording. It requires new only when the list names new alone and no other condition is accepted.
+const plain = [
+  String.raw`\b(?:need|want|require)(?:s|d|ed)?\s+(?:(?:it|them|this|that|mine|one)\s+(?:to\s+be\s+)?)?(?:an?\s+)?${listed}${conditionEnd}`,
+  String.raw`(?<=^\s*|[.,;!?]\s*)(?:a\s+)?((?:brand[- ]new|new[- ]in[- ]box|new[- ]condition|new(?=\s+please\b))(?:\s+${conditionNoun})?)(?:\s+please)?(?=\s*(?:$|[.,;!?]))`,
+].map(source => new RegExp(source, 'gid'));
+
+// "I've never used a camera", "not used to it" and "will not be used for video" name no condition.
+function usedAsVerb(prompt: string, start: number): boolean {
+  const term = /^used\b/i.exec(prompt.slice(start));
+  if (!term) return false;
+  const before = prompt.slice(0, start);
+  const after = prompt.slice(start + term[0].length);
+  return /(?:\b(?:I|we)(?:[’']d)?|['’]ve|(?<!\b(?:not|to|rather)\s)\b(?:have|has|had|haven[’']?t|hasn[’']?t))(?:\s+(?:never|not|only|always|ever|also))?\s+$/i.test(before)
+    || (/\b(?:never|not)\s+$/i.test(before) && /^\s+(?:to|an?|the|one\s+before)\b/i.test(after))
+    || (/\b(?:be|been|being)\s+$/i.test(before) && /^\s+(?:for|with|as|by|on|in|from|daily|much|often|a\s+lot)\b/i.test(after))
+    || (/\b(?:get|gets|getting|got)\s+$/i.test(before) && /^\s+(?:to|much|often|daily|a\s+lot)\b/i.test(after));
+}
+
+// Whether the sentence at this point is a question.
+const asked = (prompt: string, index: number) => /^[^.;!?]*\?/.test(prompt.slice(index))
+  || /^\s*(?:do(?!n['’]?t| not)|does|did|is|are|can|could|would)\b/i.test(prompt.slice(0, index).split(/[.;!?]/).at(-1)!);
+const hearsay = /\b(?:if|whether|said|says|think\w*|thought|wonder\w*|which|what)\b/i;
+
+// The requirements that the wording states, with where each condition list sits.
+function requirements(prompt: string, patterns: RegExp[], onlyNew = false) {
+  return patterns.flatMap(pattern => [...prompt.matchAll(pattern)].flatMap(match => {
+    const kinds = (match[1]!.match(conditionTerms) ?? []).map(requestedCondition);
+    const before = clauseBefore(prompt, match.index);
+    // A question, hearsay, "I don't need it new" and "no need to be new" ask for nothing.
+    // "I need new or used" leaves the choice open; only "must" and "only" make a list a requirement.
+    return (onlyNew && kinds.some(kind => kind !== 'new')) || usedAsVerb(prompt, match.indices![1]![0])
+      || denial.test(before) || /\bno\s*$/i.test(before)
+      || asked(prompt, match.index) || hearsay.test(before) ? [] : [{ kinds, span: match.indices![1]! }];
+  }));
+}
+
+// Polarity is read first, then the condition it applies to. Only the refusing word nearest to a condition
+// term, at most three words before it, says anything about it.
+const refusing = /^([\s\S]*)\b((?:any|every|no)thing (?:but|except|other than|less than)|except|no(?! more than)|not|without|never|nothing|neither|nor|avoid\w*|exclud\w+|skip\w*|refus\w+|reject\w*|hat(?:e|es|ed)|rul(?:e|es|ed|ing) out|filter(?:ing)? out|stay(?:ing)? away from|(?:don|won|can|wouldn)[’']?t(?= (?:want|buy|accept|show|include|take|consider|get|stand)\b))\b((?:\s+\S+){0,3})\s*$/i;
+// "used is not ok", "used not wanted", "used? no thanks".
+const refusedAfter = new RegExp(String.raw`^(?:\s+(?:gear|${conditionNoun}))?\s*\??\s*(?:(?:is|are)\s+)?(?:(?:not|isn[’']?t|aren[’']?t)\s+(?:ok(?:ay)?|wanted|acceptable|welcome|fine|an option)\b|(?:a\s+)?no(?:\s+thanks\b|(?=\s*(?:$|[.;!])))|unacceptable\b|off the table\b|out(?=\s*(?:$|[.,;!]|of the question)))`, 'i');
+// A denial right before a refusing word cancels it: "don't exclude", "why not", "no need to avoid".
+const denier = String.raw`(?:\b(?:not|never|cannot|why|refus\w+|no\s+(?:need|reason|requirement))\b|\b(?:do|does|did|is|are|would|will|ca|wo)n[’']?t\b)`;
+// "I don't need a new one" and "not only new" state no requirement.
+const denial = new RegExp(String.raw`${denier}(?:\s+\S+){0,3}\s*$`, 'i');
+const cancelled = new RegExp(String.raw`${denier}(?:\s+\S+){0,2}\s*$`, 'i');
+// A second negative also welcomes the condition: "no problem with", "nothing wrong with".
+const objection = /\b(?:opposed|against|averse|objections?|problems?|issues?|wrong|mind|bothered|worried|concerned|qualms?|hesitations?|reservations?)\b/i;
+// A denied need or an open choice neither requires nor rules out: "no need for", "not necessarily", "not only".
+const optional = /\b(?:need(?:s|ed)?|necessar(?:y|ily)|required?|must|ha(?:ve|s) to|only|just|essential|matters?|preference|feelings?|miss|fussed|sure|certain)\b/i;
+const openChoice = /\b(?:(?:whether or|if) not|need not)\b(?:\s+\S+){0,2}\s*$/i;
+const notNeeded = /^(?:(?:is|are)\s+)?(?:not|isn[’']?t|aren[’']?t)\s+(?:(?:a\s+)?(?:problem|issue|must)|required|needed|necessary|essential)\b/i;
+const clauseBreak = /[.;!?,]|(?<!\b(?:any|every|no)thing )\bbut\b|\band\s+(?=only\b)/i;
+
+// "I hate used gear" refuses used; "I hate used car salesmen" does not.
+const endsPhrase = /^(?:\s+(?:gear|stuff|units?|items?|listings?|options?|ones?))?\s*(?:$|[.,;:!?()/&]|[-–—]\s|(?:or|and|nor|but|please|thanks|either|altogether|at all|for me)\b)/i;
+
+type Polarity = 'excluded' | 'required' | 'welcomed' | 'optional' | 'stated';
+
+function polarity(before: string, after: string, kind: ComparisonOption['condition'], question: boolean): Polarity {
+  if (openChoice.test(before)) return 'optional';
+  const [, head, negator, between] = refusing.exec(before) ?? [];
+  // "Is used not ok?" asks; it does not refuse.
+  if (!negator) return kind !== 'new' && !/^\s*(?:is|are)\s*$/i.test(before) && refusedAfter.test(after) ? 'excluded' : 'stated';
+  const denied = cancelled.exec(head!.split(conditionTerms).at(-1)!)?.[0];
+  // "Nothing but new" requires it, as does refusing "anything but new". "Anything but used" excludes it.
+  // Plain negations count wherever they stand. Refusing verbs need the condition to end its phrase.
+  const negation = /^(?:no|not|without|nothing|never|avoid)$/i.test(negator)
+    || (/^don[’']?t$/i.test(negator) && /^\s*want\b/i.test(between!));
+  if (!negation && (question || !(endsPhrase.test(after) || refusedAfter.test(after)))) return 'stated';
+  if (/\b(?:but|except|than)$/i.test(negator)) {
+    if (denied && objection.test(denied)) return 'welcomed';
+    if (denied || /^nothing/i.test(negator)) return 'required';
+    return refusedAfter.test(after) ? 'required' : 'excluded';
+  }
+  const bare = /^(?:no|not|nothing|never)$/i.test(negator);
+  if (denied || (bare && objection.test(between!))) return 'welcomed';
+  if (optional.test(between!) || (/^nothing$/i.test(negator) && /^\s*(?:is\s+)?(?:required|needed)\b/i.test(after))) return 'optional';
+  // "No new features" and "not new to this" are not about the condition. A misread "no new" hides nearly every listing.
+  return kind === 'new' && !endsPhrase.test(after) && !refusedAfter.test(after) ? 'stated' : 'excluded';
+}
+
+// The words that govern the text at this point: its own clause, after any condition named earlier in it.
+function clauseBefore(prompt: string, index: number): string {
+  const clause = prompt.slice(0, index).split(clauseBreak).at(-1)!;
+  return clause.split(conditionTerms).at(-1)!;
+}
+
+// The conditions that "only" requires. In "not used, new only" the refusal ends at the comma and
+// "only" speaks for what follows. In "I don't need new or used only" the refusal covers the whole list.
+function onlyThese(prompt: string, match: RegExpExecArray): ComparisonOption['condition'][] {
+  const before = clauseBefore(prompt, match.index);
+  const denied = denial.test(before);
+  const list = match[2] && (denied || refusing.test(before))
+    ? match[0].split(/,(?!\s*(?:or|and)\b)/i).at(-1)! : match[0];
+  if (denied && list === match[0]) return [];
+  const start = match.index + match[0].length - list.length;
+  if (usedAsVerb(prompt, start + list.toLowerCase().indexOf('used'))) return [];
+  return (list.match(conditionTerms) ?? []).map(requestedCondition);
+}
+
 export function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const required = new Set<ComparisonOption['condition']>(
-    [...prompt.matchAll(onlyConditions)].flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)),
-  );
-  if (!required.size && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
+  const required = new Set([...prompt.matchAll(onlyConditions)].flatMap(match => onlyThese(prompt, match)));
+  const stated = [...requirements(prompt, [must]), ...requirements(prompt, plain, true)];
+  const inRequirement = (index: number) => stated.some(({ span: [start, end] }) => index >= start && index < end);
   const excluded = new Set<ComparisonOption['condition']>();
   const preferred = new Map<ComparisonOption['condition'], string>();
-  let excludedEnd = -1;
+  let listEnd = -1;
+  let listPolarity: Polarity = 'stated';
   for (const match of prompt.matchAll(conditionTerms)) {
+    if (usedAsVerb(prompt, match.index)) continue;
     const kind = requestedCondition(match[0]);
-    const before = prompt.slice(0, match.index).split(/[.;!?,]|\bbut\b|\band\s+(?=only\b)/i).at(-1)!;
+    const before = prompt.slice(0, match.index).split(clauseBreak).at(-1)!;
     const end = match.index + match[0].length;
-    const separator = prompt.slice(excludedEnd, match.index).trim();
-    const listContinues = excludedEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
+    const separator = prompt.slice(listEnd, match.index).trim();
+    const listContinues = listEnd >= 0 && /^(?:,|,?\s*(?:or|and))$/i.test(separator);
     // An affirmative predicate or an explicit requirement can start a new request after an exclusion.
     const predicate = prompt.slice(end).split(/[.;!?,]|\bbut\b/i, 1)[0]!.replace(conditionTerms, '').trim();
-    const accepted = acceptedCondition.test(predicate);
-    if (/\b(?:no(?! more than)|not|without|avoid|don[’']?t want|do not want|nothing|never)\b(?:\s+\S+){0,3}\s*$/i.test(before)
-      || (listContinues && !accepted)) {
-      excluded.add(kind);
-      excludedEnd = end;
-    } else if (kind !== 'new') {
-      preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
+    const accepted = acceptedCondition.test(predicate) || notNeeded.test(predicate);
+    let stated = polarity(before, prompt.slice(end), kind, asked(prompt, match.index));
+    // A requirement is not undone by an earlier exclusion in the same clause, as in "nothing less than brand new".
+    if (inRequirement(match.index)) continue;
+    if (stated === 'stated' && listContinues && !accepted) stated = listPolarity;
+    if (stated === 'excluded' || stated === 'required') {
+      (stated === 'excluded' ? excluded : required).add(kind);
+      listEnd = end;
+      listPolarity = stated;
+    } else if (stated !== 'optional') {
+      if (kind !== 'new') preferred.set(kind, kind === 'open_box' ? 'open box' : match[0]);
     }
   }
+  // "I want new, but used is fine" requires nothing.
+  for (const { kinds } of stated) {
+    if ([...preferred.keys()].every(kind => excluded.has(kind) || kinds.includes(kind))) for (const kind of kinds) required.add(kind);
+  }
+  if (!required.size && cameraMentions(prompt).requested.some(model => model.newRequired)) required.add('new');
   function accepts(priceCents: number | null, kind: ComparisonOption['condition']): boolean {
     return (priceCents === null || budgetCents === null || priceCents <= budgetCents)
       && (!required.size || required.has(kind)) && !excluded.has(kind);
@@ -170,16 +344,20 @@ export function preferences(input: ComparisonRequest) {
   // Retailer product pages rarely say "new" in the title. When the shopper requires new items, a page that
   // states no condition can still be linked, but its condition stays unconfirmed and it never sets a price.
   function unconfirmedNew(kind: ComparisonOption['condition']): boolean {
-    return kind === 'unspecified' && required.has('new') && !excluded.has('new');
+    return kind === 'unspecified' && required.has('new');
   }
   for (const kind of excluded) preferred.delete(kind);
-  const labels = [...required].filter(kind => !excluded.has(kind)).map(kind => kind.replace('_', ' '));
+  // A condition both asked for and ruled out is filtered on neither way, and the reading line says so.
+  const conflicting = [...required].filter(kind => excluded.has(kind));
+  for (const kind of conflicting) { required.delete(kind); excluded.delete(kind); }
+  const interpretation = { requiredConditions: [...required], excludedConditions: [...excluded], conflictingConditions: conflicting, budgetCents };
+  const labels = [...required].map(kind => kind.replace('_', ' '));
   const condition = required.size
     ? (labels.length > 1 ? `(${labels.join(' OR ')})` : labels[0] ?? '')
     : preferred.get('open_box') ?? preferred.values().next().value ?? '';
   const policy = /\b(?:warranty|protection)\b/i.test(prompt) ? 'warranty returns shipping policy'
     : /\b(?:sale|deals?|discount)\b/i.test(prompt) ? 'deals discounts shipping policy' : 'shipping returns warranty policy';
-  return { budgetCents, condition, accepts, unconfirmedNew, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
+  return { budgetCents, condition, accepts, unconfirmedNew, interpretation, policy, zip: /^\d{5}$/.test(input.zip ?? '') ? input.zip : undefined };
 }
 
 type ListingRow = {
@@ -413,7 +591,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       priceCents: profile ? 189900 : 9900, currency: 'USD', url: 'https://example.org/sample-alternative', relation: 'alternative',
       condition: 'open_box', observedAt },
   ];
-  const { accepts } = preferences(input);
+  const { accepts, interpretation } = preferences(input);
   const examples = {
     delivery: 'Example data. A sample shipping policy describes delivery options. Confirm a real price and date at checkout.',
     returns: 'Example data. A sample return policy shows where conditions and fees would appear.',
@@ -423,7 +601,7 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       ? { merchant: 'example.com', field, status: 'published', text: examples[field], url: `https://example.com/sample-${field}` }
       : { merchant: 'example.com', field, status: 'needs_confirmation', text: unknowns[field], url: null });
   return {
-    mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence,
+    mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence, interpretation,
     notice: 'Example data. These sample listing prices illustrate comparison. Verify real checkout totals with the retailer.',
   };
 };
@@ -503,13 +681,14 @@ export function createLiveComparison(
   const perplexity = provider === 'perplexity';
   const retailers = perplexity ? new Map([...sellers.values()].map(domain => [normalized(domain), domain])) : sellers;
   return async (card, input) => {
+    const intent = preferences(input);
+    const { interpretation } = intent;
     if (!credential) {
       const evidence = merchantScopes(card, [], retailers).flatMap(scope => evidenceFor(scope, [], now()));
-      return { mode: 'live', options: [], evidence, notice: 'Live comparison is unavailable.' };
+      return { mode: 'live', options: [], evidence, interpretation, notice: 'Live comparison is unavailable.' };
     }
-    const intent = preferences(input);
     const targets = comparisonTargets(card, input.prompt);
-    if (!targets.length) return { mode: 'live', options: [], evidence: [], notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
+    if (!targets.length) return { mode: 'live', options: [], evidence: [], interpretation, notice: 'No supported model or market matches these preferences. Choose a model or market and try again.' };
     const focused = targets.length > 1 || targets[0].country !== 'US' || targets[0].exactModelOnly === true;
     const price = intent.budgetCents === null ? '' : ` under $${(intent.budgetCents / 100).toFixed(2)}`;
     const profile = catalogSearch(card.productName);
@@ -609,6 +788,6 @@ export function createLiveComparison(
     if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
       notice = `Some live sources were unavailable. ${notice}`;
     }
-    return { mode: 'live', options, evidence, notice };
+    return { mode: 'live', options, evidence, interpretation, notice };
   };
 }

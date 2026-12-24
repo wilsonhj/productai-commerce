@@ -111,6 +111,14 @@ const accessPage = accessDocument('Access required',
   '<p>Open the access link you were sent. If you just did, choose Try again.</p><a href="">Try again</a>');
 const pilotFullPage = accessDocument('Pilot session is full', '<p>Ask the organizer when you can try again.</p>');
 
+// What a browser shows for a mistyped page address. It repeats nothing from the address.
+const notFoundPage = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">' +
+  '<title>Page not found | Product.ai</title><link rel="stylesheet" href="/style.css"></head><body><div class="layout">' +
+  '<header class="masthead"><a class="wordmark" href="/">Product<span>.ai</span></a></header>' +
+  '<main><h1>Page not found</h1><p>There is no page at this address.</p>' +
+  '<nav class="index-nav"><a class="index-link" href="/">Go to the home page</a></nav></main></div></body></html>';
+
 function showPilotAccess(res: ServerResponse, returnTo: string, incorrect = false) {
   res.setHeader('Referrer-Policy', 'same-origin');
   // The return path was built from the catalog, with its card ID URL-encoded.
@@ -496,7 +504,7 @@ export function createApp(options: AppOptions) {
           return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
         }
         if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
-          const casePage = await renderCaseRequest(caseFiles, path);
+          const casePage = await renderCaseRequest(caseFiles, path, now());
           if (casePage) return html(res, casePage.status, casePage.html);
         }
         if (discovery && path === '/discover') {
@@ -527,6 +535,10 @@ export function createApp(options: AppOptions) {
           res.writeHead(200, { 'Content-Type': asset.type.startsWith('text/') ? asset.type + '; charset=utf-8' : asset.type });
           res.end(asset.data);
           return;
+        }
+        // Someone opening an address gets a page. Scripts, assets and API callers keep the plain answer.
+        if (req.headers.accept?.includes('text/html') && !path.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(path)) {
+          return html(res, 404, notFoundPage);
         }
         res.writeHead(404);
         res.end('Not found');

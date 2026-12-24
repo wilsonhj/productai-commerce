@@ -55,6 +55,21 @@ test('a long negative keeps every channel, the scope limit and provider date on 
   assert.match(page, /Dec 14, 2026/);
 });
 
+test('a saved regional negative keeps its warning and plain channel names on the page and in a reopened brief', async t => {
+  const dir = casesDir(t);
+  const channels = ['scssl_catalog', ...Array.from({ length: 9 }, (_, i) => String(i).repeat(40))];
+  const stub = checkoutStub(() => codesFound({ state: 'scoped_negative', offers: [], checkoutLink: null, channels, caveats: ['regional_storefront'] }));
+  const { call, caseId } = await withCheckout(stub, { casesDir: dir });
+  await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.equal((await call('case_save', { caseId })).isError, false);
+  const reopened = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+  assert.equal(reopened.platform?.lookups?.['best-buy.example']?.regional, true);
+  const page = renderCase(caseId, reopened);
+  assert.match(page, /regional page, so check that a code applies/);
+  assert.match(page, /Channels checked: the SimplyCodes catalog/);
+  assert.doesNotMatch(page, /scssl_catalog/);
+});
+
 test('stale and incomplete channel evidence cannot support a saved negative', async t => {
   for (const extra of [{ freshness: 'stale' as const }, { channels: Array.from({ length: 11 }, (_, i) => 'channel-' + i) }]) {
     const dir = casesDir(t);

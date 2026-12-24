@@ -294,3 +294,117 @@ test('a product name exemption never hides an address, postcode or phone number 
     ['221 Sunset Drive 5 TB portable drive', 'US'], ['Camera apt.12', 'US'], ['Camera tel.415', 'US'],
   ]) rejectSearchAndClaim({ name, market, ...(variant && { variant }) });
 });
+
+test('a lens aperture range is not read as a postal code', () => {
+  for (const name of ['Sigma 100-400mm f/5-6.3 DG DN OS', 'Nikon Z 100-400mm f/4.5-5.6 VR S', 'Tamron 70-300mm f/4.5-6.3 Di III RXD']) {
+    const raw = { item: { name, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, name);
+  }
+});
+
+test('a five-digit number with evidence of being a product number is not read as a postal code', () => {
+  for (const fields of [
+    { name: 'LEGO Titanic 10294' }, { name: 'LEGO Titanic', partNumber: '10294' }, { name: 'LEGO 75192' },
+    { name: 'LEGO Titanic 10294 building set' }, { name: 'LEGO Millennium Falcon (75192)' },
+    { name: 'LEGO Star Wars 75192 Millennium Falcon' }, { name: 'LEGO Technic 42143 Ferrari Daytona SP3' },
+    { name: 'LEGO City 60380 Downtown' }, { name: 'LEGO Creator 3 in 1 31208' }, { name: 'LEGO Creator 3-in-1 Tiger', partNumber: '31129' },
+    { name: 'LEGO Indiana Jones Temple of the Golden Idol 77015' }, { name: 'LEGO Architecture Paris 21044' },
+    { name: 'Playmobil Police Station 70326' }, { name: 'Intel Core i7 14700' }, { name: 'Intel Core i5-12400 processor' },
+    { name: 'Klein Tools 11-in-1 Screwdriver', partNumber: '32500' }, { name: 'Tamiya Wild One', partNumber: '58525' },
+    { name: 'Anker 737 power bank 24000 mAh' }, { name: 'Anker 737 power bank 24,000 mAh' },
+    { name: 'Frigidaire window AC 15000 BTU' }, { name: 'Razer DeathAdder V3', variant: '30000 DPI' },
+    { name: 'Arctic P12 fan 10000 RPM' }, { name: 'Shark robot vacuum 10000 Pa' }, { name: 'Optoma projector 10000 lumens' },
+    { name: 'Badland 12000 lb winch' }, { name: 'Sony FE 100-400 f/4.5-5.6 GM OSS' }, { name: 'Nikon Z 24-120 f/4 S' },
+    { name: 'Sigma 24-70mm f/2.8 DG DN' },
+  ]) {
+    const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, JSON.stringify(fields));
+  }
+});
+
+test('a product number exemption never admits a postal code, address or place', () => {
+  for (const fields of [
+    { name: 'Camera 90210' }, { name: 'LEGO Titanic 10294-1234' }, { name: 'LEGO Titanic 10294 1234' },
+    { name: 'LEGO Titanic', partNumber: '90210', variant: '6789' }, { name: 'LEGO Titanic 6789', partNumber: '90210' },
+    { name: 'LEGO 90210 10001' }, { name: 'LEGO Titanic 75192', partNumber: '10294' }, { name: 'LEGO New York 10001' },
+    { name: 'LEGO store 10001' }, { name: 'LEGO Store', partNumber: '10001' }, { name: 'LEGO Titanic near 10294' },
+    { name: 'LEGO Titanic ship to 10294' }, { name: 'LEGO Titanic 10294', variant: 'store pickup' }, { name: 'LEGO in 10001' },
+    { name: 'LEGO Titanic NY 10001' }, { name: 'Camera Portland OR', partNumber: '97201' }, { name: 'Camera Ohio', partNumber: '43004' },
+    { name: 'LEGO 10115 Berlin' }, { name: 'LEGO 75001 Paris' }, { name: 'LEGO 10294 Titanic' },
+    { name: 'LEGO Star Wars 75001 Paris' }, { name: 'LEGO Berlin 10115' }, { name: 'LEGO Chicago 60601' },
+    { name: 'LEGO Titanic', partNumber: '10115', variant: 'Berlin' }, { name: 'LEGO Titanic 90210' }, { name: 'LEGO Titanic 94103' },
+    { name: 'Playmobil 90210' }, { name: 'Intel Core i7 90210' }, { name: 'i7 14700 1234' }, { name: 'Camera Hauptstrasse', partNumber: '10115' },
+    { name: 'Camera 9021', partNumber: '0' }, { name: 'LEGO 12', partNumber: '345' }, { name: 'Camera 10115 pa' }, { name: 'Camera 19104 PA' },
+    { name: 'LEGO Titanic 10294 SW1A 1AA' }, { name: 'LEGO Titanic 10294 555 010 1234' }, { name: '12 Main Street', partNumber: '90210' },
+    { name: 'Camera 90210 mAh 10001' }, { name: 'x', partNumber: '90210' }, { name: '2', partNumber: '10001' },
+    { name: 'Intel Core i5 10001' }, { name: 'Intel Core i7 10115' }, { name: 'Camera f/2.8 1AA' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('brand names that contain a pronoun, a question word or a title are products, not people', () => {
+  for (const name of ['My Little Pony Brighthouse', 'My Arcade Gamer Mini', 'Hasbro Guess Who', 'Tickle Me Elmo',
+    'Dr. Martens 1460', 'Mr. Coffee 12 cup', 'Mr. Heater Buddy', 'Beats by Dr. Dre Studio']) {
+    const raw = { item: { name, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, name);
+  }
+  for (const name of ['My camera', 'Tickle me please', 'Who sells this camera', 'Dr. Martensen camera', 'Mr. Coffeeman', 'Dr. Smith lens']) {
+    rejectSearchAndClaim({ name });
+  }
+});
+
+test('a unit after a five-digit number never hides an address, place or phone number', () => {
+  for (const fields of [
+    { name: '55 rue Saint Honore 75001 lm' }, { name: 'Deliver to Jane Doe, Damrak 70 Amsterdam 10115 Wh' },
+    { name: '14 Elm Grove, apt 4, CA 90210 Wh' }, { name: 'Austin Texas 78701 lumens' }, { name: 'Pittsburgh 15213 Pa' },
+    { name: 'Tel 030 90182 Wh' }, { name: 'Camera 0171 23456 lb' }, { name: 'Camera 90210 Wh', partNumber: '10001' },
+    { name: 'Camera Berlin 10,115 Wh' },
+    // The same with units that stay, and round numbers.
+    { name: '55 rue Saint Honore 75000 lumens' }, { name: 'Deliver to Jane Doe 10100 mAh' }, { name: '14 Elm Grove 10100 lb' },
+    { name: 'Jane Doe Berlin 10100 mAh' }, { name: 'Jane Doe Austin Texas 78700 BTU' }, { name: 'Camera Tel 030 90100 lb' },
+    // A measurement is a round figure.
+    { name: 'Scranton 18509 mAh' }, { name: 'Camera 10001 lumens' }, { name: 'Camera 10,115 BTU' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('a house number beside a part number or set number keeps it refused', () => {
+  for (const fields of [
+    { name: 'Jane Doe 14 Elm Grove', partNumber: '02134' }, { name: '14 Elm Grove', partNumber: '10001' },
+    { name: 'Jane Doe 221B Baker', partNumber: '02134' }, { name: 'LEGO John Smith 14 Elm Grove 10001' },
+    { name: 'LEGO 14 Elm Grove 10001' }, { name: 'LEGO Jane Doe 14', variant: 'Elm Grove', partNumber: '10001' },
+    { name: '14-16 Elm Grove', partNumber: '02134' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('each guard on a product number holds by itself', () => {
+  for (const fields of [
+    // A numbered street whose number is the five digits.
+    { name: 'LEGO City 60380 Elm Way' },
+    // A telephone number in pairs.
+    { name: 'LEGO 10294 set 01 42 68' },
+    // A state code in another field.
+    { name: 'LEGO 10294 set', variant: 'NY' },
+    // A theme numbers its sets in one range.
+    { name: 'LEGO City 10294 black' },
+    // The fields are read in every order.
+    { name: 'NY Camera', partNumber: '10294' },
+    // Including the reverse order: only it puts this house number beside its street.
+    { name: 'Jane Doe 4', partNumber: '10001', variant: 'Elm Grove' },
+    // A processor number needs its tier.
+    { name: 'Camera 12100' },
+  ]) rejectSearchAndClaim(fields);
+});
+
+test('common wording after a model name is not read as a postal code', () => {
+  for (const fields of [
+    { name: 'Sennheiser HD 600 EU plug' }, { name: 'Leica M11 UK version' }, { name: 'NVIDIA GeForce RTX 5090 US plug' },
+    { name: 'Sennheiser HD 600 2024 model' }, { name: 'Framework Laptop 13', variant: '2024 model' },
+    { name: 'Dell XPS 13 9350', variant: '16/512 GB' }, { name: 'ASUS Dual RTX 4060 OC' }, { name: 'Canon EOS R50 18-45 IS STM' },
+  ]) {
+    const raw = { item: { ...fields, market: 'US', condition: 'new' }, sources };
+    assert.deepEqual(parseInput('preview', raw), raw, JSON.stringify(fields));
+  }
+  for (const name of ['Camera SW1A 1AA UK version', 'Camera M1 1US version', 'Camera 1012 AB EU plug', 'Camera 1012 OC',
+    'Camera 1012 IS', 'Camera 90210 model', 'Camera 902 2024', 'Camera 2024 902 model', 'Camera 90 16/512 GB 210 45', 'Camera SW1A 1 US version']) {
+    rejectSearchAndClaim({ name });
+  }
+});

@@ -40,7 +40,7 @@ A registered chat client uses Streamable HTTP at `/mcp`. The [TypeScript SDK](..
 }
 ```
 
-1. Send only structured fields. Omit conversations, URLs, postal details, private quotes, credentials and payment data. Use a separate preview for a new US body without the Japanese part number.
+1. Send only structured fields. Omit conversations, URLs, postal details, private quotes, credentials and payment data. A five-digit set or model number passes only with the evidence that [local product discovery](../api.md#product-discovery) asks for, such as `partNumber` holding just that number. The postal checks also read past a few exact product phrases, such as `UK version`, `2024 model` or `16/512 GB`, each only for the check it would otherwise trip. Use a separate preview for a new US body without the Japanese part number.
 2. Open the review link in a browser, sign in as the requester and check the client, fields, unavailable sources and maxima. Opening costs no research calls. **Cancel** spends nothing. Only **Approve these checks** starts a run. Unused previews expire within two minutes. Every change, retry or pending claim follow-up needs new consent.
 3. Return to the same chat or app and request status. Reading adds no calls. Treat leads, claims and store offers separately from dated seller observations. Keep refusals and unknown stock visible.
 4. Select the US listing first for a US baseline. An import estimate requires exactly two seller observations, explicit charges and a dated rate across currencies. Keep missing costs unknown. Check language, warranty and shipping before relying on a comparison. The service never confirms a saving. Orders, payment, checkout, alerts and subscriptions are outside the pilot.
@@ -81,7 +81,18 @@ For containers, build `docker build -f Dockerfile.plugin -t commerce-plugin:pilo
 
 ### Link and disconnect
 
-Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when available. Request a fresh preview after changes. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
+Create a preview even if providers are disabled. Open it and choose **Provider settings** (`/settings/providers`). Save your own Perplexity key there and use **Connect Axioms** for separate OAuth when permitted. **Renew Axioms access** appears when the connection has a refresh token that was never sent. Request a fresh preview after changes. The review page says “Daily limit reached” for a source that cannot run again before midnight UTC, and offers no approval when none can run. Review [provider limits and retention](../provider-access.md#private-commerce-plugin) before approval.
+
+Each refresh token gets one renewal attempt. The current access token stays in use until the replacement is published.
+
+| What happened during renewal | What the shopper has afterwards |
+|---|---|
+| Renewed | A new connection. Request a fresh preview. |
+| No connection to the issuer (DNS, refused or connect timeout), HTTP 429 or `invalid_client` | The same connection. **Renew Axioms access** can be tried again. |
+| Timeout, reset, server error, unreadable answer, failed secret write or a stopped service | Access until the current token expires, then reconnect. The refresh token is not sent again. |
+| `invalid_grant`, or a grant outside the approved scopes | Disconnected and the secret is deleted. Reconnect. |
+
+A disconnect or revocation during renewal wins, and the late token is discarded.
 
 **Upgrading an earlier pilot?** Reconnect existing provider links. The new checks bind permissions separately for each provider. Axioms merchant permissions require an approved host at linking and renewal as well as at dispatch.
 
@@ -91,7 +102,7 @@ Use **Disconnect and clear research** in those settings for each client. This en
 
 | Symptom | Next check |
 |---|---|
-| Startup fails | Check the protected settings, migration history and database binding. Never reuse the other profile's database. |
+| Startup fails | The message names a rejected setting when it can, never its value. Check the protected settings, migration history and database binding. Never reuse the other profile's database. |
 | HTTP 401 or 403 | Check token expiry, resource, client mapping, invitation and scope. For browser forms, check the original session and the proxy's Origin handling. |
 | Review closed or expired | Read the existing status first. If nothing started, request a new preview after correcting the account or provider link. |
 | Result unavailable or incomplete | Inspect each source's status and limitations. A refusal or timeout cannot establish stock. Respect rate limits and ask for fresh consent before another check. |
