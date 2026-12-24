@@ -125,9 +125,11 @@ export const pathSchema = obj({
   }),
   lines: list(lineSchema, 40),
 }, 'One way to buy the item. item, shipping, fee and tax lines are needed for a total; give an explicit 0 for a known zero.');
+/** The longest link a case file holds, once encoded. */
+export const maxLink = 2000;
 export const evidenceSchema = obj({
   id: str(), source: choice('shopper', 'page', 'search', 'truth_graph', 'simplycodes', 'policy'),
-  url: nullable({ type: 'string', maxLength: 2000, description: 'http or https; stored without its query string' }),
+  url: nullable({ type: 'string', maxLength: maxLink, description: 'http or https; stored without its query string' }),
   observedAt: instant('ISO date and time the fact was observed'), text: str(),
 });
 export const evidenceList = list(evidenceSchema, 40);

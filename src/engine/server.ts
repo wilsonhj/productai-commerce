@@ -22,7 +22,7 @@ import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
 import type { PolicySource } from './policy.ts';
-import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, mismatch, obj, pathSchema, str } from './schema.ts';
+import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { checkIdPattern, claimReason, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
@@ -44,7 +44,7 @@ function storedUrl(url: string | null): string | null {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw invalid('evidence url must be http or https');
   const stored = parsed.origin + parsed.pathname;
   // The path is stored percent-encoded, which can grow a link past what a case file holds; refuse it as input.
-  if (stored.length > 2000) throw invalid('evidence url is longer than 2000 characters once encoded');
+  if (stored.length > maxLink) throw invalid('evidence url is longer than ' + maxLink + ' characters once encoded');
   return stored;
 }
 

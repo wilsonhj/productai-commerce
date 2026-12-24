@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OfferError } from '../src/engine/offers.ts';
+import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource, OfferError } from '../src/engine/offers.ts';
 import type { OfferLead, OfferQuery, OfferSource } from '../src/engine/offers.ts';
 import { MPN, connect, context, item, offer, opened } from './fixtures/case-server.ts';
 import type { Extra } from './fixtures/case-server.ts';
@@ -118,4 +118,20 @@ test('offer searches stop at the allowance, count failures, and fail as tool err
   assert.equal((await call('case_find_offers', { caseId })).data.error, 'allowance_used');
   const plain = await opened();
   assert.equal((await plain.call('case_find_offers', { caseId: plain.caseId })).data.error, 'not_configured');
+});
+
+test('a link too long for a case file is left out, and the rest of the search is kept', async () => {
+  // Encoding makes each of these characters nine, so a short link can be stored as a long one.
+  const urls = ['https://long.example.com/' + '電'.repeat(300), 'https://shop.example.com/p/1'];
+  const title = 'MacBook Pro 16-inch MX4Q3LL/A';
+  const fetch = async () => Response.json({
+    results: urls.map(url => ({ title, url, snippet: '$2,999.00', content: '$2,999.00' })),
+    shopping: urls.map(link => ({ title, source: new URL(link).hostname, link, price: '$2,999.00' })),
+  });
+  for (const source of [createPerplexityOfferSource, createWebOfferSource, createShoppingOfferSource]) {
+    const { call, caseId } = await withOffers({ offers: source('example-only', { fetch }) });
+    const { data, isError } = await call('case_find_offers', { caseId });
+    assert.equal(isError, false, JSON.stringify(data));
+    assert.deepEqual((data.leads as OfferLead[]).map(lead => lead.url), [urls[1]]);
+  }
 });
