@@ -347,6 +347,9 @@ test('public Axioms registration must be explicit, resource-bound and separate f
     { COMMERCE_AXIOMS_RESOURCE: 'https://other.example' }, { COMMERCE_AXIOMS_RESOURCE: 'http://mcp.example' }, { COMMERCE_AXIOMS_RESOURCE: 'https://mcp.example/?key' },
     { COMMERCE_CLIENT_SECRET: undefined }, { COMMERCE_AXIOMS_SCOPES: 'offline_access' },
   ]) assert.throws(() => pluginSettings({ ...env, ...bad }));
+  // A value copied from the guide without being filled in.
+  assert.throws(() => pluginSettings({ ...env, COMMERCE_AXIOMS_CLIENT_ID: '<assigned-per-deployment>' }),
+    { message: 'Invalid COMMERCE_AXIOMS_CLIENT_ID' });
   assert.deepEqual(pluginSettings({ ...env, COMMERCE_AXIOMS_SCOPES: 'fact_checking offline_access' }).providers.axioms?.scopes,
     ['fact_checking', 'offline_access']);
 });

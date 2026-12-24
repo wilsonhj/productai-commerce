@@ -69,7 +69,8 @@ export function pluginDatabaseUrl(env: NodeJS.ProcessEnv): string {
   return value;
 }
 
-const identifier = z.string().min(1).max(256).regex(/^[!-~]+$/);
+// The guides mark values to fill in with angle brackets.
+const identifier = z.string().min(1).max(256).regex(/^(?!<.*>$)[!-~]+$/);
 const account = z.strictObject({ tenant: identifier, subject: identifier });
 const registration = z.strictObject({
   clientId: identifier, host: z.enum(['claude', 'chatgpt', 'gemini', 'grok', 'rest']),

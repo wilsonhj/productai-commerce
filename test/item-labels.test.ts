@@ -36,6 +36,40 @@ test('a title selling an accessory, parts, a box, a manual or a plan leaves a le
   }
 });
 
+test('a part named right after the item, or after its model code alone, does not price the item', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$499.00', request, ''))[0];
+  for (const [request, parts, items] of [
+    ['Breville Barista Express BES870XL',
+      ['Breville Barista Express BES870XL steam wand', 'Breville BES870XL drip tray', 'Breville BES870XL grinder burr set',
+        'Breville BES870XL Steam Wand, Stainless', 'Breville BES870XL Espresso Machine, Replacement Drip Tray',
+        'Breville BES870XL, BES860XL, BES810 Espresso Machine Replacement Portafilter',
+        'Breville Barista Express BES870XL filter basket', 'Breville Barista Express BES870XL accessories kit'],
+      ['Breville BES870XL Espresso Machine', 'Breville BES870XL Espresso Machine with steam wand', 'Breville BES870XL with knock box']],
+    ['Sony WH-1000XM5',
+      ['Sony WH-1000XM5 ear pads', 'Sony WH-1000XM5 earpad cushions', 'Sony WH-1000XM5 Ear Pads, Black'],
+      ['Sony WH-1000XM5 Wireless Headphones', 'Sony WH-1000XM5 Headphones + ear pads', 'Sony WH-1000XM5 with charging cable']],
+    ['LEGO Titanic 10294',
+      ['LEGO Titanic 10294 display case', 'LEGO Titanic 10294 LED light kit', 'LEGO Titanic 10294 instructions', 'LEGO Titanic 10294 display stand'],
+      ['LEGO Titanic 10294 building kit', 'LEGO Titanic 10294 Building Set', 'LEGO Titanic 10294 with display stand']],
+    ['Dyson V15 Detect', ['Dyson V15 Detect wall dock', 'Dyson V15 Detect attachments', 'Dyson V15 Detect roller head'],
+      ['Dyson V15 Detect Absolute', 'Dyson V15 Detect Cordless Vacuum, wall dock']],
+    ['LEGO Titanic 10294 building kit', ['LEGO Titanic 10294 LED Light Kit'], ['LEGO Titanic 10294 Building Kit']],
+    // The word is the product for some requests, so it cannot decide alone.
+    ['KitchenAid Pasta Roller', [], ['KitchenAid Pasta Roller Attachment']], ['Anker PowerLine III', [], ['Anker PowerLine III Charging Cable']],
+    ['Corsair ST100', [], ['Corsair ST100 Headphone Stand']], ['SpinFit CP100', [], ['SpinFit CP100 Ear Tips']],
+    ['Pelican Air 1535AIR', [], ['Pelican 1535AIR Case']], ['Hercules Auto Grip GS414B', [], ['Hercules GS414B Stand']],
+    ['Rimowa Original Cabin 21-inch', [], ['Rimowa 21-inch Case']],
+    ['Anker 737', [], ['Anker 737 Charger']], ['Yuasa YTX14', [], ['Yuasa YTX14 Battery']],
+    // A request for the kit is met by a title that qualifies it or words it slightly differently.
+    ['LEGO Titanic 10294 light kit', [], ['LEGO Titanic 10294 LED Light Kit', 'LEGO Titanic 10294 Genuine Light Kit', 'LEGO Titanic 10294 Lighting Kit']],
+    ['Breville BES870XL accessory kit', [], ['Breville BES870XL Official Accessory Kit', 'Breville BES870XL Accessories Kit']],
+    ['LEGO Titanic 10294 display case', [], ['LEGO Titanic 10294 Display Case']], ['Sony WH-1000XM5 ear pads', [], ['Sony WH-1000XM5 Ear Pads']],
+  ] as [string, string[], string[]][]) {
+    for (const title of parts) assert.equal(await priced(request, title), null, title);
+    for (const title of items) assert.equal(await priced(request, title), 49900, title);
+  }
+});
+
 test('a complete item keeps its price when its title mentions accessories, a warranty or a use', async () => {
   for (const title of [
     machine, machine + ' with user manual', machine + ' (manual included)', machine + ' + dust cover', machine + ' with descaling kit',

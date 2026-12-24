@@ -49,7 +49,7 @@ async function fixture(t: TestContext, publicClient = false) {
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
     methods: publicClient ? ['none'] : undefined, metadata: {} as Record<string, unknown>,
     requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
-    renewals: 0, renewal: undefined as (() => Response | Promise<Response>) | undefined,
+    missing: false, renewals: 0, renewal: undefined as (() => Response | Promise<Response>) | undefined,
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -82,6 +82,7 @@ async function fixture(t: TestContext, publicClient = false) {
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
       if (state.offline) throw new TypeError('fetch failed');
+      if (state.missing) return new Response('Not found', { status: 404 });
       if (String(url) === issuer + '/.well-known/oauth-authorization-server' + (publicClient ? '/api/auth' : '')) {
         return Response.json({ issuer: providerIssuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
           code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods, ...state.metadata });
@@ -978,5 +979,32 @@ test('the code and refresh token never leave the issuer origin', integration, as
     assert.equal((await f.post(action)).status, 503, endpoint);
   }
   assert.equal(f.state.authCalls, 1);
+  assert.ok(await f.current() === f.access);
+});
+
+test('settings that Axioms does not match are not reported as an outage', integration, async t => {
+  const f = await linked(t);
+  const reply = async (action: string) => {
+    const response = await f.post(action);
+    assert.equal(response.status, 503);
+    return response.text();
+  };
+  for (const metadata of [
+    { issuer: 'https://other.example' }, { token_endpoint_auth_methods_supported: ['private_key_jwt'] },
+    { code_challenge_methods_supported: ['plain'] }, { token_endpoint: 'https://elsewhere.example/token' },
+  ]) for (const action of ['axioms', 'refresh']) {
+    f.state.metadata = metadata;
+    const html = await reply(action);
+    assert.match(html, /do not match this service’s settings\. Your connection has not changed\. Ask the person who runs this service/);
+    assert.ok(!html.includes('elsewhere.example') && !html.includes('other.example'));
+  }
+  f.state.metadata = {};
+  f.state.missing = true;
+  // A gateway can answer 404 during an outage, and so can a wrong address, so the page names both.
+  assert.match(await reply('axioms'), /cannot be reached\. .*If this continues, ask the person who runs this service to check its settings/);
+  f.state.missing = false;
+  f.state.offline = true;
+  assert.match(await reply('axioms'), /cannot be reached\. Your connection has not changed\. Try again later/);
+  f.state.offline = false;
   assert.ok(await f.current() === f.access);
 });
