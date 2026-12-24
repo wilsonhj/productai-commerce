@@ -2,7 +2,7 @@
 
 Compare the exact product you want across sellers. Check whether the right model is in stock, spot missing costs and see how much you would pay today. **You decide whether to buy.** Commerce never places an order.
 
-[Run locally](#run-it) · [Watch the demo](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
+[Run locally](#run-it) · [Watch the demos](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
 
 **Private developer pilot** · [Try the Commerce plugin offline](docs/plugin/README.md) with the TypeScript SDK and compare two example seller observations. Real-chat verification is pending for all four assistants on both deployments.
 
@@ -10,14 +10,59 @@ Compare the exact product you want across sellers. Check whether the right model
 
 ## Watch the app in action
 
-**Is the Nikon Z6 III cheaper in Japan?** In 36 seconds, compare two camera bodies, pin the Nikon and see how shipping and a card fee change the price difference. The video uses **example prices and charges**.
+These captioned demos use **example data**. On a phone, use fullscreen to read the product details. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
+
+**Compare MacBooks for AI development** · 21 seconds · Example configurations
+
+Compare three builds, hide matching specs and open the source behind a memory claim. Pin a different baseline to see where a comparable benchmark is still missing.
+
+https://github.com/user-attachments/assets/7b8b6554-1f54-411a-90a4-20b7b2019615
+
+[Download MP4 · 8.3 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Shortlist.mp4) · [Try the shortlist](docs/shortlist.md#try-the-two-examples)
+
+<details>
+<summary><strong>Compare Sony a7 V prices in the US and Japan</strong> · 22 seconds · Example charges</summary>
+
+A $500 price gap narrows to $420 after shipping and card fees. This example sets the remaining charges to zero. Leave unknown charges blank for a real purchase.
+
+https://github.com/user-attachments/assets/f877e1e0-8068-44f7-b210-18f899a924f7
+
+[Download MP4 · 5.6 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Landed-cost.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
+
+</details>
+
+<details>
+<summary><strong>Review seller checks before they run</strong> · 23.5 seconds · Simulated assistant</summary>
+
+Inspect the destinations and request limits, cancel the first plan and approve a fresh one. Reading the results again uses no extra seller checks.
+
+https://github.com/user-attachments/assets/52977e13-21e2-4e59-8fb5-77a25f4f2b2f
+
+[Download MP4 · 5.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Approval.mp4) · [Follow one decision](docs/plugin/README.md#follow-one-decision)
+
+</details>
+
+<details>
+<summary><strong>Connect, renew and disconnect Axioms</strong> · 20 seconds · Simulated OAuth</summary>
+
+Follow the provider settings flow using a local test issuer. Disconnecting clears the Commerce workspace and saved credentials. Manage the upstream grant separately in Axioms.
+
+https://github.com/user-attachments/assets/d9bfbae7-9d77-400c-952a-4fadb1190c9c
+
+[Download MP4 · 2.8 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Axioms-OAuth.mp4) · [Link and disconnect](docs/plugin/README.md#link-and-disconnect)
+
+</details>
+
+<details>
+<summary><strong>Follow along with the Nikon Z6 III import example</strong> · 36 seconds</summary>
+
+Compare two camera bodies, pin the Nikon and see how shipping and a card fee change the price difference. This walkthrough uses **example prices and charges**.
 
 https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741
 
 [Download the MP4 · 4.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/51f9803ae93354171e0b7b3945d48a56124f62da/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
 
-<details>
-<summary>Follow along with the example prices</summary>
+**Follow along with the example prices**
 
 1. Open **Compare products and check sellers**. In **Camera bodies**, remove the Sony a7 V to compare the Canon EOS R6 Mark III and the Nikon Z6 III. Select **Pin baseline** under the Nikon.
 2. Choose **Research any product or model**. Enter **Nikon Z6 III**, **Body only**, **Japan** and **New**. Select **Compare prices across markets** and choose **Enter a price manually** on each side.
