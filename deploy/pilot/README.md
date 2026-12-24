@@ -7,9 +7,10 @@ issuer. It leaves the existing web deployment alone.
 
 ## Verify the candidate offline
 
-Work from the checkout root. Use Node 24, Docker with Compose v2 or later,
-a disposable [loopback PostgreSQL 16 database](../../docs/plugin/validation.md#offline-verification)
-and [Caddy 2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)
+Work from the checkout root. Follow the [database and browser setup](../../docs/plugin/validation.md#offline-verification)
+for disposable loopback PostgreSQL 16, OpenSSL, Playwright and Chromium.
+Use Node 24, Docker with Compose v2 or later and
+[Caddy 2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)
 on `PATH`. Check its release checksum. The [workflow](../../.github/workflows/plugin-postgres.yml)
 pins the Linux archive and validates an example Compose project. Install dependencies
 before restricting the test runner to loopback.
@@ -19,6 +20,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run check
 node scripts/plugin-openapi.ts --check
 npm test
+node --test scripts/validation/plugin-postgres.mjs scripts/validation/plugin-browser.mjs
 node --test scripts/validation/plugin-edge.mjs
 ```
 
@@ -122,7 +124,13 @@ Verify private administration, no external access to port 3000 or the stores,
 and evidence of certificate renewal. Record only sanitized results. Leave
 unverified checks open and follow the [supervised protocol](../../docs/plugin/validation.md).
 
-For rollback, stop traffic and workers, restore the matching previous image
-and consistent database, Vault and key backups, and reconcile revocations.
-Discard old approvals. Never replay interrupted requests. Repeat the checks
-before reopening.
+## Rollback
+
+Stop traffic and workers. Restore the previous matching image and consistent
+database, Vault and key backups. Before reopening, reconcile revocations and
+allowance debits since the backup for each account and provider. Preserve active
+rate limits. If usage for the current UTC day is unknown, keep the affected
+source disabled with a zero limit in `COMMERCE_DAILY_LIMITS`.
+
+Discard old approvals. Never replay interrupted requests. Repeat the access
+checks and verify that new research requires fresh consent before reopening.
