@@ -124,18 +124,23 @@ export function asks(request: string, word: string): boolean {
 const comesWith = /\b(?:with|includes?|including|incl|inc|comes|bundled|bundle|complete|free|bonus|boxed?|and)\b|\bw\/|[+&]/i;
 const rightBefore = /\bin(?: (?:a|an|its))?\s*$|\bplus(?: (?:free|a|an|the))?\s*$/i;
 
+/** Where the title begins to list what comes with the item it named, or Infinity. */
+function listStart(title: string, end: number): number {
+  const rest = end < 0 ? '' : title.slice(end);
+  const kind = /\p{L}{3}/u.exec(rest);
+  // Words for what the item is, then a comma, begin a list of what comes with it.
+  const comma = kind ? rest.indexOf(',', kind.index + 3) : -1;
+  const joined = comesWith.exec(rest);
+  return Math.min(comma < 0 ? Infinity : end + comma + 1, joined ? end + joined.index + joined[0].length : Infinity);
+}
+
 /**
  * Reads whether the words around a mention say it comes along with the item ("with manual", "dust cover
  * included"). What follows the item's name is searched once, not from every mention, so a long title of
  * mentions costs no more than its length.
  */
 function bundling(title: string, end: number) {
-  const rest = end < 0 ? '' : title.slice(end);
-  const kind = /\p{L}{3}/u.exec(rest);
-  // Words for what the item is, then a comma, begin a list of what comes with it.
-  const comma = kind ? rest.indexOf(',', kind.index + 3) : -1;
-  const joined = comesWith.exec(rest);
-  const listed = Math.min(comma < 0 ? Infinity : end + comma + 1, joined ? end + joined.index + joined[0].length : Infinity);
+  const listed = listStart(title, end);
   return (start: number, length: number): boolean => {
     if (/^[\s)\]]*(?:(?:is|are) )?(?:included|inside|incl\b)|^\s*[+&]\s/i.test(title.slice(start + length))) return true;
     const afterItem = end >= 0 && end <= start;
@@ -174,12 +179,14 @@ const countOf = /^(?:in|inch|inches|ft|foot|feet|mm|cm|m|qts?|quarts?|cups?|oz|l
 
 /**
  * Whether the title names a sibling of the requested model: "iPhone 16 Pro Max" for "iPhone 16", "Switch 2"
- * for "Switch". The word after a brand describes less, so only the other requested words are followed.
+ * for "Switch". The word after a brand describes less, so only the other requested words are followed. What a
+ * bundle adds after the item ("with Nintendo Switch Pro Controller") is not read.
  */
-export function anotherModel(title: string, request: string, partNumber?: string): boolean {
+export function anotherModel(name: string, request: string, partNumber?: string): boolean {
+  const title = name.normalize('NFKC');
   if (partNumber && endOf(title, spelled(partNumber)) >= 0) return false;
   const words = (value: string): string[] => value.normalize('NFKC').toLowerCase().match(/\d+[.,]\d+|[\p{L}\p{N}]+/gu) ?? [];
-  const wanted = words(request), listed = words(title);
+  const wanted = words(request), listed = words(title.slice(0, listStart(title, itemEnd(title, request))));
   const followed = new Set(wanted.length > 1 ? wanted.slice(1) : wanted);
   return listed.some((word, index) => {
     const before = listed[index - 1];

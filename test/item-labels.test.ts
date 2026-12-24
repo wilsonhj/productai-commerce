@@ -41,7 +41,10 @@ test('a listing for another model of the same line does not price the requested 
   for (const [request, others, same] of [
     ['iPhone 16', ['Apple iPhone 16 Pro Max 256GB Unlocked', 'Apple iPhone 16 Plus 128GB'], ['Apple iPhone 16 128GB Unlocked', 'Apple iPhone 16 (128GB, Black)']],
     ['iPhone 16 Pro', ['Apple iPhone 16 Pro Max 256GB'], ['Apple iPhone 16 Pro 256GB']],
-    ['Nintendo Switch console', ['Nintendo Switch 2 Console', 'Nintendo Switch Lite Console'], ['Nintendo Switch Console with Joy-Con', 'Nintendo Switch OLED Console']],
+    ['Nintendo Switch console', ['Nintendo Switch 2 Console', 'Nintendo Switch Lite Console'], ['Nintendo Switch Console with Joy-Con', 'Nintendo Switch OLED Console',
+      'Nintendo Switch Console with Nintendo Switch Pro Controller', 'Nintendo Switch Console + Nintendo Switch Pro Controller', 'Nintendo Switch + Pro Controller']],
+    // What a bundle adds does not name the item, and does not hide its own name.
+    ['iPhone 16', ['Apple iPhone 16 Pro + Case', 'Apple iPhone 16 Pro Max with Charger', 'New and Sealed Apple iPhone 16 Plus'], ['Apple iPhone 16 with Charger']],
     ['Canon EOS R6 body', ['Canon EOS R6 Mark II Camera Body', 'Canon EOS R6 V Body'], ['Canon EOS R6 Mirrorless Camera Body']],
     ['Sony A7', ['Sony A7 IV Camera'], ['Sony A7 Mirrorless Camera']], ['RTX 4070', ['ASUS GeForce RTX 4070 Ti Super 16GB'], ['ASUS GeForce RTX 4070 12GB']],
     ['Galaxy S25', ['Samsung Galaxy S25 Ultra 256GB', 'Samsung Galaxy S25 FE'], ['Samsung Galaxy S25 256GB']],
