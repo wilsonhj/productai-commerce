@@ -20,7 +20,7 @@ const queries: Record<PolicyTopic, string> = {
 const userContent = /^(questions?|qa|q-and-a|reviews?|product-reviews?|ratings?|community|forums?|discussions?)$/i;
 // Shared suffixes such as co.uk are not one seller's site.
 const sharedSuffix = /^(co|com|org|net|ac|gov|edu|ne|or)\.[a-z]{2}$/;
-const hostName = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const hostName = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 // A hosting platform and its independent tenants can have the same hostname suffix.
 export function sellerDomain(host: string | null): string | null {
