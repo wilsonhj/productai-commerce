@@ -100,7 +100,16 @@ const serviceNotOffered = new RegExp(String.raw`(?<!\p{L})(?:pick[ -]?up|click (
   + String.raw`(?:[ :-]{1,3}(?!(?:item|product|artikel)\b)\p{L}+){0,4}?[ :]{1,3}`
   + String.raw`(?:(?:(?:currently|temporarily) )?unavailable|no longer available|not currently available|nicht (?:mehr )?verfügbar`
   + String.raw`|indisponible|non (?:più )?disponibil[ei]|non disponible|no disponible|niet (?:meer )?beschikbaar|indisponível)(?!\p{L})`, 'giu');
-const saysUnavailable = (text: string) => unavailable.test(text.replace(serviceNotOffered, ' '));
+// Snippets join page fields with a space. "Free delivery Currently unavailable" is an offer followed by the
+// item's own notice, which a free service or a new capital after a lower-case word gives away.
+const freeService = /(?<!\p{L})(?:free|kostenlos\p{L}*|kostenfrei\p{L}*|gratis|gratuit\p{L}*)(?!\p{L})/iu;
+const newNotice = /^\p{Ll}[^:]*\s(?:Currently|Temporarily)\b/u;
+function aboutService(phrase: string, index: number, text: string): boolean {
+  const before = text.slice(0, index).trimEnd().split(/\s/).at(-1)!;
+  return !freeService.test(before) && !freeService.test(phrase) && !newNotice.test(phrase);
+}
+const saysUnavailable = (text: string) => unavailable.test(text.replace(serviceNotOffered,
+  (phrase: string, index: number) => aboutService(phrase, index, text) ? ' ' : phrase));
 // A separate new price can survive a sellout explicitly scoped to non-new units.
 const nonNewSellout = /\b(?:used|refurbished|open[ -]box)\s+(?:units?|models?)\s+(?:sold out|out of stock)\b/gi;
 
