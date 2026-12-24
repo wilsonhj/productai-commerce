@@ -314,38 +314,25 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
   };
 }
 
-// Offer fields that cannot hold a code. Any other text in an offer may be one.
-const plainFields = new Set(['offer_type', 'status', 'last_verified_at', 'ends_on', 'starts_on', 'store_url', 'reveal_url', 'deal_url', 'action_kind', 'title',
-  'success_rate_by_channel']);
-function texts(value: unknown): string[] {
-  if (typeof value === 'string' || typeof value === 'number') return String(value).trim() ? [String(value).trim()] : [];
-  return typeof value === 'object' && value !== null ? Object.values(value).flatMap(texts) : [];
+const publicChannels = new Set(['web', 'app', 'scssl_catalog', 'shopper_extension', 'expert_verification']);
+const publicCaveats = new Set(['stale_upstream', 'regional_storefront']);
+
+/** Whether an answer holds the codes themselves: it says so, or an offer has one. */
+export function holdsCodes(payload: unknown): boolean {
+  const { serving_mode, offers } = (payload as { simplycodes: { serving_mode: string; offers: Data[] } }).simplycodes;
+  return serving_mode !== 'reveal' || offers.some(row => row.code != null);
 }
-// Text only: the measurements beside a code are numbers under their own names.
-const offerTexts = (row: Data) => Object.entries(row).flatMap(([field, value]) =>
-  plainFields.has(field) || typeof value === 'number' ? [] : texts(value));
 
 /**
- * A paid plan's answer with the codes left behind. The provider does not document which field holds a code,
- * so all of its free text is dropped, and a link or channel that repeats text from an offer is dropped too.
+ * A paid plan's answer with the codes left behind. The provider does not document which field holds a code, and
+ * a link can spell it differently, so only numbers, dates, the test status and known names are kept.
  */
-export function withoutCodes(answer: MerchantLookup, payload: unknown): MerchantLookup {
-  const { offers, deals } = (payload as { simplycodes: { offers: Data[]; deals?: unknown } }).simplycodes;
-  const rows = [...offers, ...(Array.isArray(deals) ? deals.filter(isRecord) : [])];
-  const hidden = rows.flatMap(row => [...offerTexts(row),
-    ...(typeof row.title === 'string' ? row.title.match(/(?<![\p{L}\p{N}])(?=[\p{Lu}\p{N}_-]*\p{Lu})[\p{Lu}\p{N}_-]{3,}(?![\p{L}\p{N}])/gu) ?? [] : [])])
-    .map(text => text.toLowerCase());
-  function repeats(value: string): boolean {
-    let decoded = value;
-    try { decoded = decodeURIComponent(value); } catch { return true; }
-    return hidden.some(text => value.toLowerCase().includes(text) || decoded.toLowerCase().includes(text));
-  }
+export function withoutCodes(answer: MerchantLookup): MerchantLookup {
   return {
     ...answer, capsule: null, checkoutLink: null,
-    channels: answer.channels.filter(channel => !repeats(channel)),
-    caveats: [...answer.caveats.filter(caveat => /^(?:stale_upstream|regional_storefront)$/.test(caveat)), 'codes_withheld'],
-    offers: answer.offers.map(offer => ({ ...offer, title: 'Store offer', codeRef: null,
-      destination: offer.destination && !repeats(offer.destination) ? offer.destination : null })),
+    channels: answer.channels.filter(channel => publicChannels.has(channel)),
+    caveats: [...answer.caveats.filter(caveat => publicCaveats.has(caveat)), 'codes_withheld'],
+    offers: answer.offers.map(offer => ({ ...offer, title: 'Store offer', codeRef: null, destination: null })),
     deals: answer.deals.map(deal => ({ ...deal, title: 'Store deal', destination: null })),
   };
 }

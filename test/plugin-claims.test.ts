@@ -117,50 +117,63 @@ test('only approved reveal links leave the adapter, never the store page or chec
   assert.doesNotMatch(JSON.stringify(result), /other.example|clearance|checkout_link|synthetic-live|example.com\/store/);
 });
 
-// A paid plan answers with the code itself. The provider does not document the field, so none is trusted by name.
-test('a paid plan keeps its offer terms and no code leaves the adapter, whatever field holds it', async () => {
-  const code = 'SAVE-20x';
-  for (const [label, place] of Object.entries<(row: Record<string, unknown>) => void>({
-    code: row => { row.code = code; }, 'unknown field': row => { row.anything = code; },
-    nested: row => { row.details = [{ value: { text: code } }]; }, title: row => { row.title = `Use ${code} for 15% off`; },
-    'field and link': row => { row.code = code; row.reveal_url = 'https://example.com/reveal?offer=' + code; },
-    'field and link in another case': row => { row.code = code; row.reveal_url = 'https://example.com/reveal?offer=x_' + code.toLowerCase(); },
-    'field and encoded link': row => { row.code = 'AB/CD'; row.reveal_url = 'https://example.com/reveal?a=1&ref=AB%2FCD'; },
-    'title and link': row => { row.title = 'Use SAVE20 now'; row.reveal_url = 'https://example.com/reveal?offer=SAVE20'; },
-  })) {
-    const answer = structuredClone(liveShapeEnvelope);
-    const { simplycodes } = answer;
-    Object.assign(simplycodes, { serving_mode: 'literal', tier: 'pro', capsule: 'Try ' + code });
-    answer.checkout_link = 'https://example.com/reveal?offer=' + code;
-    const row: Record<string, unknown> = simplycodes.offers[0];
-    place(row);
-    if (row.code === code) simplycodes.channels_observed = ['web', code];
-    Object.assign(simplycodes, { deals: [{ title: 'Deal ' + code, code, deal_url: 'https://example.com/' + code, percent_off: 5 }] });
+// A paid plan answers with the code itself. The provider does not document the field, and a link can spell the
+// code differently, so nothing that could carry one is kept.
+test('a paid plan keeps its offer terms and no code leaves the adapter, wherever the answer holds it', async () => {
+  const link = (code: string) => 'https://example.com/reveal?offer=' + code;
+  type Row = Record<string, unknown>;
+  const cases: [string, (row: Row, record: Row, answer: Row) => void][] = [
+    ['field and link', row => { row.code = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+    ['number', row => { row.code = 738291; row.reveal_url = link('738291'); }],
+    ['other spelling', row => { row.code = 'SAVE-20'; row.reveal_url = link('SAVE20'); }],
+    ['sentence', row => { row.instructions = 'Use SAVE20 at checkout'; row.reveal_url = link('SAVE20'); }],
+    ['object key', row => { row.codes = { SAVE20: true }; row.reveal_url = link('SAVE20'); }],
+    ['title', row => { row.title = 'Use save20 now'; row.reveal_url = link('save20'); }],
+    ['link only', row => { row.reveal_url = link('SAVE20'); }],
+    ['re-encoded', row => { row.code = 'SAVE20'; row.reveal_url = link('U0FWRTIw'); }],
+    ['store link', row => { row.reveal_url = null; row.store_url = 'https://example.com/?coupon=SAVE20'; }],
+    ['reference', row => { row.code_ref = 'SAVE20'; }],
+    ['record', (_row, record) => { Object.assign(record, { best_code: 'SAVE20', capsule: 'Try SAVE20', caveats: ['SAVE20'], channels_observed: ['web', 'SAVE20'] }); }],
+    ['checkout', (_row, _record, answer) => { answer.checkout_link = link('SAVE20'); }],
+    ['deal', (_row, record) => { record.deals = [{ title: 'SAVE20', code: 'SAVE20', deal_url: link('SAVE20'), percent_off: 5 }]; }],
+    // An answer that says it has no codes but carries one.
+    ['mislabelled', (row, record) => { record.serving_mode = 'reveal'; row.code = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+  ];
+  async function read(change: (row: Row, record: Row, answer: Row) => void) {
+    const answer: Row = structuredClone(liveShapeEnvelope);
+    const record = answer.simplycodes as Row;
+    Object.assign(record, { serving_mode: 'literal', tier: 'pro' });
+    change((record.offers as Row[])[0], record, answer);
     const { io } = stub(answer);
     const deals = createReadOnlyDeals('example-simplycodes', { fetch: io.fetch, now });
     const adapted = JSON.stringify(await deals.lookupMerchant(merchant.domain));
     await deals.close?.();
     const [result] = await claims.read(plan({ merchant }), io);
+    return { adapted, result };
+  }
+  for (const [label, change] of cases) {
+    const { adapted, result } = await read(change);
     for (const text of [adapted, JSON.stringify(result), JSON.stringify(publicSource(result))]) {
-      assert.doesNotMatch(text, /save-?20|AB(?:\/|%2F)CD/i, label);
+      assert.doesNotMatch(text, /save|738291|U0FW|reveal\?|coupon/i, label);
     }
     assert.equal(result.status, 'ok', label);
-    const [offer, second] = result.evidence;
+    const [offer, second, third] = result.evidence;
     assert.deepEqual([offer.store?.percentOff, offer.store?.minimumSpendCents, offer.store?.testStatus], [15, 19900, 'green'], label);
-    const linked = label.includes('link');
-    assert.equal(offer.destination, linked ? null : liveShapeEnvelope.simplycodes.offers[0].reveal_url, label);
-    assert.equal(offer.limitations.some(note => /code is not shown here\. Look up the store on SimplyCodes/.test(note)), linked, label);
-    assert.equal(second.destination, liveShapeEnvelope.simplycodes.offers[1].reveal_url, label);
+    assert.deepEqual([second.store?.percentOff, second.store?.endsOn, third.store?.testStatus], [10, '2026-12-31', 'untested'], label);
+    for (const row of result.evidence) {
+      assert.equal(row.destination, null, label);
+      assert.ok(row.limitations.includes('Codes are not shown here. Look up the store on SimplyCodes.'), label);
+    }
   }
-  // Without a permitted link, the shopper is still told where to find the code.
-  const plain = structuredClone(liveShapeEnvelope);
-  plain.simplycodes.serving_mode = 'literal';
-  // A measured rate is not a code, even when a link's attribution holds the same digit.
-  const attributed = 'https://example.com/reveal?a=1&ref=example%2Fstore';
-  Object.assign(plain.simplycodes.offers[0], { success_rate_by_channel: { web: 1 }, reveal_url: attributed });
-  const [{ evidence }] = await claims.read(plan({ merchant }), stub(plain).io);
-  assert.equal(evidence[0].destination, attributed);
-  assert.ok(evidence[2].limitations.some(note => note.includes('code is not shown here')));
+  // A store without a working code reads the same, and only channels the service knows are named.
+  const { adapted, result } = await read((_row, record) => Object.assign(record,
+    { verdict: 'CONFIDENT_NO', offers: [], channels_observed: ['web', 'SAVE20'], caveats: ['stale_upstream'] }));
+  assert.doesNotMatch(adapted + JSON.stringify(result), /save20/i);
+  assert.ok(result.evidence[0].store?.stale);
+  // Long or deep text costs nothing, because it is never searched.
+  const started = process.cpuUsage().user;
+  await read(row => { row.title = '-'.repeat(200_000); row.extra = JSON.parse('['.repeat(3000) + ']'.repeat(3000)); });
+  assert.ok(process.cpuUsage().user - started < 2_000_000);
 });
 
 test('Gemini, unapproved merchants, unapproved hosts and disabled operations spend nothing', async () => {

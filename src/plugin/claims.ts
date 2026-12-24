@@ -170,13 +170,12 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   // Titles may contain literal codes, private references or ad copy. Keep the
   // ordered, structured terms and the original permitted reveal destination.
   if (shown.offers.length || shown.deals.length) limitations.push('Check the full offer terms and exclusions.');
+  if (shown.caveats.includes('codes_withheld')) limitations.push('Codes are not shown here. Look up the store on SimplyCodes.');
   const references = shown.offers.flatMap(o => o.codeRef ? [o.codeRef] : []);
   const evidence: Evidence[] = shown.offers.map((offer, index) => {
     const destination = offer.linkKind === 'reveal_code' ? revealLink(offer.destination, references) : null;
     const notes = offer.linkKind === 'reveal_code' && !destination
-      ? [...limitations, 'The offer link was withheld. Look up the store on SimplyCodes.']
-      : !destination && shown.caveats.includes('codes_withheld')
-        ? [...limitations, 'The code is not shown here. Look up the store on SimplyCodes.'] : limitations;
+      ? [...limitations, 'The offer link was withheld. Look up the store on SimplyCodes.'] : limitations;
     return { ...store(merchant, observedAt, notes, { ...common, testedAt: offer.testedAt, testStatus: offer.testStatus,
       percentOff: offer.percentOff, minimumSpendCents: offer.minimumSpendCents, endsOn: offer.endsOn,
       linkKind: destination ? 'reveal_code' : null }), destination, title: 'Store offer ' + (index + 1) };

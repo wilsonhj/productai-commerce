@@ -10,4 +10,4 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - Boxes, parts, accessories, multi-packs, sold items and unavailable items no longer set an item's price. This covers parts named right after the item, such as "Sony WH-1000XM5 ear pads".
 - The comparison page shows how it read the condition and budget, and withdraws a confirmed quote when the listed price or condition changes.
 - A failed Axioms renewal keeps the current connection when its access is still valid.
-- The hosted plugin shows store offers to members on paid Axioms plans, whose answers include the codes. It keeps the discount, minimum spend, end date and test result, and never shows or saves a code.
+- The hosted plugin shows store offers to members on paid Axioms plans, whose answers include the codes. It keeps the discount, minimum spend, end date and test result. Codes, and links that could contain one, are left out.

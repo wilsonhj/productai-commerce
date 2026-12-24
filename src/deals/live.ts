@@ -6,7 +6,7 @@ import { DealsError } from '../contract.ts';
 import type { StoreCheck } from '../contract.ts';
 import { commerceInfo } from '../mcp-info.ts';
 import type { PilotBudget } from './budget.ts';
-import { decodeResult, isTimestamp, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt, withoutCodes } from './result.ts';
+import { decodeResult, holdsCodes, isTimestamp, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt, withoutCodes } from './result.ts';
 import type { MerchantDeals } from './result.ts';
 
 const endpoint = new URL('https://mcp.axioms.ai/mcp/deals');
@@ -357,8 +357,7 @@ function createClient(
       answer = mapCheckout(merchant, result.payload, result.isError);
       if (mode === 'readOnly' && answer.state !== 'unresolved') {
         // mapCheckout validates both serving modes. A paid plan's codes never go further than this.
-        const { simplycodes } = result.payload as { simplycodes: { serving_mode: string } };
-        if (simplycodes.serving_mode !== 'reveal') answer = withoutCodes(answer, result.payload);
+        if (holdsCodes(result.payload)) answer = withoutCodes(answer);
       }
     } catch (error) {
       // Lookups for other stores can be in flight together and answer in any order: neither a
