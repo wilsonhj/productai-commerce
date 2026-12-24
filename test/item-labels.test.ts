@@ -36,6 +36,19 @@ test('a title selling an accessory, parts, a box, a manual or a plan leaves a le
   }
 });
 
+test('an accessory named right after a catalog camera, keyboard or interface does not price it', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$99.00', request, ''))[0] ?? null;
+  for (const item of ['Nikon Z6 III', 'Nord Electro 7 HP', 'Focusrite Scarlett 2i2 4th Gen']) {
+    for (const extra of ['Power Supply', 'AC Power Adapter', 'Remote Control', 'Battery', 'Battery Charger', 'Strap', 'Lens Filter', 'USB-C Cable', 'Stand', 'Stands (Pair)']) {
+      assert.equal(await priced(item, item + ' ' + extra), null, item + ' ' + extra);
+    }
+    assert.equal(await priced(item, item), 9900, item);
+  }
+  for (const title of ['Focusrite Scarlett 2i2 4th Gen USB Audio Interface', 'Focusrite Scarlett 2i2 4th Gen with USB-C Cable', 'Focusrite Scarlett 2i2 4th Gen (USB Cable Included)']) {
+    assert.equal(await priced('Focusrite Scarlett 2i2 4th Gen', title), 9900, title);
+  }
+});
+
 test('a part named right after the item, or after its model code alone, does not price the item', async () => {
   const priced = async (request: string, title: string) => (await web(title, '$499.00', request, ''))[0];
   for (const [request, parts, items] of [

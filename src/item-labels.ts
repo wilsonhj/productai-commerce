@@ -43,7 +43,8 @@ const lastManual = /(?<![/-])(?<!\b(?:semi[- ]?automatic|fully|auto) )\bmanual\b
 // interface is never one of these, and an item outside the catalog is not when its own name ends there.
 const afterName = (nouns: string, end = '') => new RegExp(
   String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|${end}]|[-–—]\s|for\b))`, 'iu');
-const catalogTrailing = afterName('cover|case|skin|sleeve');
+const catalogTrailing = afterName('cover|case|skin|sleeve|strap|stand|remote(?: control)?|(?:battery )?(?:charger|grip)|batter(?:y|ie)|(?:lens )?filter'
+  + '|(?:(?:ac|dc) )?power (?:supply|supplie|adapter|cord|cable)|(?:ac|dc) adapter|(?:(?:usb(?:-[abc])?|hdmi|charging) )?cable');
 // Parts that are not a product of their own under the item's name or model code, so a comma can follow them.
 // "Battery", "charger", "charging cable" and "headphone stand" are left out: "Anker 737 Charger" is the product.
 const parts = 'portafilter|water tank|drip tray|power cord|gasket|steam wand|(?:grinder )?burr(?: set)?|filter basket|accessor(?:y|ies) kit'
