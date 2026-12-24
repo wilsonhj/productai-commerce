@@ -1,77 +1,34 @@
 # Product.ai Commerce
 
-Compare the exact product you want across sellers. Check whether the right model is in stock, spot missing costs and see how much you would pay today. **You decide whether to buy.** Commerce never places an order.
+**Turn a Product.ai recommendation into a seller comparison.** Commerce checks the exact model, shows where price and stock information came from, and estimates what the shopper would pay at checkout.
 
-[Run locally](#run-it) · [Watch the demos](#watch-the-app-in-action) · [Developer guides](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle)
-
-**Private developer pilot** · [Try the Commerce plugin offline](docs/plugin/README.md) with the TypeScript SDK and compare two example seller observations. Real-chat verification is pending for all four assistants on both deployments.
-
-![Product.ai Commerce homepage with a Nikon Z6 III body and controls to research a model or compare sellers.](docs/media/commerce-home.png)
+[Run locally](#run-it) · [For Product.ai](#why-use-commerce-at-productai) · [MCP, REST and TypeScript](#build-with-commerce) · [Architecture](docs/architecture.md#request-lifecycle)
 
 ## Watch the app in action
 
-These captioned demos use **example data**. On a phone, use fullscreen to read the product details. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
+Select a screenshot to jump to its video. These captioned demos use **example data**.
 
-**Compare MacBooks for AI development** · 21 seconds · Example configurations
+| [▶ MacBook shortlist · 21s](#compare-macbooks) | [▶ Sony US vs Japan · 22s](#price-a-sony-import) |
+| :---: | :---: |
+| [![Play the MacBook comparison showing memory, storage and benchmark evidence.](docs/media/demo-shortlist.png)](#compare-macbooks) | [![Play the Sony a7 V import comparison showing dollar and yen prices.](docs/media/demo-landed-cost.png)](#price-a-sony-import) |
+| [**▶ Seller approval · 23.5s**](#review-seller-checks) | [**▶ Axioms OAuth · 20s**](#connect-axioms) |
+| [![Play the simulated assistant review before checking a seller.](docs/media/demo-approval.png)](#review-seller-checks) | [![Play the simulated Axioms connection, renewal and disconnect.](docs/media/demo-axioms-oauth.png)](#connect-axioms) |
 
-Compare three builds, hide matching specs and open the source behind a memory claim. Pin a different baseline to see where a comparable benchmark is still missing.
+[▶ Nikon walkthrough · 36s](#compare-nikon-quotes) · [All videos and MP4 downloads](#demo-videos) · [Full-size screenshots](#compare-a-shortlist)
 
-https://github.com/user-attachments/assets/7b8b6554-1f54-411a-90a4-20b7b2019615
+## Why use Commerce at Product.ai?
 
-[Download MP4 · 8.3 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Shortlist.mp4) · [Try the shortlist](docs/shortlist.md#try-the-two-examples)
+A reader finishes a camera guide and finds a Sony a7 V for **$500 less in Japan**. Is it the same body? Can it ship to the US? In the [worked example](#price-a-sony-import), shipping and card fees narrow the gap to $420. If duty is unknown, Commerce leaves the total open. Readers can see what to check before leaving the guide.
 
-<details>
-<summary><strong>Compare Sony a7 V prices in the US and Japan</strong> · 22 seconds · Example charges</summary>
+**First integration to try.** Add **Compare sellers** to one Product.ai buying guide. Carry the recommended model into the comparison, let readers choose the condition and market, then link to the seller. Measure how often readers find two matching offers and how much commission each guide visit earns after returns and provider costs. Keep payouts out of ranking. [See the proposed experiment](docs/growth.md#the-first-growth-experiment).
 
-A $500 price gap narrows to $420 after shipping and card fees. This example sets the remaining charges to zero. Leave unknown charges blank for a real purchase.
+### How it works
 
-https://github.com/user-attachments/assets/f877e1e0-8068-44f7-b210-18f899a924f7
+1. **Identify the item.** Compare model numbers, configurations and condition. Keep new, open-box and bundled offers separate.
+2. **Check the evidence.** After approval, Perplexity Search finds leads. Commerce checks supported sellers for dated prices and stock. Through the Axioms MCP server, shoppers can check product claims with Truth Graph and look up store offers with SimplyCodes. A store offer still needs confirmation for the item.
+3. **Compare the total.** Add shipping, taxes, duty, fees and trade-in timing. A missing charge stays unknown. The shopper decides whether to continue at the retailer. Commerce never places an order.
 
-[Download MP4 · 5.6 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Landed-cost.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
-
-</details>
-
-<details>
-<summary><strong>Review seller checks before they run</strong> · 23.5 seconds · Simulated assistant</summary>
-
-Inspect the destinations and request limits, cancel the first plan and approve a fresh one. Reading the results again uses no extra seller checks.
-
-https://github.com/user-attachments/assets/52977e13-21e2-4e59-8fb5-77a25f4f2b2f
-
-[Download MP4 · 5.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Approval.mp4) · [Follow one decision](docs/plugin/README.md#follow-one-decision)
-
-</details>
-
-<details>
-<summary><strong>Connect, renew and disconnect Axioms</strong> · 20 seconds · Simulated OAuth</summary>
-
-Follow the provider settings flow using a local test issuer. Disconnecting clears the Commerce workspace and saved credentials. Manage the upstream grant separately in Axioms.
-
-https://github.com/user-attachments/assets/d9bfbae7-9d77-400c-952a-4fadb1190c9c
-
-[Download MP4 · 2.8 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Axioms-OAuth.mp4) · [Link and disconnect](docs/plugin/README.md#link-and-disconnect)
-
-</details>
-
-<details>
-<summary><strong>Follow along with the Nikon Z6 III import example</strong> · 36 seconds</summary>
-
-Compare two camera bodies, pin the Nikon and see how shipping and a card fee change the price difference. This walkthrough uses **example prices and charges**.
-
-https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741
-
-[Download the MP4 · 4.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/51f9803ae93354171e0b7b3945d48a56124f62da/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
-
-**Follow along with the example prices**
-
-1. Open **Compare products and check sellers**. In **Camera bodies**, remove the Sony a7 V to compare the Canon EOS R6 Mark III and the Nikon Z6 III. Select **Pin baseline** under the Nikon.
-2. Choose **Research any product or model**. Enter **Nikon Z6 III**, **Body only**, **Japan** and **New**. Select **Compare prices across markets** and choose **Enter a price manually** on each side.
-3. Enter $2,500 in the US and ¥300,000 in Japan. At an illustrative ¥150 per dollar, the Japanese price converts to $2,000.
-4. Add $20 shipping and a 3% card fee ($60). For this example only, choose **Set blank charges to zero**. The import estimate is **$2,080**, or **$420 less**. For a real purchase, leave unknown charges blank and confirm taxes, duties, menu language and warranty coverage.
-
-Use the [live setup](#run-it) to enable `/discover`. Entering prices and a rate by hand makes no provider requests.
-
-</details>
+![The Product.ai Commerce web app with a Nikon Z6 III and options to research a model or compare sellers.](docs/media/commerce-home.png)
 
 ## Run it
 
@@ -91,9 +48,9 @@ Confirm the last command prints `.local.env`. Create that file in the repository
 | `PERPLEXITY_API_KEY` | Live product discovery with Perplexity Search and price or stock checks at [supported sellers](docs/merchant-inventory.md). Start here to research any model. |
 | `AXIOMS_API_KEY` | Product claim checks through Truth Graph and store offers through SimplyCodes. Confirm any discount applies to your cart. |
 
-Run `npm start` and open `http://127.0.0.1:3000/`. Loading a page makes no provider calls. Requested checks can use your account allowance. Failed lookups stay unavailable. [Configure other providers or modes](docs/configuration.md#local-credentials).
+Run `npm start` and open [the local app](http://127.0.0.1:3000/). Loading a page makes no provider calls. Requested checks can use your account allowance. Failed lookups stay unavailable. [Configure other providers or modes](docs/configuration.md#local-credentials).
 
-**Want to try it without keys?** Run `npm run demo` instead. Open `http://127.0.0.1:3000/shortlist` for the camera and MacBook examples below. This offline mode labels all examples and skips the live search page.
+**Want to try it without keys?** Run `npm run demo` instead. Open [the shortlist](http://127.0.0.1:3000/shortlist) for the [camera and MacBook examples](#try-the-offline-examples). This offline mode labels all examples and skips the live search page.
 
 ## Research a live purchase
 
@@ -131,11 +88,15 @@ In **MacBook for AI**, [compare 24 GB and 48 GB on mobile](docs/media/shortlist-
 
 ## Build with Commerce
 
-Start with [a local API call](docs/tour.md#check-the-api-locally), [add a product recommendation](docs/tour.md#add-a-recommendation) or [connect a seller inventory feed](docs/merchant-inventory.md). The [developer task table](docs/README.md#start-with-a-task) links each change to the relevant code and tests.
+| What you want to build | Start here |
+| --- | --- |
+| A **Compare sellers** action on a guide | [Add a recommendation](docs/tour.md#add-a-recommendation), [try a local API call](docs/tour.md#check-the-api-locally) and [connect seller inventory](docs/merchant-inventory.md). |
+| A comparison in a web app | Use the [discovery API](docs/api.md#product-discovery) to preview a search and [shortlist research](docs/api.md#shortlist-research) to compare the exact configurations. |
+| An assistant or backend integration | The [Commerce plugin](docs/plugin/README.md) exposes the same four operations via [MCP, REST v1 and TypeScript](docs/plugin/README.md#follow-one-decision). Preview a check, read approved research, compare options and retrieve a decision brief. |
 
-- [Trace a request](docs/architecture.md#module-map) from the TypeScript server through the provider adapters to the browser.
-- [Explore the discovery API](docs/api.md#product-discovery) and [shortlist research](docs/api.md#shortlist-research) to build a comparison into your own app.
-- [Review privacy rules](docs/product-rules.md#what-is-kept-private) before handling real quotes. The worksheet keeps edits in the tab. The shortlist sends quotes to the local server when you compare them.
+**Private developer pilot.** Run `node examples/plugin.ts` after `npm ci` to [try the SDK without keys](docs/plugin/README.md#try-it-offline). Live chats in Claude, ChatGPT, Gemini and Grok still require [supervised verification](docs/plugin/validation.md#real-chat-scorecard).
+
+[Developer tasks](docs/README.md#start-with-a-task) · [API reference](docs/api.md) · [Sequence diagrams](docs/architecture.md#request-lifecycle) · [Privacy rules](docs/product-rules.md#what-is-kept-private)
 
 ### Purchase-case server (local only)
 
@@ -144,6 +105,61 @@ Start with [a local API call](docs/tour.md#check-the-api-locally), [add a produc
 ```sh
 node --env-file-if-exists=.env --env-file-if-exists=.local.env src/engine/stdio.ts
 ```
+
+## Demo videos
+
+Each video has a direct MP4 download. Use fullscreen for small text. [Back to the gallery](#watch-the-app-in-action)
+
+### Compare MacBooks
+
+**21 seconds · Example configurations.** Compare three MacBook Pros for AI development, hide identical specs and open the source behind a memory claim. A missing benchmark stays visible.
+
+https://github.com/user-attachments/assets/7b8b6554-1f54-411a-90a4-20b7b2019615
+
+[Download MP4 · 8.3 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Shortlist.mp4) · [Try the shortlist](docs/shortlist.md#try-the-two-examples)
+
+### Price a Sony import
+
+**22 seconds · Example charges.** Compare the US and Japanese prices of a Sony a7 V body. See how a dated rate, shipping and card fees change the difference. The example explicitly sets the other charges to zero.
+
+https://github.com/user-attachments/assets/f877e1e0-8068-44f7-b210-18f899a924f7
+
+[Download MP4 · 5.6 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Landed-cost.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
+
+### Review seller checks
+
+**23.5 seconds · Simulated assistant.** Review what each seller will receive. Cancel once, approve a new request and read the results again without spending another lookup.
+
+https://github.com/user-attachments/assets/52977e13-21e2-4e59-8fb5-77a25f4f2b2f
+
+[Download MP4 · 5.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Approval.mp4) · [Follow one decision](docs/plugin/README.md#follow-one-decision)
+
+### Connect Axioms
+
+**20 seconds · Simulated OAuth.** Connect, renew and disconnect using a local test issuer. Disconnecting clears the Commerce workspace and saved credentials. Manage the upstream grant separately in Axioms.
+
+https://github.com/user-attachments/assets/d9bfbae7-9d77-400c-952a-4fadb1190c9c
+
+[Download MP4 · 2.8 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Axioms-OAuth.mp4) · [Link and disconnect](docs/plugin/README.md#link-and-disconnect)
+
+### Compare Nikon quotes
+
+**36 seconds · Example data.** Compare camera bodies, pin the Nikon Z6 III and see how shipping and a card fee change the gap between two **example prices and charges**.
+
+https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741
+
+[Download the MP4 · 4.5 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/51f9803ae93354171e0b7b3945d48a56124f62da/docs/media/commerce-preview.mp4) · [View the cost breakdown](docs/media/landed-costs.png)
+
+**Follow along with the example prices**
+
+1. Open **Compare products and check sellers**. In **Camera bodies**, remove the Sony a7 V to compare the Canon EOS R6 Mark III and the Nikon Z6 III. Select **Pin baseline** under the Nikon.
+2. Choose **Research any product or model**. Enter **Nikon Z6 III**, **Body only**, **Japan** and **New**. Select **Compare prices across markets** and choose **Enter a price manually** on each side.
+3. Enter $2,500 in the US and ¥300,000 in Japan. At an illustrative ¥150 per dollar, the Japanese price converts to $2,000.
+4. Add $20 shipping and a 3% card fee ($60). For this example only, choose **Set blank charges to zero**. The import estimate is **$2,080**, or **$420 less**. For a real purchase, leave unknown charges blank and confirm taxes, duties, menu language and warranty coverage.
+
+Use the [live setup](#run-it) to enable `/discover`. Entering prices and a rate by hand makes no provider requests.
+
+[Back to the gallery](#watch-the-app-in-action) · [Run the app](#run-it)
 
 ## Verify a change
 

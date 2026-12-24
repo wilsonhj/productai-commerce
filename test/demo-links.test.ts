@@ -4,6 +4,28 @@ import test from 'node:test';
 
 const readme = readFileSync('README.md', 'utf8');
 
+test('the first screen of the README links demo screenshots to visible players', () => {
+  const intro = readme.split(/^## /m)[1];
+  assert.ok(intro.startsWith('Watch the app in action\n'));
+  assert.doesNotMatch(intro, /<details\b/i);
+  for (const [preview, title, file] of [
+    ['shortlist', 'Compare MacBooks', 'Commerce-Shortlist'],
+    ['landed-cost', 'Price a Sony import', 'Commerce-Landed-cost'],
+    ['approval', 'Review seller checks', 'Commerce-Approval'],
+    ['axioms-oauth', 'Connect Axioms', 'Commerce-Axioms-OAuth'],
+  ]) {
+    const anchor = '#' + title.toLowerCase().replaceAll(' ', '-');
+    const path = 'docs/media/demo-' + preview + '.png';
+    assert.ok(intro.includes('](' + path + ')](' + anchor + ')'), 'clickable preview for ' + file);
+    assert.equal(intro.split('](' + anchor + ')').length - 1, 2, 'text and image links for ' + file);
+    assert.equal(readFileSync(path).toString('ascii', 1, 4), 'PNG');
+    const player = readme.split('### ' + title + '\n')[1]?.split('\n#')[0];
+    assert.ok(player?.includes('/' + file + '.mp4)'), 'target for ' + anchor);
+  }
+  assert.ok(intro.includes('](#compare-nikon-quotes)'));
+  assert.ok(readme.includes('### Compare Nikon quotes\n'));
+});
+
 test('each demo has its verified GitHub player, disclosure and matching download', () => {
   // Keep these offline checks tied to the player and file pairs verified in a signed-out browser.
   const revision = '444004a684b72f97946ecae19b4bce74d28f6545';
@@ -20,8 +42,11 @@ test('each demo has its verified GitHub player, disclosure and matching download
       'https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741', 'example prices and charges',
       '51f9803ae93354171e0b7b3945d48a56124f62da'],
   ];
-  const tours = readme.split('## Watch the app in action')[1].split('## Run it')[0];
-  const sections = tours.split(/^<details>$/m);
+  const videos = readme.split('## Demo videos\n')[1];
+  assert.ok(videos, 'missing video section');
+  const tours = videos.split(/^## /m)[0];
+  assert.doesNotMatch(tours, /<details\b/i, 'keep every demo visible without expanding a section');
+  const sections = tours.split(/^### /m).slice(1);
   assert.equal(sections.length, demos.length);
   for (const [file, player, label, commit] of demos) {
     const path = 'docs/media/' + file + '.mp4';
