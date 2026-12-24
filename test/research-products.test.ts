@@ -166,11 +166,12 @@ test('rejects private identifiers in citation hostnames while allowing public us
 
 test('accepts standalone numeric product IDs only on public citation paths', () => {
   const from = (path: string) => ({ ...decision, observations: [{ ...fact, locator: 'https://manual.example/' + path }] });
-  for (const path of ['products/6534615', 'products/6534615.p']) {
+  for (const path of ['products/6534615', 'products/6534615.p', 'documents/6534615']) {
     assert.equal(assess(from(path)).results[0].status, 'fits');
   }
   for (const path of [
     'accounts/6534615', 'orders/6534615', 'profiles/6534615', 'sessions/6534615',
+    'customerId/6534615', 'phone/5550100', 'unknown/6534615',
     'orderId/6534615', 'accountId/6534615', 'profileId/6534615', 'products/EXAMPLE_CANARY6534615',
   ]) {
     reject(from(path), '$.observations[0].locator');

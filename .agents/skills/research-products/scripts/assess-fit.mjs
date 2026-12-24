@@ -22,8 +22,8 @@ function safeLocator(value) {
   let path;
   try { path = decodeURIComponent(value.slice(origin[0].length)).normalize('NFKC'); } catch { return false; }
   if (/[\p{C}\\?#@%]/u.test(path) || privateMarker.test(path) || /\/(?:users?|profiles?|orders?)(?:\/|$)/i.test(path)) return false;
-  // As in the purchase server, mask standalone product IDs only after checking for private paths.
-  return !personalDetail(path.replace(/\/\d{7,}(?=\.p$|\/|$)/g, '/sku'));
+  // Only an explicit product or document segment can disambiguate a long numeric ID.
+  return !personalDetail(path.replace(/\/(products?|items?|sku|manuals?|docs?|documents?)\/\d{7,}(?=\.p$|\/|$)/gi, '/$1/sku'));
 }
 
 const text = z.string().min(1).refine(s => s === s.trim() && !/\p{C}/u.test(s));
