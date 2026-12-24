@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
+import manifest from '../package.json' with { type: 'json' };
 import { createRuns } from '../src/plugin/runs.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
@@ -330,8 +331,9 @@ test('guard meters exact MCP setup, advertised pages, lookup then verification a
         ...(id !== 0 && { 'mcp-session-id': session, 'mcp-protocol-version': protocol }) },
       ...(http === 'POST' && { body: JSON.stringify({ method, id, params, jsonrpc: '2.0' }) }) });
   };
-  const setup = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'productai-commerce', version: '0.1.0' } };
+  const setup = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'productai-commerce', version: manifest.version } };
   await assert.rejects(send('initialize', 0, { ...setup, extra: true }));
+  await assert.rejects(send('initialize', 0, { ...setup, clientInfo: { ...setup.clientInfo, version: 'wrong' } }));
   await send('initialize', 0, setup);
   await assert.rejects(send('initialize', 0, setup));
   await send('notifications/initialized');

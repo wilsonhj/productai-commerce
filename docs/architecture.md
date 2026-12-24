@@ -393,7 +393,7 @@ app.ts  ->  cachedDeals (cache.ts)  ->  fixtureDeals (fixture.ts)        when DE
 | Report tool | `report_code_outcome` |
 | Optional store check | `get_merchant_verification` when discovered |
 | Credential | `AXIOMS_API_KEY`, trimmed, sent as `Authorization: Bearer <key>` |
-| Client name sent at initialization | `productai-commerce`, version `0.1.0` |
+| Client name sent at initialization | `productai-commerce`, using the [package version](../package.json) shared by [both clients and the plugin request guard](../src/mcp-info.ts) |
 
 **No key.** If the key is missing or blank, every call fails with `403 access` before any request is sent. Outside a pilot the server still starts in this state.
 

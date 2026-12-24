@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, ToolSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { parseResult } from './result.ts';
+import { commerceInfo } from '../mcp-info.ts';
 import { readUniqueJson } from '../unique-json.ts';
 import {
   inputSchemas, outputSchemas, parseInput, PluginError, scopes,
@@ -129,7 +130,7 @@ export function createMcp(api: PluginApi, identity: Pick<Identity, 'authenticate
     }
 
     // One request owns the server, actor and transport. No session or server-initiated streams.
-    const server = new Server({ name: 'productai-commerce', version: '0.1.0' }, { capabilities: { tools: {} } });
+    const server = new Server(commerceInfo, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
     server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
       const op = operations.find(key => 'commerce_' + key === params.name);
