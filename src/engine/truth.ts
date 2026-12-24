@@ -29,7 +29,8 @@ export type GradedClaim = {
 };
 export type ClaimAnswer =
   | { status: 'pending'; checkId: string; retryAfterMs: number }
-  | { status: 'graded'; checkId: string | null; claims: GradedClaim[] }
+  // reuseUntil is the answer's own reuse date, and unresolved counts statements the provider left ungraded.
+  | { status: 'graded'; checkId: string | null; claims: GradedClaim[]; reuseUntil?: string; unresolved?: number }
   | { status: 'not_covered' | 'check_failed' | 'budget_deferred' | 'refused'; reason: string | null };
 export class TruthError extends Error {
   code: 'access' | 'rate_limited' | 'unavailable';
@@ -127,8 +128,12 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
     return { status, checkId, retryAfterMs: Math.min(120_000, Math.max(1000, Math.round(wait))) };
   }
   if (status !== 'graded') return { status, reason: optionalText(answer.reason, 200) };
+  const reuseUntil = optionalText(answer.reuse_until, 40);
   return {
-    status, checkId, claims: answer.claims.map(value => {
+    status, checkId,
+    ...(reuseUntil !== null && { reuseUntil }),
+    ...(Array.isArray(answer.unresolved) && answer.unresolved.length > 0 && { unresolved: answer.unresolved.length }),
+    claims: answer.claims.map(value => {
       if (!isRecord(value) || typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0) throw unavailable();
       const reuseUntil = text(value.reuse_until, 40);
       if (Number.isNaN(Date.parse(reuseUntil))) throw unavailable();
@@ -141,6 +146,13 @@ export function mapCheck(payload: unknown, isError: boolean): ClaimAnswer {
     }),
   };
 }
+
+// Axioms gives this kind of reason when it skipped a statement because it had not read a product record.
+export const recordNotRead = (reason: string | null) => /\brecord not fetched\b|\bproduct_url\b/i.test(reason ?? '');
+
+/** The provider's reason as an assistant may repeat it. An instruction meant for software is reworded. */
+export const claimReason = (reason: string | null) => recordNotRead(reason)
+  ? 'Axioms did not read a product page for this statement. Check it on the maker\'s or seller\'s own page.' : reason;
 
 type Session = { client: Client; transport: StreamableHTTPClientTransport };
 

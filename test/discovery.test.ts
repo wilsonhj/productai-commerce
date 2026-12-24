@@ -301,3 +301,174 @@ test('discovery only links an enabled shortlist, and the catalog serves local br
   assert.match(page, /id="cross-border"/);
   assert.equal((await withShortlist.request('/shortlist')).status, 200);
 });
+
+test('discovery accepts product numbers that look like a ZIP code only with evidence that they are product numbers', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: 'LEGO Titanic 10294' }, { name: 'LEGO Titanic', partNumber: '10294' }, { name: 'LEGO Star Wars 75192 Millennium Falcon' },
+    { name: 'Playmobil Police Station 70326' }, { name: 'Intel Core i7 14700' }, { name: 'Anker 737 power bank 24000 mAh' },
+    { name: 'Frigidaire 15000 BTU window AC' }, { name: 'Logitech Superlight 2', variant: '32000 DPI' },
+    { name: 'Sony FE 70-200 f/2.8 GM' },
+  ]) assert.ok(!('error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields })), JSON.stringify(fields));
+  for (const fields of [
+    { name: 'Camera 90210' }, { name: 'LEGO New York 10001' }, { name: 'LEGO store 10001' }, { name: 'LEGO 10115 Berlin' },
+    { name: 'LEGO Titanic 10294-1234' }, { name: 'LEGO Titanic 10294', variant: 'pickup' }, { name: 'LEGO 90210 10001' },
+    { name: 'LEGO Titanic NY 10001' }, { name: 'Camera near me', partNumber: '10001' }, { name: 'LEGO Titanic 90210' },
+    // This app has no Dutch, PO box or French phone check, so a product number must not open a path for them.
+    { name: 'LEGO Titanic 10294', variant: '1012AB' }, { name: 'LEGO Titanic 10294', variant: '01 42 68 53 00' },
+    { name: 'LEGO Titanic 10294', variant: 'P O Box 9' }, { name: '123 Example Way', partNumber: '90210' },
+    { name: 'LEGO Star Wars 75192 NSW 2000' },
+    // Punctuation that joins the number to something else, and an address split across the fields.
+    { name: 'LEGO.10115' }, { name: 'LEGO 1.10001' }, { name: 'LEGO City f/2.8.60380' }, { name: 'LEGO', partNumber: '10294', variant: 'DG.10294' },
+    { name: '123 Sunset', partNumber: '00184', variant: 'Dr' }, { name: 'LEGO Titanic 90', partNumber: '12345' },
+    { name: 'Camera_PO Box', partNumber: '90210' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+});
+
+test('discovery does not read a brand name as a titled person', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const name of ['Dr. Martens 1460', 'Mr. Coffee 12 cup', 'Mr. Heater Buddy', 'Beats by Dr. Dre Studio']) {
+    assert.ok(!('error' in discovery.preview('reader', { name, market: 'US', condition: 'new' })), name);
+  }
+  for (const name of ['Dr. Martensen camera', 'Mr. Coffeeman', 'Dr. Smith lens']) {
+    assert.deepEqual(discovery.preview('reader', { name, market: 'US', condition: 'new' }), { error: 'invalid' }, name);
+  }
+});
+
+test('an underscore does not join a postal code to the word beside it', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [{ name: 'Camera_90210' }, { name: 'Camera 90210_' }, { name: 'Camera', variant: 'x_10001_y' },
+    { name: 'Camera 10294 lumens_90210' }, { name: 'Camera 24,000 - 12 TB_Dr' }]) {
+    assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+  }
+});
+
+test('discovery holds a unit, part number or set number to the same place checks', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: '55 rue Saint Honore 75001 lm' }, { name: 'Deliver to Jane Doe, Damrak 70 Amsterdam 10115 Wh' },
+    { name: '14 Elm Grove, apt 4, CA 90210 Wh' }, { name: 'Austin Texas 78701 lumens' }, { name: 'Tel 030 90182 Wh' },
+    { name: '14 Elm Grove 10100 lb' }, { name: 'Jane Doe Berlin 10100 mAh' }, { name: 'Camera Berlin 10,115 Wh' },
+    { name: 'Jane Doe 14 Elm Grove', partNumber: '02134' }, { name: 'LEGO John Smith 14 Elm Grove 10001' },
+    { name: 'LEGO City 60380 Elm Way' }, { name: 'LEGO 10294 set 01 42 68' }, { name: 'LEGO 10294 set', variant: 'NY' },
+    { name: 'LEGO City 10294 black' }, { name: 'NY Camera', partNumber: '10294' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+  for (const fields of [
+    { name: 'Camera 24,000 BTU' }, { name: 'Anker 737 power bank 24,000 mAh' }, { name: 'Anker 737 24000mAh', partNumber: 'A1289' },
+    { name: 'iRobot Roomba', partNumber: '12345' }, { name: 'Anker Prime power bank', variant: '27650mAh' },
+    { name: 'DeWalt 20V MAX 12000 BTU heater' }, { name: 'Window AC 12000 btu' },
+    // DC is a LEGO theme, not only a state code.
+    { name: 'LEGO DC Batmobile 76139' },
+    // An aperture is not a house number.
+    { name: 'Nikon Z 24-120 f/4 S', variant: 'black' },
+    { name: 'LEGO Titanic 10294', variant: '2 pack' }, { name: 'Anker power bank 26800 mAh', variant: '2 ft cable' },
+    { name: 'Tamiya Wild One 1 Tb kit', partNumber: '58525' }, { name: 'Sony Xperia 256 GB bundle', partNumber: '10294' },
+    { name: 'Anker 737 power bank 24000 mAh', variant: '2024 model' }, { name: 'Anker 737 power bank 24000 mAh', variant: '16/512 GB' },
+  ]) assert.ok(!('error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields })), JSON.stringify(fields));
+});
+
+test('discovery keeps a telephone number or a spaced-out house number beside a set number refused', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const fields of [
+    { name: 'LEGO Classic 10294 06 12 34 56 78' }, { name: '01 42 68 53 00 - LEGO - 10001' },
+    { name: '7 - Damrak LEGO 70326' }, { name: '12a - Lindenweg Camera', partNumber: '10294' },
+    { name: 'LEGO 3/12 - Baker', partNumber: '10001' }, { name: 'Camera 14, Elm 24000 mAh' },
+    { name: 'Hauptstr. 5', partNumber: '10115' }, { name: 'Kalverstraat 92 Camera', partNumber: '10294' },
+    { name: 'LEGO Sunset Hwy 21201' }, { name: 'TX LEGO City 10001' }, { name: 'J Smith WA Camera', partNumber: '90210' },
+    // One word per case: a house number of one digit leaves only the street word to refuse on.
+    ...['Kalverstraat', 'Herengracht', 'Tulpenlaan', 'Lindenweg', 'Hauptstr'].map(word => ({ name: `Camera ${word} 9 24000 mAh` })),
+    { name: 'LEGO Park Ave 21201' }, { name: 'LEGO Sunset Blvd 21201' }, { name: 'LEGO Elm Rd 21201' }, { name: 'LEGO Oak Ln 21201' },
+    // A compass letter or an initial does not hide the house number.
+    { name: 'LEGO 14 W Elm Grove 10001' }, { name: 'Camera 108', partNumber: '10294', variant: 'J. Smith The Oaks' },
+    // A house number split from its street: only a rotation, then only a reversal, joins them.
+    { name: 'Elm Grove 24000 mAh', variant: '14' }, { name: 'Camera 14', partNumber: 'X1', variant: 'Elm Grove 24000 mAh' },
+    // Street words that come before the house number.
+    ...['Piazza', 'Piazzale', 'Viale', 'Vicolo', 'Corso', 'Strada', 'Paseo', 'Plaza', 'Avenida', 'Carrer', 'Camino',
+      'Quai', 'Impasse', 'Chemin', 'Am Markt'].map(word => ({ name: `Camera ${word} 4 24000 mAh` })),
+    // Lowercase state codes, beside the number or ending another field.
+    { name: 'LEGO Titanic ny 10001' }, { name: 'LEGO Titanic 10001', variant: 'ny' },
+  ]) assert.deepEqual(discovery.preview('reader', { market: 'US', condition: 'new', ...fields }), { error: 'invalid' }, JSON.stringify(fields));
+});
+
+test('discovery refuses postal codes that its five-digit check does not see', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  for (const [market, name] of [
+    ['US', 'Camera 90,210'], ['GB', 'Camera M18  1AA'], ['AU', 'Camera NSW 2000'], ['AU', 'Camera VIC 3000'],
+    ['NL', 'Camera 1012 AB'],
+  ]) assert.deepEqual(discovery.preview('reader', { market, condition: 'new', name }), { error: 'invalid' }, `${market} ${name}`);
+  for (const [market, name] of [
+    ['NL', 'ASUS Dual RTX 4060 OC'], ['NL', 'Shimano Stradic 2500 FM'], ['NL', 'Sennheiser HD 600 EU plug'],
+    ['NL', 'MSI RTX 4070 Ti'], ['NL', 'MSI RTX 4070 TI'], ['NL', 'AMD Radeon RX 9070 XT'], ['NL', 'Sabrent Rocket 4 Plus 7000 MB'], ['NL', 'Seagate 2000 GB portable drive'], ['NL', 'Ricoh SP 3710DN'], ['NL', 'Coway AP-1512HH'], ['NL', 'Miele G 7000 EU plug'],
+    ['US', 'Sony 1012 AB'],
+  ]) assert.ok(!('error' in discovery.preview('reader', { market, condition: 'new', name })), `${market} ${name}`);
+});
+
+const previewIn = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  createDiscovery('perplexity', { find: async () => assert.fail() })
+    .preview('reader', { market, condition: 'new', ...fields });
+const accepts = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  assert.ok(!('error' in previewIn(market, fields)), `${market} ${JSON.stringify(fields)}`);
+const refuses = (market: string, fields: { name: string; partNumber?: string; variant?: string }) =>
+  assert.deepEqual(previewIn(market, fields), { error: 'invalid' }, `${market} ${JSON.stringify(fields)}`);
+
+test('discovery reads a state before four digits as a postcode only in Australia, in capitals with a space', () => {
+  for (const name of ['Rode NT1000', 'Yamaha SA2200', 'ESI Act 2000', 'Commodore VIC 1541', 'Sansui SA 8100']) accepts('AU', { name });
+  accepts('US', { name: 'Camera NSW 2000' });
+});
+
+test('discovery accepts a round comma figure before its unit whatever else the name says', () => {
+  for (const name of ['LG 14,000 BTU 115 Volt', 'Anker 10,000 mAh 2 Port', 'Midea 12,000 BTU 1 Ton',
+    'Honeywell 10,000 BTU 450 Sq Ft']) accepts('US', { name });
+  refuses('US', { name: 'Camera 10,115 lb' });
+  refuses('US', { name: 'Camera Berlin 10,115 lb' });
+});
+
+test('discovery refuses a short number directly before a code unless a unit follows the code', () => {
+  for (const fields of [
+    { name: 'LEGO Unter den Linden 7 10117' }, { name: 'LEGO Elm Grove 7, 10001' }, { name: 'Playmobil Elm Grove 7 70130' },
+    { name: 'Camera Jungfernstieg 7', partNumber: '20354' }, { name: 'iRobot Roomba 694', partNumber: '12345' },
+    { name: 'Camera Elm Grove 12a', partNumber: '10001' },
+    { name: 'LEGO Baker 221B 75000' },
+  ]) refuses('US', fields);
+  accepts('US', { name: 'Anker 737 24000 mAh' });
+  // Model names ending in digits and a capital, or joined to a word, are not house numbers.
+  for (const name of ['Canon EOS 90D', 'Galaxy A54 5G', 'Ghostbusters Ecto-1A']) accepts('US', { name, partNumber: '12345' });
+});
+
+test('discovery sees a house number however it is written', () => {
+  for (const address of ['12bis Faubourg Saint Antoine', '7ter Faubourg Saint Antoine', '14Elm Grove', '14th Broadway',
+    'No.14 Elm Grove', 'Nr.14 Elm Grove', 'N.14 Elm Grove', '14 J R Tolkien Grove', '14 J. R. Tolkien Grove', '14 N W Elm Grove']) {
+    refuses('US', { name: `LEGO ${address} 10001` });
+  }
+});
+
+test('discovery reads a product word after a number as no house number', () => {
+  for (const words of ['2 Port', '3 Ports', '115 Volt', '115 Volts', '20 V Max', '6 Inch', '1 Piece', '8 Pieces', '2 pcs', '1 Button',
+    '11 Buttons']) accepts('US', { name: `Anker 24000 mAh ${words}` });
+  for (const name of ['Elgato Stream Deck MK.2', 'Siemens EQ.6 plus', 'Kindle Paperwhite 12th Gen',
+    'Focusrite Scarlett 4th generation']) accepts('US', { name: `${name} 24000 mAh` });
+});
+
+test('discovery keeps graphics, reel and size endings out of the Dutch postcode rule', () => {
+  for (const name of ['Sapphire Pulse 7800 XT', 'Gainward 4070 OC', 'Zotac 4070 TI', 'Tefal OptiGrill 2000 XL',
+    'Shimano Stradic 2500 FM', 'Logitech Brio 4000 HD', 'Canon EOS 1500 DC', 'Melitta Caffeo 1500 SE']) accepts('NL', { name });
+  refuses('NL', { name: 'Camera 1500 DC' });
+});
+
+test('a large city beside a five-digit number is refused whatever the brand or field', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  const check = (fields: { name: string; partNumber?: string }) => 'error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields });
+  for (const [town, code] of [
+    ['Columbus', '43215'], ['Fort Worth', '76102'], ['San Jose', '95112'], ['Charlotte', '28202'], ['Nashville', '37203'],
+    ['Louisville', '40202'], ['Cincinnati', '45202'], ['Baltimore', '21201'], ['Plano', '75023'], ['Sacramento', '95814'],
+    ['Karlsruhe', '76131'], ['Wuppertal', '42103'], ['Bochum', '44787'], ['Murcia', '30001'], ['Dijon', '21000'], ['Münster', '48143'],
+  ]) {
+    for (const fields of [{ name: `LEGO Jane Doe ${town} ${code}` }, { name: `Jane Doe ${town}`, partNumber: code }]) {
+      assert.ok(check(fields), JSON.stringify(fields));
+    }
+  }
+  assert.ok(check({ name: 'Jane Doe Karlsruhe 76150 lb' }));
+  for (const fields of [{ name: 'LEGO Titanic 10294' }, { name: 'LEGO Architecture Paris 21044' }, { name: 'LEGO Disney Castle 43222' }]) {
+    assert.ok(!check(fields), JSON.stringify(fields));
+  }
+});

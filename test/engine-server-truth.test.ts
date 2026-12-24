@@ -188,6 +188,19 @@ test('a claim with personal details or a non-https link is refused and sends not
   assert.deepEqual(stub.sent, []);
 });
 
+// Observed live on December 23, 2026, for a claim that did name a product page.
+test('a reason written for software reaches the assistant in plain words', async () => {
+  const reason = 'record not fetched: pass product_url';
+  for (const answer of [{ status: 'not_covered' as const, reason },
+    { status: 'graded' as const, checkId, claims: [{ ...gradedClaim, state: 'not_covered' as const, reason }] }]) {
+    const { call, caseId } = await withTruth(truthStub({ check: () => answer }));
+    await call('case_check_claim', { caseId, claim: 'Example claim.' });
+    const { data } = await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
+    assert.match(JSON.stringify(data), /did not read a product page for this statement/);
+    assert.doesNotMatch(JSON.stringify(data), /product_url|not fetched/);
+  }
+});
+
 test('a check is polled by its own case only, not before the provider asked, and its grades become evidence', async () => {
   let clock = Date.parse('2026-12-14T02:00:00Z');
   const stub = truthStub({ check: input => ('checkId' in input ? { status: 'graded', checkId, claims: [gradedClaim] } : { status: 'pending', checkId, retryAfterMs: 3000 }) });
@@ -214,11 +227,11 @@ test('a check is polled by its own case only, not before the provider asked, and
 });
 
 test('new claim checks stop at the allowance; previews and polls do not count', async () => {
-  const stub = truthStub({ check: () => ({ status: 'not_covered', reason: 'record not fetched' }) });
+  const stub = truthStub({ check: () => ({ status: 'not_covered', reason: 'shelf not served' }) });
   const { call, caseId } = await withTruth(stub, {}, { claimLimit: 1 });
   await call('case_check_claim', { caseId, claim: 'Claim one.' });
   const first = (await call('case_check_claim', { caseId, claim: 'Claim one.', approved: 'Claim one.' })).data;
-  assert.deepEqual([first.status, first.reason], ['not_covered', 'record not fetched']);
+  assert.deepEqual([first.status, first.reason], ['not_covered', 'shelf not served']);
   await call('case_check_claim', { caseId, claim: 'Claim two.' });
   assert.equal((await call('case_check_claim', { caseId, claim: 'Claim two.', approved: 'Claim two.' })).data.error, 'allowance_used');
   assert.equal(stub.sent.length, 1);

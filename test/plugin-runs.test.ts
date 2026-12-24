@@ -3,13 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Pool } from 'pg';
+import { createRuns, SavedRun } from '../src/plugin/runs.ts';
+import { createReview } from '../src/plugin/review.ts';
 import manifest from '../package.json' with { type: 'json' };
-import { createRuns } from '../src/plugin/runs.ts';
 import { decide, summarize } from '../src/plugin/decision.ts';
 import { createStore } from '../src/plugin/store.ts';
 import { createAllowance, sweepAllowance } from '../src/plugin/allowance.ts';
+import { createClaims } from '../src/plugin/claims.ts';
 import { discoveryItem, PluginError, publicOperation, publicSource } from '../src/plugin/contract.ts';
-import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Store, Workspace } from '../src/plugin/ports.ts';
+import type { Actor, OperationSpec, Plan, RunDependencies, RunResult, Sessions, Store, Workspace } from '../src/plugin/ports.ts';
 
 // Example data. Every provider send is intercepted, including SDK setup and cleanup.
 const actor: Actor = { tenant: 'example', subject: 'example', grantVersion: 1, clientId: 'app',
@@ -445,7 +447,8 @@ test('a lapsed access check after the provider answered keeps the evidence but n
     live = false;
     return rows;
   };
-  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version), { code: 'unauthorized' });
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version),
+    error => error instanceof SavedRun && error.code === 'unauthorized');
   await assert.rejects(f.api.research(actor, { previewId }), { code: 'unauthorized' });
   live = true;
   const answer = await f.api.research(actor, { previewId });
@@ -622,4 +625,145 @@ test('a permitted merchant failure stays visible only while the original merchan
   assert.doesNotMatch(JSON.stringify(row), /Offer marker/);
   assert.equal(row.sources[0].status, 'disabled');
   assert.equal(f.calls(), 0);
+});
+
+test('confirm starts no run once every available source has used its daily limit', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  f.deps.allowance.spent = async () => ['perplexity'];
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version), { code: 'rate_limited' });
+  assert.equal((await f.api.research(actor, { previewId })).state, 'awaiting_approval');
+  assert.equal(f.calls(), 0);
+});
+
+test('a second submit reports the run the first one started, not a limit that stopped nothing', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const { version } = f.plan();
+  let other: Promise<unknown> | undefined;
+  // The other submit starts the run and takes the last request before this one reads the ledger.
+  f.deps.allowance.spent = async () => {
+    if (!other) {
+      other = Promise.resolve();
+      await (other = f.api.confirm(actor, previewId, version));
+    }
+    return f.calls() ? ['perplexity'] : [];
+  };
+  assert.equal((await f.api.confirm(actor, previewId, version)).state, 'complete');
+  await other;
+  assert.equal(f.calls(), 1);
+});
+
+test('results that a disconnect deleted are not reported as saved', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  const { finish, status } = f.store;
+  let deleted = false;
+  f.store.finish = async (...args) => {
+    await finish(...args);
+    // A disconnect from another tab lands before the access check. The real store then finds nothing.
+    deleted = true;
+    f.deps.identity.active = async () => false;
+  };
+  f.store.status = async (...args) => {
+    if (deleted) throw new PluginError('not_found');
+    return status(...args);
+  };
+  await assert.rejects(f.api.confirm(actor, previewId, f.plan().version),
+    error => error instanceof PluginError && !(error instanceof SavedRun) && error.code === 'unauthorized');
+});
+
+test('the review page shows what the run service reads from the ledger', async () => {
+  const f = fixture();
+  const { previewId } = await f.api.preview(actor, input);
+  f.deps.allowance.spent = async () => ['perplexity'];
+  const sessions = { async reviewer() { return actor; }, async csrf() { return 'token'; } } as unknown as Sessions;
+  const html = await (await createReview(sessions, f.api, f.deps.now)(new Request(origin + '/review/' + previewId))).text();
+  assert.match(html, /Daily limit reached/);
+  assert.doesNotMatch(html, /value="confirm"/);
+});
+
+if (process.env.TEST_DATABASE_URL) test('the ledger reports which sources cannot run again today', async t => {
+  const url = URL.parse(process.env.TEST_DATABASE_URL!);
+  assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));
+  const schema = 'spent_' + randomUUID().replaceAll('-', '');
+  const pool = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+  t.after(async () => {
+    try { await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); } finally { await pool.end(); }
+  });
+  await pool.query('CREATE SCHEMA ' + schema);
+  await pool.query(await readFile(new URL('../src/plugin/sql/004-allowance.sql', import.meta.url), 'utf8'));
+  const f = fixture();
+  await f.api.preview(actor, input);
+  f.store.reserve = async (_owner, _run, _key, debit) => {
+    const tx = await pool.connect();
+    try { return await debit(tx); } finally { tx.release(); }
+  };
+  const claim: OperationSpec = { ...search, key: 'claim', provider: 'axioms', action: 'claim', url: truth };
+  const plan: Plan = { ...f.plan(), operations: [search, claim],
+    limits: { ...limits, daily: { ...daily, perplexity: 1, axioms: 3 } } };
+  const allowance = createAllowance(f.store, { pool, now: f.deps.now, fetch: async () => Response.json({}) });
+  // A claim needs three setup requests before the call, so three requests cannot finish one.
+  assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
+  await allowance.authorize(actor, randomUUID(), plan, credentials).fetch(search.url!, post);
+  assert.deepEqual(await allowance.spent!(actor, plan), ['perplexity', 'axioms']);
+  assert.deepEqual(await allowance.spent!({ ...actor, subject: 'other' }, plan), ['axioms']);
+  f.advance(86_400_000);
+  assert.deepEqual(await allowance.spent!(actor, plan), ['axioms']);
+});
+
+// Real claim adapter and ledger. The advice and the dispatch must agree on what one check costs.
+if (process.env.TEST_DATABASE_URL) test('a session opens only when the day has room to reach the check', async t => {
+  const url = URL.parse(process.env.TEST_DATABASE_URL!);
+  assert.ok(url && url.hostname === '127.0.0.1' && /^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(url.pathname));
+  const schema = 'cost_' + randomUUID().replaceAll('-', '');
+  const pool = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+  t.after(async () => {
+    try { await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); } finally { await pool.end(); }
+  });
+  await pool.query('CREATE SCHEMA ' + schema);
+  await pool.query(await readFile(new URL('../src/plugin/sql/004-allowance.sql', import.meta.url), 'utf8'));
+  const claims = createClaims(policy, () => start);
+  for (const [provider, sources, cost] of [
+    ['axioms', { truth: { kind: 'guidance', category: 'laptops' } }, 4],
+    ['simplycodes', { merchant: { domain: 'example.com', verify: false } }, 5],
+  ] as const) {
+    // Room left today, from an empty ledger and from one already in use.
+    for (const [used, room] of [[0, cost - 1], [0, cost], [2, cost - 1], [2, cost]]) {
+      const f = fixture();
+      f.deps.claims = claims;
+      await f.api.preview(actor, { ...input, sources });
+      f.store.reserve = async (_owner, _run, _key, debit) => {
+        const tx = await pool.connect();
+        try { return await debit(tx); } finally { tx.release(); }
+      };
+      await pool.query('DELETE FROM plugin_allowance');
+      if (used) await pool.query(`INSERT INTO plugin_allowance (account_hash, provider, usage_day, used)
+        VALUES (sha256($1::bytea), $2, $3, $4)`,
+      [Buffer.from(JSON.stringify([actor.tenant, actor.subject])), provider, Math.floor(start / 86_400_000), used]);
+      const plan: Plan = { ...f.plan(), limits: { ...limits, daily: { ...daily, [provider]: used + room } } };
+      const sent: string[] = [];
+      const allowance = createAllowance(f.store, { pool, now: f.deps.now, fetch: async (_target, init) => {
+        if (init?.method !== 'POST') {
+          sent.push(init!.method!);
+          return new Response(null, { status: init?.method === 'GET' ? 405 : 204 });
+        }
+        const { id, method } = JSON.parse(String(init.body));
+        sent.push(method);
+        if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+        const result = method === 'initialize' ? { protocolVersion: '2025-06-18',
+          serverInfo: { name: 'Example data', version: '1' }, capabilities: { tools: {} } }
+          : method === 'tools/list' ? { tools: [{ name: 'axioms_resolve_checkout', inputSchema: { type: 'object' } }] }
+          : { content: [], isError: true };
+        return Response.json({ jsonrpc: '2.0', id, result }, { headers: { 'mcp-session-id': 'example-session' } });
+      } });
+      const label = provider + ' used ' + used + ' room ' + room;
+      assert.deepEqual(await allowance.spent!(actor, plan), room < cost ? [provider] : [], label);
+      const [row] = await claims.read(plan, allowance.authorize(actor, randomUUID(), plan, credentials));
+      if (room < cost) {
+        assert.deepEqual(sent, [], label);
+        assert.equal((await pool.query('SELECT coalesce(sum(used), 0)::int AS n FROM plugin_allowance')).rows[0].n, used, label);
+      } else assert.ok(sent.includes('tools/call'), label + ' ' + sent.join(',') + ' ' + row.status);
+    }
+  }
 });

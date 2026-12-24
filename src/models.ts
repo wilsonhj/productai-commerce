@@ -1,5 +1,6 @@
 import { cameraFamily, otherKeyboard, otherNord } from './model-families.ts';
 import { germanCondition, negatedNew, statedCondition } from './condition-labels.ts';
+import { notTheItem } from './item-labels.ts';
 import { products, type Product } from './cards.ts';
 
 // A model name is stronger evidence than word overlap for short names such as a7 V.
@@ -74,7 +75,7 @@ export function conflictingVariant(product: Product, name: unknown, stock: 'in_s
     || /\b(?:grade ?[abc]|(?:excellent|very good|good|fair|acceptable) condition)\b/i.test(text)) return true;
   // A focal range in a camera name can be the only indication of a bundled lens.
   if (product.profile.kind === 'camera' && /\b(?:fe|rf|nikkor z)?\s*\d{1,3}\s*[-–—]\s*\d{1,3}\b(?!\s*fps\b)/i.test(name)) return true;
-  if (saleIssue(country, name) || /\bimport\s*$/i.test(text)) return true;
+  if (saleIssue(country, name) || /\bimport\s*$/i.test(text) || notTheItem(name, product.productName, undefined, true)) return true;
   // Stock labels can contradict an offer, but never establish stock on their own.
   const description = text.replace(/\b(?:out of stock|not in stock|sold out|not available|unavailable|back ?order(?:ed)?|pre ?order(?:ed)?)\b/gi, ' ');
   if (stock === 'in_stock' && description !== text) return true;

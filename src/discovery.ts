@@ -2,6 +2,7 @@ import { sellerPlan, readSellers, type SellerSettings } from './discovery-seller
 import { createApprovals, fingerprint } from './approvals.ts';
 import { offerMarkets, offerRequest, OfferError, type OfferSource, type OfferLead } from './engine/offers.ts';
 import { personalDetail } from './engine/privacy.ts';
+import { units, withoutProductNumbers } from './product-numbers.ts';
 
 const conditions = ['any', 'new', 'open-box', 'refurbished', 'used'] as const;
 
@@ -31,11 +32,25 @@ export function parseDiscoveryItem(body: Record<string, unknown>): DiscoveryItem
   const text = [name, partNumber, variant].filter(Boolean).join(' ').normalize('NFKC');
   // Restrict post town prefixes and skip the Apple /A regional suffix. A
   // loose UK postcode pattern would reject laptop codes such as MJ2W4LL/A.
-  const ukPostcode = /\b(?:gir ?0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? ?\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
+  const ukPostcode = /\b(?:gir *0aa|[a-pr-uwyz][a-hk-y]?\d[a-z\d]? *\d[abd-hjlnp-uw-z]{2})\b(?!\/a\b)/i;
   // A split ZIP can span fields. Keep measurements such as 24-105 mm and 16/512 GB.
   const splitZip = /\b(?:\d[ ./_-]*){4}\d\b(?!\s*(?:mm|gb|tb)\b)/i;
-  if (personalDetail(text, undefined) || ukPostcode.test(text)
-      || splitZip.test(text) || /\b\d{5,6}\b|\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
+  // Only the five-digit checks skip proven product numbers, such as LEGO 10294 or 15000 BTU.
+  const masked = withoutProductNumbers({ name, partNumber, variant });
+  const digits = [masked.name, masked.partNumber, masked.variant].filter(Boolean).join(' ');
+  // An underscore is a word character to the boundary checks, so read it as a space too.
+  const spellings = [digits, digits.replace(/_/g, ' ')];
+  // A state and a postcode from its own range, so "Commodore VIC 1541" is not one.
+  const australian = /\b(?:NSW [12]|VIC [38]|QLD [49]|SA 5|WA 6|TAS 7|NT 0|ACT [02])\d{3}\b/;
+  // Two capitals after four digits are a Dutch postcode, but not in product wording such as "4060 OC".
+  const dutch = /(?<![\p{L}\d-])[1-9]\d{3} ?(?!GB|MB|XT|OC|TI|XL|FM|(?:EU|UK|US) (?:plug|version))[A-Z]{2}(?![\p{L}\d])/u;
+  const worded = /\b(?:SP \d{4}DN|Brio \d{4} HD|EOS \d{4} DC|Caffeo \d{4} SE)\b/g;
+  // "14,000 BTU" is a figure with its unit, not a comma-written code.
+  const coded = new RegExp(String.raw`\b(?:\d{5,6}|\d{2},(?!\d(?:00|50)[ -]?${units})\d{3})\b`, 'u');
+  if (personalDetail(text, undefined) || ukPostcode.test(text) || (market.market === 'AU' && australian.test(text))
+      || (market.market === 'NL' && dutch.test(text.replace(worded, ' model ')))
+      || spellings.some(value => splitZip.test(value) || coded.test(value))
+      || /\b\d{3}-\d{4}\b|\b[a-z]\d[a-z] ?\d[a-z]\d\b/i.test(text)) return;
   return { name, ...(partNumber && { partNumber }), ...(variant && { variant }),
     condition: condition as DiscoveryItem['condition'], ...market };
 }

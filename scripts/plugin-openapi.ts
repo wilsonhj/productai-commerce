@@ -10,8 +10,9 @@ const descriptions: Record<Operation, string> = {
   brief: 'Recheck a comparison and show the reasons, most important unknown and next step.',
 };
 const json = (schema: unknown) => ({ 'application/json': { schema } });
-const errors = Object.entries(errorStatus);
-const statuses = [...new Set(Object.values(errorStatus))];
+// A body over the size limit is invalid input with its own status.
+const errors = [...Object.entries(errorStatus), ['invalid_input', 413] as const].sort((a, b) => a[1] - b[1]);
+const statuses = [...new Set(errors.map(([, status]) => status))];
 const responses = Object.fromEntries(statuses.map(status => {
   const codes = errors.filter(([, http]) => http === status).map(([code]) => code);
   return ['Error' + status, {

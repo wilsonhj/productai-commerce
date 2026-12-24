@@ -22,7 +22,16 @@ const alice: Actor = {
 const database = process.env.TEST_DATABASE_URL;
 const integration = { skip: !database && 'requires loopback TEST_DATABASE_URL' };
 
-async function fixture(t: TestContext) {
+// Connecting leaves the settings form behind before it reaches the provider. A redirect
+// would stay under the form's own `form-action`, which blocks sign-in on another site.
+function signInUrl(response: Response) {
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('location'), null);
+  return new URL(response.headers.get('refresh')!.replace(/^0;url=/, ''));
+}
+
+async function fixture(t: TestContext, publicClient = false) {
+  const providerIssuer = publicClient ? issuer + '/api/auth' : issuer;
   const url = new URL(database!);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && !url.search);
   const schema = 'links_' + randomBytes(10).toString('hex');
@@ -38,7 +47,9 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
+    methods: publicClient ? ['none'] : undefined, metadata: {} as Record<string, unknown>,
     requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
+    renewals: 0, renewal: undefined as (() => Response | Promise<Response>) | undefined,
   };
   async function grant(a: Actor) {
     await pool.query(`INSERT INTO plugin_grants
@@ -64,24 +75,34 @@ async function fixture(t: TestContext) {
   const config: LinkConfig = {
     pool, origin, profile: 'managed', promotions: ['claude'], now: () => state.time, perplexityAllowed: true,
     axioms: {
-      clientId: 'provider', clientSecret: random(), redirectUri: callback, issuer,
+      clientId: 'provider', redirectUri: callback, issuer: providerIssuer,
+      ...(publicClient ? { tokenAuthMethod: 'none' as const, resource: 'https://mcp.axioms.ai' } : { clientSecret: random() }),
       scopes: ['truth'], merchantScopes: ['store'],
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
       if (state.offline) throw new TypeError('fetch failed');
-      if (String(url) === issuer + '/.well-known/oauth-authorization-server') {
-        return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
-          code_challenge_methods_supported: ['S256'] });
+      if (String(url) === issuer + '/.well-known/oauth-authorization-server' + (publicClient ? '/api/auth' : '')) {
+        return Response.json({ issuer: providerIssuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods, ...state.metadata });
       }
       assert.equal(String(url), issuer + '/token');
-      assert.ok(new Headers(init?.headers).get('authorization') === 'Basic ' +
-        Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
       state.authCalls++;
       const form = new URLSearchParams(String(init?.body));
+      const auth = new Headers(init?.headers).get('authorization');
+      if (publicClient) {
+        assert.equal(auth, null);
+        assert.equal(form.has('client_secret'), false);
+        assert.deepEqual(form.getAll('client_id'), ['provider']);
+        assert.deepEqual(form.getAll('resource'), ['https://mcp.axioms.ai']);
+      } else {
+        assert.ok(auth === 'Basic ' + Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
+      }
       if (form.get('grant_type') === 'refresh_token') {
+        state.renewals++;
         state.refreshed = form.get('scope') ?? '';
         assert.ok(form.get('refresh_token') === state.refresh);
+        if (state.renewal) return state.renewal();
         if (state.expiredRefresh) return Response.json({ error: 'invalid_grant' }, { status: 400 });
       } else {
         assert.ok(form.get('code') === state.code);
@@ -106,21 +127,37 @@ async function fixture(t: TestContext) {
   }));
   async function start(target = links) {
     const response = await post('axioms', {}, origin, target);
-    const url = new URL(response.headers.get('location')!);
+    const url = signInUrl(response);
     assert.equal(url.origin, issuer);
     assert.equal(url.searchParams.get('redirect_uri'), callback);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    if (publicClient) assert.deepEqual(url.searchParams.getAll('resource'), ['https://mcp.axioms.ai']);
     state.requested = url.searchParams.get('scope')!;
     state.challenge = url.searchParams.get('code_challenge')!;
     state.code = random();
     return new Request(callback + '?code=' + state.code + '&state=' + url.searchParams.get('state'));
   }
-  async function plan(provider = 'perplexity', actor = alice) {
+  const checks = {
+    perplexity: { action: 'search', sources: { search: true } },
+    seller: { action: 'seller', sources: { sellers: true } },
+    axioms: { action: 'claim', sources: { truth: { kind: 'claim', attribute: 'memory', value: '24GB' } } },
+    simplycodes: { action: 'merchant', sources: { merchant: { domain: 'example.com', verify: false } } },
+  } as const;
+  async function plan(provider: keyof typeof checks = 'perplexity', actor = alice): Promise<Plan> {
     const { revision } = await links.capabilities(actor);
-    return { actor, linkRevision: revision, expiresAt: state.time + 120_000,
-      operations: [{ provider, available: true, cap: 1 }] } as Plan;
+    const { action, sources } = checks[provider];
+    const item = { name: 'MacBook Pro', market: 'US', condition: 'new' } as const;
+    const previewId = random();
+    return {
+      actor, previewId, reviewUrl: origin + '/review/' + previewId, version: random(),
+      policyRevision: 'example', linkRevision: revision, expiresAt: state.time + 120_000,
+      input: { item, sources }, item: { ...item, currency: 'USD' },
+      operations: [{ provider, action, key: action, method: provider === 'seller' ? 'GET' : 'POST',
+        url: 'https://provider.example/check', fields: {}, available: true, cap: 1, reason: null, remaining: null }],
+      limits: { setup: [], daily: { perplexity: 1, seller: 1, axioms: 1, simplycodes: 1, ecb: 0 } },
+    };
   }
-  return { state, links, vault, storage, create, post, plan, start, pool, grant };
+  return { state, config, links, vault, storage, create, post, plan, start, pool, grant };
 }
 
 test('rotated developer grant', integration, async t => {
@@ -171,11 +208,13 @@ test('provider callback requires the original session and checks actual grants',
   assert.equal(state.authCalls, 1);
   state.access = random();
   await post('refresh');
-  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  const renewed = await plan('axioms');
+  assert.ok((await links.open(alice, renewed)).axioms === state.access);
   await assert.rejects(links.open(alice, initial), PluginError);
   state.expiredRefresh = true;
-  await post('refresh');
+  assert.equal((await post('refresh')).status, 409);
   assert.equal((await links.capabilities(alice)).axioms.available, false);
+  await assert.rejects(links.open(alice, renewed), { status: 409 });
   state.scopes = 'truth';
   await links.settings(await start());
   assert.equal((await links.capabilities(alice)).axioms.available, true);
@@ -510,8 +549,7 @@ test('service passes only approved registrations to provider authorization', int
         body: new URLSearchParams({ csrf, action: 'axioms' }),
       }));
     }, preview.previewId);
-    assert.equal(redirect.status, 303);
-    const url = new URL(redirect.headers.get('location')!);
+    const url = signInUrl(redirect);
     assert.equal(url.searchParams.get('scope'), host === 'claude' ? 'truth store' : 'truth');
   }
 });
@@ -529,11 +567,20 @@ test('settings identify the current signed-in host and escaped client above the 
   }
 });
 
+test('the settings page does not send the shopper to the settings page', integration, async t => {
+  const { links } = await fixture(t);
+  const html = await (await links.settings(new Request(settings))).text();
+  assert.match(html, /<h2>Axioms<\/h2><p>Connect your account\.<\/p>/);
+  assert.doesNotMatch(html, /in provider settings/);
+  // The same reason still says where to go when it is shown elsewhere.
+  assert.equal((await links.capabilities(alice)).axioms.reason, 'Connect your account in provider settings.');
+});
+
 test('final dispatch requires the active run, unexpired proof and original links under the grant lock', integration, async t => {
   const { links, pool, post, plan, state } = await fixture(t);
   await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
   await post('perplexity', { key: 'pplx-' + random() });
-  const approved = { ...await plan(), previewId: random() };
+  const approved = await plan();
   const runId = random();
   await pool.query(`INSERT INTO plugin_previews
     (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
@@ -556,4 +603,380 @@ test('final dispatch requires the active run, unexpired proof and original links
   await post('perplexity', { key: 'pplx-' + random() });
   await assert.rejects(dispatch(), PluginError);
   assert.equal(state.reads, 0);
+});
+
+// Renewal. One token request per refresh token, and a failure that proves nothing
+// about the grant must not end a working connection.
+async function linked(t: TestContext) {
+  const f = await fixture(t);
+  await f.pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
+  await f.links.settings(await f.start());
+  const access = f.state.access, approved = await f.plan('axioms');
+  const renew = () => f.post('refresh');
+  const page = async () => (await f.links.settings(new Request(settings))).text();
+  const offersRenewal = async () => (await page()).includes('value="refresh"');
+  const current = async () => (await f.links.open(alice, await f.plan('axioms'))).axioms;
+  // Recovery after every outstanding deadline, as a later maintenance pass would.
+  const settle = async () => {
+    await f.pool.query('UPDATE plugin_secret_cleanup SET due=clock_timestamp()');
+    await sweepLinks(f.pool, f.vault);
+  };
+  const rotated = () => Response.json({ access_token: (f.state.access = random()),
+    refresh_token: (f.state.refresh = random()), expires_in: 3600, token_type: 'Bearer', scope: 'truth store' });
+  return { ...f, access, approved, renew, page, offersRenewal, current, settle, rotated };
+}
+
+const transport = (cause: object) => () => { throw Object.assign(new TypeError('fetch failed'), { cause }); };
+
+test('a refresh token that provably was not used leaves the connection renewable', integration, async t => {
+  const f = await linked(t);
+  const unsent = {
+    'unknown host': transport({ code: 'ENOTFOUND', syscall: 'getaddrinfo' }),
+    'refused connection': transport({ code: 'ECONNREFUSED', syscall: 'connect' }),
+    'every address refused': transport({ errors: [{ syscall: 'connect' }, { syscall: 'connect' }] }),
+    'connect timeout': transport({ code: 'UND_ERR_CONNECT_TIMEOUT' }),
+    'rate limit': () => new Response('slow', { status: 429 }),
+    'rate limit as JSON': () => Response.json({ error: 'slow_down' }, { status: 429 }),
+    'client refused': () => Response.json({ error: 'invalid_client' }, { status: 401 }),
+    'client challenged': () => new Response(null, { status: 401, headers: { 'www-authenticate': 'Basic realm="token"' } }),
+  };
+  for (const [label, reply] of Object.entries(unsent)) {
+    f.state.renewal = reply;
+    const response = await f.renew();
+    assert.equal(response.status, 503, label);
+    assert.match(await response.text(), /connection has not changed/, label);
+    assert.ok(await f.offersRenewal(), label);
+    assert.ok((await f.links.open(alice, f.approved)).axioms === f.access, label);
+  }
+  f.state.renewal = undefined;
+  f.state.access = random();
+  assert.equal((await f.renew()).status, 303);
+  assert.ok(await f.current() === f.state.access);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+});
+
+test('an ambiguous renewal keeps the access token and never sends the refresh token again', integration, async t => {
+  const f = await linked(t);
+  const ambiguous = {
+    'timeout': () => { throw new DOMException('slow', 'TimeoutError'); },
+    'connection reset': transport({ code: 'ECONNRESET', syscall: 'read' }),
+    'one address may have sent': transport({ errors: [{ syscall: 'connect' }, { syscall: 'write' }] }),
+    'server error page': () => new Response('<h1>oops</h1>', { status: 500 }),
+    'server error': () => Response.json({ error: 'temporarily_unavailable' }, { status: 503 }),
+    'another refusal': () => Response.json({ error: 'invalid_request' }, { status: 400 }),
+    'malformed answer': () => new Response('<h1>', { status: 200 }),
+    'no lifetime': () => Response.json({ access_token: random(), token_type: 'Bearer' }),
+    'vault write failed': () => {
+      f.vault.put = async () => { throw new PluginError('unavailable'); };
+      return f.rotated();
+    },
+  };
+  const put = f.vault.put;
+  for (const [label, reply] of Object.entries(ambiguous)) {
+    // Each failure starts from a fresh authorization.
+    f.state.renewal = undefined;
+    f.vault.put = put;
+    await f.links.settings(await f.start());
+    const access = f.state.access, approved = await f.plan('axioms');
+    f.state.renewal = reply;
+    const calls = f.state.renewals;
+    const response = await f.renew();
+    assert.equal(response.status, 503, label);
+    assert.match(await response.text(), /did not confirm the renewal[^]*keeps working until/, label);
+    assert.equal(await f.offersRenewal(), false, label);
+    assert.match(await f.page(), /Access ends on/, label);
+    assert.equal((await f.renew()).status, 409, label);
+    assert.equal(f.state.renewals, calls + 1, label);
+    await f.settle();
+    assert.ok((await f.links.open(alice, approved)).axioms === access, label);
+    assert.equal(f.storage.size, 1, label);
+  }
+  f.state.time += 300_000;
+  assert.equal((await f.links.capabilities(alice)).axioms.reason, 'Access expired. Reconnect your account.');
+});
+
+test('a revoked or broadened grant ends the connection and destroys its secret', integration, async t => {
+  const f = await linked(t);
+  for (const [reply, message] of [
+    [() => Response.json({ error: 'invalid_grant' }, { status: 400 }), /Reconnect your account/],
+    [() => Response.json({ access_token: random(), expires_in: 300, token_type: 'Bearer', scope: 'truth store admin' }),
+      /Reconnect your account/],
+  ] as const) {
+    f.state.renewal = undefined;
+    await f.links.settings(await f.start());
+    f.state.renewal = reply;
+    assert.match(await (await f.renew()).text(), message);
+    assert.equal((await f.links.capabilities(alice)).axioms.available, false);
+    assert.equal(await f.offersRenewal(), false);
+    await f.settle();
+    assert.equal(f.storage.size, 0);
+  }
+});
+
+test('one renewal wins and a run keeps the old token until the replacement is published', integration, async t => {
+  const f = await linked(t);
+  const runId = random(), previewId = random();
+  const approved = { ...f.approved, previewId };
+  await f.pool.query(`INSERT INTO plugin_previews
+    (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+  [alice.tenant, alice.subject, alice.clientId, alice.grantVersion, previewId, approved,
+    f.state.time + 1_800_000, runId, f.state.time + 300_000]);
+  const dispatch = () => f.links.assertDispatch(alice, runId, approved, 'axioms');
+  const arrived = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+  f.state.renewal = async () => {
+    arrived.resolve();
+    await answer.promise;
+    return f.rotated();
+  };
+  const put = f.vault.put;
+  const written = Promise.withResolvers<void>(), publish = Promise.withResolvers<void>();
+  f.vault.put = async (path, secret) => {
+    await put(path, secret);
+    written.resolve();
+    await publish.promise;
+  };
+  // Hold all six after they read a renewable link, so only the claim can choose between them.
+  const get = f.vault.get, read = Promise.withResolvers<void>();
+  let readers = 0;
+  f.vault.get = async path => {
+    const secret = await get(path);
+    if (++readers === 6) read.resolve();
+    if (readers <= 6) await read.promise;
+    return secret;
+  };
+  const renewals = Array.from({ length: 6 }, () => f.renew().then(r => r.status, e => e.status));
+  await arrived.promise;
+  // Before the issuer answers, and again with the new secret written but not published.
+  for (const step of [async () => { answer.resolve(); await written.promise; }, async () => publish.resolve()]) {
+    await sweepLinks(f.pool, f.vault);
+    await dispatch();
+    assert.ok((await f.links.open(alice, approved)).axioms === f.access);
+    await step();
+  }
+  assert.deepEqual((await Promise.all(renewals)).sort(), [303, 409, 409, 409, 409, 409]);
+  assert.equal(f.state.renewals, 1);
+  await assert.rejects(dispatch(), { code: 'conflict' });
+  await assert.rejects(f.links.open(alice, approved), { code: 'conflict' });
+  assert.ok(await f.current() === f.state.access);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+});
+
+test('a process that dies mid-renewal leaves the access token and no stray secret', integration, async t => {
+  for (const written of [false, true]) {
+    const f = await linked(t);
+    const stuck = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const hang = async () => { stuck.resolve(); await release.promise; throw new TypeError('gone'); };
+    const put = f.vault.put;
+    // Die before the answer, or after the new secret reached Vault but before it was published.
+    if (written) {
+      f.state.renewal = f.rotated;
+      f.vault.put = async (path, secret) => { await put(path, secret); await hang(); };
+    } else f.state.renewal = hang;
+    const dead = f.renew().then(() => {}, () => {});
+    await stuck.promise;
+    await sweepLinks(f.pool, f.vault);
+    assert.equal(f.storage.size, written ? 2 : 1);
+    await f.settle();
+    assert.equal(f.storage.size, 1);
+    const restarted = f.create();
+    assert.ok((await restarted.open(alice, f.approved)).axioms === f.access);
+    assert.equal((await f.post('refresh', {}, origin, restarted)).status, 409);
+    release.resolve();
+    await dead;
+    assert.equal(f.storage.size, 1);
+  }
+});
+
+test('a new secret whose cleanup came due is never published', integration, async t => {
+  const f = await linked(t);
+  const put = f.vault.put;
+  f.vault.put = async (path, secret) => {
+    await put(path, secret);
+    await f.settle();
+  };
+  f.state.renewal = f.rotated;
+  assert.equal((await f.renew()).status, 503);
+  await f.settle();
+  assert.equal(f.storage.size, 1);
+  assert.ok((await f.links.open(alice, f.approved)).axioms === f.access);
+  assert.equal(await f.offersRenewal(), false);
+});
+
+test('disconnect or revocation during renewal wins and leaves no secret behind', integration, async t => {
+  const revoke = async (f: Awaited<ReturnType<typeof linked>>) => {
+    await f.pool.query('INSERT INTO plugin_revocations VALUES ($1,$2,$3,$4)',
+      [alice.tenant, alice.subject, alice.clientId, alice.grantVersion]);
+  };
+  for (const end of [(f: Awaited<ReturnType<typeof linked>>) => f.links.unlink(alice), revoke]) {
+    for (const during of ['token request', 'vault write', 'failed request'] as const) {
+      const f = await linked(t);
+      const put = f.vault.put;
+      if (during === 'vault write') {
+        f.state.renewal = f.rotated;
+        f.vault.put = async (path, secret) => { await end(f); await f.settle(); await put(path, secret); };
+      } else {
+        f.state.renewal = async () => {
+          await end(f);
+          await f.settle();
+          return during === 'token request' ? f.rotated() : new Response('slow', { status: 429 });
+        };
+      }
+      // The provider answers after the grant ended. The late result is discarded.
+      await f.renew().then(r => assert.notEqual(r.status, 303), () => {});
+      await f.settle();
+      assert.equal((await f.pool.query('SELECT 1 FROM plugin_provider_links')).rowCount, 0, during);
+      assert.equal(f.storage.size, 0, during);
+    }
+  }
+});
+
+test('reconnecting or narrowing policy during renewal is not undone by a late answer', integration, async t => {
+  const f = await linked(t);
+  let pending: Request | undefined;
+  f.state.renewal = async () => {
+    pending = await f.start();
+    return f.rotated();
+  };
+  assert.equal((await f.renew()).status, 303);
+  await f.settle();
+  assert.equal(f.storage.size, 0);
+  f.state.renewal = undefined;
+  await f.links.settings(pending!);
+  assert.equal((await f.links.capabilities(alice)).axioms.available, true);
+  // A replica with a narrower merchant policy keeps refusing the renewed link.
+  const restricted = f.create({ promotions: [] });
+  f.state.renewal = async () => {
+    assert.equal((await restricted.capabilities(alice)).axioms.available, false);
+    return f.rotated();
+  };
+  assert.equal((await f.renew()).status, 303);
+  assert.equal((await restricted.capabilities(alice)).axioms.available, false);
+  assert.equal((await f.links.capabilities(alice)).axioms.available, true);
+});
+
+test('access that expires during renewal is replaced, or asks for a new connection', integration, async t => {
+  const f = await linked(t);
+  f.state.renewal = () => { f.state.time += 300_000; return f.rotated(); };
+  assert.equal((await f.renew()).status, 303);
+  assert.ok(await f.current() === f.state.access);
+  f.state.renewal = () => { f.state.time += 3_600_000; return new Response('busy', { status: 503 }); };
+  const html = await (await f.renew()).text();
+  assert.match(html, /did not confirm the renewal[^]*has expired[^]*Reconnect your account/);
+});
+
+test('a pasted key is saved without the surrounding space', integration, async t => {
+  const { links, post, plan } = await fixture(t);
+  const key = 'pplx-' + random();
+  assert.equal((await post('perplexity', { key: ` ${key} \n` })).status, 303);
+  assert.ok((await links.open(alice, await plan())).perplexity === key);
+});
+test('public OAuth binds S256, token exchange and refresh to the same MCP resource without a secret', integration, async t => {
+  const { links, state, start, post, plan } = await fixture(t, true);
+  const callback = await start();
+  await links.settings(callback);
+  const oldPlan = await plan('axioms');
+  assert.ok((await links.open(alice, oldPlan)).axioms === state.access);
+  await assert.rejects(links.settings(callback), PluginError);
+  state.access = random();
+  assert.equal((await post('refresh')).status, 303);
+  const reads = state.reads;
+  await assert.rejects(links.open(alice, oldPlan), { status: 409 });
+  assert.equal(state.reads, reads);
+  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  assert.equal(state.authCalls, 2);
+});
+
+test('a provider method mismatch never triggers an authentication fallback', integration, async t => {
+  for (const publicClient of [true, false]) {
+    const { post, state } = await fixture(t, publicClient);
+    state.methods = publicClient ? ['client_secret_basic'] : ['none'];
+    const res = await post('axioms');
+    assert.equal(res.status, 503);
+    assert.equal(state.authCalls, 0);
+  }
+});
+
+test('public grants bind to the dispatch origin even when bypassing startup settings', integration, async t => {
+  const { create } = await fixture(t);
+  assert.throws(() => create({ axioms: {
+    issuer, clientId: 'client', tokenAuthMethod: 'none', resource: 'https://other.example',
+    redirectUri: callback, scopes: ['truth'], merchantScopes: [],
+  } }), /Invalid provider settings/);
+});
+
+test('malformed discovery or conflicting endpoint parameters cannot start a provider link', integration, async t => {
+  for (const mode of [true, false]) {
+    const { post, state } = await fixture(t, mode);
+    for (const metadata of [
+      { token_endpoint_auth_methods_supported: null },
+      { token_endpoint_auth_methods_supported: [mode ? 'none' : 'client_secret_basic', null] },
+      { code_challenge_methods_supported: 'NOT-S256' },
+      { code_challenge_methods_supported: ['S256', false] },
+      { authorization_endpoint: issuer + '/authorize?resource=other' },
+      { authorization_endpoint: issuer + '/authorize?%73cope=store' },
+      { token_endpoint: issuer + '/token?resource=other' },
+    ]) {
+      state.metadata = metadata;
+      assert.equal((await post('axioms')).status, 503, Object.keys(metadata)[0]);
+      assert.equal(state.authCalls, 0);
+    }
+  }
+});
+
+test('renewable access is requested without being required', integration, async t => {
+  const { create, links, config, state, start } = await fixture(t);
+  const axioms = { ...config.axioms!, scopes: ['truth', 'offline_access'] };
+  const renewable = create({ axioms });
+  const post = (action: string) => renewable.settings(new Request(settings, {
+    method: 'POST', headers: { origin }, body: new URLSearchParams({ csrf: state.csrf, action }),
+  }));
+  const connected = async (target = renewable) => (await target.capabilities(alice)).axioms.available;
+  // Providers may report the permission, leave it out, or omit every scope.
+  for (const reported of ['truth store offline_access', 'truth store', undefined]) {
+    state.omitScope = reported === undefined;
+    state.scopes = reported ?? '';
+    await renewable.settings(await start(renewable));
+    assert.equal(state.requested, 'truth offline_access store');
+    assert.ok(await connected(), reported);
+    // Renewal asks for what was granted. The answer may leave the permission out again.
+    state.omitScope = false;
+    state.scopes = 'truth store';
+    assert.equal((await post('refresh')).status, 303, reported);
+    assert.equal(state.refreshed, reported ?? 'truth offline_access store');
+    assert.ok(await connected(), reported);
+  }
+  // A provider may also grant it unasked. Any other extra permission still ends the attempt.
+  state.scopes = 'truth store offline_access';
+  await links.settings(await start());
+  assert.ok(await connected(links));
+  state.scopes = 'truth store offline_access admin';
+  await links.settings(await start());
+  assert.equal(await connected(links), false);
+  assert.throws(() => create({ axioms: { ...axioms, scopes: ['offline_access'] } }), /Invalid provider settings/);
+});
+
+test('a renewed connection keeps renewing with the latest refresh token', integration, async t => {
+  const f = await linked(t);
+  f.state.renewal = f.rotated;
+  for (let i = 0; i < 2; i++) assert.equal((await f.renew()).status, 303);
+  // Without a new refresh token, the last one stays in use.
+  f.state.renewal = () => Response.json({ access_token: (f.state.access = random()), expires_in: 300, token_type: 'Bearer' });
+  for (let i = 0; i < 2; i++) assert.equal((await f.renew()).status, 303);
+  assert.equal(f.state.renewals, 4);
+  assert.ok(await f.current() === f.state.access);
+});
+
+test('the code and refresh token never leave the issuer origin', integration, async t => {
+  const f = await linked(t);
+  for (const action of ['axioms', 'refresh']) for (const endpoint of [
+    'https://elsewhere.example/token', 'http://' + new URL(issuer).host + '/token', issuer + '/token#part',
+  ]) {
+    f.state.metadata = { token_endpoint: endpoint };
+    assert.equal((await f.post(action)).status, 503, endpoint);
+  }
+  assert.equal(f.state.authCalls, 1);
+  assert.ok(await f.current() === f.access);
 });

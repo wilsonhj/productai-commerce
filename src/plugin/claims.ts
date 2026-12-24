@@ -6,7 +6,7 @@ import { createReadOnlyDeals } from '../deals/live.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { codeSummary, storeScope } from '../engine/brief.ts';
-import { checkIdPattern, createLiveTruth, TruthError } from '../engine/truth.ts';
+import { checkIdPattern, claimReason, createLiveTruth, TruthError } from '../engine/truth.ts';
 import type { ClaimAnswer, ShelfAnswer } from '../engine/truth.ts';
 import { display, displayable } from './display.ts';
 import { atomicClaim, parseInput, PluginError, publicSource } from './contract.ts';
@@ -88,7 +88,8 @@ function claim(answer: ClaimAnswer, observedAt: string, expected: string, pendin
   if (answer.status === 'refused') return empty('refused', 'Axioms refused this check.');
   if (answer.status !== 'graded') return empty('unavailable', 'The Axioms check failed.');
   if (answer.claims.length !== 1) return empty('invalid_response', 'Expected one atomic claim grade.');
-  const { index, ...grade } = answer.claims[0];
+  const { index, ...found } = answer.claims[0];
+  const grade = { ...found, reason: claimReason(found.reason) };
   if (grade.text.trim() !== expected) return empty('invalid_response', 'The graded statement did not match this claim.');
   for (const field of Object.values(grade)) if (field) display(field);
   const limitations = [claimLimit];
@@ -160,7 +161,7 @@ function offers(answer: MerchantLookup, observedAt: string): Result {
   const stale = shown.freshness === 'stale' || shown.caveats.includes('stale_upstream')
     || (providerExpiry !== undefined && providerExpiry <= Date.parse(observedAt));
   const summary = codeSummary({ state: shown.state, channels, freshness: stale ? 'stale' : shown.freshness,
-    offers: shown.offers.length });
+    offers: shown.offers.length, ...(shown.caveats.includes('regional_storefront') && { regional: true }) });
   const limitations = [storeScope, commission, summary];
   if (shown.state === 'unresolved' || shown.state === 'withheld') {
     return { status: shown.state === 'unresolved' ? 'no_match' : 'refused', limitations, evidence: [] };

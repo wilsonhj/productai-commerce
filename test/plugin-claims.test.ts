@@ -241,6 +241,18 @@ test('a grade for a different statement cannot confirm the approved claim', asyn
   assert.deepEqual(result.evidence, []);
 });
 
+test('regional store records and skipped statements are explained in plain words', async () => {
+  const answer = structuredClone(checkoutEnvelope);
+  answer.simplycodes.merchant.domain = `https://www.${merchant.domain}/en-au`;
+  const [codes] = await claims.read(plan({ merchant }), stub(answer).io);
+  assert.equal(codes.status, 'ok');
+  assert.match(codes.limitations.join(' '), /regional page/);
+  const [skipped] = await claims.read(plan({ truth }), stub({ ...graded,
+    claims: [{ ...grade, state: 'not_covered', reason: 'record not fetched: pass product_url' }] }).io);
+  assert.match(JSON.stringify(skipped), /did not read a product page/);
+  assert.doesNotMatch(JSON.stringify(skipped), /product_url/);
+});
+
 test('date-only store records retain their original precision and verification metadata', async () => {
   const answer = structuredClone(checkoutEnvelope);
   answer.simplycodes.offers[0].last_verified_at = '2026-11-29';
@@ -412,4 +424,21 @@ test('exhausted lookups and claims stop before setup, while unknown allowances k
   const results = await claims.read({ ...run, operations }, io);
   assert.deepEqual(calls.map(c => c.name), [lookup, verification]);
   assert.deepEqual(results.map(r => r.status), ['limit_reached', 'ok', 'ok']);
+});
+
+// PostgreSQL rejects U+0000 and a lone surrogate, which would lose every source in the run.
+test('text the store cannot save is withheld from guidance and grades', async () => {
+  const unsaveable = ['Panels vary.\u0000', 'Panels vary.\ud800'];
+  for (const text of unsaveable) {
+    const law = (value: string) => ({ id: 'example', text: value, tier: 'probable', layer: 'one' });
+    const [advice] = await claims.read(plan({ truth: guidance }), stub({
+      contract: 'axioms/1', status: 'ok', resolved: { by: 'slug' }, provenance: { verification_status: 'baseline_unverified' },
+      pack: { category: guidance.category, pack_id: 'example', corpus_epoch: '2026-11-29', use: 'Example data',
+        laws: [law('Panels vary.'), law(text)], gates: [] },
+    }).io);
+    assert.deepEqual(advice.evidence.map(e => e.title), ['Panels vary.']);
+    const [graded_] = await claims.read(plan({ truth }), stub({ ...graded, claims: [{ ...grade, qualifier: text }] }).io);
+    assert.equal(graded_.status, 'invalid_response');
+    assert.deepEqual(graded_.evidence, []);
+  }
 });

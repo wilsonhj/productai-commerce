@@ -1,8 +1,9 @@
 import { createApprovals, fingerprint as requestFingerprint } from '../approvals.ts';
 import { cards } from '../cards.ts';
-import type { createClaimCheck } from '../claims.ts';
+import { claimStatement, type createClaimCheck } from '../claims.ts';
 import { boundedJson } from '../comparison.ts';
 import { perplexitySearch } from '../perplexity.ts';
+import type { StockMiss } from '../retailer-snapshots.ts';
 import { onlineStock, targets } from './check-targets.ts';
 import { createStockHistory } from './stock.ts';
 
@@ -18,7 +19,8 @@ type Request =
   | { provider: 'search'; scope: 'product' | 'policy'; method: 'POST'; url: string;
       fields: { query: string; country: string; max_results: number } }
   | { provider: 'retailers'; scope: 'online'; method: 'GET'; url: string; sku: string; fields: Record<string, never> }
-  | { provider: 'claim'; scope: 'claim'; method: 'axioms_check'; url: string; fields: { claim: string } | { check_id: string } };
+  | { provider: 'claim'; scope: 'claim'; method: 'axioms_check'; url: string; fields: { claim: string } | { check_id: string };
+      reused?: string };
 type Failure = { error: 'invalid' | 'expired' | 'busy' | 'allowance_used' };
 type Preview = { approval: string | null; expiresAt: string | null; requests: Request[]; manual: string[] };
 
@@ -45,10 +47,8 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
   const hosts = pages.map(page => new URL(page.url).hostname);
   const requests: Request[] = [];
   const manual: string[] = [];
-  // Keep pending work for the source-backed statement separate from the
-  // publisher card's bare statement while sharing the same claim allowance.
-  const statement = { ...card, id: 'shortlist:' + card.id, claim: card.claim + ' Source: ' + card.sourceUrl };
-  const pending = providers.includes('claim') ? checkClaim?.pendingId(statement) : undefined;
+  // The card page sends the same statement, so both share one pending check and one allowance.
+  const pending = providers.includes('claim') ? checkClaim?.pendingId(card) : undefined;
   if (!pages.length) {
     manual.push('No reviewed seller in this market. Check a local quote manually.');
   } else {
@@ -71,20 +71,28 @@ function plan(body: unknown, executing: boolean, searchEnabled: boolean, checkCl
     }
     if (providers.includes('claim')) {
       if (!checkClaim) manual.push('Axioms is unavailable. Read the manufacturer’s statement directly.');
-      else requests.push({
-        provider: 'claim', scope: 'claim', method: 'axioms_check', url: 'https://mcp.axioms.ai/mcp',
-        fields: pending ? { check_id: '[server-held reference]' } : { claim: statement.claim },
-      });
+      else {
+        // The time of a saved answer. Part of the approval, so a lapsed one is previewed again.
+        const reused = checkClaim.reusable(card);
+        requests.push({
+          provider: 'claim', scope: 'claim', method: 'axioms_check', url: 'https://mcp.axioms.ai/mcp',
+          fields: pending ? { check_id: '[server-held reference]' } : { claim: claimStatement(card) },
+          ...(reused && { reused }),
+        });
+      }
     }
   }
   // No raw ZIP, statement, or provider reference in the approval store.
   const fingerprint = requestFingerprint({
     cardId, version, market, condition, intent, zip, providers, requests, pending,
   });
-  return { cardId: card.id, version, hosts, pages, requests, statement, manual, fingerprint };
+  return { card, cardId: card.id, version, hosts, pages, requests, manual, fingerprint };
 }
 
 type Plan = NonNullable<ReturnType<typeof plan>>;
+
+// A saved claim answer reaches no provider, so it needs no run from the allowance.
+const sends = (requests: Request[]) => requests.some(request => !(request.provider === 'claim' && request.reused));
 
 // Only the reviewed product links or a clean policy path at a reviewed host
 // can leave this adapter. Never echo snippets, provider titles or redirects.
@@ -125,7 +133,7 @@ export function createShortlistChecks({
     if (!session || !selection) return { error: 'invalid' };
     const { requests, manual, fingerprint } = selection;
     if (!requests.length) return { requests, manual, approval: null, expiresAt: null };
-    if (!remaining) return { error: 'allowance_used' };
+    if (!remaining && sends(requests)) return { error: 'allowance_used' };
     const approval = issue(session, fingerprint);
     return approval ? { requests, manual, ...approval } : { error: 'busy' };
   }
@@ -133,7 +141,7 @@ export function createShortlistChecks({
   async function dispatch(request: Request, selection: Plan, signal: AbortSignal) {
     switch (request.provider) {
       case 'claim': {
-        const claim = await checkClaim!(selection.statement, signal);
+        const claim = await checkClaim!(selection.card, signal);
         return { status: claim.status ?? claim.error, claim };
       }
       case 'search': {
@@ -145,8 +153,9 @@ export function createShortlistChecks({
         return searchLinks(response, request, selection);
       }
       case 'retailers': {
-        const listing = await onlineStock(selection.cardId, request.url, send, signal, now, request.sku);
-        return listing ? { status: 'ok', listing } : { status: 'unavailable' };
+        let page: StockMiss | undefined;
+        const listing = await onlineStock(selection.cardId, request.url, send, signal, now, request.sku, why => { page = why; });
+        return listing ? { status: 'ok', listing } : { status: 'unavailable', page };
       }
     }
   }
@@ -164,7 +173,8 @@ export function createShortlistChecks({
     try {
       const result = await Promise.race([dispatch(request, selection, controller.signal), deadline.promise])
         .catch(() => ({ status: 'unavailable' }));
-      const answer = { ...source, ...result, retrievedAt: new Date(now()).toISOString() };
+      const checkedAt = 'claim' in result && result.claim && 'checkedAt' in result.claim ? result.claim.checkedAt : undefined;
+      const answer = { ...source, ...result, retrievedAt: checkedAt ?? new Date(now()).toISOString() };
       if (finish) stock.record(session, selection.cardId, [answer]);
       return answer;
     } finally {
@@ -178,9 +188,10 @@ export function createShortlistChecks({
     const selection = plan(body, true, !!key, checkClaim);
     if (!selection) return { error: 'invalid' } as const;
     if (scope !== selection.fingerprint) return { error: 'expired' } as const;
-    if (!remaining) return { error: 'allowance_used' } as const;
+    const spends = sends(selection.requests);
+    if (!remaining && spends) return { error: 'allowance_used' } as const;
     if (active) return { error: 'busy' } as const;
-    remaining--;
+    if (spends) remaining--;
     active = true;
     try {
       const results = await Promise.all(selection.requests.map(request => run(request, selection, session)));

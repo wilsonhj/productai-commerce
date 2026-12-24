@@ -5,7 +5,10 @@ export class ResearchNode {
   tag: string;
   children: ResearchNode[] = [];
   attrs: Record<string, string> = {};
-  textContent = '';
+  #text = '';
+  // As in a browser, setting the text replaces the children.
+  get textContent() { return this.#text; }
+  set textContent(value: string) { this.#text = value; this.children = []; }
   className = '';
   target = '';
   rel = '';
@@ -18,10 +21,26 @@ export class ResearchNode {
   get descendants(): ResearchNode[] { return this.children.flatMap(child => [child, ...child.descendants]); }
 }
 
+// A fake action button. A native disabled button drops keyboard focus, so a running request
+// only marks it aria-disabled.
+export class FakeButton extends EventTarget {
+  disabled = false;
+  textContent = '';
+  dataset: Record<string, string> = {};
+  attrs: Record<string, string> = {};
+  setAttribute(name: string, value: string) { this.attrs[name] = value; }
+  removeAttribute(name: string) { delete this.attrs[name]; }
+  hasAttribute(name: string) { return name in this.attrs; }
+  get busy() {
+    if (this.disabled) return 'natively disabled';
+    return this.attrs['aria-disabled'] === 'true';
+  }
+}
+
 export function researchForm(request: typeof fetch, mode = 'fixture', refreshStock = (_rows: unknown[]) => {}) {
   const status = new ResearchNode('p');
   const results = new ResearchNode('div');
-  const button = { disabled: false };
+  const button = new FakeButton();
   const listeners: Record<string, (event: { preventDefault(): void }) => Promise<void>> = {};
   const form = {
     hidden: true,

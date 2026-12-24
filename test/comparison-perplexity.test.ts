@@ -175,10 +175,12 @@ test('new only keeps a product page with no stated condition as unconfirmed and 
   }
   const labelled = await search([{ ...item, title: `${card.productName} - New` }], 'New only');
   assert.deepEqual(labelled.options.map(row => [row.condition, row.priceCents]), [['new', 14999]]);
-  for (const prompt of ['Used only', 'Only refurbished', 'Open-box only', 'New only. No new.']) {
+  for (const prompt of ['Used only', 'Only refurbished', 'Open-box only']) {
     const result = await search([item], prompt);
     assert.ok(!result.evidence.some(row => row.url), prompt);
   }
+  // A request that both asks for and rules out new filters on neither, so the page stays linked.
+  assert.ok((await search([item], 'New only. No new.')).evidence.some(row => row.url));
 });
 
 test('demo, B-stock, scratch-and-dent, ex-display and second-hand units are not new', async () => {

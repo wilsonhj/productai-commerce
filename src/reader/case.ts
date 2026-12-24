@@ -89,6 +89,18 @@ function stockAssessment(c: PurchaseCase, asOf: string): string {
   return `Stock assessed <time datetime="${escapeHtml(asOf)}">${when}</time>. Recheck availability before buying.`;
 }
 
+/**
+ * Said beside the decision once the purchase date is over. A decision time with an offset other
+ * than UTC carries the shopper's zone. UTC, or no decision time, says nothing about where they
+ * are, so wait until the date has ended everywhere, at UTC-12: the page never calls a date past
+ * while the shopper may still be on it.
+ */
+function pastPurchase(c: PurchaseCase, now: number): string {
+  const offset = /[+-](?!00:00)\d\d:\d\d$/.exec(c.context.asOf ?? '')?.[0] ?? '-12:00';
+  if (!(now > Date.parse(`${c.context.purchaseOn}T23:59:59.999${offset}`))) return '';
+  return `\n        <p><strong>The purchase date, ${escapeHtml(day(c.context.purchaseOn))}, has passed.</strong> Recheck totals and stock with each seller before buying.</p>`;
+}
+
 /** A list read as prose: "the fee", "the fee and tax", "the fee, plan and tax". */
 function joined(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
@@ -238,13 +250,15 @@ function storeText(check: StoreCheck | null | undefined): string {
   const tested = day(check.lastTestedAt);
   const stale = check.stale ? ' (may be out of date)' : '';
   const tail = `${tested ? `, last tested ${tested}` : ''}${stale}`;
+  // No claim either way, but its date and freshness are still the provider's to show.
+  const noClaim = `SimplyCodes has no claim either way for this store${tail}`;
   // Each verdict keeps its own wording: a positive one stays positive whatever its count, as on the card.
   switch (check.verdict) {
-    // No claim either way, but its date and freshness are still the provider's to show.
-    case 'UNTESTED': return `SimplyCodes has no claim either way for this store${tail}`;
+    case 'UNTESTED': return noClaim;
     case 'VERIFIED_OK': return check.workingCount == null ? `SimplyCodes: codes listed as working${tail}`
       : `SimplyCodes: ${check.workingCount} working code${check.workingCount === 1 ? '' : 's'}${tail}`;
-    case 'CONFIDENT_NO': return `SimplyCodes: no working codes in its last checks${tail}`;
+    // An out-of-date negative is no claim at all, as the checkout brief also says.
+    case 'CONFIDENT_NO': return check.stale ? noClaim : `SimplyCodes: no working codes in its last checks${tail}`;
     default: {
       const unreachable: never = check.verdict;
       return unreachable;
@@ -298,7 +312,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
 export function renderCaseIndex(files: CaseFile[]): string {
   const rows = files.map(file => 'case' in file
     ? (`<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(displayField(file.case.item.name, file.case.context.destination.postalCode))}</a> <span class="muted">${escapeHtml(day(file.case.context.purchaseOn) ?? '')}, ${file.case.paths.length} way${file.case.paths.length === 1 ? '' : 's'} to buy</span>${file.case.example ? ` ${exampleLabel}` : ''}</li>`)
-    : `<li>${escapeHtml(file.id)}.json <span class="muted">cannot be read</span></li>`).join('\n');
+    : `<li><a href="/cases/${encodeURIComponent(file.id)}">${escapeHtml(file.id)}.json</a> <span class="muted">cannot be read</span></li>`).join('\n');
   return shell('Purchase cases', `      <h1>Purchase cases</h1>
       <p class="muted">Case files in this computer's cases directory. These pages read them and make no outside call.</p>
       ${files.length ? `<ul class="case-list">\n${rows}\n</ul>` : '<p>No case files yet.</p>'}`);
@@ -310,7 +324,7 @@ export function renderCaseError(file: { id: string; error: string }): string {
       <p><code>${escapeHtml(file.id)}.json</code>: ${escapeHtml(file.error)}</p>`);
 }
 
-export function renderCase(id: string, original: PurchaseCase): string {
+export function renderCase(id: string, original: PurchaseCase, now = Date.now()): string {
   // The comparison runs on the case as recorded; everything shown comes from the withheld copy.
   const result = compareCase(original);
   const c = withheldCase(original);
@@ -357,7 +371,7 @@ export function renderCase(id: string, original: PurchaseCase): string {
       <p class="muted">Buying on ${escapeHtml(day(c.context.purchaseOn) ?? c.context.purchaseOn)} for ${escapeHtml(where)}, in ${escapeHtml(currency)}, ${c.context.withProtection ? 'with' : 'without'} a protection plan.</p>
       <p class="muted">${stockAssessment(c, result.asOf)}</p>
       <section class="case-decision" aria-labelledby="decision-heading">
-        <h2 id="decision-heading">Decision</h2>
+        <h2 id="decision-heading">Decision</h2>${pastPurchase(c, now)}
         ${decisionText(c, result).map(line => `<p>${escapeHtml(line)}</p>`).join('\n        ')}
         <p class="muted">Totals are cash due, including tax, shipping and fees. Credits are shown beside a total and never taken off it. A difference is stated only between two confirmed totals.</p>
       </section>
@@ -435,7 +449,7 @@ export function renderCounter(id: string, original: PurchaseCase, pathId: string
  * the list at /cases, a case at /cases/<id> (422 when its file is not a valid case) and a price-match
  * sheet at /cases/<id>/counter/<path id>. An id that is not plain or not percent-decodable finds nothing.
  */
-export async function renderCaseRequest(caseFiles: CaseStore, path: string): Promise<{ status: number; html: string } | undefined> {
+export async function renderCaseRequest(caseFiles: CaseStore, path: string, now = Date.now()): Promise<{ status: number; html: string } | undefined> {
   const match = /^\/cases(?:\/([^/]+)(?:\/counter\/([^/]+))?)?$/.exec(path);
   if (!match) return undefined;
   if (match[1] === undefined) return { status: 200, html: renderCaseIndex(await caseFiles.list()) };
@@ -449,7 +463,7 @@ export async function renderCaseRequest(caseFiles: CaseStore, path: string): Pro
   const file = await caseFiles.read(id);
   if (!file) return undefined;
   if ('error' in file) return { status: 422, html: renderCaseError(file) };
-  if (pathId === undefined) return { status: 200, html: renderCase(file.id, file.case) };
+  if (pathId === undefined) return { status: 200, html: renderCase(file.id, file.case, now) };
   const sheet = renderCounter(file.id, file.case, pathId);
   return sheet === undefined ? undefined : { status: 200, html: sheet };
 }

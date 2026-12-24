@@ -56,6 +56,9 @@
           "410": {
             "$ref": "#/components/responses/Error410"
           },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
@@ -117,6 +120,9 @@
           },
           "410": {
             "$ref": "#/components/responses/Error410"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -180,6 +186,9 @@
           "410": {
             "$ref": "#/components/responses/Error410"
           },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
@@ -241,6 +250,9 @@
           },
           "410": {
             "$ref": "#/components/responses/Error410"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -2987,6 +2999,28 @@
                   "type": "string",
                   "enum": [
                     "expired"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "invalid_input",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "invalid_input"
                   ]
                 }
               }

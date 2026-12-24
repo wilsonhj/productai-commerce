@@ -66,6 +66,9 @@ export function currentPrices(candidates, now = Date.now()) {
   return prices;
 }
 
+// Times are shown in this browser's zone, which the text has to name.
+export const localTime = time => new Date(time).toLocaleString(undefined, { timeZoneName: 'short' });
+
 function paragraph(text, muted = false) {
   const p = document.createElement('p');
   p.textContent = text;
@@ -104,7 +107,7 @@ function readSlot(side, prices) {
   details.append(paragraph(price.label), paragraph(model),
     paragraph((fromFile ? 'Inventory file' : 'Seller page') + ' · SKU ' + row.sku + unit),
     paragraph('In stock · ' + (row.condition ?? 'Condition unknown')),
-    paragraph('Observed ' + new Date(checked).toLocaleString() + ' · Expires ' + new Date(end).toLocaleString(), true));
+    paragraph('Observed ' + localTime(checked) + ' · Expires ' + localTime(end), true));
   return { ...price, key: choice };
 }
 
@@ -143,7 +146,7 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   function resetRate() {
     request++;
     clearTimeout(timer);
-    button.disabled = false;
+    button.removeAttribute('aria-disabled');
     source.textContent = '';
     reference = undefined;
   }
@@ -172,6 +175,15 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   function update() {
     if ([...prices.values()].some(price => price.end <= Date.now())) return refresh();
     const [home, foreign] = slots.map(side => readSlot(side, prices));
+    // One observation cannot be compared with itself: take a chosen price out of the other list.
+    const chosen = slots.map(side => byId(side + '-offer').value);
+    slots.forEach((side, index) => {
+      for (const option of byId(side + '-offer').options) {
+        option.disabled = option.value !== '' && option.value !== 'manual' && option.value === chosen[1 - index];
+      }
+    });
+    byId('price-need').textContent = prices.size === 1 && chosen.includes('')
+      ? 'Only one seller price is current, so it can fill one side. For the other, check another seller or choose \u201cEnter a price manually\u201d.' : '';
     const next = home && foreign && home.currency !== foreign.currency ? [home.currency, foreign.currency] : null;
     if (String(next) !== String(pair)) {
       resetRate();
@@ -231,18 +243,19 @@ export function mountCrossBorder(candidates, post, renderLandedCosts) {
   };
   button.onclick = async () => {
     update();
-    if (!pair || button.disabled) return;
+    if (!pair || button.hasAttribute('aria-disabled')) return;
     // Keep manual input intact until a valid replacement arrives. Never
     // reinterpret a rounded ECB display value as the shopper's own rate.
     if (reference) input.value = '';
     resetRate();
     update();
     const id = request;
-    button.disabled = true;
+    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+    button.setAttribute('aria-disabled', 'true');
     source.textContent = 'Getting reference rate…';
     const result = await post('rates', {}).catch(() => null);
     if (id !== request) return;
-    button.disabled = false;
+    button.removeAttribute('aria-disabled');
     reference = referenceRate(result, ...pair);
     if (reference) {
       const { foreignRate, homeRate, asOf, end } = reference;

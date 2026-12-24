@@ -1,6 +1,7 @@
 // Remote v1 only. Tools, REST and the client share these strict wire schemas.
 import { z } from 'zod';
 import { parseDiscoveryItem } from '../discovery.ts';
+import { memoryPair, modelYear, withoutProductNumbers } from '../product-numbers.ts';
 import { offerMarkets, offerRequest } from '../engine/offers.ts';
 import { sellerDomain, sellerHost } from '../engine/policy.ts';
 import type { Actor, OperationSpec, SourceResult } from './ports.ts';
@@ -47,6 +48,9 @@ function productTerms(value: string) {
   const words = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[-_]/g, ' ')
     // Western Digital's drive names contain a pronoun. Keep the brand mandatory.
     .replace(/\b(WD|Western Digital) My (?=(?:Passport|Book|Cloud)\b)/gi, '$1 ')
+    // These brands contain a pronoun, a question word or an abbreviating dot.
+    .replace(/\b(?:My (?=Little Pony\b|Arcade\b)|Tickle Me (?=Elmo\b)|Guess Who\b)/gi, 'brand ')
+    .replace(/\b(?:Dr\.(?= ?(?:Martens|Dre|Scholl['’]?s)\b)|Mr\.(?= ?(?:Coffee|Heater|Clean)\b))/gi, 'brand ')
     // The dot in model names such as MK.2 is not a domain.
     .replace(/\bMK\.(?=\d\b)/gi, 'MK ');
   const personal = /\b(?:me|my|you|we|please|find|buy|recommend|chat|assistant|user|ignore|instructions?|quote[ds]?|invoice|checkout|price|payment|pay|visa|mastercard|amex|cvv|cvc|iban|credit|debit|usd|eur|jpy|gbp)\b/i;
@@ -66,9 +70,15 @@ const laptop = new RegExp(String.raw`\b(?:XPS 1[3-7] 9[3-7]\d{2}|Inspiron 1[3-7]
 const tool = new RegExp(String.raw`(?<!(?:^|[^a-z\d])\d+[^a-z\d]+)(?<![\d-])(?:2[3-9]|3[0-7])\d{2}-2\d\b` + alone, 'gi');
 const drive = /\b\d{1,4} (?:GB|TB)(?= (?:[a-z]+[ -]){0,3}(?:hard|flash|thumb|usb|portable|external|internal|state)[ -]drive\b)/gi;
 
-function postalDetail(value: string) {
-  const original = value.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
+// Common wording after a model name. Each is read past by the one kind of check it would trip.
+const region = /(?<=[^\d\s]|\d\d)\s+(?:EU|UK|US) (?:[Pp]lug|[Vv]ersion)\b/g;
+const overclocked = /\b(?:[GR]TX|RX) ?\d{4} OC\b/g;
+const stabilized = /\b\d{1,3}-\d{1,3}(?:mm)? (?:IS|STM)\b/g;
+
+function postalDetail(value: string, numbered: string) {
+  const prepare = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/gi, 'ss')
     .replace(/\bm[a-z\d]{4}[a-z]{2}\/a\b/gi, ' model ');
+  const original = prepare(value);
   // Align separators before checking fragments, including letters split across fields.
   // Preserve the Apple regional suffix and measurement exceptions used by discovery.
   const align = (text: string) => text
@@ -77,8 +87,12 @@ function postalDetail(value: string) {
     .replace(/\b(?:8|16|24|32|36|48|64|96|128|256|512)gb\b/gi, ' memory ')
     .replace(/[^a-z0-9]+/gi, ' ');
   const words = align(original);
-  // Milwaukee's M12 and M18 tools use numbers such as 2804-20.
-  const models = /\bM1[28]\b/i.test(original) ? original.replace(tool, ' model ') : original;
+  // A lens aperture such as "f/2.8 DG" or "f/4.5-5.6 GM" spells a postcode once its separators are gone.
+  const unlensed = original.replace(/\bf\/(?:\d\.\d(?:-\d(?:\.\d)?)?|\d-\d\.\d)(?=$|[ ),])(?![^a-z\d]*\d[a-z]{2}\b)/gi, ' aperture ');
+  // Milwaukee's M12 and M18 tools use numbers such as 2804-20. Only the digit check reads the
+  // text without proven product numbers.
+  const counted = prepare(numbered).replace(memoryPair, ' memory ').replace(modelYear, ' year ');
+  const models = /\bM1[28]\b/i.test(original) ? counted.replace(tool, ' model ') : counted;
   const digits = /\b(?:\d ?){4,6}\d\b(?! (?:mm|gb|tb)\b)/i;
   const uk = /\b(?:g ?i ?r ?0 ?a ?a|[a-pr-uwyz] ?[a-hk-y]? ?\d ?[a-z\d]? ?\d ?[abd-hjlnp-uw-z] ?[abd-hjlnp-uw-z])\b/i;
   const canada = /\b[a-z] ?\d ?[a-z] ?\d ?[a-z] ?\d\b/i;
@@ -87,9 +101,11 @@ function postalDetail(value: string) {
   const german = /\b[a-z]+ ?(?:strasse|str|weg|platz|gasse|allee) ?\d{1,5}[a-z]?\b/i;
   const australia = /\b(?:n ?s ?w|v ?i ?c|q ?l ?d|a ?c ?t|s ?a|w ?a|n ?t|t ?a ?s) ?(?:\d ?){3}\d\b/i;
   const netherlands = /\b[1-9] ?\d ?\d ?\d ?(?!(?:mm|gb|tb)\b)[a-z] ?[a-z]\b/i;
+  const lettered = unlensed.replace(region, ' region ');
   return digits.test(align(models.replace(laptop, ' laptop '))) || street.test(align(original.replace(drive, ' memory ')))
-    || netherlands.test(align(original.replace(graphics, ' graphics ')))
-    || [uk, canada, box, german, australia].some(pattern => pattern.test(words));
+    || netherlands.test(align(lettered.replace(graphics, ' graphics ').replace(overclocked, ' graphics ')
+      .replace(stabilized, ' lens ')))
+    || uk.test(align(lettered)) || [canada, box, german, australia].some(pattern => pattern.test(words));
 }
 
 function validatedProduct(fields: Item) {
@@ -99,11 +115,14 @@ function validatedProduct(fields: Item) {
   if (partNumber && variant && !parseDiscoveryItem({ name, variant, market, condition })) return;
   const terms = [name, partNumber, variant].filter((s): s is string => !!s);
   if (!productTerms(terms.join(' ')) || !productTerms([name, variant, partNumber].filter(Boolean).join(' '))) return;
+  const masked = withoutProductNumbers({ name, partNumber, variant });
+  const numbered = [masked.name, masked.partNumber, masked.variant].filter((s): s is string => !!s);
   // Three fields at most. Every pair is adjacent in both directions in these
   // rotations, including a name and variant separated by an unrelated part.
   for (let i = 0; i < terms.length; i++) {
-    const order = [...terms.slice(i), ...terms.slice(0, i)];
-    if (postalDetail(order.join(' ')) || postalDetail(order.reverse().join(' '))) return;
+    const [order, digits] = [terms, numbered].map(list => [...list.slice(i), ...list.slice(0, i)]);
+    if (postalDetail(order.join(' '), digits.join(' '))
+      || postalDetail(order.reverse().join(' '), digits.reverse().join(' '))) return;
   }
   return product;
 }

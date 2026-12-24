@@ -133,7 +133,7 @@ A provider-stated lifetime can end an answer sooner. Errors are never stored. An
 | Invalid | In live pilot mode, a key equal to `ACCESS_TOKEN` or `PILOT_OPERATOR_TOKEN` is refused with the same error. The server cannot tell whether the provider accepts a key until the first check. |
 | Needed by | Local live, hosted live and pilot live. |
 
-On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim or checks its pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
+On loopback, `DEALS_MODE=live` with a nonblank key enables **Check product claim** independently of comparison settings. Each click sends the displayed claim and manufacturer link, or checks a pending result. The server permits one [claim check](api.md#post-apiclaimscheck) at a time and ten calls per start, including follow-ups.
 
 See [provider access](provider-access.md) for how to get and protect a key.
 
@@ -550,7 +550,7 @@ Supply settings through the deployment's protected environment. The plugin does 
 |---|---|
 | `COMMERCE_PROFILE` | `managed` or `self-hosted` |
 | `COMMERCE_ORIGIN` | Canonical public HTTPS origin on port 443, without a trailing slash, path or query |
-| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process |
+| `COMMERCE_TRUSTED_PROXY` | One literal IP address of the immediate TLS proxy, as observed by the Node process. A zone id such as `%eth0` is rejected. Addresses are compared, so `10.0.0.5` also matches the IPv4-mapped form `::ffff:10.0.0.5` |
 | `COMMERCE_DATABASE_URL` | Protected PostgreSQL URL with a database name. Use `?sslmode=verify-full` outside loopback. Other query settings are rejected. |
 | `COMMERCE_ISSUER` | HTTPS OpenID Connect issuer with S256 PKCE, token introspection and revocation notifications |
 | `COMMERCE_CLIENT_ID`, `COMMERCE_CLIENT_SECRET` | Confidential browser client and secret. Register the exact redirect at the origin plus `/auth/callback`. |
@@ -584,7 +584,10 @@ Send an authenticated JSON POST to `/auth/revocation` with the dedicated bearer 
 Enable a provider only after confirming deployment and scope rights. Unknown provider balances stay unknown. Quotas count every outgoing request including session setup and cleanup. Each approved Axioms or SimplyCodes session allows one initialization, one initialized notification, one standing stream and one cleanup. SimplyCodes also allows up to ten discovery pages.
 
 - Set `COMMERCE_PERPLEXITY_ALLOWED=1` for individual write-only Perplexity key entry. Default is disabled.
-- To allow individual Axioms connections, set `COMMERCE_AXIOMS_ISSUER`, `COMMERCE_AXIOMS_CLIENT_ID`, `COMMERCE_AXIOMS_CLIENT_SECRET` and space-separated approved Truth permissions in `COMMERCE_AXIOMS_SCOPES`. Use a separate HTTPS OAuth issuer supporting RFC 8414 discovery, S256 and client secret basic authentication. Register the origin plus `/settings/providers/callback`. Leave these settings absent to disable OAuth linking.
+- Register each deployment's exact HTTPS origin plus `/settings/providers/callback` as a separate [Axioms OAuth client](https://developers.axioms.ai/#oauth). Keep the Commerce browser client and the upstream client separate. Omit all `COMMERCE_AXIOMS_*` settings to disable linking.
+- For the public Axioms client, set `COMMERCE_AXIOMS_ISSUER=https://auth.axioms.ai/api/auth`, `COMMERCE_AXIOMS_CLIENT_ID` to the registered ID, `COMMERCE_AXIOMS_TOKEN_AUTH_METHOD=none`, `COMMERCE_AXIOMS_RESOURCE=https://mcp.axioms.ai` and `COMMERCE_AXIOMS_SCOPES="fact_checking offline_access"`. Omit `COMMERCE_AXIOMS_CLIENT_SECRET`. Commerce requires S256 PKCE and sends the same resource during authorization, code exchange and refresh. Each invited member grants access in the provider's browser prompt.
+- `offline_access` asks for a refresh token, so members can renew without signing in again. Confirm that the registration allows it. If the provider returns no refresh token, the connection works until its access ends and the member then reconnects. Changing any configured scope requires existing members to reconnect.
+- Existing confidential registrations default to `client_secret_basic`. They require `COMMERCE_AXIOMS_CLIENT_SECRET` and omit `COMMERCE_AXIOMS_RESOURCE`. The issuer must support RFC 8414 discovery, S256 and the configured method. Commerce refuses an authentication method mismatch. Changing the registration or resource requires fresh consent.
 - Store offers are off by default. Enabling them requires all three space-separated lists, `COMMERCE_AXIOMS_MERCHANT_SCOPES` distinct from Truth permissions, registered `COMMERCE_PROMOTION_HOSTS` with explicit display permission and exact lowercase `COMMERCE_MERCHANTS` domains. Gemini cannot be enabled.
 - Only a self-host with exactly one invited member may set `COMMERCE_OPERATOR` to that member's JSON account and provide `COMMERCE_OPERATOR_PERPLEXITY` or `COMMERCE_OPERATOR_AXIOMS`. Perplexity still requires explicit permission. An operator Axioms credential permits Truth only and cannot be combined with Axioms OAuth. The service never reads local web credentials.
 

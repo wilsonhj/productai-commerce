@@ -227,7 +227,7 @@ async function checkSellerPreview(page, local, dispatched) {
   await approve.click();
   await section.getByText(/Check complete/).waitFor();
   assert.deepEqual(dispatched, ['www.thomann.de']);
-  assert.match(await section.locator('[data-results]').innerText(), /Unverified/);
+  assert.match(await section.locator('[data-results]').innerText(), /Could not get a current copy of the seller page/);
   await audit(page, false);
 
   await page.getByRole('button', { name: 'Camera bodies' }).click();
@@ -433,6 +433,24 @@ async function compareWrittenQuotes(page, live = false) {
   await audit(page, !live);
   assert.deepEqual(sent, ['POST /api/shortlist/quotes']);
   page.off('request', observe);
+  if (!live) await keepQuotes(page);
+}
+
+// A removed configuration's quote is announced by name, returns with it, and can be deleted while away.
+async function keepQuotes(page) {
+  const announced = () => page.locator('#shortlist-status').textContent();
+  await page.locator('thead th.shortlist-baseline').getByRole('button', { name: /^Remove / }).click();
+  assert.match(await announced(), /is the new baseline\. The saved quote for MacBook Pro M5 Pro · 24 GB is kept in this tab/);
+  await page.getByRole('button', { name: 'Add configurations', exact: true }).click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: /M5 Pro · 24 GB.*New$/ }).check();
+  await page.getByRole('button', { name: 'Add selected' }).click();
+  assert.match(await announced(), /1 saved quote is back\./);
+  await page.getByRole('button', { name: 'Clear shortlist' }).click();
+  assert.match(await announced(), /1 saved quote is kept in this tab/);
+  await audit(page);
+  await page.getByRole('button', { name: 'Delete kept quotes' }).click();
+  assert.equal(await page.locator('#quote-status').textContent(), '1 kept quote deleted.');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'quote-status');
 }
 
 async function compareConfigurations(page, mobile) {
@@ -526,9 +544,21 @@ async function compareNordListings(page, rows, decision) {
   await eu.getByLabel('Checkout total').fill('2450');
   await eu.getByLabel('Offer status').selectOption('confirmed');
   assert.match(await decision.innerText(), /example\.com is the only confirmed total at \$2,875\.00/);
+  const shipping = eu.locator('[name="shipping"]');
+  await shipping.fill('9.9.9');
+  // Leaving a field may not add a message: it would move the control being clicked.
+  const compareButton = page.getByRole('button', { name: 'Compare quotes' });
+  const beforeBlur = await compareButton.boundingBox();
+  await shipping.blur();
+  assert.deepEqual(await compareButton.boundingBox(), beforeBlur);
+  assert.equal(await shipping.getAttribute('aria-invalid'), null);
+  await compareButton.click();
+  assert.equal(await shipping.getAttribute('aria-invalid'), 'true');
+  assert.match(await page.locator('#' + await shipping.getAttribute('aria-describedby')).innerText(), /Could not read this amount\..*12\.50/);
   for (const charge of ['shipping', 'tax', 'fees', 'duty']) {
     await eu.locator('[name="' + charge + '"]').fill('0');
   }
+  assert.equal(await shipping.getAttribute('aria-invalid'), null);
   await eu.getByLabel('Offer status').selectOption('confirmed');
   assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
   await eu.locator('[name="importConfirmed"]').check();
@@ -588,7 +618,7 @@ async function compareNordListings(page, rows, decision) {
       page.waitForResponse(r => r.url().endsWith('/api/retailers/check')),
       page.locator('#check-retailers').click(),
     ]);
-    await page.locator('#check-retailers:enabled').waitFor();
+    await page.locator('#check-retailers:enabled:not([aria-disabled])').waitFor();
   };
   // A stock update can arrive between keystrokes on an unrelated manual quote.
   await page.getByRole('button', { name: 'Add a retailer' }).click();
@@ -617,23 +647,27 @@ async function compareNordListings(page, rows, decision) {
   assert.equal(await eu.getByLabel('Checkout total').inputValue(), '2450');
   // A research response with an older stock check can also arrive after the direct check.
   await page.getByRole('button', { name: 'Find buying options' }).click();
-  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Find buying options');
   assert.equal(await shortlist.count(), 0, 'a late response cannot recommend a sold-out listing');
+  // The listing is already in the second option, so it is focused and not copied again.
   await copySearch.click();
-  const duplicate = rows.nth(4);
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
-  assert.match(await duplicate.innerText(), /last known status is out of stock/i);
+  assert.equal(await rows.count(), 4);
+  assert.equal(await us.locator('[name="item"]').evaluate(field => field === document.activeElement), true);
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), true);
+  assert.match(await us.innerText(), /last known status is out of stock/i);
   // An inconclusive response cannot overturn the last known stock observation.
   await refresh();
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), true);
+  // A finished check leaves the keyboard where it was.
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'check-retailers');
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), true);
   assert.match(await decision.innerText(), /last known status is out of stock/i);
   // The next check also lists the euro offer at a new price.
   await eu.getByLabel('Offer status').selectOption('confirmed');
   await refresh();
   assert.equal(await eu.getByLabel('Offer status').inputValue(), 'pending');
   assert.match(await eu.innerText(), /Listed at EUR\s2,450\.00[\s\S]*Listed price changed from EUR\s2,400\.00 to EUR\s2,450\.00\. Confirm the quote again/);
-  assert.equal(await duplicate.getByLabel('Offer status').isDisabled(), false);
-  assert.equal(await duplicate.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.getByLabel('Offer status').isDisabled(), false);
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
   // A quote copied while sold out should recover in place too.
   const recovered = rows.nth(2);
@@ -653,7 +687,7 @@ async function compareNordListings(page, rows, decision) {
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
   await us.locator('[name="approved"]').check();
   await us.getByLabel('Offer status').selectOption('confirmed');
-  assert.match(await decision.innerText(), /example\.com \(Option 2\) is the only confirmed total/);
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
   assert.doesNotMatch(await us.innerText(), /Stock is available again/);
 
   await manual.locator('[name="match"]').check();
@@ -673,12 +707,70 @@ async function compareNordListings(page, rows, decision) {
     retailerObservations: [{ ...seen, merchant: 'example.com', title: 'Nord', currency: 'USD', priceCents: 290000 }],
   } }), { times: 1 });
   await page.getByRole('button', { name: 'Find buying options' }).click();
-  await page.locator('#automatic-comparison button[type="submit"]:enabled').waitFor();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
   assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
   assert.equal(await us.locator('[name="approved"]').isChecked(), false);
   assert.equal(await us.getByLabel('Checkout total').inputValue(), '2650');
   assert.match(await us.innerText(), /Listed price changed from USD\s2,800\.00 to USD\s2,900\.00/);
   assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+
+  // Copying a listing that an option already holds brings it a newer search price. An amount
+  // the shopper typed there stays, and the change is announced.
+  await us.locator('[name="item"]').fill('2,750');
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', evidence: [], options: [['example.com', 'USD', 300000], ['example.org', 'EUR', 250000]]
+      .map(([merchant, currency, priceCents]) => ({ id: merchant, title: 'Nord', relation: 'matching_title', condition: 'new',
+        merchant, url: 'https://' + merchant + '/product', currency, priceCents, observedAt: '2026-01-04T10:00:00Z' })),
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  for (const merchant of ['example.com', 'example.org']) {
+    await page.locator('.research-results').getByRole('button', { name: 'Compare this listing from ' + merchant }).click();
+  }
+  assert.equal(await rows.count(), 4);
+  assert.equal(await us.locator('[name="item"]').inputValue(), '2,750');
+  assert.equal(await eu.locator('[name="item"]').inputValue(), '2500.00');
+  for (const [row, change] of [[us, /USD\s2,900\.00 to USD\s3,000\.00/], [eu, /EUR\s2,450\.00 to EUR\s2,500\.00/]]) {
+    assert.match(await row.getByRole('status').filter({ hasText: 'Listed price changed' }).innerText(), change);
+    assert.match(await row.innerText(), /Searched Jan 4, 2026/);
+    assert.equal(await row.getByLabel('Offer status').inputValue(), 'pending');
+  }
+
+  // The same page can come back described as used. A quote confirmed for a new item no longer holds.
+  await us.locator('[name="approved"]').check();
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', evidence: [], options: [{ id: 'used', title: 'Nord', relation: 'matching_title', condition: 'used', merchant: 'example.com',
+      url: 'https://example.com/product', currency: 'USD', priceCents: 300000, observedAt: '2026-01-05T10:00:00Z' }],
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  await page.locator('.research-results').getByRole('button', { name: 'Compare this listing from example.com' }).click();
+  assert.equal(await rows.count(), 4);
+  assert.match(await us.getByRole('status').filter({ hasText: 'Listed condition' }).innerText(),
+    /Listed condition changed from New to Used\. Confirm the quote again before comparing\./i);
+  assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.locator('[name="item"]').inputValue(), '2,750');
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+
+  // Added options can be removed, and the rest are renumbered. The first two stay.
+  const remove = page.getByRole('button', { name: /^Remove option/ });
+  assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3', 'Remove option 4']);
+  await remove.first().click();
+  assert.equal(await rows.count(), 3);
+  assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3']);
+  assert.equal(await rows.nth(2).locator('legend').innerText(), 'Option 3');
+  assert.equal(await rows.nth(2).getByLabel('Retailer or seller').inputValue(), 'G');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Add a retailer');
+  assert.doesNotMatch(await decision.innerText(), /example\.net/);
+  // Listings already researched stay on paper with their sources; their buttons do not.
+  await page.emulateMedia({ media: 'print' });
+  const source = page.locator('.research-listing:visible a.source').first();
+  assert.ok((await source.evaluate(link => getComputedStyle(link, '::after').content)).includes(await source.getAttribute('href')),
+    'paper shows where each source points');
+  assert.equal(await page.locator('main button:visible').count(), 0);
+  await page.emulateMedia({ media: 'screen' });
 }
 
 async function compareAcrossMarkets(page) {
@@ -706,6 +798,7 @@ async function compareAcrossMarkets(page) {
   assert.deepEqual((await request).postDataJSON(), {});
   const source = page.locator('#rate-source');
   await source.getByText(/unavailable/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'get-rate');
   assert.equal(await page.inputValue('#exchange-rate'), '150');
   assert.match(await source.innerText(), /Manual rate/);
   assert.match(await gap.innerText(), /USD\s500\.00 lower/);
@@ -722,15 +815,19 @@ async function compareAcrossMarkets(page) {
   // Late responses must respect both a manual edit and a change of currencies.
   for (const edit of ['rate', 'pair']) {
     const pending = Promise.withResolvers();
-    await page.route(rates, route => pending.resolve(route), { times: 1 });
+    let asked = 0;
+    await page.route(rates, route => { asked++; pending.resolve(route); });
     await page.click('#get-rate');
     const route = await pending.promise;
+    await page.press('#get-rate', 'Enter');
     if (edit === 'rate') await page.fill('#exchange-rate', '160');
     else await page.selectOption('#foreign-market', 'GB');
     const finished = page.waitForEvent('requestfinished', r => r === route.request());
     await route.fulfill(edit === 'rate' ? { json: { asOf, rates: { EUR: 1, USD: 1.2, JPY: 180 } } }
       : { status: 502, json: { error: 'unavailable' } });
     await finished;
+    assert.equal(asked, 1, 'a button waiting for its answer asks once');
+    await page.unroute(rates);
     assert.equal(await page.inputValue('#exchange-rate'), edit === 'rate' ? '160' : '');
     assert.equal(await source.innerText(), edit === 'rate' ? 'Manual rate' : '');
   }
@@ -843,8 +940,42 @@ async function compareProductSearches(page, local, searches) {
   assert.match(await page.locator('article').nth(1).innerText(), /JPY\s389,000/);
   assert.equal(searches.length, 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  // Removing a result moves focus to the next one, and a failed search to its message.
   await page.getByRole('button', { name: 'Remove' }).first().click();
   assert.equal(await page.locator('article').count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sony A7 V');
+  await name.fill('Orbit speaker');
+  await page.route('**/api/discovery/search', route => route.fulfill({ status: 500, json: { error: 'unavailable' } }), { times: 1 });
+  await preview.click();
+  await send.click();
+  await page.getByText('Search unavailable. Check earlier results again.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
+  // A search that ends while the shopper is in a price field leaves them there.
+  await page.selectOption('#home-offer', 'manual');
+  for (const [status, message] of [[500, 'Search unavailable'], [200, 'Search complete']]) {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/discovery/search', async route => {
+      await held;
+      await (status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'unavailable' } }));
+    }, { times: 1 });
+    await preview.click();
+    await send.click();
+    await page.locator('#home-price').focus();
+    release();
+    await page.locator('#status').getByText(message).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'home-price', message);
+  }
+  await page.selectOption('#home-offer', '');
+  // An expiry under the shopper's focus moves it to the message.
+  await page.route('**/api/discovery/preview', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), expiresAt: new Date(Date.now() + 1500).toISOString() } });
+  }, { times: 1 });
+  await name.fill('Orbit dock');
+  await preview.click();
+  await page.getByText(/This preview has expired/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'status');
   await compareAcrossMarkets(page);
 }
 
@@ -900,6 +1031,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           mode: 'live', options: [], evidence: [{
             merchant: 'example.org', field: 'product_page', relation: 'alternative', status: 'published', url: 'https://example.org/body',
             text: 'Canon EOS R6 Mark III. Check the price at the seller.', observedAt: '2026-01-02T10:00:00Z',
+          }, {
+            merchant: 'example.org', field: 'pickup', relation: 'needs_confirmation', status: 'needs_confirmation',
+            text: 'Ask the seller about pickup before ordering.', observedAt: '2026-01-02T10:00:00Z',
           }],
         }),
         snapshots: async () => {
@@ -968,6 +1102,52 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.keyboard.press('Enter');
     const decision = page.locator('.quote-result');
     assert.match(await decision.innerText(), /Seller A has the lowest confirmed total at \$219\.00.*\$10\.00 more/);
+    // The printed page is a record: the entries and result with their date, without controls.
+    const comparedAt = page.locator('.compared-at');
+    assert.equal(await comparedAt.isVisible(), false);
+    // A blank option is left off paper. One the result names stays, though nothing was typed in it.
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Add a retailer' }).click();
+    await rows.nth(3).getByLabel('Offer status').selectOption('unavailable');
+    assert.match(await decision.innerText(), /Option 4: unavailable by your deadline/);
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await comparedAt.isVisible(), true);
+    assert.match(await comparedAt.innerText(), /^Compared .*\d{4}/);
+    assert.equal(await rows.nth(2).isVisible(), false);
+    assert.equal(await rows.nth(3).isVisible(), true);
+    assert.equal(await page.locator('main button:visible, main textarea:visible, main nav:visible').count(), 0);
+    assert.equal(await page.locator('.print-only').isVisible(), true, 'example entries are labelled on paper');
+    assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), true);
+    assert.equal(await decision.isVisible(), true);
+    await page.emulateMedia({ media: 'screen' });
+    for (const n of [4, 3]) await page.getByRole('button', { name: 'Remove option ' + n }).click();
+    // An amount the page cannot read is marked on its field, and no other seller wins without saying so.
+    const typed = rows.first().getByRole('textbox', { name: 'Checkout total (USD)', exact: true });
+    await typed.fill('219,50');
+    await typed.press('Enter');
+    assert.match(await decision.innerText(), /^One entry could not be read and is left out\. Seller B is the only confirmed total/);
+    assert.equal(await typed.getAttribute('aria-invalid'), 'true');
+    const why = await typed.getAttribute('aria-describedby');
+    assert.match(await page.locator('#' + why).innerText(), /Could not read this amount\..*219\.00/);
+    await audit(page);
+    const protection = page.getByLabel('Include extra protection');
+    await protection.check();
+    const plan = rows.first().getByRole('textbox', { name: /^Extra protection/ });
+    await plan.fill('29,90');
+    await plan.press('Enter');
+    assert.equal(await plan.getAttribute('aria-invalid'), 'true');
+    await plan.fill('');
+    await protection.uncheck();
+    await typed.fill('US$219');
+    assert.equal(await typed.getAttribute('aria-invalid'), null);
+    // Leaving the field shortens the result at the end of the page. The click in progress still
+    // lands, and no blank space stays behind it.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.getByLabel('Include extra protection').click();
+    assert.equal(await page.getByLabel('Include extra protection').isChecked(), true);
+    assert.equal(await decision.evaluate(element => element.style.minHeight), '');
+    await page.getByLabel('Include extra protection').uncheck();
+    await typed.press('Enter');
+    assert.match(await decision.innerText(), /^Seller A has the lowest confirmed total at \$219\.00/);
     await rows.first().getByLabel('Offer status').selectOption('unavailable');
     assert.match(await decision.innerText(), /Seller B is the only confirmed total at \$229\.00/);
     await audit(page);
@@ -987,11 +1167,24 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await compareNordListings(page, rows, decision);
       } else {
         await page.getByRole('button', { name: 'Find buying options' }).click();
+        // The advice folded under each seller is part of the printed record.
+        const advice = page.locator('.research-results details li').first();
+        await advice.waitFor({ state: 'attached' });
+        assert.equal(await advice.isVisible(), false);
+        await page.emulateMedia({ media: 'print' });
+        assert.equal(await advice.isVisible(), true);
+        assert.equal(await page.locator('main button:visible').count(), 0);
+        await page.emulateMedia({ media: 'screen' });
         await page.locator('.research-results').getByRole('button', { name: /Compare this listing/i }).click();
         assert.match(await rows.first().innerText(), /Canon EOS R6 Mark III/);
         assert.match(await rows.first().innerText(), /Searched .*2026/);
         assert.match(await rows.first().innerText(), /Estimate only · unverified product page/);
         assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
+        // Checkout fields a row hides on screen stay off paper too.
+        await page.emulateMedia({ media: 'print' });
+        assert.equal(await rows.first().getByLabel('Checkout total').isVisible(), false);
+        assert.equal(await rows.first().getByLabel('Offer status').isVisible(), false);
+        await page.emulateMedia({ media: 'screen' });
       }
       assert.equal(reads, id === 'nord-electro-7-hp' ? 5 : 1);
       await audit(page, false);

@@ -6,6 +6,9 @@ import { cards } from '../src/cards.ts';
 import { createComparisonAdvisor } from '../src/comparison-ai.ts';
 import type { ComparisonAdapter } from '../src/comparison.ts';
 import { withRetailerObservations } from '../src/research-retailers.ts';
+import { retailerSnapshots } from '../src/retailer-snapshots.ts';
+import { products } from '../src/cards.ts';
+import { html as pageResponse, ld, product, scopedPiano } from './fixtures/retailer-metadata.ts';
 import { listingObservation } from '../src/reader/compare.js';
 import { createStockTracker } from '../src/reader/stock.js';
 import { researchForm } from './fixtures/research-form.ts';
@@ -25,13 +28,36 @@ test('named camera comparison keeps only explicitly new seller prices, separate 
   const result = await lookup(sony, { prompt: 'Compare new Sony a7 V vs Canon R6 Mark III and Nikon Z6 III', zip: '90210' });
   assert.deepEqual(reads.sort(), ['canon-r6-iii', 'nikon-z6-iii', 'sony-a7-v']);
   assert.deepEqual(result.options, []);
-  assert.deepEqual(result.retailerObservations?.map(o => o.relation), ['matching_title', 'alternative', 'alternative']);
+  // Each product keeps its priced new offer and the page that had no price, as a link.
+  assert.deepEqual(result.retailerObservations?.map(o => [o.relation, o.priceCents]), [
+    ['matching_title', 19000], ['matching_title', null], ['alternative', 19000], ['alternative', null],
+    ['alternative', 19000], ['alternative', null],
+  ]);
   const form = researchForm(async () => Response.json(result), 'live');
   await form.submit();
   const text = form.results.descendants.map(node => node.textContent).join(' ');
   assert.match(text, /Alternative · Canon/);
   assert.match(text, /Listed as new/);
   assert.match(text, /USD\s*190\.00/);
+  assert.match(text, /Price unconfirmed at seller \(USD\) · Listed in stock/);
+  // A link with no price never reaches the worksheet.
+  assert.equal(form.results.descendants.filter(node => node.tag === 'button').length, 3);
+});
+
+test('a page without a current price stays a link only where its condition and market still fit', async () => {
+  const unpriced = { ...row, priceCents: null };
+  const rows = [unpriced, { ...unpriced, url: row.url + '-new', condition: 'new' as const },
+    { ...unpriced, url: row.url + '-de', currency: 'EUR' as const }];
+  const kept = async (prompt: string) => (await withRetailerObservations(search, async () => rows)(nord, { prompt }))
+    .retailerObservations?.map(o => o.url.slice(row.url.length)) ?? [];
+  assert.deepEqual(await kept('Compare US and German prices'), ['', '-new', '-de']);
+  assert.deepEqual(await kept('Compare US and German prices under $100'), ['', '-new']);
+  assert.deepEqual(await kept('Germany only'), ['-de']);
+  // No condition stated is unconfirmed, not new: it can be linked for a new-only search but not as used.
+  assert.deepEqual(await kept('new only'), ['', '-new']);
+  assert.deepEqual(await kept('used only'), []);
+  assert.deepEqual(await kept('open box only'), []);
+  assert.deepEqual(await kept('no new items'), ['']);
 });
 
 test('read one keyboard catalog across markets, retain stock, and never compare a foreign price to a dollar budget', async () => {
@@ -57,6 +83,7 @@ test('search and retailer outages are isolated and a total failure still fails',
   const fallback = await withRetailerObservations(fail, async () => [row])(nord, request);
   assert.match(fallback.notice, /Search unavailable/);
   assert.equal(fallback.retailerObservations?.length, 1);
+  assert.deepEqual(fallback.interpretation, { requiredConditions: [], excludedConditions: [], conflictingConditions: [], budgetCents: null });
   await assert.rejects(withRetailerObservations(fail, fail)(nord, request));
 });
 
@@ -99,7 +126,7 @@ test('selected markets refresh stock independently of missing, over-budget and w
     ];
   });
   const result = await lookup(nord, { prompt: 'US and German prices, new only, under $100' });
-  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.retailerObservations?.map(o => [o.url, o.priceCents, o.stock]), [[row.url, null, 'out_of_stock']]);
   assert.deepEqual(result.stockUpdates, ['', '-expensive', '-unspecified', '-de'].map(suffix => ({
     url: row.url + suffix, stock: suffix === '-de' ? 'in_stock' : 'out_of_stock', checkedAt: row.checkedAt,
   })));
@@ -130,7 +157,7 @@ test('a stock-only observation survives search failure', async () => {
   const result = await lookup(nord, { prompt: 'Compare prices' });
   assert.match(result.notice, /Search unavailable/);
   assert.deepEqual(result.stockUpdates, [{ url: row.url, stock: row.stock, checkedAt: row.checkedAt }]);
-  assert.equal(result.retailerObservations, undefined);
+  assert.deepEqual(result.retailerObservations?.map(o => [o.url, o.priceCents]), [[row.url, null]]);
   assert.deepEqual(result.options, []);
 });
 
@@ -176,4 +203,67 @@ test('the comparison route keeps filtered observations separate from listings an
   assert.equal(result.decision, undefined);
   assert.deepEqual(result.options, [listing]);
   assert.equal(calls, 0);
+});
+
+// The first Canon page PROCAM publishes, reduced to the one reviewed target.
+const canon = products.find(item => item.id === 'canon-r6-iii')!;
+const procamOnly = [{ ...canon, targets: canon.targets.filter(target => new URL(target.url).hostname === 'procam.com') }];
+const procamPage = (body: string) => () => retailerSnapshots(canon.id, async () => pageResponse(body), procamOnly);
+const offered = (extra: Record<string, unknown>) => ld(product('7084C002', { price: '2599.00', ...extra }));
+const linked = async (read: () => ReturnType<typeof retailerSnapshots>, prompt: string) =>
+  (await withRetailerObservations(search, read)(canon, { prompt })).retailerObservations;
+const requireNew = 'Canon EOS R6 Mark III, new only';
+
+test('a page that declares its one offer is not new is hidden when the shopper requires new or excludes that condition', async () => {
+  for (const [declared, kind] of [
+    ['https://schema.org/UsedCondition', 'used'], ['RefurbishedCondition', 'refurbished'],
+    [{ '@id': 'http://schema.org/DamagedCondition' }, 'damaged'], ['https://schema.org/OpenBox', 'open_box'],
+  ] as const) {
+    const read = procamPage(offered({ itemCondition: declared }));
+    const [row] = await read();
+    assert.deepEqual([row.reason, row.declaredCondition, row.priceCents, row.stock, row.condition],
+      ['ambiguous', kind, null, 'unknown', undefined], kind);
+    assert.equal(await linked(read, requireNew), undefined, kind);
+    // Nothing asked about condition, so the seller link stays, still without a price.
+    const open = await linked(read, 'Canon EOS R6 Mark III');
+    assert.deepEqual(open?.map(o => [o.declaredCondition, o.priceCents]), [[kind, null]], kind);
+    const form = researchForm(async () => Response.json({ ...await search(sony, { prompt: '' }), retailerObservations: open }), 'live');
+    await form.submit();
+    const text = form.results.descendants.map(node => node.textContent).join(' ');
+    assert.match(text, { used: /Listed as used/, refurbished: /Listed as refurbished/,
+      damaged: /Listed as damaged/, open_box: /Listed as open box/ }[kind]);
+  }
+  const used = procamPage(offered({ itemCondition: 'UsedCondition' }));
+  assert.equal(await linked(used, 'Canon EOS R6 Mark III, no used units'), undefined);
+  assert.equal((await linked(used, 'Canon EOS R6 Mark III, used only'))?.length, 1);
+  assert.equal(await linked(used, 'Canon EOS R6 Mark III, refurbished only'), undefined);
+  // A damaged unit is no better than a used one.
+  assert.equal(await linked(procamPage(offered({ itemCondition: 'DamagedCondition' })), 'Canon EOS R6 Mark III, no used units'), undefined);
+});
+
+test('a page that does not declare one condition for one offer stays an ambiguous link', async () => {
+  const two = product('7084C002');
+  const bodies = {
+    'two offers': ld({ ...two, offers: [{ ...two.offers, itemCondition: 'NewCondition' }, { ...two.offers, itemCondition: 'UsedCondition' }] }),
+    'copies that disagree': offered({ itemCondition: 'NewCondition' }) + offered({ itemCondition: 'UsedCondition' }),
+    'one copy silent about another kind': offered({ itemCondition: 'UsedCondition' }) + offered({ itemCondition: 'RefurbishedCondition' }),
+    'an unknown value': offered({ itemCondition: 'Good' }),
+    'another product': ld(product('OTHER', { itemCondition: 'UsedCondition' })),
+    'a copy without one offer': offered({ itemCondition: 'UsedCondition' }) + ld({ ...two, offers: [two.offers, two.offers] }),
+  };
+  for (const [name, body] of Object.entries(bodies)) {
+    const read = procamPage(body);
+    const [row] = await read();
+    assert.deepEqual([row.reason, row.declaredCondition], ['ambiguous', undefined], name);
+    assert.equal((await linked(read, requireNew))?.length, 1, name);
+  }
+});
+
+test('a microdata page that declares its offer used is hidden from a new-only search', async () => {
+  const body = scopedPiano('EUR').replace('<meta itemprop="price" content="2249">',
+    '<meta itemprop="price" content="2249"><link itemprop="itemCondition" href="https://schema.org/UsedCondition">');
+  const read = async () => (await retailerSnapshots(nord.id, async url => pageResponse(
+    new URL(String(url)).hostname === 'www.thomann.de' ? body : ''))).filter(item => item.merchant === 'thomann.de');
+  assert.deepEqual((await read()).map(item => [item.reason, item.declaredCondition]), [['ambiguous', 'used']]);
+  assert.equal((await withRetailerObservations(search, read)(nord, { prompt: 'German prices, new only' })).retailerObservations, undefined);
 });

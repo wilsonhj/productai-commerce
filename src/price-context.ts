@@ -34,7 +34,8 @@ export function conflictingCurrencyField(currency: string, ...details: string[])
 export function isTablePrice(text: unknown): boolean {
   if (typeof text !== 'string') return false;
   if (/<\/?(?:table|thead|tbody|tr|td|th)\b/i.test(text)) return true;
-  if (/:?-+:?\s*\|\s*:?-+:?/.test(text)) return true;
+  // One dash on each side of the pipe is enough, so a long run of dashes is read once.
+  if (/-:?\s*\|\s*:?-/.test(text)) return true;
   const rows = text.split(/[\r\n]/).filter(row => row.includes('|'));
   if (rows.length > 1) return true;
   const row = rows[0]?.trim() ?? '';
@@ -121,7 +122,8 @@ const auction = new RegExp(String.raw`\b${notNegated}(?:(?:current|starting|open
   + String.raw`|place (?:an? |your )?bids?|\d+ bids|(?<=^\s*)auction|auction(?: (?:ends?|ending|closes|listing|item|price))?(?=\s*$))\b`, 'iu');
 
 // Something sold beside the item: an amount it labels prices the add-on, accessory or package, not the item.
-export const addOnLabel = String.raw`(?:protection|service|care|replacement|accident(?:al)?(?: damage)?) plans?|(?:extended )?warrant(?:y|ies)`
+export const planLabel = String.raw`(?:protection|service|care|replacement|accident(?:al)?(?: damage)?) plans?`;
+export const addOnLabel = String.raw`${planLabel}|(?:extended )?warrant(?:y|ies)`
   + String.raw`|accessor(?:y|ies)|cables?|kits?|bundles?|packages?|(?:multi[- ]?)?packs?|combo|pair`;
 
 // Keep the symbol and slash until we have checked labels attached to an amount.
@@ -136,7 +138,7 @@ const memberAmount = new RegExp(String.raw`^\s*(?:(?:club|loyalty|rewards|paid) 
 // A count can stand in the period ("$89.00 / 7 days"); a return, warranty or trial period after the amount is not a rate.
 const interval = String.raw`(?:\/\s*(?:\d+\s*)?|(?:per|each|a)\s+|(?:per|every)\s+\d+\s*)(?:${paymentPeriod}|wks?|mos?|yrs?)\b(?![\s-]*(?:free\s+)?(?:returns?|warranty|guarantee|trial)\b)`;
 const periodicAmount = new RegExp(String.raw`${money}\s*\(?(?:${interval}|daily|weekly|monthly|yearly|annually)\b`
-  + String.raw`|^\s*(?:price\s*:?\s*)?${interval}\s*$`, 'iu');
+  + String.raw`|^\s*(?:price\s*(?::\s*)?)?${interval}\s*$`, 'iu');
 
 // Clause boundaries: sentence and field marks, and a comma or dash that is not inside a number.
 const clauses = /\b(?:but|yet|however)\b|[;!?|·•\n]|\.(?!\d)|,(?!\d)|\s[-–—]\s/i;
@@ -146,7 +148,8 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
     const context = withoutUnrelatedTerms(detail);
     // Keep punctuation for amount labels. “Members: $99” is different
     // from a reference to staff or faculty members earlier in the sentence.
-    if (/[$€£]\s*[\d.,]+(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]+(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
+    // The amount takes every dot and comma after it, so a long run of them can be read only one way.
+    if (/[$€£]\s*[\d.,]+(?![\d.,])(?:\s*(?:USD|EUR|GBP))?[\s).,|·•;:–—-]*(?<!\d)(?:with membership\b|\(\s*(?:(?:club|loyalty|rewards|paid) )?members?\s*\))/i.test(context)) return true;
     if (nonItemAmount.test(context) || memberAmount.test(context)) return true;
     return context.split(clauses).some(clause => {
       if (periodicAmount.test(clause) || memberAmount.test(clause)) return true;
@@ -155,4 +158,36 @@ export function hasQualifiedPurchaseTerms(...details: string[]): boolean {
         || memberGate.test(text) || membership.test(text) || tradeIn.test(text) || financing.test(text) || auction.test(text);
     });
   });
+}
+
+// Shelf prices in these countries include VAT or GST. In North America and Hong Kong they do not, or none applies.
+const taxInclusive = new Set(['AT', 'AU', 'BE', 'DE', 'ES', 'FI', 'FR', 'GB', 'GR', 'IE', 'IT', 'JP', 'LU', 'MX', 'NL', 'NZ', 'PT', 'SG']);
+// "ex VAT", "plus GST", "zzgl. 19% MwSt.", "sin IVA". Plain "tax" is left out: "plus tax" is a US shelf price.
+const salesTax = String.raw`(?:VAT|GST)`;
+// "+ VAT invoice" offers a document.
+const withoutTax = String.raw`(?:(?:\b(?:ex|excl?|excluding|exclude[sd]?|exclusive of|before|plus|without)\b\.?|\+)\s*(?:UK |\d{1,2}(?:[.,]\d)?\s?% )?${salesTax}\b(?!\s+(?:invoice|receipt))`
+  + String.raw`|\b${salesTax} (?:is )?(?:not included|excluded)\b`
+  + String.raw`|\b(?:zzgl|exkl|exklusive|ohne|excl)\b\.?\s*(?:(?:der |die )?gesetzl(?:\.|ich\p{L}*)?\s*)?(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|Mehrwertsteuer|USt)\b`
+  + String.raw`|(?:\+|(?<!\bd[ií]a )\b(?:sin|sem|más|mas)\b)\s*IVA\b|\bIVA (?:esclusa|escl\b|no incluido|excluida?)|\bhors (?:TVA|taxes?)\b|\b(?:excl|ex|zonder)\b\.?\s*btw\b)`;
+// "netto" and "HT" are also ordinary words (net weight), so they count only right beside an amount. Netto is a
+// German shop too.
+const netMark = String.raw`(?:${withoutTax}|\bnetto(?:preis)?\b(?![ -]?(?:online|marken))|\bHT\b(?!-))`;
+// An amount ends in a digit (or "499,-"), so the punctuation after it can be read only one way.
+const digits = String.raw`\d(?:[.,\u00a0\u202f]?\d)*(?:[.,]?[-–])?`;
+const priced = String.raw`(?:\p{Sc}\s*${digits}|(?<![\d.,\u00a0\u202f])${digits}\s*(?:\p{Sc}|EUR\b|GBP\b))(?:\s*(?:AUD|NZD|SGD|MXN|EUR|GBP)\b)?`;
+const between = String.raw`[\s*()\[\]·|,:;.–—-]*`;
+const exclusiveAmount = new RegExp([
+  String.raw`${priced}${between}(?:each )?${netMark}`,
+  String.raw`${netMark}(?: price)?${between}${priced}`,
+  // A statement about every price on the page: "All prices exclude VAT", "Alle Preise zzgl. MwSt."
+  String.raw`\b(?:prices?|preise?|prix|prezzi|precios)\b[^.!?|]{0,30}?${withoutTax}`,
+].join('|'), 'iu');
+const exclusiveTitle = new RegExp(withoutTax, 'iu');
+
+// A snippet giving both amounts: the listing's own price is the one shoppers pay.
+const withTax = /\b(?:incl?\.?|including|inclusive of)\s*(?:\d{1,2}(?:[.,]\d)?\s?% )?(?:VAT|GST)\b|\b(?:VAT|GST) inc(?:luded\b|l\b)|\binkl\.?\s*(?:\d{1,2}(?:[.,]\d)?\s?%\s*)?(?:MwSt|USt)|\bTTC\b|\bIVA (?:incluido|inclusa)\b|\bincl\.?\s*btw\b/i;
+
+/** Whether the listing says its amount leaves out a tax that shoppers in this country pay in the shelf price. */
+export function excludesSalesTax(country: string, title: string, snippet: string): boolean {
+  return taxInclusive.has(country.toUpperCase()) && (exclusiveTitle.test(title) || exclusiveAmount.test(title) || (!withTax.test(snippet) && exclusiveAmount.test(snippet)));
 }

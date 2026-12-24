@@ -58,6 +58,8 @@ export type CodeCheckRecord = {
   state: Lookup['state']; offers: number; channels: string[]; checkedAt: string; evidence: EvidenceId;
   // How fresh the provider said its answer was, and the date of its evidence: an out-of-date negative is no claim.
   freshness?: 'measured' | 'stale' | 'unmeasured'; evidenceAt?: string | null;
+  /** The provider's record names a regional page of the store, so a code may be for another country. */
+  regional?: boolean;
 };
 export type PurchaseCase = {
   id: string;
@@ -142,10 +144,10 @@ export function relationOf(item: Item, offered: Path['offered']): Relation {
   // An identifier both records state must agree; at least one must be shared.
   const mpn = item.mpn && offered.mpn;
   if (mpn && !same(item.mpn, mpn)) return 'alternative';
-  if (item.gtin && offered.gtin) {
-    if (gtinKey(item.gtin) !== gtinKey(offered.gtin)) return 'alternative';
-  } else if (!mpn) return 'alternative';
+  if (item.gtin && offered.gtin && gtinKey(item.gtin) !== gtinKey(offered.gtin)) return 'alternative';
   if (offered.variant.condition !== item.variant.condition) return 'alternative';
+  // With no identifier both records state, nothing shows a different item, or the same one.
+  if (!mpn && !(item.gtin && offered.gtin)) return 'unresolved';
   for (const field of variantFields) {
     const wanted = item.variant[field];
     if (wanted == null) continue;

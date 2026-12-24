@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { BlockList, isIP } from 'node:net';
 import { Pool } from 'pg';
 import { pluginSettings } from '../pilot.ts';
 import { createMetrics } from './metrics.ts';
 import type { ServiceConfig } from './ports.ts';
-import { createService, maxRequestBytes } from './service.ts';
+import { createService, maxRequestBytes, oversize } from './service.ts';
 
 // The TLS terminator is the only trusted hop. Neither forwarded addresses nor
 // user-provided URLs select an origin. Keep access logs free of request data.
 export function createProxyServer(config: ServiceConfig, serve: (request: Request) => Promise<Response>) {
   const metrics = createMetrics();
   const expected = new URL(config.origin).host;
+  // BlockList compares addresses, not text, so ::ffff:127.0.0.1 and 127.0.0.1 are one peer.
+  const family = (ip: string) => isIP(ip) === 6 ? 'ipv6' : 'ipv4';
+  const proxy = new BlockList();
+  proxy.addAddress(config.trustedProxy, family(config.trustedProxy));
   const server = createServer({ maxHeaderSize: 16_384, headersTimeout: 10_000, requestTimeout: 30_000 },
     async (req, res) => {
       const start = performance.now();
@@ -19,10 +24,16 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
         req.resume();
         res.writeHead(status, { Connection: 'close', 'Cache-Control': 'no-store' }).end();
       };
+      const tooLarge = async () => {
+        const response = oversize(new URL(config.origin + req.url).pathname);
+        req.resume();
+        res.writeHead(413, { ...Object.fromEntries(response.headers), Connection: 'close', 'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff' }).end(Buffer.from(await response.arrayBuffer()));
+      };
       try {
-        const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+        const peer = req.socket.remoteAddress ?? '';
         const fields = req.headersDistinct;
-        if (peer !== config.trustedProxy || req.headers.host !== expected ||
+        if (!proxy.check(peer, family(peer)) || req.headers.host !== expected ||
             req.headers['x-forwarded-proto'] !== 'https' || fields.forwarded || fields['x-forwarded-host'] ||
             ['host', 'authorization', 'content-type', 'origin', 'cookie'].some(key => (fields[key]?.length ?? 0) > 1)) {
           return reject(403);
@@ -32,12 +43,12 @@ export function createProxyServer(config: ServiceConfig, serve: (request: Reques
             URL.parse(config.origin + url)?.href !== config.origin + url) return reject(400);
         // Stateless MCP authenticates session deletion before replying with Allow: POST.
         if (method !== 'GET' && method !== 'POST' && !(method === 'DELETE' && url === '/mcp')) return reject(405);
-        if (Number(req.headers['content-length']) > maxRequestBytes) return reject(413);
+        if (Number(req.headers['content-length']) > maxRequestBytes) return await tooLarge();
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           size += chunk.length;
-          if (size > maxRequestBytes) return reject(413);
+          if (size > maxRequestBytes) return await tooLarge();
           chunks.push(chunk);
         }
         if (method !== 'POST' && size) return reject(400);
@@ -107,8 +118,10 @@ async function start() {
 }
 
 if (import.meta.main) {
-  start().catch(() => {
-    console.error('Commerce startup failed. Check configuration and migrations.');
+  start().catch((error: unknown) => {
+    // Settings errors name the variable and never carry its value. Print nothing else.
+    const setting = error instanceof Error ? /^Invalid COMMERCE_[A-Z_]+$/.exec(error.message)?.[0] : undefined;
+    console.error(`Commerce startup failed. ${setting ? setting + '. ' : ''}Check configuration and migrations.`);
     process.exitCode = 1;
   });
 }

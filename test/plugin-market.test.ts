@@ -396,3 +396,18 @@ test('reject postal addresses before search planning, including fragments across
     { market: 'DE', name: 'MacBook Pro', variant: 'M5 Pro 24 GB 1 TB', partNumber: 'MGDN4LL/A' },
   ]) assert.equal(market.plan({ item: { ...fields, condition: 'new' }, sources: { search: true } })[0].cap, 1);
 });
+
+test('a search title the store cannot save is withheld without losing the link', async () => {
+  const plan = preview({ name: 'Orbit headphones', market: 'US', condition: 'new' }, { search: true });
+  const [source] = await market.read(plan, {
+    credential: () => 'example',
+    fetch: async () => Response.json({ results: [
+      { title: 'Orbit headphones - New \u0000', url: 'https://shop.example/one', snippet: 'Price: $55.00' },
+      { title: 'Orbit headphones - New \ud800', url: 'https://other.example/two', snippet: 'Price: $55.00' },
+    ] }),
+  });
+  // Lead cleanup already drops a trailing NUL. Neither character may reach the store.
+  assert.deepEqual(source.evidence.map(e => [e.destination, e.title]),
+    [['https://shop.example/one', 'Orbit headphones - New'], ['https://other.example/two', undefined]]);
+  assert.match(source.evidence[1].limitations.join(' '), /withheld/);
+});
