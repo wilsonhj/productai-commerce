@@ -110,7 +110,8 @@ function soldForItem(title: string, request: string, partNumber?: string): boole
 }
 
 const singular = (word: string) => word.toLowerCase().replace(/(?<=\p{L}{3})s$/u, '');
-const synonyms = [['manual', 'guide', 'handbook', 'download'], ['cover', 'decksaver'], ['warranty', 'plan', 'protection', 'coverage', 'care']];
+const synonyms = [['manual', 'guide', 'handbook', 'download'], ['cover', 'decksaver'], ['warranty', 'plan', 'protection', 'coverage', 'care'],
+  ['light', 'lighting'], ['accessory', 'accessorie']];
 
 /** Whether the requested name asks for what this word names, so a listing of it is the item. */
 export function asks(request: string, word: string): boolean {
@@ -158,8 +159,8 @@ export function notTheItem(name: string, request: string, partNumber?: string, c
     // alone, because "Pelican 1535AIR Case" is the item, and the code does not begin a list of what is included.
     const at = end < 0 ? endOf(title, modelCodes(request).flatMap(spelled)) : end;
     const part = at < 0 ? null : trailingPart.exec(title.slice(at))?.[0];
-    // A request for a "building kit" does not ask for a "light kit".
-    const asked = part && (/\bkits?\s*$/i.test(part) ? part.match(/\p{L}+/gu)! : [lastWord(part)!]).every(word => asks(request, word));
+    // A request for a "building kit" does not ask for a "light kit", but one for a "light kit" asks for an "LED light kit".
+    const asked = part && (/\bkits?\s*$/i.test(part) ? part.match(/(?!(?:led|leather|official|genuine)\b)\b\p{L}+/giu)! : [lastWord(part)!]).every(word => asks(request, word));
     if (part && !asked) return true;
   }
   const bundled = bundling(title, end);

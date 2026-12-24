@@ -60,6 +60,9 @@ test('a part named right after the item, or after its model code alone, does not
     ['Pelican Air 1535AIR', [], ['Pelican 1535AIR Case']], ['Hercules Auto Grip GS414B', [], ['Hercules GS414B Stand']],
     ['Rimowa Original Cabin 21-inch', [], ['Rimowa 21-inch Case']],
     ['Anker 737', [], ['Anker 737 Charger']], ['Yuasa YTX14', [], ['Yuasa YTX14 Battery']],
+    // A request for the kit is met by a title that qualifies it or words it slightly differently.
+    ['LEGO Titanic 10294 light kit', [], ['LEGO Titanic 10294 LED Light Kit', 'LEGO Titanic 10294 Genuine Light Kit', 'LEGO Titanic 10294 Lighting Kit']],
+    ['Breville BES870XL accessory kit', [], ['Breville BES870XL Official Accessory Kit', 'Breville BES870XL Accessories Kit']],
     ['LEGO Titanic 10294 display case', [], ['LEGO Titanic 10294 Display Case']], ['Sony WH-1000XM5 ear pads', [], ['Sony WH-1000XM5 Ear Pads']],
   ] as [string, string[], string[]][]) {
     for (const title of parts) assert.equal(await priced(request, title), null, title);
