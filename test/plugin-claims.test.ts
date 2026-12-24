@@ -155,7 +155,11 @@ test('a paid plan keeps its offer terms and no code leaves the adapter, whatever
   // Without a permitted link, the shopper is still told where to find the code.
   const plain = structuredClone(liveShapeEnvelope);
   plain.simplycodes.serving_mode = 'literal';
+  // A measured rate is not a code, even when a link's attribution holds the same digit.
+  const attributed = 'https://example.com/reveal?a=1&ref=example%2Fstore';
+  Object.assign(plain.simplycodes.offers[0], { success_rate_by_channel: { web: 1 }, reveal_url: attributed });
   const [{ evidence }] = await claims.read(plan({ merchant }), stub(plain).io);
+  assert.equal(evidence[0].destination, attributed);
   assert.ok(evidence[2].limitations.some(note => note.includes('code is not shown here')));
 });
 

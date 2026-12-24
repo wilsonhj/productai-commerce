@@ -315,7 +315,8 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
 }
 
 // Offer fields that cannot hold a code. Any other text in an offer may be one.
-const plainFields = new Set(['offer_type', 'status', 'last_verified_at', 'ends_on', 'starts_on', 'store_url', 'reveal_url', 'deal_url', 'action_kind', 'title']);
+const plainFields = new Set(['offer_type', 'status', 'last_verified_at', 'ends_on', 'starts_on', 'store_url', 'reveal_url', 'deal_url', 'action_kind', 'title',
+  'success_rate_by_channel']);
 function texts(value: unknown): string[] {
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim() ? [String(value).trim()] : [];
   return typeof value === 'object' && value !== null ? Object.values(value).flatMap(texts) : [];
