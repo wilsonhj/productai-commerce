@@ -1,0 +1,55 @@
+{
+  "asOf": "2026-12-23T12:00:00Z",
+  "candidates": [
+    {"id": "body", "variant": "Example C1 body only", "resolved": true},
+    {"id": "kit", "variant": "Example C1 with 24–70 mm kit lens", "resolved": true},
+    {"id": "other", "variant": "Example C2 body only", "resolved": true},
+    {"id": "unknown", "variant": "Example C3 body only", "resolved": true}
+  ],
+  "requirements": [
+    {"id": "package", "attribute": "bodyOnly", "op": "eq", "target": true},
+    {"id": "mount", "attribute": "nativeMount", "op": "eq", "target": "X"}
+  ],
+  "observations": [
+    {
+      "id": "body-box", "candidateId": "body", "attribute": "bodyOnly",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c1-body",
+      "observedAt": "2026-12-21T09:00:00Z", "value": true
+    },
+    {
+      "id": "body-mount", "candidateId": "body", "attribute": "nativeMount",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c1-body",
+      "observedAt": "2026-12-21T09:00:00Z", "value": "X"
+    },
+    {
+      "id": "kit-box", "candidateId": "kit", "attribute": "bodyOnly",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c1-kit",
+      "observedAt": "2026-12-21T09:15:00Z", "value": false
+    },
+    {
+      "id": "kit-mount", "candidateId": "kit", "attribute": "nativeMount",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c1-kit",
+      "observedAt": "2026-12-21T09:15:00Z", "value": "X"
+    },
+    {
+      "id": "other-box", "candidateId": "other", "attribute": "bodyOnly",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c2-body",
+      "observedAt": "2026-12-21T09:30:00Z", "value": true
+    },
+    {
+      "id": "other-mount", "candidateId": "other", "attribute": "nativeMount",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c2-body",
+      "observedAt": "2026-12-21T09:30:00Z", "value": "Y"
+    },
+    {
+      "id": "unknown-box", "candidateId": "unknown", "attribute": "bodyOnly",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/c3-body",
+      "observedAt": "2026-12-21T09:45:00Z", "value": true
+    },
+    {
+      "id": "related-review", "candidateId": "unknown", "attribute": "nativeMount",
+      "source": "review", "scope": "other", "locator": "https://reviews.example/c3-pro",
+      "observedAt": "2026-12-21T10:00:00Z", "value": "X", "qualifier": "Tested C3 Pro only."
+    }
+  ]
+}
