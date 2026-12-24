@@ -1,7 +1,7 @@
 import { conditionsConflict, germanCondition, grade, negatedNew, openBox, priorUse, refurbished, statedCondition as productCondition, used } from './condition-labels.ts';
 export { productCondition };
 import { catalogSearch, conflictingDetails, conflictingSnippet, mixedModels, modelRelation, requestedKit, saleIssue } from './models.ts';
-import { notTheItem, severalUnits } from './item-labels.ts';
+import { anotherModel, notTheItem, severalUnits } from './item-labels.ts';
 import { conflictingCurrencyField, excludesSalesTax, hasQualifiedPurchaseTerms } from './price-context.ts';
 import type { Condition } from './engine/case.ts';
 
@@ -161,7 +161,7 @@ export function interpretListing({ product, partNumber, title: raw, url, snippet
     .some(pattern => pattern.test(labels + ' ' + snippet));
   const soldOut = saysUnavailable(labels) || saysUnavailable(priceIsNew ? snippet.replace(nonNewSellout, '') : snippet);
   // Outside the catalog, a title selling something for the item keeps the lead and loses the price.
-  const otherThing = !cataloged && notTheItem(title, product, partNumber);
+  const otherThing = !cataloged && (notTheItem(title, product, partNumber) || anotherModel(title, product, partNumber));
   const conflict = soldOut || otherThing || severalUnits(title, product) || mixedCondition || yenConflict || notebookConflict(product, title, slug, snippet)
     || conditionConflict || modelConflict || conflictingCurrencyField(currency, title, snippet)
     || excludesSalesTax(country, title, snippet)

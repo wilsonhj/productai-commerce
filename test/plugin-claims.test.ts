@@ -138,6 +138,8 @@ test('a paid plan keeps its offer terms and no code leaves the adapter, wherever
     ['deal', (_row, record) => { record.deals = [{ title: 'SAVE20', code: 'SAVE20', deal_url: link('SAVE20'), percent_off: 5 }]; }],
     // An answer that says it has no codes but carries one.
     ['mislabelled', (row, record) => { record.serving_mode = 'reveal'; row.code = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+    ['mislabelled under another name', (row, record) => { record.serving_mode = 'reveal'; row.promoCode = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+    ['mislabelled coupon', (row, record) => { record.serving_mode = 'reveal'; row.coupon = { text: 'SAVE20' }; row.reveal_url = link('SAVE20'); }],
   ];
   async function read(change: (row: Row, record: Row, answer: Row) => void) {
     const answer: Row = structuredClone(liveShapeEnvelope);

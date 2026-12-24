@@ -317,10 +317,11 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
 const publicChannels = new Set(['web', 'app', 'scssl_catalog', 'shopper_extension', 'expert_verification']);
 const publicCaveats = new Set(['stale_upstream', 'regional_storefront']);
 
-/** Whether an answer holds the codes themselves: it says so, or an offer has one. */
+/** Whether an answer holds the codes themselves: it says so, or an offer has a field named for one. A reference is not a code. */
 export function holdsCodes(payload: unknown): boolean {
   const { serving_mode, offers } = (payload as { simplycodes: { serving_mode: string; offers: Data[] } }).simplycodes;
-  return serving_mode !== 'reveal' || offers.some(row => row.code != null);
+  return serving_mode !== 'reveal' || offers.some(row => Object.entries(row).some(([name, value]) =>
+    name !== 'code_ref' && /code|coupon/i.test(name) && (typeof value === 'string' ? value.trim() !== '' : typeof value === 'number' || (typeof value === 'object' && value !== null))));
 }
 
 /**

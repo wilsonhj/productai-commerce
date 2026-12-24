@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { products } from '../src/cards.ts';
+import { conflictingVariant } from '../src/models.ts';
 import { excludesSalesTax, hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
 
@@ -34,6 +36,69 @@ test('a title selling an accessory, parts, a box, a manual or a plan leaves a le
     assert.deepEqual(await web(title), [null], title);
     assert.deepEqual(await shopping(title), [null], title);
   }
+});
+
+test('a listing for another model of the same line does not price the requested one', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$499.00', request, ''))[0];
+  for (const [request, others, same] of [
+    ['iPhone 16', ['Apple iPhone 16 Pro Max 256GB Unlocked', 'Apple iPhone 16 Plus 128GB'], ['Apple iPhone 16 128GB Unlocked', 'Apple iPhone 16 (128GB, Black)']],
+    ['iPhone 16 Pro', ['Apple iPhone 16 Pro Max 256GB'], ['Apple iPhone 16 Pro 256GB']],
+    ['Nintendo Switch console', ['Nintendo Switch 2 Console', 'Nintendo Switch Lite Console'], ['Nintendo Switch Console with Joy-Con', 'Nintendo Switch OLED Console',
+      'Nintendo Switch Console with Nintendo Switch Pro Controller', 'Nintendo Switch Console + Nintendo Switch Pro Controller', 'Nintendo Switch + Pro Controller']],
+    // What a bundle adds does not name the item, and does not hide its own name.
+    ['iPhone 16', ['Apple iPhone 16 Pro + Case', 'Apple iPhone 16 Pro Max with Charger', 'New and Sealed Apple iPhone 16 Plus'], ['Apple iPhone 16 with Charger', 'Apple iPhone 16 - Super Retina XDR Display']],
+    ['RTX 4080', ['ASUS GeForce RTX 4080 Super 16GB'], []],
+    ['Canon EOS R6 body', ['Canon EOS R6 Mark II Camera Body', 'Canon EOS R6 V Body'], ['Canon EOS R6 Mirrorless Camera Body']],
+    ['Sony A7', ['Sony A7 IV Camera'], ['Sony A7 Mirrorless Camera']], ['RTX 4070', ['ASUS GeForce RTX 4070 Ti Super 16GB'], ['ASUS GeForce RTX 4070 12GB']],
+    ['Galaxy S25', ['Samsung Galaxy S25 Ultra 256GB', 'Samsung Galaxy S25 FE'], ['Samsung Galaxy S25 256GB']],
+    ['AirPods Pro', ['Apple AirPods Pro 3'], ['Apple AirPods Pro with MagSafe']],
+    // A size, a count or a mount after the name is not another model.
+    ['Instant Pot Duo', ['Instant Pot Duo Plus 6 Quart'], ['Instant Pot Duo 6 Quart', 'Instant Pot Duo 7-in-1 Pressure Cooker', 'Instant Pot Duo 5.7 L', 'Instant Pot Duo 5,7L Cooker']],
+    ['Lodge Cast Iron Skillet', [], ['Lodge Cast Iron Skillet 8" Black', 'Lodge Cast Iron Skillet 8” Black']], ['Coleman Sundome Tent', [], ['Coleman Sundome Tent 4-6 Person']],
+    ['Acme Wrench', ['Acme Wrench 3'], ['Acme Wrench 3/8" Drive']], ['TCL QM8 TV', ['TCL QM8 Pro TV'], ['TCL QM8 Mini LED TV', 'TCL QM8 Ultra HD TV']],
+    // "Mark II", "Mk II", "MkII" and "II" are one generation.
+    ['Canon EOS R6 Mark II', ['Canon EOS R6 Mark III Body', 'Canon EOS R6 Mk3 Body'], ['Canon EOS R6 Mk II Camera Body', 'Canon EOS R6 MkII Body', 'Canon EOS R6 II Body', 'Canon EOS R6 Mark 2 Body']],
+    ['Canon EOS R6 II', ['Canon EOS R6 Mark III Body'], ['Canon EOS R6 Mark II Body']],
+    ['Ninja Foodi', [], ['Ninja Foodi 6.5-Quart Air Fryer', 'Ninja Foodi 2-Basket Air Fryer']],
+    ['DeWalt 20 drill', [], ['DeWalt 20 V Drill']], ['DeWalt DCD791 20V drill', [], ['DeWalt DCD791 20V MAX Drill']], ['Sony 24-70 GM lens', [], ['Sony FE 24-70 GM Lens']], ['Nike Max 90', [], ['Nike Air Max 90']],
+    ['Acme Mixer', [], ['Acme Mixer 5 Qt', 'Acme Mixer 3-Speed']],
+  ] as const) {
+    for (const title of others) assert.equal(await priced(request, title), null, request + ' <- ' + title);
+    for (const title of same) assert.equal(await priced(request, title), 49900, request + ' <- ' + title);
+  }
+  // A title that states the requested part number is the item, whatever the rest of its name.
+  assert.deepEqual(await web('Acme ESP-900XL Pro'), [49900]);
+});
+
+test('an accessory named right after a catalog camera, keyboard or interface does not price it', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$99.00', request, ''))[0] ?? null;
+  for (const item of ['Nikon Z6 III', 'Nord Electro 7 HP', 'Focusrite Scarlett 2i2 4th Gen']) {
+    for (const extra of ['Power Supply', 'AC Power Adapter', 'Remote Control', 'Battery', 'Battery Charger', 'Strap', 'Lens Filter', 'USB-C Cable', 'Stand', 'Stands (Pair)']) {
+      assert.equal(await priced(item, item + ' ' + extra), null, item + ' ' + extra);
+    }
+    assert.equal(await priced(item, item), 9900, item);
+  }
+  for (const title of ['Focusrite Scarlett 2i2 4th Gen USB Audio Interface', 'Focusrite Scarlett 2i2 4th Gen with USB-C Cable', 'Focusrite Scarlett 2i2 4th Gen (USB Cable Included)']) {
+    assert.equal(await priced('Focusrite Scarlett 2i2 4th Gen', title), 9900, title);
+  }
+});
+
+test('an accessory the title says is not included, or is included, does not hide the item', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$499.00', request, ''))[0] ?? null;
+  for (const [request, title] of [
+    ['Acme ESP-900XL mixer', 'Acme ESP-900XL mixer cover (not included)'],
+    ['Breville Barista Express BES870XL', 'Breville BES870XL drip tray (not included)'],
+  ]) assert.equal(await priced(request, title), 49900, title);
+  for (const [request, title] of [
+    ['Nord Electro 7 HP', 'Nord Electro 7 HP Stand (Keyboard Not Included)'], ['iPhone 16', 'iPhone 16 Case - Included Screen Protector'],
+    ['iPhone 16', 'iPhone 16 Case (Phone Not Included)'],
+  ]) assert.equal(await priced(request, title), null, title);
+  // A seller page is matched by the catalog product's own name.
+  const nord = products.find(product => product.id === 'nord-electro-7-hp')!;
+  const other = (name: string) => conflictingVariant(nord, name, 'in_stock');
+  assert.equal(other('Nord Electro 7 HP - Stand (not included)'), false);
+  assert.equal(other('Nord Electro 7 HP Stand'), true);
+  assert.equal(other('Nord Electro 7 HP Stand (Keyboard Not Included)'), true);
 });
 
 test('a part named right after the item, or after its model code alone, does not price the item', async () => {

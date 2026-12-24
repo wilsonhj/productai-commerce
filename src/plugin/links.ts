@@ -180,8 +180,9 @@ export function createLinks(
     for (const link of links.rows) records[link.provider] = link;
     function available(source: Source) {
       if (source === 'perplexity' && !perplexityAllowed) return denied('Search is disabled on this deployment.');
+      // The settings page offers no form for a server credential, so an older link must not block it.
+      if (env?.[source]) return allowed;
       const link = records[source];
-      if (!link && env?.[source]) return allowed;
       if (source === 'axioms' && !axioms) return denied('Axioms access is disabled on this deployment.');
       if (!link) return denied('Connect your account in provider settings.');
       if (!eligible(actor, link) || link.status === 'failed') return denied('Authorization failed. Reconnect your account.');
@@ -195,7 +196,7 @@ export function createLinks(
       return allowed;
     }
     const truth = available('axioms');
-    const merchant = truth.available && merchantAllowed(actor) && axioms?.merchantScopes.length &&
+    const merchant = truth.available && !env?.axioms && merchantAllowed(actor) && axioms?.merchantScopes.length &&
       axioms.merchantScopes.every(s => records.axioms?.scopes.includes(s));
     // `renewable` says only whether a renewal may still be tried. Claiming one must not
     // end an approved run that is using the current access token.
@@ -457,7 +458,7 @@ export function createLinks(
         if (!capabilities[p].available) throw new PluginError('forbidden');
         const source = p === 'simplycodes' ? 'axioms' : p;
         if (credentials[source]) continue;
-        const link = records[source];
+        const link = env?.[source] ? undefined : records[source];
         if (!link) credentials[source] = env?.[source];
         else {
           const secret = await vault.get(link.revision);

@@ -43,7 +43,8 @@ const lastManual = /(?<![/-])(?<!\b(?:semi[- ]?automatic|fully|auto) )\bmanual\b
 // interface is never one of these, and an item outside the catalog is not when its own name ends there.
 const afterName = (nouns: string, end = '') => new RegExp(
   String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|${end}]|[-–—]\s|for\b))`, 'iu');
-const catalogTrailing = afterName('cover|case|skin|sleeve');
+const catalogTrailing = afterName('cover|case|skin|sleeve|strap|stand|remote(?: control)?|(?:battery )?(?:charger|grip)|batter(?:y|ie)|(?:lens )?filter'
+  + '|(?:(?:ac|dc) )?power (?:supply|supplie|adapter|cord|cable)|(?:ac|dc) adapter|(?:(?:usb(?:-[abc])?|hdmi|charging) )?cable');
 // Parts that are not a product of their own under the item's name or model code, so a comma can follow them.
 // "Battery", "charger", "charging cable" and "headphone stand" are left out: "Anker 737 Charger" is the product.
 const parts = 'portafilter|water tank|drip tray|power cord|gasket|steam wand|(?:grinder )?burr(?: set)?|filter basket|accessor(?:y|ies) kit'
@@ -121,7 +122,19 @@ export function asks(request: string, word: string): boolean {
 }
 
 const comesWith = /\b(?:with|includes?|including|incl|inc|comes|bundled|bundle|complete|free|bonus|boxed?|and)\b|\bw\/|[+&]/i;
+// "Stand (not included)", "battery (included)": the item is what is sold.
+const besides = /^[\s([–—-]*(?:(?:is|are) )?(?:(?:not )?included|sold separately)(?=\s*(?:$|[)\]|]))/i;
 const rightBefore = /\bin(?: (?:a|an|its))?\s*$|\bplus(?: (?:free|a|an|the))?\s*$/i;
+
+/** Where the title begins to list what comes with the item it named, or Infinity. */
+function listStart(title: string, end: number): number {
+  const rest = end < 0 ? '' : title.slice(end);
+  const kind = /\p{L}{3}/u.exec(rest);
+  // Words for what the item is, then a comma, begin a list of what comes with it.
+  const comma = kind ? rest.indexOf(',', kind.index + 3) : -1;
+  const joined = comesWith.exec(rest);
+  return Math.min(comma < 0 ? Infinity : end + comma + 1, joined ? end + joined.index + joined[0].length : Infinity);
+}
 
 /**
  * Reads whether the words around a mention say it comes along with the item ("with manual", "dust cover
@@ -129,14 +142,10 @@ const rightBefore = /\bin(?: (?:a|an|its))?\s*$|\bplus(?: (?:free|a|an|the))?\s*
  * mentions costs no more than its length.
  */
 function bundling(title: string, end: number) {
-  const rest = end < 0 ? '' : title.slice(end);
-  const kind = /\p{L}{3}/u.exec(rest);
-  // Words for what the item is, then a comma, begin a list of what comes with it.
-  const comma = kind ? rest.indexOf(',', kind.index + 3) : -1;
-  const joined = comesWith.exec(rest);
-  const listed = Math.min(comma < 0 ? Infinity : end + comma + 1, joined ? end + joined.index + joined[0].length : Infinity);
+  const listed = listStart(title, end);
   return (start: number, length: number): boolean => {
-    if (/^[\s)\]]*(?:(?:is|are) )?(?:included|inside|incl\b)|^\s*[+&]\s/i.test(title.slice(start + length))) return true;
+    if (/^[\s)\]]*(?:(?:is|are) )?(?:included|inside|incl\b)|^\s*[+&]\s/i.test(title.slice(start + length))
+      || besides.test(title.slice(start + length))) return true;
     const afterItem = end >= 0 && end <= start;
     const before = title.slice(Math.max(afterItem ? end : 0, start - 40), start);
     return (afterItem ? listed <= start : comesWith.test(before)) || rightBefore.test(before);
@@ -161,10 +170,45 @@ export function notTheItem(name: string, request: string, partNumber?: string, c
     const part = at < 0 ? null : trailingPart.exec(title.slice(at))?.[0];
     // A request for a "building kit" does not ask for a "light kit", but one for a "light kit" asks for an "LED light kit".
     const asked = part && (/\bkits?\s*$/i.test(part) ? part.match(/(?!(?:led|leather|official|genuine)\b)\b\p{L}+/giu)! : [lastWord(part)!]).every(word => asks(request, word));
-    if (part && !asked) return true;
+    if (part && !asked && !besides.test(title.slice(at + part.length))) return true;
   }
   const bundled = bundling(title, end);
   return mentions.some(mention => !asks(request, lastWord(mention[0])!) && !bundled(mention.index, mention[0].length));
+}
+
+// Words that name another model when they follow a word of the requested name.
+const modelWord = /^(?:pro|max|plus|ultra|mini|lite|ti|super|se|i{2,3}|iv|vi{1,3}|ix)$/;
+// "Ultra HD", "Mini LED": a feature, not a model.
+const feature = /^(?:ultra (?:hd|uhd|wide|short|retina)|mini (?:led|usb|hdmi|displayport))$/;
+const generation = ['', '', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix'];
+// A size keeps its decimal, fraction, range or symbol, so none of its digits stands alone: 5.7, 3/8, 4-6, 8".
+const modelWords = /\d+[.,]\d+|\d(?:[/⁄]\d+|[–-]\d{1,2}(?![\p{L}\d])|["”′×%°]|'(?!s))|[\p{L}\p{N}]+/gu;
+const countOf = /^(?:in|inch|inches|ft|foot|feet|mm|cm|m|qts?|quarts?|cups?|oz|lbs?|kg|g|l|liters?|litres?|gal|gallons?|gb|tb|packs?|pcs?|pieces?|counts?|ct|sets?|speeds?|years?|yrs?|months?|person|people|doors?|drawers?|tiers?|ply|ports?|slices?|baskets?|burners?|zones?|stars?|hp|stage|way|x|k|v|w)$/;
+
+/**
+ * Whether the title names a sibling of the requested model: "iPhone 16 Pro Max" for "iPhone 16", "Switch 2"
+ * for "Switch". The word after a brand describes less, so only the other requested words are followed. What a
+ * bundle adds after the item ("with Nintendo Switch Pro Controller") is not read.
+ */
+export function anotherModel(name: string, request: string, partNumber?: string): boolean {
+  const title = name.normalize('NFKC');
+  if (partNumber && endOf(title, spelled(partNumber)) >= 0) return false;
+  // "Mark II", "MkII" and "Mark 2" are read as "II".
+  const words = (value: string): string[] => value.normalize('NFKC').toLowerCase()
+    .replace(/\b(?:mark|mk)[ .-]?([2-9]|i{2,3}|iv|vi{0,3}|ix)\b/g, (_, mark) => generation[mark] ?? mark).match(modelWords) ?? [];
+  const wanted = words(request), listed = words(title.slice(0, listStart(title, itemEnd(title, request))));
+  const followed = new Set(wanted.length > 1 ? wanted.slice(1) : wanted);
+  return listed.some((word, index) => {
+    const before = listed[index - 1];
+    if (!before || !followed.has(before) || wanted.includes(word)) return false;
+    // "20V MAX" is a battery line.
+    // "4070 Super" and "Ti Super" are models. "Super Retina" is a screen.
+    if (word === 'super' && !/^(?:\d{4}|ti)$/.test(before)) return false;
+    if (modelWord.test(word)) return !/^\d+v$/.test(before) && !feature.test(word + ' ' + listed[index + 1]);
+    // "R6 V" and "S25 FE" follow a model code. "20 V" is a voltage and "FE 24-70" a mount.
+    if (word === 'v' || word === 'fe') return /^\p{L}+\d+$/u.test(before);
+    return /^[2-9]$/.test(word) && /\p{L}$/u.test(before) && !countOf.test(listed[index + 1] ?? '');
+  });
 }
 
 /** Whether the title prices several units where the shopper asked for no pack or lot. */

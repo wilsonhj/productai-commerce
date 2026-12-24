@@ -257,6 +257,28 @@ test('only a pinned operator may use server credentials', integration, async t =
   await assert.rejects(local.capabilities(other), PluginError);
 });
 
+test('a server credential replaces an account connected before it was set', integration, async t => {
+  const { create, post, pool, storage } = await fixture(t);
+  const own = 'pplx-' + random();
+  assert.equal((await post('perplexity', { key: own })).status, 303);
+  // The same account, linked under the earlier settings.
+  await pool.query(`INSERT INTO plugin_provider_links
+    (tenant,subject,client_id,grant_version,provider,revision,policy,status,scopes,expires_at)
+    VALUES ($1,$2,$3,$4,'axioms',$5,'earlier','ready',$6,$7)`,
+  [alice.tenant, alice.subject, alice.clientId, alice.grantVersion, crypto.randomUUID(), ['truth'], Date.now() + 300_000]);
+  const credentials = { axioms: random(), perplexity: 'pplx-' + random() };
+  const local = create({ profile: 'self-hosted', axioms: undefined,
+    operator: { tenant: alice.tenant, subject: alice.subject, credentials } });
+  const caps = await local.capabilities(alice);
+  assert.equal(caps.perplexity.reason, null);
+  assert.equal(caps.axioms.reason, null);
+  assert.equal(caps.simplycodes.available, false);
+  const operations = (['perplexity', 'axioms'] as const).map(provider => ({ provider, available: true, cap: 1 }));
+  const opened = await local.open(alice, { actor: alice, linkRevision: caps.revision, operations } as unknown as Plan);
+  assert.ok(opened.perplexity === credentials.perplexity && opened.axioms === credentials.axioms);
+  assert.equal(storage.size, 1);
+});
+
 test('KV v2 uses write-once paths and destroys every version', async () => {
   const access = random();
   const secret = { value: random() };

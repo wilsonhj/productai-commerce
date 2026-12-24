@@ -108,7 +108,7 @@ test('a reused answer says so and keeps the time of the original check', async t
   const button = Object.assign(new FakeButton(), { textContent: 'Check product claim', disabled: true });
   const elements = { '#check-claim': button, '#claim-status': { textContent: '' }, '#claim-results': { innerHTML: '' } };
   t.mock.method(globalThis, 'fetch', async () => Response.json({ mode: 'live', status: 'graded', reused: true,
-    checkedAt: '2026-03-04T12:00:00.000Z', claims: [{ ...finding, state: 'verified' }] }));
+    checkedAt: new Date(2026, 2, 4, 12).toISOString(), claims: [{ ...finding, state: 'verified' }] }));
   bindClaimCheck({ querySelector: (selector: keyof typeof elements) => elements[selector], dataset: { cardId: card.id } });
   button.dispatchEvent(new Event('click'));
   await nextTurn();

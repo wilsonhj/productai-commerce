@@ -233,7 +233,8 @@ test('quotes of a removed configuration wait in the tab, outside comparisons, an
 });
 
 test('a kept quote loses its confirmation to the same changes as a visible one', t => {
-  const confirmed = { confirmed: 'on', stockAt: '2026-12-19T12:00' };
+  // The field holds local time, so noon can be after the sellout. Two days earlier is before it in every zone.
+  const confirmed = { confirmed: 'on', stockAt: '2026-12-17T12:00' };
   for (const change of ['deadline', 'currency', 'sellout'] as const) {
     const { quotes, parts, save } = panel(t);
     quotes.sync(camera.id, entries);
