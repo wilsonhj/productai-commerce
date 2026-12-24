@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { products } from '../src/cards.ts';
+import { conflictingVariant } from '../src/models.ts';
 import { excludesSalesTax, hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
 
@@ -44,7 +46,8 @@ test('a listing for another model of the same line does not price the requested 
     ['Nintendo Switch console', ['Nintendo Switch 2 Console', 'Nintendo Switch Lite Console'], ['Nintendo Switch Console with Joy-Con', 'Nintendo Switch OLED Console',
       'Nintendo Switch Console with Nintendo Switch Pro Controller', 'Nintendo Switch Console + Nintendo Switch Pro Controller', 'Nintendo Switch + Pro Controller']],
     // What a bundle adds does not name the item, and does not hide its own name.
-    ['iPhone 16', ['Apple iPhone 16 Pro + Case', 'Apple iPhone 16 Pro Max with Charger', 'New and Sealed Apple iPhone 16 Plus'], ['Apple iPhone 16 with Charger']],
+    ['iPhone 16', ['Apple iPhone 16 Pro + Case', 'Apple iPhone 16 Pro Max with Charger', 'New and Sealed Apple iPhone 16 Plus'], ['Apple iPhone 16 with Charger', 'Apple iPhone 16 - Super Retina XDR Display']],
+    ['RTX 4080', ['ASUS GeForce RTX 4080 Super 16GB'], []],
     ['Canon EOS R6 body', ['Canon EOS R6 Mark II Camera Body', 'Canon EOS R6 V Body'], ['Canon EOS R6 Mirrorless Camera Body']],
     ['Sony A7', ['Sony A7 IV Camera'], ['Sony A7 Mirrorless Camera']], ['RTX 4070', ['ASUS GeForce RTX 4070 Ti Super 16GB'], ['ASUS GeForce RTX 4070 12GB']],
     ['Galaxy S25', ['Samsung Galaxy S25 Ultra 256GB', 'Samsung Galaxy S25 FE'], ['Samsung Galaxy S25 256GB']],
@@ -78,6 +81,24 @@ test('an accessory named right after a catalog camera, keyboard or interface doe
   for (const title of ['Focusrite Scarlett 2i2 4th Gen USB Audio Interface', 'Focusrite Scarlett 2i2 4th Gen with USB-C Cable', 'Focusrite Scarlett 2i2 4th Gen (USB Cable Included)']) {
     assert.equal(await priced('Focusrite Scarlett 2i2 4th Gen', title), 9900, title);
   }
+});
+
+test('an accessory the title says is not included, or is included, does not hide the item', async () => {
+  const priced = async (request: string, title: string) => (await web(title, '$499.00', request, ''))[0] ?? null;
+  for (const [request, title] of [
+    ['Acme ESP-900XL mixer', 'Acme ESP-900XL mixer cover (not included)'],
+    ['Breville Barista Express BES870XL', 'Breville BES870XL drip tray (not included)'],
+  ]) assert.equal(await priced(request, title), 49900, title);
+  for (const [request, title] of [
+    ['Nord Electro 7 HP', 'Nord Electro 7 HP Stand (Keyboard Not Included)'], ['iPhone 16', 'iPhone 16 Case - Included Screen Protector'],
+    ['iPhone 16', 'iPhone 16 Case (Phone Not Included)'],
+  ]) assert.equal(await priced(request, title), null, title);
+  // A seller page is matched by the catalog product's own name.
+  const nord = products.find(product => product.id === 'nord-electro-7-hp')!;
+  const other = (name: string) => conflictingVariant(nord, name, 'in_stock');
+  assert.equal(other('Nord Electro 7 HP - Stand (not included)'), false);
+  assert.equal(other('Nord Electro 7 HP Stand'), true);
+  assert.equal(other('Nord Electro 7 HP Stand (Keyboard Not Included)'), true);
 });
 
 test('a part named right after the item, or after its model code alone, does not price the item', async () => {
