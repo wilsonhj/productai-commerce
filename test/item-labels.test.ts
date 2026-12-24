@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasQualifiedPurchaseTerms } from '../src/price-context.ts';
+import { excludesSalesTax, hasQualifiedPurchaseTerms } from '../src/price-context.ts';
 import { createPerplexityOfferSource, createShoppingOfferSource, createWebOfferSource } from '../src/engine/offers.ts';
 
 // Items outside the catalog, through the case search sources. Each call returns the lead's price,
@@ -135,6 +135,7 @@ test('an amount marked as excluding sales tax does not price the item where shel
     assert.deepEqual(await at(...market, snippet), [null, null], snippet);
   }
   assert.deepEqual(await at(...gb, '£499.00', machine + ' (ex VAT)'), [null, null]);
+  assert.ok(excludesSalesTax('MX', machine, '$9,999.00 + IVA'));
   for (const [market, snippet] of [
     [gb, '£499.00 inc VAT'], [gb, '£499.00 incl. VAT'], [de, '499,00 € inkl. MwSt.'], [de, '499,00 € inkl. MwSt., zzgl. Versand'],
     [de, '499,00 €. Gewicht netto 5 kg.'], [au, '$499.00 inc GST'],
@@ -182,6 +183,20 @@ test('other ways of saying ended, former, held or credited do not price the item
   }
   for (const part of ['Portafilter', 'Water Tank', 'Drip Tray', 'Power Cord', 'Gasket', 'Carrying Bag', 'Stand', 'Accessories']) {
     assert.deepEqual(await web('Acme ESP-900XL ' + part), [null], part);
+  }
+});
+
+test('a stock notice that follows a delivery offer still withholds the price', async () => {
+  for (const notice of ['Free delivery Currently unavailable.', 'Free shipping on all orders currently unavailable',
+    'Fast delivery Currently unavailable', 'FREE delivery Temporarily unavailable', 'Delivery: item currently unavailable']) {
+    assert.deepEqual(await read('US', speaker, speaker + ' Speaker', '$328.00 ' + notice), [null], notice);
+  }
+  for (const [country, notice] of [['FR', 'Livraison gratuite Indisponible'], ['DE', 'Kostenlose Lieferung Nicht verfügbar'],
+    ['IT', 'Spedizione gratuita Non disponibile']] as const) {
+    assert.deepEqual(await read(country, speaker, speaker, '328,00 € ' + notice), [null], notice);
+  }
+  for (const service of ['In-Store Pickup Currently Unavailable', 'Store pickup: Currently unavailable', 'Delivery to your area is currently unavailable']) {
+    assert.deepEqual(await read('US', speaker, speaker + ' Speaker', '$328.00. ' + service), [32800], service);
   }
 });
 
@@ -282,21 +297,23 @@ test('a decomposed spelling reads like the composed one', async () => {
 // from every position, and dots or spaces that two patterns could share. Each bound is many times the time they
 // take now and a small part of what they took then.
 test('hostile listing text at the length limit does not stall a search', async () => {
+  // Processor time, so other work on the machine cannot fail this.
+  const spent = () => process.cpuUsage().user / 1000;
   const long = (head: string, atom: string) => (head + atom.repeat(8192)).slice(0, 8192);
   const rows = Array.from({ length: 4 }, (_, i) => ({ source: 'Shop', link: `https://shop.example.de/p/${i}`, price: '499,00 €',
     title: long('Acme Widget ', 'and lens cap | '), snippet: '499,00 €' }));
   const fetch = async () => Response.json({ shopping: rows });
-  let started = performance.now();
+  let started = spent();
   await createShoppingOfferSource('example-only', { fetch }).find({ text: 'Acme Widget', country: 'DE', currency: 'EUR' });
-  assert.ok(performance.now() - started < 3000, 'title of mentions');
+  assert.ok(spent() - started < 3000, 'title of mentions');
   for (const snippet of [long('499,00 € ', '-'), long('€1', '.'), long('€1', ','), long('499,00 € ', '1\u00a0')]) {
     const results = Array.from({ length: 10 }, (_, i) => ({ title: 'Acme Widget', url: `https://shop.example.de/p/${i}`, snippet }));
     const web = createPerplexityOfferSource('example-only', { fetch: async () => Response.json({ results }) });
-    started = performance.now();
+    started = spent();
     await web.find({ text: 'Acme Widget', country: 'DE', currency: 'EUR' });
-    assert.ok(performance.now() - started < 800, snippet.slice(0, 16));
+    assert.ok(spent() - started < 800, snippet.slice(0, 16));
   }
-  started = performance.now();
+  started = spent();
   hasQualifiedPurchaseTerms('price' + ' '.repeat(32768) + 'x');
-  assert.ok(performance.now() - started < 500, 'spaces after a price word');
+  assert.ok(spent() - started < 500, 'spaces after a price word');
 });

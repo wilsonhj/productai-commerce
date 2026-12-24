@@ -736,6 +736,24 @@ async function compareNordListings(page, rows, decision) {
     assert.equal(await row.getByLabel('Offer status').inputValue(), 'pending');
   }
 
+  // The same page can come back described as used. A quote confirmed for a new item no longer holds.
+  await us.locator('[name="approved"]').check();
+  await us.getByLabel('Offer status').selectOption('confirmed');
+  assert.match(await decision.innerText(), /example\.com is the only confirmed total/);
+  await page.route('**/api/comparison', route => route.fulfill({ json: {
+    mode: 'live', evidence: [], options: [{ id: 'used', title: 'Nord', relation: 'matching_title', condition: 'used', merchant: 'example.com',
+      url: 'https://example.com/product', currency: 'USD', priceCents: 300000, observedAt: '2026-01-05T10:00:00Z' }],
+  } }), { times: 1 });
+  await page.getByRole('button', { name: 'Find buying options' }).click();
+  await page.locator('#automatic-comparison button[type="submit"]:enabled:not([aria-disabled])').waitFor();
+  await page.locator('.research-results').getByRole('button', { name: 'Compare this listing from example.com' }).click();
+  assert.equal(await rows.count(), 4);
+  assert.match(await us.getByRole('status').filter({ hasText: 'Listed condition' }).innerText(),
+    /Listed condition changed from New to Used\. Confirm the quote again before comparing\./i);
+  assert.equal(await us.getByLabel('Offer status').inputValue(), 'pending');
+  assert.equal(await us.locator('[name="item"]').inputValue(), '2,750');
+  assert.doesNotMatch(await decision.innerText(), /only confirmed total/);
+
   // Added options can be removed, and the rest are renumbered. The first two stay.
   const remove = page.getByRole('button', { name: /^Remove option/ });
   assert.deepEqual(await remove.allInnerTexts(), ['Remove option 3', 'Remove option 4']);
