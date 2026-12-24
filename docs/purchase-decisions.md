@@ -10,6 +10,8 @@ If you're still choosing, start with [`$research-products`](../.agents/skills/re
 
 ### Try it offline
 
+Before disconnecting, use Node 24 and run `npm ci` from the repository root to install the project dependencies.
+
 **Example data** · Start a fresh conversation with web access and live providers disabled.
 
 > Use $research-products with only the [keyboard fixture](../test/fixtures/research-products/keyboards.json). I need hammer action and a bare weight below 30 lb. Which models qualify? Show your sources and tell me what I still need to try. Then change the limit to 37 lb.

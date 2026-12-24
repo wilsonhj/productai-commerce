@@ -95,4 +95,4 @@
 | Handoff and restart | Passed in role-play and with local case creation. A fresh case required a model choice, buying request and new context. Zero additional provider attempts. No consent transferred. |
 | Live category coverage or merchant offers | Untested. These require a separate operator-supervised trial. |
 
-The focused checks passed 42 tests. Node 24 type checking and the full suite passed with PostgreSQL 16 enabled. The evaluator can reject malformed evidence and common sensitive citation patterns. A reviewer still needs to check the source, identity, conversion and applicability of each observation.
+All 44 focused tests passed after the citation fixes. Node 24 type checking and the full suite passed with PostgreSQL 16 enabled. The evaluator can reject malformed evidence and common sensitive citation patterns. A reviewer still needs to check the source, identity, conversion and applicability of each observation.

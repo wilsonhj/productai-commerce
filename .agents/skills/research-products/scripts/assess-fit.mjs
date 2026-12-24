@@ -3,7 +3,7 @@ import { parse } from 'tldts';
 import { z } from 'zod';
 import { personalDetail } from '../../../../src/engine/privacy.ts';
 
-const privateMarker = /(?:^|[\W_])(?:bearer|token|secret|password|api[ _-]?key|session|user[ _-]?(?:name|id)|accounts?)(?=$|[\W_])/i;
+const privateMarker = /(?:^|[\W_])(?:bearer|token|secret|password|api[ _-]?key|sessions?|phpsessid|user[ _-]?name|accounts?|(?:j?session|user|account|order|profile)[ _-]?id)(?=$|[\W_])/i;
 
 function safeLocator(value) {
   if (value.length > 2000) return false;
@@ -21,8 +21,9 @@ function safeLocator(value) {
   if (!host.domain || !(host.isIcann || ['example', 'test'].includes(host.publicSuffix))) return false;
   let path;
   try { path = decodeURIComponent(value.slice(origin[0].length)).normalize('NFKC'); } catch { return false; }
-  return !/[\p{C}\\?#@%]/u.test(path) && !/\/(?:users?|profiles?)(?:\/|$)/i.test(path)
-    && !privateMarker.test(path) && !personalDetail(path);
+  if (/[\p{C}\\?#@%]/u.test(path) || privateMarker.test(path) || /\/(?:users?|profiles?|orders?)(?:\/|$)/i.test(path)) return false;
+  // As in the purchase server, mask standalone product IDs only after checking for private paths.
+  return !personalDetail(path.replace(/\/\d{7,}(?=\.p$|\/|$)/g, '/sku'));
 }
 
 const text = z.string().min(1).refine(s => s === s.trim() && !/\p{C}/u.test(s));

@@ -164,6 +164,29 @@ test('rejects private identifiers in citation hostnames while allowing public us
   reject(from('https://manual.api-key.example.org/spec'), '$.observations[0].locator');
 });
 
+test('accepts standalone numeric product IDs only on public citation paths', () => {
+  const from = (path: string) => ({ ...decision, observations: [{ ...fact, locator: 'https://manual.example/' + path }] });
+  for (const path of ['products/6534615', 'products/6534615.p']) {
+    assert.equal(assess(from(path)).results[0].status, 'fits');
+  }
+  for (const path of [
+    'accounts/6534615', 'orders/6534615', 'profiles/6534615', 'sessions/6534615',
+    'orderId/6534615', 'accountId/6534615', 'profileId/6534615', 'products/EXAMPLE_CANARY6534615',
+  ]) {
+    reject(from(path), '$.observations[0].locator');
+  }
+});
+
+test('rejects explicit session identifiers in plain and encoded paths without echoing them', () => {
+  for (const path of [
+    'specs;jsessionid=EXAMPLE_CANARY', 'sessionId/EXAMPLE_CANARY', 'PHPSESSID/EXAMPLE_CANARY',
+    'specs%3Bjsessionid%3DEXAMPLE_CANARY', '%73essionId%2FEXAMPLE_CANARY',
+  ]) {
+    const locator = 'https://manual.example/' + path;
+    reject({ ...decision, observations: [{ ...fact, locator }] }, '$.observations[0].locator');
+  }
+});
+
 test('rejects unsafe public links and personal or path-like citation labels', () => {
   for (const locator of [
     'http://manual.example/', 'https://localhost/', 'https://files.local/', 'https://127.0.0.1/',
