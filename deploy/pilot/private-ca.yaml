@@ -1,0 +1,13 @@
+# Optional. Add as a second -f file when PostgreSQL, Vault or the issuer uses a private CA.
+services:
+  plugin: &ca
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/private-ca.pem
+    volumes:
+      - type: bind
+        source: ${COMMERCE_CA_FILE:?Set the absolute path of the CA certificate}
+        target: /run/private-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+  migrate: *ca

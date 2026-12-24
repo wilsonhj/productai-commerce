@@ -25,9 +25,9 @@ node --test scripts/validation/plugin-edge.mjs
 ```
 
 Require zero failures and zero skips, including the existing browser and database
-checks. The edge test starts Caddy twice with the [production rules](Caddyfile),
+checks. The edge test runs Caddy with the [production rules](Caddyfile),
 temporary loopback listeners, a private CA and a local Commerce fixture. It
-checks discovery, cancellation, untrusted traffic, a dropped response and
+checks discovery, cancellation, untrusted traffic, lost responses, timeouts and
 log privacy. It never installs a trust root or contacts a real issuer.
 
 Confirm the reviewed revision includes [public Axioms OAuth](https://github.com/wilsonhj/productai-commerce/pull/53).
@@ -49,8 +49,8 @@ before each migration and startup. Compose requires a value but also accepts tag
    port. Point that name directly at the host. Allow inbound TCP 443 for clients
    and [ACME TLS-ALPN validation](https://caddyserver.com/docs/automatic-https#tls-alpn-challenge).
    Caddy stores certificates and private keys in the project’s `certificates`
-   volume. Protect and retain it across replacements. The admin API and HTTP
-   redirects are off.
+   volume. Protect and retain it across replacements. The admin API, HTTP
+   challenge and redirects are off.
 2. Reserve `172.28.244.0/29` for the private bridge. Resolve subnet conflicts
    before starting. Only Caddy and the plugin share it. The fixed Caddy address
    is also the plugin's trusted peer. Keep Docker administration private.
@@ -59,11 +59,14 @@ before each migration and startup. Compose requires a value but also accepts tag
    sources. Apply connection and rate limits there. Keep timeouts above three
    minutes. Disable request capture in infrastructure logs, traces and database
    diagnostics. Monitor availability, certificate expiry and aggregate service
-   metrics. Caddy discards runtime logs because even upstream errors can include
-   private queries.
+   metrics. Caddy logs startup and certificate events. It omits request and
+   proxy errors because they can include private queries.
 3. Provision a fresh private PostgreSQL 16 database and Vault KV v2 mount.
    Require verified TLS outside loopback, including `?sslmode=verify-full` for
-   PostgreSQL. Use a migration role that owns the schema and a narrower
+   PostgreSQL. For a private CA, set `COMMERCE_CA_FILE` to the absolute path of
+   its certificate, readable by every user, and add
+   `-f deploy/pilot/private-ca.yaml` after the first `-f` option in every
+   Compose command below. Use a migration role that owns the schema and a narrower
    application role with schema usage and the required table and sequence
    permissions. Use the [documented Vault policy](../../docs/configuration.md#required-startup-settings).
    Rehearse a consistent encrypted backup and restore of both stores and
@@ -111,7 +114,16 @@ It excludes operator keys and the upstream Axioms client secret.
 ```sh
 docker compose -f deploy/pilot/compose.yaml config --quiet
 docker compose -f deploy/pilot/compose.yaml up -d edge plugin
+docker compose -f deploy/pilot/compose.yaml ps -a
+docker compose -f deploy/pilot/compose.yaml logs edge plugin
 ```
+
+`config` and `up -d` can succeed while plugin settings are missing. Both services
+must stay up without restarting. If the plugin logs `Commerce startup failed`,
+check every required setting, the database URL and the migration. If HTTPS does
+not work, look for `tls.obtain` errors in the `edge` log. Then check public DNS,
+inbound TCP 443, CAA records and outbound access to the certificate authority.
+Fix the cause before restarting, because authorities limit failed attempts.
 
 ## Verify before inviting anyone
 
@@ -126,8 +138,12 @@ unverified checks open and follow the [supervised protocol](../../docs/plugin/va
 
 ## Rollback
 
-Stop traffic and workers. Restore the previous matching image and consistent
-database, Vault and key backups. Before reopening, reconcile revocations and
+Stop traffic and workers with
+`docker compose -f deploy/pilot/compose.yaml stop`. Restore the previous matching
+image, its `deploy/pilot` files and consistent database, Vault and key backups.
+Unset every `COMMERCE_AXIOMS_*` setting before starting an image without
+[public Axioms OAuth](https://github.com/wilsonhj/productai-commerce/pull/53),
+which refuses to start with them. Before reopening, reconcile revocations and
 allowance debits since the backup for each account and provider. Preserve active
 rate limits. If usage for the current UTC day is unknown, keep the affected
 source disabled with a zero limit in `COMMERCE_DAILY_LIMITS`.

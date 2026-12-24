@@ -3,9 +3,15 @@
 	persist_config off
 	auto_https disable_redirects
 
-	# Even upstream connection errors can contain private callback queries.
+	# Port 80 is closed, so prove domain control on 443 only.
+	cert_issuer acme {
+		disable_http_challenge
+	}
+
+	# Request and proxy errors can contain private callback queries.
+	# Startup and certificate errors stay visible.
 	log {
-		output discard
+		exclude http.log http.handlers
 	}
 	servers {
 		protocols h1 h2

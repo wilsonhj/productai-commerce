@@ -4,6 +4,10 @@ services:
     restart: unless-stopped
     stop_grace_period: 5m
     depends_on: [plugin]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Listen on 443 and read a Caddyfile owned by the operator.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
     environment:
       COMMERCE_ORIGIN:
     ports:
@@ -20,6 +24,8 @@ services:
     restart: unless-stopped
     stop_grace_period: 5m
     networks: [pilot]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     environment:
       COMMERCE_ORIGIN:
       COMMERCE_TRUSTED_PROXY: *proxy
@@ -49,6 +55,8 @@ services:
     image: *commerce
     profiles: [maintenance]
     command: [node, src/plugin/migrate.ts]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     environment:
       COMMERCE_DATABASE_URL: *database
 
