@@ -14,6 +14,7 @@ With Node.js 24, run `npm ci` from the repository root. Choose a mode and open t
 | Test the private Commerce plugin for cloud chat or REST | [Start with the offline SDK and comparison](plugin/README.md), then [check host eligibility](plugin/hosts.md) and [verify a candidate](plugin/validation.md) |
 | Bring live comparisons to guides and partner apps | [Read the rollout proposal and measurement plan](growth.md) |
 | Compare camera configurations and trade-in timing | [Try the shortlist examples](shortlist.md#try-the-two-examples) and [compare written quotes](shortlist.md#compare-written-quotes) |
+| Decide which model fits before shopping | [Ask the Product Research Advisor](purchase-decisions.md#choose-a-model-first) and [try it offline](purchase-decisions.md#try-it-offline) |
 | Check seller prices and stock for an exact model | [Find supported listings](merchant-inventory.md) and [review the discovery API](api.md#product-discovery) |
 | See how a delivery deadline changes the best offer | [Follow the demo](tour.md#follow-the-demo) |
 | Estimate shipping on a listing | [Try Compare this listing](tour.md#compare-this-listing) |
@@ -73,7 +74,7 @@ The [purchase decision engine](superpowers/specs/2026-12-07-purchase-decision-en
 
 The [Milestone 3 pilot spec](milestone-three/plan.md) and [field runbook](milestone-three/pilot-runbook.md) cover the December 6 hackathon and the decision to start production work. The [Milestone 1 plan](milestone-one/README.md) and [Milestone 2 results](milestone-two/plan.md) document the earlier releases.
 
-**Decision brief and engineering specifications · November 30, 2026 · Draft for private engineering review**
+**Decision brief and engineering specifications · November 30, 2026 · Draft for engineering review**
 
 ## Investment decision
 
@@ -108,4 +109,4 @@ The architecture specification contains capability boundaries, integration contr
 
 1. Read `platform/research-and-architecture.md` and `applications/01-publisher-card.md` for the recommended build.
 2. Choose the alternative most suited to existing access in `applications/02-budget-checker.md`, `03-fit-adviser.md`, or `04-promotion-qa.md`.
-3. Use `platform/delivery-handoff.md` to align on the contract before opening implementation branches in the private repository.
+3. Use `platform/delivery-handoff.md` to align on the contract before opening implementation branches in this repository.
