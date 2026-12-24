@@ -2,6 +2,7 @@ import { sellerPlan, readSellers, type SellerSettings } from './discovery-seller
 import { createApprovals, fingerprint } from './approvals.ts';
 import { offerMarkets, offerRequest, OfferError, type OfferSource, type OfferLead } from './engine/offers.ts';
 import { personalDetail } from './engine/privacy.ts';
+import { anotherModel } from './item-labels.ts';
 import { units, withoutProductNumbers } from './product-numbers.ts';
 
 const conditions = ['any', 'new', 'open-box', 'refurbished', 'used'] as const;
@@ -85,7 +86,8 @@ export function displayLead(item: DiscoveryItem, lead: OfferLead) {
   const requested = chips(item.name + ' ' + (item.variant ?? ''));
   const listed = chips(lead.title);
   const conflict = requested.length && (listed.length !== 1 || !requested.every(chip => chip === listed[0]));
-  if (!mentions(item.name) || (item.partNumber && !lead.namesPartNumber) || conflict) review.push('Check model');
+  if (!mentions(item.name) || (item.partNumber && !lead.namesPartNumber) || conflict
+    || anotherModel(lead.title, item.name + ' ' + (item.variant ?? ''), item.partNumber)) review.push('Check model');
   if (item.variant && !mentions(item.variant)) review.push('Check configuration');
   if (item.condition !== 'any' && lead.condition !== item.condition.replace('-', '_')) review.push('Check condition');
   if (lead.saleWarning) review.push(lead.saleWarning === 'import' ? 'Possible import' : 'Possible rental');

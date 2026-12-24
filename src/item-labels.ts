@@ -168,6 +168,30 @@ export function notTheItem(name: string, request: string, partNumber?: string, c
   return mentions.some(mention => !asks(request, lastWord(mention[0])!) && !bundled(mention.index, mention[0].length));
 }
 
+// Words that name another model when they follow a word of the requested name.
+const modelWord = /^(?:pro|max|plus|ultra|mini|lite|ti|super|se|mark|mk|i{2,3}|iv|vi{1,3}|ix)$/;
+const countOf = /^(?:in|inch|inches|ft|foot|feet|mm|cm|m|qts?|quarts?|cups?|oz|lbs?|kg|g|l|liters?|litres?|gal|gallons?|gb|tb|packs?|pcs?|pieces?|counts?|ct|sets?|speeds?|years?|yrs?|months?|person|people|doors?|drawers?|tiers?|ply|ports?|slices?|stage|way|x|k|v|w)$/;
+
+/**
+ * Whether the title names a sibling of the requested model: "iPhone 16 Pro Max" for "iPhone 16", "Switch 2"
+ * for "Switch". The word after a brand describes less, so only the other requested words are followed.
+ */
+export function anotherModel(title: string, request: string, partNumber?: string): boolean {
+  if (partNumber && endOf(title, spelled(partNumber)) >= 0) return false;
+  const words = (value: string): string[] => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const wanted = words(request), listed = words(title);
+  const followed = new Set(wanted.length > 1 ? wanted.slice(1) : wanted);
+  return listed.some((word, index) => {
+    const before = listed[index - 1];
+    if (!before || !followed.has(before) || wanted.includes(word)) return false;
+    // "20V MAX" is a battery line.
+    if (modelWord.test(word)) return !/^\d+v$/.test(before);
+    // "R6 V" and "S25 FE" follow a model code. "20 V" is a voltage and "FE 24-70" a mount.
+    if (word === 'v' || word === 'fe') return /^\p{L}+\d+$/u.test(before);
+    return /^[2-9]$/.test(word) && /\p{L}$/u.test(before) && !countOf.test(listed[index + 1] ?? '');
+  });
+}
+
 /** Whether the title prices several units where the shopper asked for no pack or lot. */
 export function severalUnits(title: string, request: string): boolean {
   const count = units.exec(title);
