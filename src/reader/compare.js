@@ -291,7 +291,7 @@ export function sameListing(row, listing) {
 function showListing(row, listing) {
   const doc = row.ownerDocument;
   const estimate = doc.querySelector('#listing-estimate').content.firstElementChild.cloneNode(true);
-  const { seller, url, title, evidence, currency, price, priceCents, observedAt, estimateOnly } = listing;
+  const { seller, url, title, evidence, currency, price, priceCents, observedAt, estimateOnly, condition = '' } = listing;
   const source = researchLink(doc, url, 'View listing at ' + seller);
   if (!source) return;
   row.dataset.listingUrl = source.href;
@@ -299,6 +299,7 @@ function showListing(row, listing) {
   row.dataset.estimateOnly = estimateOnly;
   row.dataset.observedAt = Date.parse(observedAt);
   row.dataset.priceCents = priceCents;
+  row.dataset.condition = condition;
   row.querySelector('legend').after(estimate);
   if (title && title !== estimate.querySelector('.model').textContent) {
     estimate.querySelector('.listing-title').textContent = title;
@@ -386,9 +387,9 @@ function initComparison(form, stock) {
     const held = Array.from(grid.children).find(row => sameListing(row, event.detail));
     if (held) {
       // The same page listed with a newer date or price brings the option up to date.
-      const { observedAt, priceCents, evidence, currency } = event.detail;
+      const { observedAt, priceCents, evidence, currency, condition } = event.detail;
       const time = Date.parse(observedAt);
-      if (time) follow(held, { time, currency, priceCents }, evidence);
+      if (time) follow(held, { time, currency, priceCents }, { evidence, condition });
       if (result.textContent) updateResult({ keepCommitted: true });
       return held.querySelector('[name="item"]').focus();
     }
@@ -462,27 +463,37 @@ function initComparison(form, stock) {
   }
 
   // A copied listing follows the newest retailer check or search result of its page. A
-  // different listed price withdraws a confirmation, which was given against the earlier price.
-  function follow(row, seen, evidence) {
+  // different listed price or condition withdraws a confirmation, which was given against the earlier one.
+  function follow(row, seen, { evidence, condition } = {}) {
     const { currency } = row.dataset;
     const listing = { observedAt: Number(row.dataset.observedAt), currency, priceCents: Number(row.dataset.priceCents) || 0 };
     const update = listingObservation(listing, seen);
     if (!update) return;
     row.dataset.observedAt = update.observedAt;
     row.querySelector('.evidence').textContent = evidence ?? update.evidence;
-    if (update.priceCents === listing.priceCents) return;
-    row.dataset.priceCents = update.priceCents;
-    const original = row.querySelector('.original');
-    original.firstChild.textContent = listedText(currency, update.priceCents);
     const fields = row.elements;
-    // Only a prefilled or blank price follows the listing. An amount the shopper typed stays.
-    const item = fields.namedItem('item');
-    const prefilled = listing.priceCents ? cents(item.value, currency) === listing.priceCents : blank(item.value);
-    if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
-    updateEstimate(row);
-    if (update.previousCents === undefined) return;
-    row.querySelector('.price-change').textContent = 'Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
-      + listedAmount(currency, update.priceCents) + '.' + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
+    const changes = [];
+    if (condition && condition !== row.dataset.condition) {
+      changes.push(row.dataset.condition ? `Listed condition changed from ${row.dataset.condition} to ${condition}.`
+        : `Listed condition is now ${condition}.`);
+      row.dataset.condition = condition;
+    }
+    if (update.priceCents !== listing.priceCents) {
+      row.dataset.priceCents = update.priceCents;
+      row.querySelector('.original').firstChild.textContent = listedText(currency, update.priceCents);
+      // Only a prefilled or blank price follows the listing. An amount the shopper typed stays.
+      const item = fields.namedItem('item');
+      const prefilled = listing.priceCents ? cents(item.value, currency) === listing.priceCents : blank(item.value);
+      if (prefilled) item.value = (update.priceCents / 100).toFixed(2);
+      updateEstimate(row);
+      if (update.previousCents !== undefined) {
+        changes.push('Listed price changed from ' + listedAmount(currency, update.previousCents) + ' to '
+          + listedAmount(currency, update.priceCents) + '.');
+      }
+    }
+    if (!changes.length) return;
+    row.querySelector('.price-change').textContent = changes.join(' ')
+      + (row.dataset.estimateOnly ? '' : ' Confirm the quote again before comparing.');
     fields.eligibility.value = statusAfterEdit(fields.eligibility.value, true);
     resetApprovals(fields);
   }
@@ -542,6 +553,7 @@ const researchFields = {
   tax: 'Tax',
 };
 const listingConditions = { new: 'New', open_box: 'Open box', used: 'Used', refurbished: 'Refurbished' };
+const statedConditions = { ...listingConditions, damaged: 'Damaged' };
 
 function researchElement(document, tag, className, text) {
   const element = document.createElement(tag);
@@ -606,12 +618,14 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
   button.onclick = () => {
     const estimateOnly = mode === 'fixture' ? 'example listing' : row.field === 'product_page'
       ? 'unverified product page' : row.relation === 'alternative' ? 'alternative model' : '';
+    const stated = row.declaredCondition ?? row.condition;
     const detail = {
       seller: row.merchant, url: row.url, title: row.title, currency: row.currency, estimateOnly, exportFrom: row.exportFrom,
       price: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? (row.priceCents / 100).toFixed(2) : '',
       priceCents: Number.isSafeInteger(row.priceCents) && row.priceCents > 0 ? row.priceCents : 0,
       observedAt: mode === 'fixture' ? undefined : retailer ? row.checkedAt : row.observedAt,
       evidence: [listingSource(row, mode, retailer), stock, condition].filter(Boolean).join(' · '),
+      condition: Object.hasOwn(statedConditions, stated) ? statedConditions[stated] : '',
     };
     button.dispatchEvent(new CustomEvent('compare-listing', { bubbles: true, detail }));
   };

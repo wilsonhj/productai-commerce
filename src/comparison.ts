@@ -145,11 +145,27 @@ function maximum(prompt: string, match: RegExpExecArray): number | null {
   return cents * 1000 <= 100_000_000 ? cents * 1000 : null;
 }
 
+// "$2k-$3k", "$1,500 to 2000" and "2-3k" are ranges, and the higher amount is the most the shopper will
+// pay. The second amount needs a mark, or words after it that go with money.
+const rangeEnd = /^\s*(?:[-–—]|to\b)\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/iu;
+function rangeMaximum(prompt: string, match: RegExpExecArray): number {
+  const after = prompt.slice(match.index + match[0].length);
+  const second = rangeEnd.exec(after);
+  if (!second) return 0;
+  const [written, dollar, number, fraction = '', thousands] = second;
+  const rest = after.slice(written.length);
+  if (otherAmountAfter.test(rest) || foreignAmount.test(rest) || (!dollar && !thousands && !moneyFollows.test(rest))) return 0;
+  const cents = (dollars(`$${number}${fraction}`) ?? 0) * (thousands ? 1000 : 1);
+  return cents <= 100_000_000 ? cents : 0;
+}
+
 // Two different maximum amounts give none: the shopper sees that nothing was read, and nothing is hidden.
 function budget(prompt: string): number | null {
   const found = [...prompt.matchAll(leadBudget), ...prompt.matchAll(trailingBudget)].flatMap(match => {
     const cents = maximum(prompt, match);
-    return cents === null ? [] : [{ cents, marked: Boolean(match[1] ?? match[4]) }];
+    if (cents === null) return [];
+    const end = rangeMaximum(prompt, match);
+    return [{ cents: Math.max(cents, end), marked: end > cents || Boolean(match[1] ?? match[4]) }];
   });
   // A dollar sign or a "k" marks money. Without one, a count such as "max 5 lenses" yields to a larger amount.
   const pool = [found.filter(row => row.marked), found.filter(row => row.cents >= 10_000), found].find(rows => rows.length);
@@ -271,13 +287,23 @@ function clauseBefore(prompt: string, index: number): string {
   return clause.split(conditionTerms).at(-1)!;
 }
 
+// The conditions that "only" requires. In "not used, new only" the refusal ends at the comma and
+// "only" speaks for what follows. In "I don't need new or used only" the refusal covers the whole list.
+function onlyThese(prompt: string, match: RegExpExecArray): ComparisonOption['condition'][] {
+  const before = clauseBefore(prompt, match.index);
+  const denied = denial.test(before);
+  const list = match[2] && (denied || refusing.test(before))
+    ? match[0].split(/,(?!\s*(?:or|and)\b)/i).at(-1)! : match[0];
+  if (denied && list === match[0]) return [];
+  const start = match.index + match[0].length - list.length;
+  if (usedAsVerb(prompt, start + list.toLowerCase().indexOf('used'))) return [];
+  return (list.match(conditionTerms) ?? []).map(requestedCondition);
+}
+
 export function preferences(input: ComparisonRequest) {
   const prompt = text(input.prompt, 600);
   const budgetCents = budget(prompt);
-  const required = new Set<ComparisonOption['condition']>([...prompt.matchAll(onlyConditions)]
-    .filter(match => !denial.test(clauseBefore(prompt, match.index))
-      && !usedAsVerb(prompt, match.index + match[0].toLowerCase().indexOf('used')))
-    .flatMap(match => ((match[1] ?? match[2]).match(conditionTerms) ?? []).map(requestedCondition)));
+  const required = new Set([...prompt.matchAll(onlyConditions)].flatMap(match => onlyThese(prompt, match)));
   const stated = [...requirements(prompt, [must]), ...requirements(prompt, plain, true)];
   const inRequirement = (index: number) => stated.some(({ span: [start, end] }) => index >= start && index < end);
   const excluded = new Set<ComparisonOption['condition']>();

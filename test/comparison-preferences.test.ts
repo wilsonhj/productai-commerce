@@ -420,3 +420,33 @@ test('a request that no model or market matches still says how it was read', asy
   assert.match(answer.notice, /No supported model or market/);
   assert.deepEqual(answer.interpretation.requiredConditions, ['new']);
 });
+
+test('refusing one condition leaves the "only" that follows it in force', () => {
+  for (const [prompt, required, refused] of [
+    ['not used, new only', 'new', ['used']], ['no used, new only', 'new', ['used']],
+    ['not refurbished, new only', 'new', ['refurbished']], ['never used, new only', 'new', ['used']],
+    ['not used or refurbished, new only', 'new', ['used', 'refurbished']],
+    ['no used, refurbished, new only', 'new', ['used', 'refurbished']],
+    ['I do not want used, new only', 'new', []], ["I'm not looking for used, new only please", 'new', []],
+    ['without used, new only', 'new', ['used']], ['no open box, used only', 'used', ['open_box']],
+  ] as const) {
+    const { interpretation } = preferences({ prompt });
+    assert.deepEqual(acceptedBy(prompt), [required], prompt);
+    assert.deepEqual(interpretation.conflictingConditions, [], prompt);
+    for (const kind of refused) assert.ok(interpretation.excludedConditions.includes(kind), prompt);
+  }
+  // The refusal still covers a list that "only" ends.
+  assert.ok(preferences({ prompt: "I don't need new or used only" }).accepts(null, 'refurbished'));
+});
+
+test('a budget range is read at its higher end', () => {
+  for (const [prompt, cents] of [
+    ['budget $2k-$3k', 300_000], ['budget: $2k to $3k', 300_000], ['budget $1,500-$2,000', 200_000],
+    ['budget $1500 – 2000', 200_000], ['budget $2k - 3k', 300_000], ['budget 2-3k', 300_000], ['budget is $800 to $1,000 max', 100_000],
+    // What follows is not a second amount.
+    ['budget $2k - 3 lenses', 200_000], ['under $900 - 4000 mAh battery', 90_000], ['budget $500 to start', 50_000],
+    ['under $900 - $50 off coupon', 90_000],
+  ] as const) {
+    assert.equal(preferences({ prompt }).budgetCents, cents, prompt);
+  }
+});
