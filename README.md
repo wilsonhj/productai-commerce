@@ -52,6 +52,16 @@ Run `npm start` and open [the local app](http://127.0.0.1:3000/). Loading a page
 
 **Want to try it without keys?** Run `npm run demo` instead. Open [the shortlist](http://127.0.0.1:3000/shortlist) for the [camera and MacBook examples](#try-the-offline-examples). This offline mode labels all examples and skips the live search page.
 
+## Choose a model first
+
+Still deciding what to buy? The Product Research Advisor compares two to five exact models against your must-haves. It cites a source for each deciding fact and says which ones conflict or are missing. In Codex, ask for [`$research-products`](docs/purchase-decisions.md#choose-a-model-first).
+
+Try its keyboard example offline, with no keys. It lists which models have hammer action and weigh under 30 lb.
+
+```sh
+node .agents/skills/research-products/scripts/assess-fit.mjs < test/fixtures/research-products/keyboards.json
+```
+
 ## Research a live purchase
 
 1. Choose **Research any product or model**. Enter **Sony a7 V**, **Body only**, **New** and **United States**. Leave the part number blank for the US seller checks.
