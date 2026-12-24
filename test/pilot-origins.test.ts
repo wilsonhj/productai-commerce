@@ -21,6 +21,15 @@ test('only two distinct canonical HTTPS origins yield callbacks', () => {
     assert.throws(() => pilotOrigins(a, bad));
 });
 
+test('both profiles allow 63 characters in the final hostname label and reject 64', () => {
+  // The reserved .example suffix is too short to exercise this boundary. Parse this synthetic suffix offline only.
+  const limit = 'https://team.' + 'x'.repeat(63);
+  assert.equal(pilotOrigins(limit, b).managed.origin, limit);
+  assert.equal(pilotOrigins(a, limit)['self-hosted'].origin, limit);
+  assert.throws(() => pilotOrigins(limit + 'x', b));
+  assert.throws(() => pilotOrigins(a, limit + 'x'));
+});
+
 test('either origin must pass the startup rules without normalization or disclosure', () => {
   for (const bad of [
     '', b + '#', b + ':443', ' ' + b, b + '\n', 'https://te\tam.example', 'https://team.example.',
