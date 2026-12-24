@@ -2,7 +2,7 @@
 
 **Private pilot · 0/8 real-chat combinations verified.** Invited developers can rehearse a comparison offline today. The [scorecard](validation.md#real-chat-scorecard) tracks Claude, ChatGPT, Gemini and Grok on managed and self-hosted deployments. No public endpoint, listing or published SDK is provided.
 
-[Try it offline](#try-it-offline) · [Connect a chat host](hosts.md) · [Run the service](#run-the-service) · [Verify a build](validation.md)
+[Try it offline](#try-it-offline) · [Connect a chat host](hosts.md) · [Prepare callbacks](deployment.md) · [Run the service](#run-the-service) · [Verify a build](validation.md)
 
 ## Try it offline
 

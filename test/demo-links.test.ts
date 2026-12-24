@@ -4,18 +4,43 @@ import test from 'node:test';
 
 const readme = readFileSync('README.md', 'utf8');
 
-test('the walkthrough has a GitHub player and a separate, self-contained MP4 download', () => {
-  // GitHub embeds an attachment URL on its own line, outside the Markdown link syntax.
-  assert.match(readme, /^https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}$/m);
-  const download = readme.match(/\]\(https:\/\/raw\.githubusercontent\.com\/wilsonhj\/productai-commerce\/[0-9a-f]{40}\/(docs\/media\/[\w-]+\.mp4)\)/);
-  assert.ok(download, 'provide a download from a stable revision of this repository');
-  const movie = readFileSync(download[1]);
-  assert.equal(movie.toString('ascii', 4, 8), 'ftyp');
-  assert.ok(movie.includes('avc1'), 'use H.264 for browser playback');
-  assert.ok(movie.indexOf('moov') > 0 && movie.indexOf('moov') < movie.indexOf('mdat'), 'put playback metadata first');
+test('each demo has its verified GitHub player, disclosure and matching download', () => {
+  // Keep these offline checks tied to the player and file pairs verified in a signed-out browser.
+  const revision = '444004a684b72f97946ecae19b4bce74d28f6545';
+  const demos = [
+    ['Commerce-Shortlist',
+      'https://github.com/user-attachments/assets/7b8b6554-1f54-411a-90a4-20b7b2019615', 'Example configurations', revision],
+    ['Commerce-Landed-cost',
+      'https://github.com/user-attachments/assets/f877e1e0-8068-44f7-b210-18f899a924f7', 'Example charges', revision],
+    ['Commerce-Approval',
+      'https://github.com/user-attachments/assets/52977e13-21e2-4e59-8fb5-77a25f4f2b2f', 'Simulated assistant', revision],
+    ['Commerce-Axioms-OAuth',
+      'https://github.com/user-attachments/assets/d9bfbae7-9d77-400c-952a-4fadb1190c9c', 'Simulated OAuth', revision],
+    ['commerce-preview',
+      'https://github.com/user-attachments/assets/b756fef3-adc2-4688-9d88-5a80abf2f741', 'example prices and charges',
+      '51f9803ae93354171e0b7b3945d48a56124f62da'],
+  ];
+  const tours = readme.split('## Watch the app in action')[1].split('## Run it')[0];
+  const sections = tours.split(/^<details>$/m);
+  assert.equal(sections.length, demos.length);
+  for (const [file, player, label, commit] of demos) {
+    const path = 'docs/media/' + file + '.mp4';
+    const download = 'https://raw.githubusercontent.com/wilsonhj/productai-commerce/' + commit + '/' + path;
+    const section = sections.find(block => block.includes('](' + download + ')'));
+    assert.ok(section, 'missing verified download for ' + file);
+    assert.deepEqual(section.match(/\]\([^)]*\.mp4\)/g), ['](' + download + ')'], 'unexpected download for ' + file);
+    assert.ok(section.includes(label), 'missing disclosure for ' + file);
+    assert.deepEqual(section.match(/^https:\/\/github\.com\/user-attachments\/assets\/\S+$/gm),
+      [player], 'wrong player for ' + file);
+    const movie = readFileSync(path);
+    assert.equal(movie.toString('ascii', 4, 8), 'ftyp', path);
+    assert.ok(movie.includes('avc1'), 'use H.264 for browser playback in ' + path);
+    assert.ok(movie.indexOf('moov') > 0 && movie.indexOf('moov') < movie.indexOf('mdat'),
+      'put playback metadata first in ' + path);
+  }
 });
 
-test('the guides point to a single demo and the linked screenshots exist', () => {
+test('the guides point to one demo section and the linked screenshots exist', () => {
   assert.match(readme, /^## Watch the app in action$/m);
   const pages = [readme];
   for (const guide of ['README', 'tour', 'shortlist', 'demo-runbook']) {

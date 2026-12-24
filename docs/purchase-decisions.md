@@ -4,6 +4,29 @@ The purchase adviser is a repository-local skill for any product. Open this chec
 
 [Skill instructions](../.agents/skills/compare-purchase-options/SKILL.md) · [Black Friday MacBook example](../.agents/skills/compare-purchase-options/references/macbook-us.md) · [Espresso machine example](../.agents/skills/compare-purchase-options/references/espresso-us.md)
 
+## Choose a model first
+
+If you're still choosing, start with [`$research-products`](../.agents/skills/research-products/SKILL.md) in Codex. Ask for the exact variants, dated sources and the one fact most likely to change your choice. The skill can compare public sources or documents you supply. The [offline evaluator](../.agents/skills/research-products/references/evidence.md) checks hard requirements. You can change a limit without repeating a provider call.
+
+### Try it offline
+
+Before disconnecting, use Node 24 and run `npm ci` from the repository root to install the project dependencies.
+
+**Example data** · Start a fresh conversation with web access and live providers disabled.
+
+> Use $research-products with only the [keyboard fixture](../test/fixtures/research-products/keyboards.json). I need hammer action and a bare weight below 30 lb. Which models qualify? Show your sources and tell me what I still need to try. Then change the limit to 37 lb.
+
+Only the Electro 7 HP meets both requirements at 30 lb. At 37 lb the Stage 4 73 joins it. The Compact is light enough but fails the action requirement. The V-STAGE 88 exceeds both limits. Try 48.5 lb and look for both conflicting V-STAGE weights. A review of the 61 cannot tell you how the HP feels. Without a relevant Axioms category match, expect an independent comparison without a model endorsement.
+
+Replay the same evidence from the repository root with Node 24. The first command prints the initial findings. The tests exercise changes and check citations across the [keyboards](../test/fixtures/research-products/keyboards.json), [cameras](../test/fixtures/research-products/cameras.json) and [laptops](../test/fixtures/research-products/laptops.json).
+
+```sh
+node .agents/skills/research-products/scripts/assess-fit.mjs < test/fixtures/research-products/keyboards.json
+node --test test/research-products.test.ts test/research-products-journeys.test.ts
+```
+
+Have a second reviewer run the [offline prompts and stub scenarios](../test/fixtures/research-products/README.md) in a clean conversation. Check each deciding fact against its source and inspect attempted calls. Record each scenario as passed, failed or untested. Expect zero unauthorized calls. Only after you select a model and request seller comparisons should `$compare-purchase-options` start a fresh purchase case. Confirm actual buying details there. A temporary scenario and its permissions stay behind.
+
 ## When to refresh stock
 
 For a new decision, pass `context.purchaseOn` and the time you are comparing offers as `context.asOf` to `case_open`. For example, use `"purchaseOn": "2026-12-15"` with `"asOf": "2026-12-15T10:00:00-08:00"`. The date in the given time zone must match the purchase date. If you omit `asOf`, Commerce evaluates stock at the end of the purchase date in UTC.

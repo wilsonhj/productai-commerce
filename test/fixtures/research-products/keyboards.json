@@ -1,0 +1,68 @@
+{
+  "asOf": "2026-12-23T12:00:00Z",
+  "candidates": [
+    {"id": "hp", "variant": "Nord Electro 7 HP", "resolved": true},
+    {"id": "stage", "variant": "Nord Stage 4 73", "resolved": true},
+    {"id": "compact", "variant": "Nord Stage 4 Compact", "resolved": true},
+    {"id": "roland", "variant": "Roland V-STAGE 88", "resolved": true}
+  ],
+  "requirements": [
+    {"id": "action", "attribute": "action", "op": "eq", "target": "hammer"},
+    {"id": "carry", "attribute": "weight", "op": "lt", "target": 30, "unit": "lb"}
+  ],
+  "observations": [
+    {
+      "id": "hp-action", "candidateId": "hp", "attribute": "action",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/electro-7-hp",
+      "observedAt": "2026-12-20T10:00:00Z", "value": "hammer"
+    },
+    {
+      "id": "hp-lb", "candidateId": "hp", "attribute": "weight",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/electro-7-hp",
+      "observedAt": "2026-12-20T10:00:00Z", "value": 28.66, "unit": "lb", "original": "28.66 lb"
+    },
+    {
+      "id": "review-61", "candidateId": "hp", "attribute": "action",
+      "source": "review", "scope": "other", "locator": "https://reviews.example/electro-7-61",
+      "observedAt": "2026-12-21T10:00:00Z", "value": "semi-weighted",
+      "qualifier": "The reviewer found fast organ passages comfortable on the Electro 7 61."
+    },
+    {
+      "id": "stage-action", "candidateId": "stage", "attribute": "action",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/stage-4-73",
+      "observedAt": "2026-12-20T11:00:00Z", "value": "hammer"
+    },
+    {
+      "id": "stage-lb", "candidateId": "stage", "attribute": "weight",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/stage-4-73",
+      "observedAt": "2026-12-20T11:00:00Z", "value": 36.8, "unit": "lb", "original": "36.8 lb"
+    },
+    {
+      "id": "compact-action", "candidateId": "compact", "attribute": "action",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/stage-4-compact",
+      "observedAt": "2026-12-20T12:00:00Z", "value": "semi-weighted"
+    },
+    {
+      "id": "compact-lb", "candidateId": "compact", "attribute": "weight",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/stage-4-compact",
+      "observedAt": "2026-12-20T12:00:00Z", "value": 23, "unit": "lb", "original": "23 lb"
+    },
+    {
+      "id": "roland-action", "candidateId": "roland", "attribute": "action",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/v-stage-88",
+      "observedAt": "2026-12-20T13:00:00Z", "value": "hammer"
+    },
+    {
+      "id": "roland-kg", "candidateId": "roland", "attribute": "weight",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/v-stage-88",
+      "observedAt": "2026-12-20T13:00:00Z", "value": 48.06077315630331,
+      "unit": "lb", "original": "21.8 kg divided by 0.45359237 kg per lb"
+    },
+    {
+      "id": "roland-oz", "candidateId": "roland", "attribute": "weight",
+      "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/v-stage-88",
+      "observedAt": "2026-12-20T13:00:00Z", "value": 48.8125,
+      "unit": "lb", "original": "48 lb 13 oz at 16 oz per lb"
+    }
+  ]
+}
