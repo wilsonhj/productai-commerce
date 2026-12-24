@@ -58,6 +58,8 @@ jobs:
             [.edge.ports[].published] == ["443"] and
             (.plugin.ports == null and .migrate.ports == null) and
             .plugin.image == .migrate.image and
+            .migrate.command == ["node", "src/plugin/migrate.ts"] and
+            (.migrate.networks | has("pilot") | not) and
             .migrate.environment == {COMMERCE_DATABASE_URL: env.COMMERCE_DATABASE_URL}'
           unset COMMERCE_ORIGIN
           docker compose -f deploy/pilot/compose.yaml config --quiet migrate
