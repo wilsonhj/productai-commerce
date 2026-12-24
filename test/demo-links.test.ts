@@ -28,6 +28,7 @@ test('each demo has its verified GitHub player, disclosure and matching download
     const download = 'https://raw.githubusercontent.com/wilsonhj/productai-commerce/' + commit + '/' + path;
     const section = sections.find(block => block.includes('](' + download + ')'));
     assert.ok(section, 'missing verified download for ' + file);
+    assert.deepEqual(section.match(/\]\([^)]*\.mp4\)/g), ['](' + download + ')'], 'unexpected download for ' + file);
     assert.ok(section.includes(label), 'missing disclosure for ' + file);
     assert.deepEqual(section.match(/^https:\/\/github\.com\/user-attachments\/assets\/\S+$/gm),
       [player], 'wrong player for ' + file);
