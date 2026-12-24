@@ -10,7 +10,7 @@ Compare the exact product you want across sellers. Check whether the right model
 
 ## Watch the app in action
 
-These captioned demos use **example data**. The last two use a simulated assistant or OAuth service. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
+These captioned demos use **example data**. The approval and sign-in clips use a simulated assistant and OAuth service. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
 
 **Which MacBook fits your AI workflow? · 21 seconds**
 
