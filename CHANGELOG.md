@@ -10,6 +10,7 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - Members can connect Axioms through its public OAuth client. Connecting works when the provider signs people in on another site, and `offline_access` is requested without being required. Wrong Axioms settings are no longer described as an outage.
 - Product names with set and model numbers, such as "LEGO Titanic 10294", are accepted. Names beside a street, town, postal code, phone number, order number or access key are refused before anything is sent.
 - Boxes, parts, accessories, multi-packs, sold items and unavailable items no longer set an item's price. This covers parts named right after the item, such as "Sony WH-1000XM5 ear pads". A power supply, remote, stand or cable named after a catalog camera, keyboard or audio interface is covered too.
+- A self-hosted operator who sets a server credential after connecting an account now gets that credential. The earlier connection used to block it, with no way to reconnect.
 - A listing for a sibling model, such as an iPhone 16 Pro Max for "iPhone 16" or a Switch 2 for "Nintendo Switch", says **Check model** and shows no price.
 - The comparison page shows how it read the condition and budget, and withdraws a confirmed quote when the listed price or condition changes.
 - A failed Axioms renewal keeps the current connection when its access is still valid.
