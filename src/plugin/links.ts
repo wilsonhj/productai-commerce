@@ -85,6 +85,13 @@ function advertises(values: unknown, expected: string) {
     values.includes(expected);
 }
 
+// Whether the issuer answered with something these settings can never use: refused metadata,
+// another issuer's document, or none at that address. Anything else may be an outage.
+function mismatched(error: unknown): boolean {
+  const { code, cause } = error as { code?: string; cause?: { status?: number } };
+  return error instanceof PluginError || code === 'OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED' || cause?.status === 404;
+}
+
 async function provider(config: LinkConfig) {
   const client = config.axioms!;
   const issuer = new URL(client.issuer);
@@ -303,8 +310,15 @@ export function createLinks(
   }
 
   // Discover before touching a link, so failing to find the provider costs nothing.
-  const discover = () => provider(config).catch(() => undefined);
-  const unreachable = 'Axioms cannot be reached. Your connection has not changed. Try again later.';
+  async function discover(): Promise<{ client: oauth.Configuration } | { problem: string }> {
+    try {
+      return { client: await provider(config) };
+    } catch (error) {
+      return { problem: (mismatched(error) ? 'The Axioms sign-in details do not match this service’s settings.'
+        + ' Your connection has not changed. Ask the person who runs this service to check them.'
+        : 'Axioms cannot be reached. Your connection has not changed. Try again later.') };
+    }
+  }
 
   // OAuth omits scope when it grants exactly what was requested.
   const granted = (actor: Actor, token: oauth.TokenEndpointResponse, previous?: Secret) =>
@@ -338,8 +352,9 @@ export function createLinks(
     const unavailable = () => show('Renewal is not available for this connection now. Its current status is below.', 409);
     if (!link.renewable || link.status !== 'ready') return unavailable();
     const previous = await vault.get(link.revision);
-    const client = await discover();
-    if (!client) return show(unreachable, 503);
+    const found = await discover();
+    if ('problem' in found) return show(found.problem, 503);
+    const { client } = found;
     const claim = (renewable: boolean) => bound(actor, async tx => (await tx.query(
       `UPDATE plugin_provider_links SET renewable=$6 WHERE ${grant} AND revision=$5 AND status='ready'
       AND renewable<>$6`, [...key(actor), link.revision, renewable])).rowCount);
@@ -500,8 +515,9 @@ export function createLinks(
       if (!axioms || env?.axioms) throw new PluginError('forbidden');
       if (action === 'axioms') {
         const state = oauth.randomState(), verifier = oauth.randomPKCECodeVerifier();
-        const client = await discover();
-        if (!client) return show(unreachable, 503);
+        const found = await discover();
+        if ('problem' in found) return show(found.problem, 503);
+        const { client } = found;
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
           return leaving('Axioms', oauth.buildAuthorizationUrl(client, {
