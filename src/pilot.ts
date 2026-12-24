@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { readUniqueJson } from './unique-json.ts';
 import { sellerDomain, sellerHost } from './engine/policy.ts';
+import { axiomsResource, offlineAccess } from './plugin/axioms.ts';
 import { outputSchemas } from './plugin/contract.ts';
 import type { ServiceConfig } from './plugin/ports.ts';
 import type { Hosted, Pilot } from './app.ts';
@@ -137,10 +138,16 @@ export function pluginSettings(env: NodeJS.ProcessEnv): ServiceConfig {
   if (Object.keys(env).some(key => key.startsWith('COMMERCE_AXIOMS_'))) {
     const scopes = list('AXIOMS_SCOPES', oauthScope);
     const merchantScopes = list('AXIOMS_MERCHANT_SCOPES', oauthScope);
-    if (!scopes.length || merchantScopes.some(scope => scopes.includes(scope))) invalid('AXIOMS_SCOPES');
+    if (!scopes.some(scope => scope !== offlineAccess) || merchantScopes.some(scope => scopes.includes(scope))) invalid('AXIOMS_SCOPES');
+    const method = read('AXIOMS_TOKEN_AUTH_METHOD', z.enum(['client_secret_basic', 'none']),
+      env.COMMERCE_AXIOMS_TOKEN_AUTH_METHOD ?? 'client_secret_basic');
+    if (method === 'none' && env.COMMERCE_AXIOMS_CLIENT_SECRET !== undefined) invalid('AXIOMS_CLIENT_SECRET');
+    if (method !== 'none' && env.COMMERCE_AXIOMS_RESOURCE !== undefined) invalid('AXIOMS_RESOURCE');
     providers.axioms = {
       issuer: read('AXIOMS_ISSUER', https), clientId: read('AXIOMS_CLIENT_ID', identifier),
-      clientSecret: read('AXIOMS_CLIENT_SECRET', secret), redirectUri: origin + '/settings/providers/callback',
+      ...(method === 'none' ? { tokenAuthMethod: method, resource: read('AXIOMS_RESOURCE', z.literal(axiomsResource)) }
+        : { clientSecret: read('AXIOMS_CLIENT_SECRET', secret) }),
+      redirectUri: origin + '/settings/providers/callback',
       scopes, merchantScopes,
     };
     if (providers.axioms.issuer === issuer) invalid('AXIOMS_ISSUER');

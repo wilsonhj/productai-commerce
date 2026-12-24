@@ -2,9 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'openid-client';
 import type { Pool, PoolClient } from 'pg';
+import { axiomsResource, offlineAccess } from './axioms.ts';
 import { PluginError } from './contract.ts';
 import { withGrantLock } from './identity.ts';
-import { notice } from './review.ts';
+import { leaving, notice } from './review.ts';
 import type {
   Actor, Capabilities, Capability, Credentials, LinkConfig, Links, Secret, Sessions, Store, Vault,
 } from './ports.ts';
@@ -68,11 +69,29 @@ export async function sweepLinks(pool: Pool, vault: Vault) {
   }));
 }
 
+// Discovery may specify routing parameters, but never parameters owned by this client.
+const grantParameters = new Set([
+  'client_id', 'client_secret', 'redirect_uri', 'response_type', 'resource', 'scope', 'state',
+  'code_challenge', 'code_challenge_method', 'code', 'code_verifier', 'grant_type', 'refresh_token',
+]);
+function providerEndpoint(value: unknown, issuer: URL) {
+  const url = typeof value === 'string' && URL.parse(value);
+  return url && url.origin === issuer.origin && !url.username && !url.password && !url.hash &&
+    !Array.from(url.searchParams.keys()).some(key => grantParameters.has(key));
+}
+
+function advertises(values: unknown, expected: string) {
+  return Array.isArray(values) && values.every(v => typeof v === 'string' && /^[!-~]+$/.test(v)) &&
+    values.includes(expected);
+}
+
 async function provider(config: LinkConfig) {
   const client = config.axioms!;
   const issuer = new URL(client.issuer);
-  const discovered = await oauth.discovery(issuer, client.clientId, client.clientSecret,
-    oauth.ClientSecretBasic(client.clientSecret), {
+  const method = client.tokenAuthMethod ?? 'client_secret_basic';
+  const auth = client.tokenAuthMethod === 'none' ? oauth.None() : oauth.ClientSecretBasic(client.clientSecret);
+  const discovered = await oauth.discovery(issuer, client.clientId, { token_endpoint_auth_method: method },
+    auth, {
       algorithm: 'oauth2', timeout: 5,
       [oauth.customFetch]: (url, init) => {
         if (new URL(url).origin !== issuer.origin) throw new PluginError('forbidden');
@@ -81,8 +100,10 @@ async function provider(config: LinkConfig) {
       },
     });
   const metadata = discovered.serverMetadata();
-  if (metadata.issuer !== client.issuer || !metadata.authorization_endpoint ||
-      new URL(metadata.authorization_endpoint).origin !== issuer.origin || !metadata.supportsPKCE('S256')) {
+  const { token_endpoint_auth_methods_supported: methods = ['client_secret_basic'] } = metadata;
+  if (metadata.issuer !== client.issuer || !advertises(methods, method) ||
+      !advertises(metadata.code_challenge_methods_supported, 'S256') ||
+      !providerEndpoint(metadata.authorization_endpoint, issuer) || !providerEndpoint(metadata.token_endpoint, issuer)) {
     throw new PluginError('unavailable');
   }
   return discovered;
@@ -94,17 +115,23 @@ export function createLinks(
 ): Links {
   const { pool, operator, axioms, origin, perplexityAllowed } = config;
   const now = config.now ?? Date.now;
+  const resource: Record<string, string> = axioms?.tokenAuthMethod === 'none' ? { resource: axioms.resource } : {};
   const requested = axioms ? [...new Set([...axioms.scopes, ...axioms.merchantScopes])] : [];
   const promotions = new Set(config.promotions);
   const merchantAllowed = (actor: Actor) => actor.host !== 'gemini' && promotions.has(actor.host);
   const grantScopes = (actor: Actor) => merchantAllowed(actor) ? requested : axioms?.scopes ?? [];
+  const required = axioms?.scopes.filter(s => s !== offlineAccess) ?? [];
+  const allowedScope = (actor: Actor, scope: string) => scope === offlineAccess || grantScopes(actor).includes(scope);
   const env = operator?.credentials;
   if (new URL(origin).origin !== origin || !origin.startsWith('https://') ||
       (operator && (config.profile !== 'self-hosted' || !operator.subject || !operator.tenant)) ||
       (env?.perplexity && (!perplexityAllowed || !keyFormat.test(env.perplexity))) ||
       (env?.axioms && !bearer.test(env.axioms)) ||
       (axioms && (new URL(axioms.issuer).protocol !== 'https:' || axioms.redirectUri !== origin + callback ||
-        !axioms.clientId || !axioms.clientSecret || !axioms.scopes.length ||
+        !axioms.clientId || !required.length ||
+        (axioms.tokenAuthMethod === 'none'
+          ? axioms.clientSecret !== undefined || axioms.resource !== axiomsResource
+          : !axioms.clientSecret) ||
         axioms.merchantScopes.some(s => axioms.scopes.includes(s)) ||
         requested.some(s => !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(s))))) {
     throw new Error('Invalid provider settings');
@@ -113,10 +140,11 @@ export function createLinks(
   // merchant access requires a fresh Axioms grant, independent of search.
   const searchPolicy = digest(origin, config.profile, perplexityAllowed, env?.perplexity);
   const axiomsPolicy = (actor: Actor) => digest(origin, config.profile, axioms?.issuer, axioms?.clientId,
-    actor.host, axioms?.scopes, merchantAllowed(actor) ? axioms?.merchantScopes : [], env?.axioms);
+    actor.host, axioms?.scopes, merchantAllowed(actor) ? axioms?.merchantScopes : [], env?.axioms,
+    ...('resource' in resource ? [resource.resource] : []));
   function eligible(actor: Actor, link: Link) {
     if (link.provider === 'perplexity') return link.policy === searchPolicy;
-    return link.policy === axiomsPolicy(actor) && link.scopes.every(s => grantScopes(actor).includes(s));
+    return link.policy === axiomsPolicy(actor) && link.scopes.every(s => allowedScope(actor, s));
   }
 
   // Require the active P03 generation as well as the authenticated caller.
@@ -155,7 +183,7 @@ export function createLinks(
         return denied(`Access expired. ${link.renewable ? 'Renew or reconnect' : 'Reconnect'} your account.`);
       }
       if (link.status !== 'ready') return denied('Finish connecting your account in provider settings.');
-      if (source === 'axioms' && !axioms!.scopes.every(s => link.scopes.includes(s))) {
+      if (source === 'axioms' && !required.every(s => link.scopes.includes(s))) {
         return denied('Required Axioms access was not granted.');
       }
       return allowed;
@@ -282,8 +310,8 @@ export function createLinks(
   const granted = (actor: Actor, token: oauth.TokenEndpointResponse, previous?: Secret) =>
     token.scope?.split(' ') ?? previous?.scopes ?? [...grantScopes(actor)];
   const permitted = (actor: Actor, scopes: string[], previous?: Secret) =>
-    axioms!.scopes.every(s => scopes.includes(s)) &&
-    scopes.every(s => grantScopes(actor).includes(s) && (!previous || previous.scopes?.includes(s)));
+    required.every(s => scopes.includes(s)) &&
+    scopes.every(s => allowedScope(actor, s) && (!previous || s === offlineAccess || previous.scopes?.includes(s)));
   const usable = (token: oauth.TokenEndpointResponse) =>
     token.token_type.toLowerCase() === 'bearer' && bearer.test(token.access_token) &&
     !!token.expires_in && Number.isSafeInteger(token.expires_in) && token.expires_in > 0;
@@ -323,7 +351,9 @@ export function createLinks(
     };
     if (!previous?.refreshToken || !isDeepStrictEqual(previous.scopes, link.scopes)) return end();
     try {
-      const token = await oauth.refreshTokenGrant(client, previous.refreshToken, { scope: link.scopes.join(' ') });
+      const token = await oauth.refreshTokenGrant(client, previous.refreshToken, {
+        ...resource, scope: link.scopes.join(' '),
+      });
       const scopes = granted(actor, token, previous);
       // A grant outside what was approved ends the connection. An unreadable answer does not.
       if (!permitted(actor, scopes, previous)) return await end();
@@ -364,7 +394,7 @@ export function createLinks(
       await tx.query('UPDATE plugin_provider_links SET verifier=NULL WHERE revision=$1', [revision]);
     });
     return exchange(actor, revision, async () => oauth.authorizationCodeGrant(await provider(config), url,
-      { expectedState: state, pkceCodeVerifier: verifier }));
+      { expectedState: state, pkceCodeVerifier: verifier }, resource));
   }
 
   async function unlink(actor: Actor) {
@@ -474,10 +504,10 @@ export function createLinks(
         if (!client) return show(unreachable, 503);
         const revision = await begin(actor, 'axioms', { stateHash: digest(fields.get('csrf'), state), verifier });
         try {
-          return redirect(oauth.buildAuthorizationUrl(client, {
-            redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
+          return leaving('Axioms', oauth.buildAuthorizationUrl(client, {
+            ...resource, redirect_uri: axioms.redirectUri, response_type: 'code', state, scope: grantScopes(actor).join(' '),
             code_challenge_method: 'S256', code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
-          }).href);
+          }));
         } catch { return fail(revision); }
       }
       if (action === 'refresh') return renew(actor, (await snapshot(actor)).records.axioms, show);
@@ -496,7 +526,6 @@ function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig
   // The same reasons are shown in previews, which point here.
   const status = (c: Capability) => c.reason?.replace(' in provider settings', '') ?? 'Connected';
   const nonce = oauth.randomNonce();
-  const upstream = config.axioms ? new URL(config.axioms.issuer).origin : '';
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Provider settings · Product.ai</title>
     <style nonce="${nonce}">body{font:1rem/1.6 "Plus Jakarta Sans",system-ui,sans-serif;color:#182635;margin:auto;padding:2rem 1rem;max-width:38rem}
@@ -518,6 +547,6 @@ function page(actor: Actor, caps: Capabilities, csrf: string, config: LinkConfig
     <section><h2>Disconnect</h2><p>End this connection, remove its credentials and clear its research workspace.</p>
     ${form('disconnect', 'Disconnect and clear research')}</section></main></html>`,
   { status: view.status, headers: { ...headers, 'Referrer-Policy': 'strict-origin', 'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self' ${upstream}`,
+    'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'self'`,
   } });
 }

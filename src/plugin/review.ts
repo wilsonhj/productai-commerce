@@ -137,6 +137,14 @@ const unavailable = 'This preview expired or belongs to another account. Return 
 // A page for the sign-in and settings routes. It has no preview to describe.
 export const notice = (title: string, message: string, status = 200) => page(title, message, status, '', '', '');
 
+// Continues to a provider from its own page. A redirect would answer the form that asked for
+// it, and `form-action` would then block a provider that signs people in on another site.
+export function leaving(name: string, url: URL) {
+  const response = notice('Opening ' + name, `<a href="${escape(url.href)}" rel="noreferrer">Continue to ${name}</a>`);
+  response.headers.set('Refresh', '0;url=' + url.href);
+  return response;
+}
+
 const settings = '<a href="/settings/providers">Open provider settings</a>';
 
 function settingsFailure(code: ErrorCode) {

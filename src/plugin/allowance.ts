@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
 import { commerceInfo } from '../mcp-info.ts';
 import { refusal, retryDelay } from '../deals/result.ts';
+import { axiomsResource } from './axioms.ts';
 import { PluginError } from './contract.ts';
 import type {
   Actor, Allowance, Clock, Debit, Identity, Links, OperationSpec, Plan, Provider, Store,
@@ -16,7 +17,7 @@ type Mcp = 'axioms' | 'simplycodes';
 const endpoints = {
   perplexity: 'https://api.perplexity.ai/search',
   ecb: 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml',
-  axioms: 'https://mcp.axioms.ai/mcp', simplycodes: 'https://mcp.axioms.ai/mcp/deals',
+  axioms: axiomsResource + '/mcp', simplycodes: axiomsResource + '/mcp/deals',
 };
 const tools = {
   guidance: 'axioms_ground', claim: 'axioms_check', follow_up: 'axioms_check',
