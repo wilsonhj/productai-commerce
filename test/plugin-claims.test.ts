@@ -108,15 +108,55 @@ test('verification has its own approval and result while local callers still ver
   } finally { await client.close?.(); }
 });
 
-test('only approved reveal links leave the adapter, never the store page, literal codes or checkout', async () => {
+test('only approved reveal links leave the adapter, never the store page or checkout', async () => {
   const answer = structuredClone(liveShapeEnvelope);
   answer.simplycodes.offers[0].reveal_url = 'https://other.example/reveal';
   const [result] = await claims.read(plan({ merchant }), stub(answer).io);
   assert.deepEqual(result.evidence.slice(0, 3).map(e => e.destination),
     [null, answer.simplycodes.offers[1].reveal_url, null]);
   assert.doesNotMatch(JSON.stringify(result), /other.example|clearance|checkout_link|synthetic-live|example.com\/store/);
-  answer.simplycodes.serving_mode = 'literal';
-  assert.deepEqual((await claims.read(plan({ merchant }), stub(answer).io))[0].evidence, []);
+});
+
+// A paid plan answers with the code itself. The provider does not document the field, so none is trusted by name.
+test('a paid plan keeps its offer terms and no code leaves the adapter, whatever field holds it', async () => {
+  const code = 'SAVE-20x';
+  for (const [label, place] of Object.entries<(row: Record<string, unknown>) => void>({
+    code: row => { row.code = code; }, 'unknown field': row => { row.anything = code; },
+    nested: row => { row.details = [{ value: { text: code } }]; }, title: row => { row.title = `Use ${code} for 15% off`; },
+    'field and link': row => { row.code = code; row.reveal_url = 'https://example.com/reveal?offer=' + code; },
+    'field and link in another case': row => { row.code = code; row.reveal_url = 'https://example.com/reveal?offer=x_' + code.toLowerCase(); },
+    'field and encoded link': row => { row.code = 'AB/CD'; row.reveal_url = 'https://example.com/reveal?a=1&ref=AB%2FCD'; },
+    'title and link': row => { row.title = 'Use SAVE20 now'; row.reveal_url = 'https://example.com/reveal?offer=SAVE20'; },
+  })) {
+    const answer = structuredClone(liveShapeEnvelope);
+    const { simplycodes } = answer;
+    Object.assign(simplycodes, { serving_mode: 'literal', tier: 'pro', capsule: 'Try ' + code });
+    answer.checkout_link = 'https://example.com/reveal?offer=' + code;
+    const row: Record<string, unknown> = simplycodes.offers[0];
+    place(row);
+    if (row.code === code) simplycodes.channels_observed = ['web', code];
+    Object.assign(simplycodes, { deals: [{ title: 'Deal ' + code, code, deal_url: 'https://example.com/' + code, percent_off: 5 }] });
+    const { io } = stub(answer);
+    const deals = createReadOnlyDeals('example-simplycodes', { fetch: io.fetch, now });
+    const adapted = JSON.stringify(await deals.lookupMerchant(merchant.domain));
+    await deals.close?.();
+    const [result] = await claims.read(plan({ merchant }), io);
+    for (const text of [adapted, JSON.stringify(result), JSON.stringify(publicSource(result))]) {
+      assert.doesNotMatch(text, /save-?20|AB(?:\/|%2F)CD/i, label);
+    }
+    assert.equal(result.status, 'ok', label);
+    const [offer, second] = result.evidence;
+    assert.deepEqual([offer.store?.percentOff, offer.store?.minimumSpendCents, offer.store?.testStatus], [15, 19900, 'green'], label);
+    const linked = label.includes('link');
+    assert.equal(offer.destination, linked ? null : liveShapeEnvelope.simplycodes.offers[0].reveal_url, label);
+    assert.equal(offer.limitations.some(note => /code is not shown here\. Look up the store on SimplyCodes/.test(note)), linked, label);
+    assert.equal(second.destination, liveShapeEnvelope.simplycodes.offers[1].reveal_url, label);
+  }
+  // Without a permitted link, the shopper is still told where to find the code.
+  const plain = structuredClone(liveShapeEnvelope);
+  plain.simplycodes.serving_mode = 'literal';
+  const [{ evidence }] = await claims.read(plan({ merchant }), stub(plain).io);
+  assert.ok(evidence[2].limitations.some(note => note.includes('code is not shown here')));
 });
 
 test('Gemini, unapproved merchants, unapproved hosts and disabled operations spend nothing', async () => {

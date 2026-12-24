@@ -129,6 +129,7 @@ A disconnect or revocation during renewal wins, and the late token is discarded.
 |---|---|
 | Startup fails | The message names a rejected setting when it can, never its value. Check the protected settings, migration history and database binding. Never reuse the other profile's database. |
 | HTTP 401 or 403 | Check token expiry, resource, client mapping, invitation and scope. For browser forms, check the original session and the proxy's Origin handling. |
+| “The code is not shown here” beside a store offer | Expected when the provider answers with the code itself and gives no link that is safe to show. The offer terms are complete. The code is on SimplyCodes. |
 | “Do not match this service’s settings” when connecting Axioms | Compare `COMMERCE_AXIOMS_ISSUER` with the issuer in its public metadata, including any trailing slash. Check that it lists the configured token authentication method and S256. |
 | Wrong identity, unexpected spend or sensitive logging | Suspend affected traffic, revoke grants and follow incident response. Preserve only approved diagnostics. Replace exposed credentials and require independent isolation and quota checks before reopening. |
 | Review closed or expired | Read the existing status first. If nothing started, request a new preview after correcting the account or provider link. |
