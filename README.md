@@ -158,3 +158,14 @@ bash scripts/validate-fixture.sh
 [Contribution guide](AGENTS.md) · [Validation guide](docs/testing-and-validation.md) · [Product strategy](docs/growth.md) · [All documentation](docs/README.md)
 
 This repository is the source of truth for Commerce and the former `productai-publisher-card` project. Open new issues and pull requests here.
+
+## Versioning and releases
+
+Commerce uses [Semantic Versioning](https://semver.org/) for the app, plugin and local purchase-case server. [`package.json`](package.json) supplies the version shown during MCP initialization. The MCP protocol, REST `/v1` and saved data formats have independent versions.
+
+For ordinary pull requests, describe user-visible changes under **Unreleased** in the [changelog](CHANGELOG.md). Leave the version unchanged until a release.
+
+1. Choose the largest change since the last release. Use **patch** for compatible fixes and **minor** for new features. During `0.x`, breaking changes also take a minor bump and need migration notes. Use `1.0.0` to mark a stable public interface. After that, incompatible changes to documented APIs, MCP tools, configuration or saved data require a **major** bump.
+2. On a release branch, run `npm version patch --no-git-tag-version`, replacing `patch` with `minor` or `major` as needed. This updates the manifest and both root versions in the lockfile without making a commit or tag.
+3. Move the changes to a dated `## X.Y.Z - YYYY-MM-DD` changelog entry and keep an empty **Unreleased** section. Run `npm run check` and `npm test`. Submit both package files and the changelog together for review.
+4. After merge and passing CI, a maintainer can create an annotated `vX.Y.Z` tag on the reviewed release commit and push that tag. CI checks the tag against the package version. The package is private and releases do not publish to npm.

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
+import { commerceInfo } from '../mcp-info.ts';
 import { refusal, retryDelay } from '../deals/result.ts';
 import { PluginError } from './contract.ts';
 import type {
@@ -21,8 +22,7 @@ const tools = {
   guidance: 'axioms_ground', claim: 'axioms_check', follow_up: 'axioms_check',
   merchant: 'axioms_resolve_checkout', verification: 'get_merchant_verification',
 } as const;
-const initialize = { protocolVersion: '2025-11-25', capabilities: {},
-  clientInfo: { name: 'productai-commerce', version: '0.1.0' } };
+const initialize = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: commerceInfo };
 
 // Requests needed to reach one check's answer. An MCP session sends initialize, initialized
 // and the standing stream before the call, and store checks also discover tools.

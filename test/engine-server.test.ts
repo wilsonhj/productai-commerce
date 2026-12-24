@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import manifest from '../package.json' with { type: 'json' };
 import { DealsError } from '../src/contract.ts';
 import type { StoreCheck } from '../src/contract.ts';
 import { parseCase } from '../src/engine/load.ts';
@@ -482,7 +483,8 @@ const initialize = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
 
 test('the stdio entry answers initialize in the local profile', { timeout: 10000 }, async () => {
   const { out } = await runEntry({}, initialize);
-  assert.equal(JSON.parse(out.split('\n')[0]).result.serverInfo.name, 'productai-purchase-case');
+  assert.deepEqual(JSON.parse(out.split('\n')[0]).result.serverInfo,
+    { name: 'productai-purchase-case', version: manifest.version });
 });
 
 test('the stdio entry starts when the pilot setting is explicitly off', { timeout: 10000 }, async () => {

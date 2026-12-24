@@ -13,6 +13,7 @@ import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
 import { caseStore, isCaseId } from '../cases.ts';
 import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
+import { purchaseCaseInfo } from '../mcp-info.ts';
 import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
@@ -677,7 +678,7 @@ export function createCaseServer(options: {
     return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 
-  const server = new Server({ name: 'productai-purchase-case', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const server = new Server(purchaseCaseInfo, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const failed = (error: string, message: string) =>

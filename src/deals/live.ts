@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontex
 import { CallToolResultSchema, ErrorCode, ListToolsResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { DealsError } from '../contract.ts';
 import type { StoreCheck } from '../contract.ts';
+import { commerceInfo } from '../mcp-info.ts';
 import type { PilotBudget } from './budget.ts';
 import { decodeResult, isTimestamp, mapCheckout, mapVerification, projectCheckout, refusal, refusalError, retryDelay, verifyReceipt } from './result.ts';
 import type { MerchantDeals } from './result.ts';
@@ -127,7 +128,7 @@ function createClient(
         throw new DealsError(502, 'unavailable');
       },
     });
-    const client = new Client({ name: 'productai-commerce', version: '0.1.0' });
+    const client = new Client(commerceInfo);
     try {
       await client.connect(transport, { signal });
       if (!transport.sessionId) throw new DealsError(502, 'unavailable');
