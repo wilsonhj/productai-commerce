@@ -51,6 +51,11 @@ test('a listing for another model of the same line does not price the requested 
     ['AirPods Pro', ['Apple AirPods Pro 3'], ['Apple AirPods Pro with MagSafe']],
     // A size, a count or a mount after the name is not another model.
     ['Instant Pot Duo', ['Instant Pot Duo Plus 6 Quart'], ['Instant Pot Duo 6 Quart', 'Instant Pot Duo 7-in-1 Pressure Cooker', 'Instant Pot Duo 5.7 L', 'Instant Pot Duo 5,7L Cooker']],
+    ['Lodge Cast Iron Skillet', [], ['Lodge Cast Iron Skillet 8" Black', 'Lodge Cast Iron Skillet 8” Black']], ['Coleman Sundome Tent', [], ['Coleman Sundome Tent 4-6 Person']],
+    ['Acme Wrench', ['Acme Wrench 3'], ['Acme Wrench 3/8" Drive']], ['TCL QM8 TV', ['TCL QM8 Pro TV'], ['TCL QM8 Mini LED TV', 'TCL QM8 Ultra HD TV']],
+    // "Mark II", "Mk II", "MkII" and "II" are one generation.
+    ['Canon EOS R6 Mark II', ['Canon EOS R6 Mark III Body', 'Canon EOS R6 Mk3 Body'], ['Canon EOS R6 Mk II Camera Body', 'Canon EOS R6 MkII Body', 'Canon EOS R6 II Body', 'Canon EOS R6 Mark 2 Body']],
+    ['Canon EOS R6 II', ['Canon EOS R6 Mark III Body'], ['Canon EOS R6 Mark II Body']],
     ['Ninja Foodi', [], ['Ninja Foodi 6.5-Quart Air Fryer', 'Ninja Foodi 2-Basket Air Fryer']],
     ['DeWalt 20 drill', [], ['DeWalt 20 V Drill']], ['DeWalt DCD791 20V drill', [], ['DeWalt DCD791 20V MAX Drill']], ['Sony 24-70 GM lens', [], ['Sony FE 24-70 GM Lens']], ['Nike Max 90', [], ['Nike Air Max 90']],
     ['Acme Mixer', [], ['Acme Mixer 5 Qt', 'Acme Mixer 3-Speed']],

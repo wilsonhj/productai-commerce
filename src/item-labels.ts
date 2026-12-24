@@ -174,7 +174,12 @@ export function notTheItem(name: string, request: string, partNumber?: string, c
 }
 
 // Words that name another model when they follow a word of the requested name.
-const modelWord = /^(?:pro|max|plus|ultra|mini|lite|ti|super|se|mark|mk|i{2,3}|iv|vi{1,3}|ix)$/;
+const modelWord = /^(?:pro|max|plus|ultra|mini|lite|ti|super|se|i{2,3}|iv|vi{1,3}|ix)$/;
+// "Ultra HD", "Mini LED": a feature, not a model.
+const feature = /^(?:ultra (?:hd|uhd|wide|short)|mini (?:led|usb|hdmi|displayport))$/;
+const generation = ['', '', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix'];
+// A size keeps its decimal, fraction, range or symbol, so none of its digits stands alone: 5.7, 3/8, 4-6, 8".
+const modelWords = /\d+[.,]\d+|\d(?:[/⁄]\d+|[–-]\d{1,2}(?![\p{L}\d])|["”′×%°]|'(?!s))|[\p{L}\p{N}]+/gu;
 const countOf = /^(?:in|inch|inches|ft|foot|feet|mm|cm|m|qts?|quarts?|cups?|oz|lbs?|kg|g|l|liters?|litres?|gal|gallons?|gb|tb|packs?|pcs?|pieces?|counts?|ct|sets?|speeds?|years?|yrs?|months?|person|people|doors?|drawers?|tiers?|ply|ports?|slices?|baskets?|burners?|zones?|stars?|hp|stage|way|x|k|v|w)$/;
 
 /**
@@ -185,14 +190,16 @@ const countOf = /^(?:in|inch|inches|ft|foot|feet|mm|cm|m|qts?|quarts?|cups?|oz|l
 export function anotherModel(name: string, request: string, partNumber?: string): boolean {
   const title = name.normalize('NFKC');
   if (partNumber && endOf(title, spelled(partNumber)) >= 0) return false;
-  const words = (value: string): string[] => value.normalize('NFKC').toLowerCase().match(/\d+[.,]\d+|[\p{L}\p{N}]+/gu) ?? [];
+  // "Mark II", "MkII" and "Mark 2" are read as "II".
+  const words = (value: string): string[] => value.normalize('NFKC').toLowerCase()
+    .replace(/\b(?:mark|mk)[ .-]?([2-9]|i{2,3}|iv|vi{0,3}|ix)\b/g, (_, mark) => generation[mark] ?? mark).match(modelWords) ?? [];
   const wanted = words(request), listed = words(title.slice(0, listStart(title, itemEnd(title, request))));
   const followed = new Set(wanted.length > 1 ? wanted.slice(1) : wanted);
   return listed.some((word, index) => {
     const before = listed[index - 1];
     if (!before || !followed.has(before) || wanted.includes(word)) return false;
     // "20V MAX" is a battery line.
-    if (modelWord.test(word)) return !/^\d+v$/.test(before);
+    if (modelWord.test(word)) return !/^\d+v$/.test(before) && !feature.test(word + ' ' + listed[index + 1]);
     // "R6 V" and "S25 FE" follow a model code. "20 V" is a voltage and "FE 24-70" a mount.
     if (word === 'v' || word === 'fe') return /^\p{L}+\d+$/u.test(before);
     return /^[2-9]$/.test(word) && /\p{L}$/u.test(before) && !countOf.test(listed[index + 1] ?? '');
