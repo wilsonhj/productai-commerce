@@ -86,10 +86,9 @@ function advertises(values: unknown, expected: string) {
 }
 
 // Whether the issuer answered with something these settings can never use: refused metadata,
-// another issuer's document, or none at that address. Anything else may be an outage.
+// or another issuer's document. Anything else, a 404 included, may be an outage.
 function mismatched(error: unknown): boolean {
-  const { code, cause } = error as { code?: string; cause?: { status?: number } };
-  return error instanceof PluginError || code === 'OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED' || cause?.status === 404;
+  return error instanceof PluginError || (error as { code?: string }).code === 'OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED';
 }
 
 async function provider(config: LinkConfig) {
@@ -316,7 +315,8 @@ export function createLinks(
     } catch (error) {
       return { problem: (mismatched(error) ? 'The Axioms sign-in details do not match this service’s settings.'
         + ' Your connection has not changed. Ask the person who runs this service to check them.'
-        : 'Axioms cannot be reached. Your connection has not changed. Try again later.') };
+        : 'Axioms cannot be reached. Your connection has not changed. Try again later.'
+        + ' If this continues, ask the person who runs this service to check its settings.') };
     }
   }
 

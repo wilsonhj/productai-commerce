@@ -41,13 +41,15 @@ const units = /\(\s*([2-9]|[1-9]\d{1,2})[ -]?pack\s*\)|\blot of ([2-9]|[1-9]\d{1
 const lastManual = /(?<![/-])(?<!\b(?:semi[- ]?automatic|fully|auto) )\bmanual\b(?=\s*(?:$|[()\[\]|]|[-–—]\s))/giu;
 // The word right after the item's name sells something for it: "ESP-900XL cover". A catalog camera, keyboard or
 // interface is never one of these, and an item outside the catalog is not when its own name ends there.
-const afterName = (nouns: string) => new RegExp(
-  String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|]|[-–—]\s|for\b))`, 'iu');
+const afterName = (nouns: string, end = '') => new RegExp(
+  String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|${end}]|[-–—]\s|for\b))`, 'iu');
 const catalogTrailing = afterName('cover|case|skin|sleeve');
-// "Battery", "charger" and "filter" are left out: they name the product itself in "Anker 737 Charger".
-const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty|portafilter|water tank|drip tray|power cord|gasket|carry bag|carrying bag|stand|accessories'
-  + '|steam wand|(?:grinder )?burr(?: set)?|filter basket|accessor(?:y|ies) kit|knock box|ear ?(?:pad|cushion|tip)(?: cushion)?|headphone stand|charging (?:cable|dock)'
-  + '|display (?:case|stand)|(?:led )?light(?:ing)? kit|instruction|wall dock|attachment|roller head');
+// Parts that are not a product of their own under the item's name or model code, so a comma can follow them.
+// "Battery", "charger", "charging cable" and "headphone stand" are left out: "Anker 737 Charger" is the product.
+const parts = 'portafilter|water tank|drip tray|power cord|gasket|steam wand|(?:grinder )?burr(?: set)?|filter basket|accessor(?:y|ies) kit'
+  + '|ear ?(?:pad|cushion)(?: cushion)?|display (?:case|stand)|(?:led )?light(?:ing)? kit|instructions|wall dock|attachments|roller head';
+const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty|carry bag|carrying bag|stand|accessories');
+const trailingPart = afterName(parts, ',');
 // "Descaling kit for …", "Gasket fits …": something else, sold for the item.
 const madeFor = /(?<![\p{L}\p{N}])(?:for|fits|compatible with|(?:designed|made) (?:for|to fit)|works with) (?:(?:the|your|a|an) )?/giu;
 
@@ -66,8 +68,10 @@ function itemEnd(title: string, request: string, partNumber?: string): number {
   const names = spelled(partNumber);
   // A case can describe the item further than a seller does, so shorter openings of the name count too.
   for (let length = tokens.length; length >= Math.min(2, tokens.length); length--) names.push(phrase(tokens.slice(0, length)));
-  // "Breville BES870XL" shortens "Breville Barista Express BES870XL".
-  names.push(...modelCodes(request).flatMap(spelled));
+  return endOf(title, names);
+}
+
+function endOf(title: string, names: string[]): number {
   for (const name of names) {
     const match = bounded(name).exec(title);
     if (match) return match.index + match[0].length;
@@ -149,6 +153,15 @@ export function notTheItem(name: string, request: string, partNumber?: string, c
   const mentions = [...title.matchAll(extras), ...(catalog ? title.matchAll(lastManual) : [])];
   const after = end < 0 ? null : (catalog ? catalogTrailing : trailing).exec(title.slice(end));
   if (after) mentions.push(Object.assign(after, { index: end }));
+  if (!catalog) {
+    // "Breville BES870XL drip tray" shortens "Breville Barista Express BES870XL". Only a part follows a code
+    // alone, because "Pelican 1535AIR Case" is the item, and the code does not begin a list of what is included.
+    const at = end < 0 ? endOf(title, modelCodes(request).flatMap(spelled)) : end;
+    const part = at < 0 ? null : trailingPart.exec(title.slice(at))?.[0];
+    // A request for a "building kit" does not ask for a "light kit".
+    const asked = part && (/\bkits?\s*$/i.test(part) ? part.match(/\p{L}+/gu)! : [lastWord(part)!]).every(word => asks(request, word));
+    if (part && !asked) return true;
+  }
   const bundled = bundling(title, end);
   return mentions.some(mention => !asks(request, lastWord(mention[0])!) && !bundled(mention.index, mention[0].length));
 }

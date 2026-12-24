@@ -1000,7 +1000,8 @@ test('settings that Axioms does not match are not reported as an outage', integr
   }
   f.state.metadata = {};
   f.state.missing = true;
-  assert.match(await reply('axioms'), /do not match this service’s settings/);
+  // A gateway can answer 404 during an outage, and so can a wrong address, so the page names both.
+  assert.match(await reply('axioms'), /cannot be reached\. .*If this continues, ask the person who runs this service to check its settings/);
   f.state.missing = false;
   f.state.offline = true;
   assert.match(await reply('axioms'), /cannot be reached\. Your connection has not changed\. Try again later/);
