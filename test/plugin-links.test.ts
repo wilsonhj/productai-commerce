@@ -137,10 +137,25 @@ async function fixture(t: TestContext, publicClient = false) {
     state.code = random();
     return new Request(callback + '?code=' + state.code + '&state=' + url.searchParams.get('state'));
   }
-  async function plan(provider = 'perplexity', actor = alice) {
+  const checks = {
+    perplexity: { action: 'search', sources: { search: true } },
+    seller: { action: 'seller', sources: { sellers: true } },
+    axioms: { action: 'claim', sources: { truth: { kind: 'claim', attribute: 'memory', value: '24GB' } } },
+    simplycodes: { action: 'merchant', sources: { merchant: { domain: 'example.com', verify: false } } },
+  } as const;
+  async function plan(provider: keyof typeof checks = 'perplexity', actor = alice): Promise<Plan> {
     const { revision } = await links.capabilities(actor);
-    return { actor, linkRevision: revision, expiresAt: state.time + 120_000,
-      operations: [{ provider, available: true, cap: 1 }] } as Plan;
+    const { action, sources } = checks[provider];
+    const item = { name: 'MacBook Pro', market: 'US', condition: 'new' } as const;
+    const previewId = random();
+    return {
+      actor, previewId, reviewUrl: origin + '/review/' + previewId, version: random(),
+      policyRevision: 'example', linkRevision: revision, expiresAt: state.time + 120_000,
+      input: { item, sources }, item: { ...item, currency: 'USD' },
+      operations: [{ provider, action, key: action, method: provider === 'seller' ? 'GET' : 'POST',
+        url: 'https://provider.example/check', fields: {}, available: true, cap: 1, reason: null, remaining: null }],
+      limits: { setup: [], daily: { perplexity: 1, seller: 1, axioms: 1, simplycodes: 1, ecb: 0 } },
+    };
   }
   return { state, config, links, vault, storage, create, post, plan, start, pool, grant };
 }
@@ -193,11 +208,13 @@ test('provider callback requires the original session and checks actual grants',
   assert.equal(state.authCalls, 1);
   state.access = random();
   await post('refresh');
-  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  const renewed = await plan('axioms');
+  assert.ok((await links.open(alice, renewed)).axioms === state.access);
   await assert.rejects(links.open(alice, initial), PluginError);
   state.expiredRefresh = true;
-  await post('refresh');
+  assert.equal((await post('refresh')).status, 409);
   assert.equal((await links.capabilities(alice)).axioms.available, false);
+  await assert.rejects(links.open(alice, renewed), { status: 409 });
   state.scopes = 'truth';
   await links.settings(await start());
   assert.equal((await links.capabilities(alice)).axioms.available, true);
@@ -563,7 +580,7 @@ test('final dispatch requires the active run, unexpired proof and original links
   const { links, pool, post, plan, state } = await fixture(t);
   await pool.query(await readFile(new URL('../src/plugin/sql/001-workspace.sql', import.meta.url), 'utf8'));
   await post('perplexity', { key: 'pplx-' + random() });
-  const approved = { ...await plan(), previewId: random() };
+  const approved = await plan();
   const runId = random();
   await pool.query(`INSERT INTO plugin_previews
     (tenant,subject,client_id,grant_version,preview_id,plan,expires_at,run_id,run_deadline)
@@ -860,12 +877,16 @@ test('public OAuth binds S256, token exchange and refresh to the same MCP resour
   const { links, state, start, post, plan } = await fixture(t, true);
   const callback = await start();
   await links.settings(callback);
-  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  const oldPlan = await plan('axioms');
+  assert.ok((await links.open(alice, oldPlan)).axioms === state.access);
   await assert.rejects(links.settings(callback), PluginError);
   state.access = random();
-  await post('refresh');
-  assert.equal(state.authCalls, 2);
+  assert.equal((await post('refresh')).status, 303);
+  const reads = state.reads;
+  await assert.rejects(links.open(alice, oldPlan), { status: 409 });
+  assert.equal(state.reads, reads);
   assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  assert.equal(state.authCalls, 2);
 });
 
 test('a provider method mismatch never triggers an authentication fallback', integration, async t => {
