@@ -22,7 +22,16 @@ const alice: Actor = {
 const database = process.env.TEST_DATABASE_URL;
 const integration = { skip: !database && 'requires loopback TEST_DATABASE_URL' };
 
-async function fixture(t: TestContext) {
+// Connecting leaves the settings form behind before it reaches the provider. A redirect
+// would stay under the form's own `form-action`, which blocks sign-in on another site.
+function signInUrl(response: Response) {
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('location'), null);
+  return new URL(response.headers.get('refresh')!.replace(/^0;url=/, ''));
+}
+
+async function fixture(t: TestContext, publicClient = false) {
+  const providerIssuer = publicClient ? issuer + '/api/auth' : issuer;
   const url = new URL(database!);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && !url.search);
   const schema = 'links_' + randomBytes(10).toString('hex');
@@ -38,6 +47,7 @@ async function fixture(t: TestContext) {
   const state = {
     actor: alice, csrf: random(), time: Date.now(), connected: true, purged: false, reads: 0,
     cleanupFails: false, authCalls: 0, code: random(), challenge: '', scopes: 'truth store',
+    methods: publicClient ? ['none'] : undefined, metadata: {} as Record<string, unknown>,
     requested: '', refreshed: '', expiredRefresh: false, refresh: random(), access: random(), offline: false, omitScope: false, afterRead: async () => {},
     renewals: 0, renewal: undefined as (() => Response | Promise<Response>) | undefined,
   };
@@ -65,21 +75,29 @@ async function fixture(t: TestContext) {
   const config: LinkConfig = {
     pool, origin, profile: 'managed', promotions: ['claude'], now: () => state.time, perplexityAllowed: true,
     axioms: {
-      clientId: 'provider', clientSecret: random(), redirectUri: callback, issuer,
+      clientId: 'provider', redirectUri: callback, issuer: providerIssuer,
+      ...(publicClient ? { tokenAuthMethod: 'none' as const, resource: 'https://mcp.axioms.ai' } : { clientSecret: random() }),
       scopes: ['truth'], merchantScopes: ['store'],
     },
     fetch: async (url, init) => {
       assert.equal(init?.redirect, 'error');
       if (state.offline) throw new TypeError('fetch failed');
-      if (String(url) === issuer + '/.well-known/oauth-authorization-server') {
-        return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
-          code_challenge_methods_supported: ['S256'] });
+      if (String(url) === issuer + '/.well-known/oauth-authorization-server' + (publicClient ? '/api/auth' : '')) {
+        return Response.json({ issuer: providerIssuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: state.methods, ...state.metadata });
       }
       assert.equal(String(url), issuer + '/token');
-      assert.ok(new Headers(init?.headers).get('authorization') === 'Basic ' +
-        Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
       state.authCalls++;
       const form = new URLSearchParams(String(init?.body));
+      const auth = new Headers(init?.headers).get('authorization');
+      if (publicClient) {
+        assert.equal(auth, null);
+        assert.equal(form.has('client_secret'), false);
+        assert.deepEqual(form.getAll('client_id'), ['provider']);
+        assert.deepEqual(form.getAll('resource'), ['https://mcp.axioms.ai']);
+      } else {
+        assert.ok(auth === 'Basic ' + Buffer.from('provider:' + config.axioms!.clientSecret).toString('base64'));
+      }
       if (form.get('grant_type') === 'refresh_token') {
         state.renewals++;
         state.refreshed = form.get('scope') ?? '';
@@ -109,10 +127,11 @@ async function fixture(t: TestContext) {
   }));
   async function start(target = links) {
     const response = await post('axioms', {}, origin, target);
-    const url = new URL(response.headers.get('location')!);
+    const url = signInUrl(response);
     assert.equal(url.origin, issuer);
     assert.equal(url.searchParams.get('redirect_uri'), callback);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    if (publicClient) assert.deepEqual(url.searchParams.getAll('resource'), ['https://mcp.axioms.ai']);
     state.requested = url.searchParams.get('scope')!;
     state.challenge = url.searchParams.get('code_challenge')!;
     state.code = random();
@@ -123,7 +142,7 @@ async function fixture(t: TestContext) {
     return { actor, linkRevision: revision, expiresAt: state.time + 120_000,
       operations: [{ provider, available: true, cap: 1 }] } as Plan;
   }
-  return { state, links, vault, storage, create, post, plan, start, pool, grant };
+  return { state, config, links, vault, storage, create, post, plan, start, pool, grant };
 }
 
 test('rotated developer grant', integration, async t => {
@@ -513,8 +532,7 @@ test('service passes only approved registrations to provider authorization', int
         body: new URLSearchParams({ csrf, action: 'axioms' }),
       }));
     }, preview.previewId);
-    assert.equal(redirect.status, 303);
-    const url = new URL(redirect.headers.get('location')!);
+    const url = signInUrl(redirect);
     assert.equal(url.searchParams.get('scope'), host === 'claude' ? 'truth store' : 'truth');
   }
 });
@@ -837,4 +855,107 @@ test('a pasted key is saved without the surrounding space', integration, async t
   const key = 'pplx-' + random();
   assert.equal((await post('perplexity', { key: ` ${key} \n` })).status, 303);
   assert.ok((await links.open(alice, await plan())).perplexity === key);
+});
+test('public OAuth binds S256, token exchange and refresh to the same MCP resource without a secret', integration, async t => {
+  const { links, state, start, post, plan } = await fixture(t, true);
+  const callback = await start();
+  await links.settings(callback);
+  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  await assert.rejects(links.settings(callback), PluginError);
+  state.access = random();
+  await post('refresh');
+  assert.equal(state.authCalls, 2);
+  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+});
+
+test('a provider method mismatch never triggers an authentication fallback', integration, async t => {
+  for (const publicClient of [true, false]) {
+    const { post, state } = await fixture(t, publicClient);
+    state.methods = publicClient ? ['client_secret_basic'] : ['none'];
+    const res = await post('axioms');
+    assert.equal(res.status, 503);
+    assert.equal(state.authCalls, 0);
+  }
+});
+
+test('public grants bind to the dispatch origin even when bypassing startup settings', integration, async t => {
+  const { create } = await fixture(t);
+  assert.throws(() => create({ axioms: {
+    issuer, clientId: 'client', tokenAuthMethod: 'none', resource: 'https://other.example',
+    redirectUri: callback, scopes: ['truth'], merchantScopes: [],
+  } }), /Invalid provider settings/);
+});
+
+test('malformed discovery or conflicting endpoint parameters cannot start a provider link', integration, async t => {
+  for (const mode of [true, false]) {
+    const { post, state } = await fixture(t, mode);
+    for (const metadata of [
+      { token_endpoint_auth_methods_supported: null },
+      { token_endpoint_auth_methods_supported: [mode ? 'none' : 'client_secret_basic', null] },
+      { code_challenge_methods_supported: 'NOT-S256' },
+      { code_challenge_methods_supported: ['S256', false] },
+      { authorization_endpoint: issuer + '/authorize?resource=other' },
+      { authorization_endpoint: issuer + '/authorize?%73cope=store' },
+      { token_endpoint: issuer + '/token?resource=other' },
+    ]) {
+      state.metadata = metadata;
+      assert.equal((await post('axioms')).status, 503, Object.keys(metadata)[0]);
+      assert.equal(state.authCalls, 0);
+    }
+  }
+});
+
+test('renewable access is requested without being required', integration, async t => {
+  const { create, links, config, state, start } = await fixture(t);
+  const axioms = { ...config.axioms!, scopes: ['truth', 'offline_access'] };
+  const renewable = create({ axioms });
+  const post = (action: string) => renewable.settings(new Request(settings, {
+    method: 'POST', headers: { origin }, body: new URLSearchParams({ csrf: state.csrf, action }),
+  }));
+  const connected = async (target = renewable) => (await target.capabilities(alice)).axioms.available;
+  // Providers may report the permission, leave it out, or omit every scope.
+  for (const reported of ['truth store offline_access', 'truth store', undefined]) {
+    state.omitScope = reported === undefined;
+    state.scopes = reported ?? '';
+    await renewable.settings(await start(renewable));
+    assert.equal(state.requested, 'truth offline_access store');
+    assert.ok(await connected(), reported);
+    // Renewal asks for what was granted. The answer may leave the permission out again.
+    state.omitScope = false;
+    state.scopes = 'truth store';
+    assert.equal((await post('refresh')).status, 303, reported);
+    assert.equal(state.refreshed, reported ?? 'truth offline_access store');
+    assert.ok(await connected(), reported);
+  }
+  // A provider may also grant it unasked. Any other extra permission still ends the attempt.
+  state.scopes = 'truth store offline_access';
+  await links.settings(await start());
+  assert.ok(await connected(links));
+  state.scopes = 'truth store offline_access admin';
+  await links.settings(await start());
+  assert.equal(await connected(links), false);
+  assert.throws(() => create({ axioms: { ...axioms, scopes: ['offline_access'] } }), /Invalid provider settings/);
+});
+
+test('a renewed connection keeps renewing with the latest refresh token', integration, async t => {
+  const f = await linked(t);
+  f.state.renewal = f.rotated;
+  for (let i = 0; i < 2; i++) assert.equal((await f.renew()).status, 303);
+  // Without a new refresh token, the last one stays in use.
+  f.state.renewal = () => Response.json({ access_token: (f.state.access = random()), expires_in: 300, token_type: 'Bearer' });
+  for (let i = 0; i < 2; i++) assert.equal((await f.renew()).status, 303);
+  assert.equal(f.state.renewals, 4);
+  assert.ok(await f.current() === f.state.access);
+});
+
+test('the code and refresh token never leave the issuer origin', integration, async t => {
+  const f = await linked(t);
+  for (const action of ['axioms', 'refresh']) for (const endpoint of [
+    'https://elsewhere.example/token', 'http://' + new URL(issuer).host + '/token', issuer + '/token#part',
+  ]) {
+    f.state.metadata = { token_endpoint: endpoint };
+    assert.equal((await f.post(action)).status, 503, endpoint);
+  }
+  assert.equal(f.state.authCalls, 1);
+  assert.ok(await f.current() === f.access);
 });

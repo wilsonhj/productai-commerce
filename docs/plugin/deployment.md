@@ -41,6 +41,6 @@ Ask the Product.ai MCP team to identify the Axioms registration administrator an
 >
 > Self-hosted — `https://<team-host>/settings/providers/callback`
 >
-> We use authorization code with PKCE S256, token endpoint authentication `none`, resource `https://mcp.axioms.ai` and scope `fact_checking`. Can we register each client after approval, or can you provide separate client IDs privately? Please confirm domain verification, refresh support, entitlement and usage limits.
+> We use authorization code with PKCE S256, token endpoint authentication `none`, resource `https://mcp.axioms.ai` and scopes `fact_checking` and `offline_access`. Can we register each client after approval, or can you provide separate client IDs privately? Please confirm domain verification, refresh support, entitlement and usage limits.
 
 Record each decision separately. Keep Axioms disabled until that redirect and account access are approved and the candidate includes [public-client support](https://github.com/wilsonhj/productai-commerce/pull/53). Approval alone does not verify sign-in or a live check.

@@ -331,3 +331,22 @@ if (process.env.TEST_DATABASE_URL) test('browser routes answer every failure wit
   assert.match(stale.html, /<h1>Sign-in did not finish<\/h1>[^]*open the review link from your assistant again/);
   assert.equal((await f.deps.pool.query('SELECT 1 FROM plugin_sessions')).rowCount, 0);
 });
+
+test('public Axioms registration must be explicit, resource-bound and separate from browser OAuth', () => {
+  const env = { ...settings(), COMMERCE_AXIOMS_ISSUER: 'https://provider.example/api/auth',
+    COMMERCE_AXIOMS_CLIENT_ID: 'linked', COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: 'none',
+    COMMERCE_AXIOMS_SCOPES: 'fact_checking', COMMERCE_AXIOMS_RESOURCE: 'https://mcp.axioms.ai' };
+  const config = pluginSettings(env);
+  assert.equal(config.providers.axioms?.clientSecret, undefined);
+  assert.equal(config.providers.axioms?.tokenAuthMethod, 'none');
+  assert.equal(config.providers.axioms?.resource, 'https://mcp.axioms.ai');
+  assert.ok(config.identity.clientSecret);
+  for (const bad of [
+    { COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: undefined }, { COMMERCE_AXIOMS_TOKEN_AUTH_METHOD: 'auto' },
+    { COMMERCE_AXIOMS_CLIENT_SECRET: fresh() }, { COMMERCE_AXIOMS_RESOURCE: undefined },
+    { COMMERCE_AXIOMS_RESOURCE: 'https://other.example' }, { COMMERCE_AXIOMS_RESOURCE: 'http://mcp.example' }, { COMMERCE_AXIOMS_RESOURCE: 'https://mcp.example/?key' },
+    { COMMERCE_CLIENT_SECRET: undefined }, { COMMERCE_AXIOMS_SCOPES: 'offline_access' },
+  ]) assert.throws(() => pluginSettings({ ...env, ...bad }));
+  assert.deepEqual(pluginSettings({ ...env, COMMERCE_AXIOMS_SCOPES: 'fact_checking offline_access' }).providers.axioms?.scopes,
+    ['fact_checking', 'offline_access']);
+});
