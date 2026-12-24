@@ -25,7 +25,7 @@ Use only the [local purchase-case server](../../../docs/purchase-decisions.md#co
 
 **Preview separately.** For either check below, omit `approved` first. Show the exact returned `question` or `claim`, recipient Axioms.ai Truth Graph, applicable category or none, and the notice that the provider may keep the text for up to 30 days. Wait for affirmative approval, then repeat the same arguments with that exact text in `approved`. Approval covers one send. A new preview replaces the previous one for that case and tool. Preview again after any change of case, tool, category or text.
 
-- For a focused trade-off, use `case_consult({caseId, terms})` with one candidate's case and 1–8 short product terms of up to 60 characters each. Reuse only applicable category criteria across models. Flag gaps from `unaddressedTerms` and `liveKinds`.
+- For a focused trade-off, use `case_consult({caseId, terms})` with one candidate's case and 1–8 short product terms of up to 60 characters each. The whole question, including the item name, can be at most 500 characters. Reuse only applicable category criteria across models. Flag gaps from `unaddressedTerms` and `liveKinds`.
 - For one disputed, decision-changing objective assertion, use `case_check_claim({caseId, claim})`. Include the clean public HTTPS product link in a model claim. The preview omits the category. Show the case's latest matched shelf slug, or “none” if unresolved. If the current shelf state is unknown, confirm it before requesting approval. Never ask Axioms to judge personal feel, grade the whole comparison or find a SKU by URL.
 
 **Interpret the response.**

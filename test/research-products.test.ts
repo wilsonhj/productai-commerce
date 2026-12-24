@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -72,6 +73,12 @@ test('a dated yes or no decides only the shopper’s own test', () => {
   assert.deepEqual(z.checks.map(check => check.citations), [['yes'], ['spec']]);
   assert.equal(a.status, 'excluded');
   assert.deepEqual(a.checks[0].citations, ['no']);
+
+  const others = ['review', 'owner', 'guidance', 'corroboration', 'dispute', 'manual', 'measurement'].map(source =>
+    ({ ...audition, id: source, source, expiresAt: '2027-01-01T00:00:00Z' }));
+  const [untried] = assess({ ...decision, requirements: requirements.slice(0, 1), observations: others }).results;
+  assert.equal(untried.status, 'needs_evidence');
+  assert.equal(untried.checks[0].reason, 'missing_evidence');
 });
 
 test('checks both inclusive endpoints, interior equality and unrounded values against zero', () => {
@@ -85,6 +92,7 @@ test('checks both inclusive endpoints, interior equality and unrounded values ag
     [[0, 0], ['fail', 'pass', 'pass', 'pass', 'fail']],
     [0, ['fail', 'pass', 'pass', 'pass', 'fail']],
     [1, ['fail', 'fail', 'fail', 'pass', 'pass']],
+    [[1, 2], ['fail', 'fail', 'fail', 'pass', 'pass']],
   ] as const;
   for (const [value, expected] of rows) {
     const observations = [{ ...fact, attribute: 'offset', value, unit: 'mm', original: value + ' mm' }];
@@ -142,16 +150,21 @@ test('requires compatible types, normalized units, original measurements and ord
   for (const [change, field] of [
     [{ unit: undefined }, 'unit'], [{ unit: ' ' }, 'unit'], [{ target: [1, 2] }, 'target'],
     [{ target: false, op: 'eq' }, 'unit'], [{ target: 'hammer', unit: undefined }, 'op'],
-    [{ kind: 'personal', op: 'eq' }, 'target'],
+    [{ kind: 'personal', op: 'eq' }, 'target'], [{ target: true, op: 'gte', unit: undefined }, 'op'],
   ] as const) {
     reject({ ...decision, requirements: [{ ...weight, ...change }] }, '$.requirements[0].' + field);
   }
   reject({ ...decision, requirements: [weight, { ...weight, id: 'min', unit: 'kg' }] }, '$.requirements[1].unit');
+  const text = { id: 'text', attribute: 'action', op: 'eq', target: 'hammer' };
+  reject({ ...decision, requirements: [text, { ...text, id: 'flag', target: true }], observations: [] }, '$.requirements[1].target');
+  reject({ ...decision, candidates: [{ ...candidates[0], variant: 'Z\u0007 73' }, candidates[1]] }, '$.candidates[0].variant');
   for (const [change, field] of [
-    [{ unit: undefined }, 'unit'], [{ unit: 'kg' }, 'unit'], [{ original: undefined }, 'original'],
+    [{ unit: undefined }, 'unit'], [{ unit: 'kg' }, 'unit'], [{ unit: 'LB' }, 'unit'], [{ original: undefined }, 'original'],
     [{ original: '29' }, 'original'],
     [{ value: [30, 29] }, 'value'], [{ value: [30] }, 'value'], [{ value: '29', unit: undefined }, 'value'],
     [{ source: 'dispute' }, 'expiresAt'], [{ source: 'corroboration' }, 'expiresAt'],
+    // Evidence that ends before it starts could never count, so it must not vanish without a word.
+    [{ expiresAt: '2026-12-19T00:00:00Z' }, 'expiresAt'], [{ expiresAt: asOf }, 'expiresAt'],
   ] as const) {
     reject({ ...decision, observations: [{ ...fact, ...change }] }, '$.observations[0].' + field);
   }
@@ -166,13 +179,17 @@ test('rejects private identifiers in citation hostnames while allowing public us
 
 test('accepts standalone numeric product IDs only on public citation paths', () => {
   const from = (path: string) => ({ ...decision, observations: [{ ...fact, locator: 'https://manual.example/' + path }] });
-  for (const path of ['products/6534615', 'products/6534615.p', 'documents/6534615']) {
+  for (const path of [
+    'products/6534615', 'products/6534615.p', 'documents/6534615', 'manuals/50413531.pdf', 'docs/50413531.html',
+    'en-us/articles/360012345678',
+  ]) {
     assert.equal(assess(from(path)).results[0].status, 'fits');
   }
   for (const path of [
     'accounts/6534615', 'orders/6534615', 'profiles/6534615', 'sessions/6534615',
     'customerId/6534615', 'phone/5550100', 'unknown/6534615',
-    'orderId/6534615', 'accountId/6534615', 'profileId/6534615', 'products/EXAMPLE_CANARY6534615',
+    'orderId/6534615', 'accountId/6534615', 'profileId/6534615', 'products/EXAMPLE_CANARY6534615', 'products/6534615EXAMPLE_CANARY',
+    'manuals/50413531.pdf/6534615', 'customers/6534615',
   ]) {
     reject(from(path), '$.observations[0].locator');
   }
@@ -182,6 +199,8 @@ test('rejects explicit session identifiers in plain and encoded paths without ec
   for (const path of [
     'specs;jsessionid=EXAMPLE_CANARY', 'sessionId/EXAMPLE_CANARY', 'PHPSESSID/EXAMPLE_CANARY',
     'specs%3Bjsessionid%3DEXAMPLE_CANARY', '%73essionId%2FEXAMPLE_CANARY',
+    'accessToken/EXAMPLE_CANARY', 'specs;accessToken=EXAMPLE_CANARY', 'authToken/EXAMPLE_CANARY', 'accesstoken/EXAMPLE_CANARY',
+    'clientSecret/EXAMPLE_CANARY', 'deviceToken/EXAMPLE_CANARY', 'APIToken/EXAMPLE_CANARY', 'userPassword/EXAMPLE_CANARY', 'passwd/EXAMPLE_CANARY', 'password/EXAMPLE_CANARY',
   ]) {
     const locator = 'https://manual.example/' + path;
     reject({ ...decision, observations: [{ ...fact, locator }] }, '$.observations[0].locator');
@@ -194,12 +213,33 @@ test('rejects unsafe public links and personal or path-like citation labels', ()
     'https://EXAMPLE_CANARY@manual.example/', 'https://manual.example:8443/', 'https://manual.example/?',
     'https://manual.example/#EXAMPLE_CANARY', 'https://manual.example/path/EXAMPLE_CANARY%2540example.org',
     'https://manual.example/token/EXAMPLE_CANARY', 'file:///EXAMPLE_CANARY', '../EXAMPLE_CANARY',
-    'https://manual.example/profile/EXAMPLE_CANARY', 'https://.example.org/', 'https://manual.example./',
-    'user_id EXAMPLE_CANARY', 'token_EXAMPLE_CANARY',
+    'https://manual.example/profile/EXAMPLE_CANARY', 'https://manual.example/users/EXAMPLE_CANARY',
+    'https://manual.example/customers/EXAMPLE_CANARY', 'https://manual.example/users/EXAMPLE_CANARY/../../spec',
+    'https://manual.example/z%3Fq=EXAMPLE_CANARY', 'https://manual.example/records/123-45-6789',
+    'https://manual.example/' + 'a'.repeat(2000), 'https://.example.org/', 'https://manual.example./',
+    'user_id EXAMPLE_CANARY', 'token_EXAMPLE_CANARY', 'accessToken EXAMPLE_CANARY', 'ｔｏｋｅｎ EXAMPLE_CANARY',
+    'Call 415 555 0100', 'Receipt, 123-45-6789', 'C:/EXAMPLE_CANARY', 'C: EXAMPLE_CANARY/manual', 'mailto:EXAMPLE_CANARY',
     'C:\\EXAMPLE_CANARY', 'EXAMPLE_CANARY@example.org', 'Your audition\nEXAMPLE_CANARY', 'Bearer EXAMPLE_CANARY',
   ]) {
     reject({ ...decision, observations: [{ ...fact, locator }] }, '$.observations[0].locator');
   }
+});
+
+test('accepts ordinary manual titles and says which rule refused a citation', () => {
+  const from = (locator: string) => ({ ...decision, observations: [{ ...fact, locator }] });
+  for (const label of ['Owner’s Manual: XPS 15, p. 4', 'Example & Sons 805 manual, rev. 2', 'Your audition',
+    '1Password Families manual, p. 2', 'SecretLab Titan manual', 'BPETokenizer guide', 'Maker help guide, 21 December 2026']) {
+    assert.equal(assess(from(label)).results[0].status, 'fits', label);
+  }
+  for (const [locator, reason] of [
+    ['https://manual.example/unknown/6534615', 'an account, order or other long number'],
+    ['https://manual.example/accessToken/EXAMPLE_CANARY', 'a word used for accounts or secrets'],
+    ['https://manual.example/orders/EXAMPLE_CANARY', 'a private page'],
+    ['https://manual.example/records/123-45-6789', 'a government identity number'],
+    ['https://manual.example/spec?EXAMPLE_CANARY', 'not a clean public HTTPS link'],
+    ['', 'blank, untrimmed or control characters'], ['Manual EXAMPLE_CANARY ', 'blank, untrimmed or control characters'],
+    ['Manual #4 EXAMPLE_CANARY', 'punctuation a label cannot contain'],
+  ]) reject(from(locator), `$.observations[0].locator (${reason})`);
 });
 
 test('uses current exact evidence only, with an inclusive start and exclusive expiry', () => {
@@ -238,6 +278,16 @@ test('an applicable dispute holds the check for review and preserves citation or
   assert.equal(z.status, 'needs_evidence');
   assert.deepEqual(z.checks[0], { requirementId: 'carry', status: 'unknown', reason: 'disputed',
     citations: ['challenge', 'sheet'], disagreement: true });
+
+  // The documented form repeats the challenged value, on either side of the limit.
+  for (const value of [29, 31]) {
+    const challenged = { ...fact, value, original: value + ' lb' };
+    const [held] = assess({ ...decision, observations: [challenged, { ...challenged, id: 'challenge', source: 'dispute',
+      expiresAt: '2027-01-01T00:00:00Z' }] }).results;
+    assert.equal(held.status, 'needs_evidence');
+    assert.equal(held.checks[0].reason, 'disputed');
+    assert.equal(held.checks[0].disagreement, false);
+  }
 });
 
 test('keeps earlier contradictions, even on one page, and shows ties and exclusions without picking a winner', () => {
@@ -266,4 +316,93 @@ test('a crossing interval stays open alongside a passing measurement and equal v
   const [same] = assess({ ...decision, observations: [fact, other] }).results;
   assert.equal(same.checks[0].disagreement, false);
   assert.deepEqual(same.checks[0].citations, ['sheet', 'manual']);
+  const [over] = assess({ ...decision, observations: [{ ...fact, value: 31, original: '31 lb' }, crossing] }).results;
+  assert.equal(over.status, 'needs_evidence');
+  assert.equal(over.checks[0].reason, 'uncertain_range');
+  const below = { ...other, value: [27, 29], original: '27–29 lb' };
+  for (const observations of [[below, fact], [fact, below]]) {
+    const [lower] = assess({ ...decision, observations }).results;
+    assert.equal(lower.status, 'fits');
+    assert.equal(lower.checks[0].disagreement, true);
+  }
+});
+
+test('a measurement within the published values settles them and one outside keeps the check open', () => {
+  const published = (value: number | number[], id: string) => ({ ...fact, id, value, original: value + ' lb' });
+  const measured = (value: number | number[], id = 'scale') => ({ ...published(value, id), source: 'measurement', locator: 'Shop scale reading' });
+  const range = published([29, 31], 'range');
+  const conflict = [published(29, 'low'), published(31, 'high')];
+  for (const [observations, status, reason] of [
+    [[range, measured(29.4)], 'fits', 'met'],
+    [[range, measured(30.5)], 'excluded', 'not_met'],
+    [[range, measured(29)], 'fits', 'met'],
+    [[...conflict, measured(29.4)], 'fits', 'met'],
+    [[...conflict, measured(30.5)], 'excluded', 'not_met'],
+    // A reading outside every published value suggests another model or a bad scale.
+    [[range, measured(28)], 'needs_evidence', 'uncertain_range'],
+    // A scale reads to about a tenth, so a rounded copy of a published value is still inside.
+    [[published([28.96, 31], 'range'), measured(28.9)], 'fits', 'met'],
+    [[published([29, 30.96], 'range'), measured(31)], 'excluded', 'not_met'],
+    [[published([30.1, 31], 'range'), measured(29.9)], 'needs_evidence', 'conflicting_evidence'],
+    [[range, measured(32)], 'needs_evidence', 'uncertain_range'],
+    [[published(31, 'spec'), measured(29.4)], 'needs_evidence', 'conflicting_evidence'],
+    [[range, measured(29.4), measured(30.5, 'second')], 'needs_evidence', 'conflicting_evidence'],
+    [[range, measured(29.4), measured(28, 'second')], 'needs_evidence', 'uncertain_range'],
+    [[range, measured([29.5, 30.5])], 'needs_evidence', 'uncertain_range'],
+    [[range, measured(29.4), { ...range, id: 'grade', source: 'dispute', expiresAt: '2027-01-01T00:00:00Z' }], 'needs_evidence', 'disputed'],
+  ] as const) {
+    const [z] = assess({ ...decision, observations }).results;
+    assert.deepEqual([z.status, z.checks[0].reason], [status, reason], JSON.stringify(observations.map(row => row.value)));
+    assert.deepEqual(z.checks[0].citations, observations.map(row => row.id));
+    assert.equal(z.checks[0].disagreement, true);
+  }
+});
+
+test('a unit conversion that lands on the limit counts as equal, and a real difference does not', () => {
+  const converted = 33.02 / 2.54;
+  assert.notEqual(converted, 13);
+  const depth = (op: string, value: number) => ({ ...decision,
+    requirements: [{ id: 'depth', attribute: 'depth', op, target: 13, unit: 'in' }],
+    observations: [
+      { ...fact, attribute: 'depth', unit: 'in', value, original: '33.02 cm divided by 2.54 cm per in' },
+      { ...fact, id: 'inches', attribute: 'depth', unit: 'in', value: 13, original: '13 in' },
+    ] });
+  for (const [op, status] of [['lte', 'fits'], ['eq', 'fits'], ['gte', 'fits'], ['lt', 'excluded'], ['gt', 'excluded']]) {
+    const [z] = assess(depth(op, converted)).results;
+    assert.equal(z.status, status, op);
+    assert.equal(z.checks[0].disagreement, false);
+  }
+  const deeper = depth('lte', converted);
+  deeper.requirements[0].target = 14;
+  assert.equal(assess(deeper).results[0].checks[0].disagreement, false);
+  assert.equal(assess(depth('lte', 13.000001)).results[0].checks[0].reason, 'conflicting_evidence');
+});
+
+test('text matches whatever its capitals, and different words still differ', () => {
+  const action = { id: 'action', attribute: 'action', op: 'eq', target: 'hammer café' };
+  const row = (id: string, value: string) => ({ ...fact, id, attribute: 'action', unit: undefined, original: undefined, value });
+  const [same] = assess({ ...decision, requirements: [action],
+    observations: [row('one', 'Hammer Café'), row('two', 'hammer cafe\u0301')] }).results;
+  assert.equal(same.status, 'fits');
+  assert.equal(same.checks[0].disagreement, false);
+  assert.equal(assess({ ...decision, requirements: [{ ...action, target: '\u01f0' }], observations: [row('one', 'J\u030c')] }).results[0].status, 'fits');
+  assert.equal(assess({ ...decision, requirements: [action], observations: [row('one', 'semi-weighted')] }).results[0].status, 'excluded');
+});
+
+test('the documented example gives the documented answer, and following its advice settles it', () => {
+  const guide = readFileSync(new URL('../.agents/skills/research-products/references/evidence.md', import.meta.url), 'utf8');
+  const example = JSON.parse(guide.match(/```json\n([\s\S]*?)```/)![1]);
+  const [a, b] = assess(example).results;
+  assert.equal(a.status, 'fits');
+  assert.deepEqual(a.checks.map(check => check.citations), [['spec'], ['trial']]);
+  assert.equal(b.status, 'needs_evidence');
+  assert.deepEqual(b.checks.map(check => check.reason), ['uncertain_range', 'missing_evidence']);
+
+  const [spec, trial] = example.observations;
+  const settled = assess({ ...example, observations: [...example.observations,
+    { ...spec, id: 'scale', candidateId: 'b', source: 'measurement', locator: 'Shop scale reading', value: 29.4, original: '29.4 lb' },
+    { ...trial, id: 'tried', candidateId: 'b' },
+  ] }).results[1];
+  assert.equal(settled.status, 'fits');
+  assert.deepEqual(settled.checks[0].citations, ['book', 'scale']);
 });

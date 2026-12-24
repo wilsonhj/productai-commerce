@@ -16,7 +16,7 @@ Before disconnecting, use Node 24 and run `npm ci` from the repository root to i
 
 > Use $research-products with only the [keyboard fixture](../test/fixtures/research-products/keyboards.json). I need hammer action and a bare weight below 30 lb. Which models qualify? Show your sources and tell me what I still need to try. Then change the limit to 37 lb.
 
-The Electro 7 HP alone clears 30 lb. At 37 lb the Stage 4 73 joins it. The Compact fails the action requirement. The V-STAGE 88 exceeds both limits. Try 48.5 lb and look for both conflicting V-STAGE weights. A review of the 61 cannot tell you how the HP feels. Without a relevant Axioms category match, expect an independent comparison without a model endorsement.
+Only the Electro 7 HP meets both requirements at 30 lb. At 37 lb the Stage 4 73 joins it. The Compact is light enough but fails the action requirement. The V-STAGE 88 exceeds both limits. Try 48.5 lb and look for both conflicting V-STAGE weights. A review of the 61 cannot tell you how the HP feels. Without a relevant Axioms category match, expect an independent comparison without a model endorsement.
 
 Replay the same evidence from the repository root with Node 24. The first command prints the initial findings. The tests exercise changes and check citations across the [keyboards](../test/fixtures/research-products/keyboards.json), [cameras](../test/fixtures/research-products/cameras.json) and [laptops](../test/fixtures/research-products/laptops.json).
 
