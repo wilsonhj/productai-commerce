@@ -4,18 +4,34 @@ import test from 'node:test';
 
 const readme = readFileSync('README.md', 'utf8');
 
-test('the walkthrough has a GitHub player and a separate, self-contained MP4 download', () => {
-  // GitHub embeds an attachment URL on its own line, outside the Markdown link syntax.
-  assert.match(readme, /^https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}$/m);
-  const download = readme.match(/\]\(https:\/\/raw\.githubusercontent\.com\/wilsonhj\/productai-commerce\/[0-9a-f]{40}\/(docs\/media\/[\w-]+\.mp4)\)/);
-  assert.ok(download, 'provide a download from a stable revision of this repository');
-  const movie = readFileSync(download[1]);
-  assert.equal(movie.toString('ascii', 4, 8), 'ftyp');
-  assert.ok(movie.includes('avc1'), 'use H.264 for browser playback');
-  assert.ok(movie.indexOf('moov') > 0 && movie.indexOf('moov') < movie.indexOf('mdat'), 'put playback metadata first');
+test('each walkthrough pairs its GitHub player with a different playable MP4', () => {
+  const tours = readme.split('## Watch the app in action')[1].split('## Run it')[0];
+  const player = /^https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}$/gm;
+  const download = /\]\(https:\/\/raw\.githubusercontent\.com\/wilsonhj\/productai-commerce\/[0-9a-f]{40}\/(docs\/media\/[\w-]+\.mp4)\)/g;
+  const files = [
+    'Commerce-Shortlist', 'Commerce-Landed-cost', 'Commerce-Approval',
+    'Commerce-Axioms-OAuth', 'commerce-preview',
+  ];
+  const players = [...tours.matchAll(player)];
+  assert.equal(players.length, files.length);
+  assert.equal(new Set(players.map(m => m[0])).size, files.length, 'duplicate player');
+  const paths = players.map((match, i) => {
+    const section = tours.slice(match.index, players[i + 1]?.index);
+    const downloads = [...section.matchAll(download)];
+    assert.equal(downloads.length, 1, 'one pinned download per player');
+    return downloads[0][1];
+  });
+  assert.deepEqual(paths.sort(), files.map(name => 'docs/media/' + name + '.mp4').sort());
+  for (const path of paths) {
+    const movie = readFileSync(path);
+    assert.equal(movie.toString('ascii', 4, 8), 'ftyp', path);
+    assert.ok(movie.includes('avc1'), 'use H.264 for browser playback in ' + path);
+    assert.ok(movie.indexOf('moov') > 0 && movie.indexOf('moov') < movie.indexOf('mdat'),
+      'put playback metadata first in ' + path);
+  }
 });
 
-test('the guides point to a single demo and the linked screenshots exist', () => {
+test('the guides point to one demo section and the linked screenshots exist', () => {
   assert.match(readme, /^## Watch the app in action$/m);
   const pages = [readme];
   for (const guide of ['README', 'tour', 'shortlist', 'demo-runbook']) {
