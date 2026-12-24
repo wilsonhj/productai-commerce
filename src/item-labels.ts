@@ -44,7 +44,10 @@ const lastManual = /(?<![/-])(?<!\b(?:semi[- ]?automatic|fully|auto) )\bmanual\b
 const afterName = (nouns: string) => new RegExp(
   String.raw`^[\s:,|–—-]*(?:(?:leather|official|genuine) )?(?:${nouns})s?(?=\s*(?:$|[()\[\]|]|[-–—]\s|for\b))`, 'iu');
 const catalogTrailing = afterName('cover|case|skin|sleeve');
-const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty|portafilter|water tank|drip tray|power cord|gasket|carry bag|carrying bag|stand|accessories');
+// "Battery", "charger" and "filter" are left out: they name the product itself in "Anker 737 Charger".
+const trailing = afterName('cover|case|skin|sleeve|decal|sticker|strap|manual|warranty|portafilter|water tank|drip tray|power cord|gasket|carry bag|carrying bag|stand|accessories'
+  + '|steam wand|(?:grinder )?burr(?: set)?|filter basket|accessor(?:y|ies) kit|knock box|ear ?(?:pad|cushion|tip)(?: cushion)?|headphone stand|charging (?:cable|dock)'
+  + '|display (?:case|stand)|(?:led )?light(?:ing)? kit|instruction|wall dock|attachment|roller head');
 // "Descaling kit for …", "Gasket fits …": something else, sold for the item.
 const madeFor = /(?<![\p{L}\p{N}])(?:for|fits|compatible with|(?:designed|made) (?:for|to fit)|works with) (?:(?:the|your|a|an) )?/giu;
 
@@ -63,6 +66,8 @@ function itemEnd(title: string, request: string, partNumber?: string): number {
   const names = spelled(partNumber);
   // A case can describe the item further than a seller does, so shorter openings of the name count too.
   for (let length = tokens.length; length >= Math.min(2, tokens.length); length--) names.push(phrase(tokens.slice(0, length)));
+  // "Breville BES870XL" shortens "Breville Barista Express BES870XL".
+  names.push(...modelCodes(request).flatMap(spelled));
   for (const name of names) {
     const match = bounded(name).exec(title);
     if (match) return match.index + match[0].length;
