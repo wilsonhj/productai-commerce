@@ -454,3 +454,21 @@ test('discovery keeps graphics, reel and size endings out of the Dutch postcode 
     'Shimano Stradic 2500 FM', 'Logitech Brio 4000 HD', 'Canon EOS 1500 DC', 'Melitta Caffeo 1500 SE']) accepts('NL', { name });
   refuses('NL', { name: 'Camera 1500 DC' });
 });
+
+test('a large city beside a five-digit number is refused whatever the brand or field', () => {
+  const discovery = createDiscovery('perplexity', { find: async () => assert.fail() });
+  const check = (fields: { name: string; partNumber?: string }) => 'error' in discovery.preview('reader', { market: 'US', condition: 'new', ...fields });
+  for (const [town, code] of [
+    ['Columbus', '43215'], ['Fort Worth', '76102'], ['San Jose', '95112'], ['Charlotte', '28202'], ['Nashville', '37203'],
+    ['Louisville', '40202'], ['Cincinnati', '45202'], ['Baltimore', '21201'], ['Plano', '75023'], ['Sacramento', '95814'],
+    ['Karlsruhe', '76131'], ['Wuppertal', '42103'], ['Bochum', '44787'], ['Murcia', '30001'], ['Dijon', '21000'], ['Münster', '48143'],
+  ]) {
+    for (const fields of [{ name: `LEGO Jane Doe ${town} ${code}` }, { name: `Jane Doe ${town}`, partNumber: code }]) {
+      assert.ok(check(fields), JSON.stringify(fields));
+    }
+  }
+  assert.ok(check({ name: 'Jane Doe Karlsruhe 76150 lb' }));
+  for (const fields of [{ name: 'LEGO Titanic 10294' }, { name: 'LEGO Architecture Paris 21044' }, { name: 'LEGO Disney Castle 43222' }]) {
+    assert.ok(!check(fields), JSON.stringify(fields));
+  }
+});

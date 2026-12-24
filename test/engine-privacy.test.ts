@@ -56,3 +56,31 @@ test('wheel sizes, drive names and one perfume named after its shop are product 
     assert.equal(personalDetail(value, undefined), 'a street address', value);
   }
 });
+
+test('shoe sizes, amperes, Bosch part numbers and German toy names are product terms, not contact details', () => {
+  for (const value of [
+    'Nike Jordan 10C Toddler Court Sneakers', 'Adidas 4C Grand Court shoes', 'SanDisk 3A portable drive', 'Seagate 2B external drive',
+    'Bosch 0451 103 079 oil filter', 'Bosch 0445 110 369 injector', 'Ravensburger Sesamstraße 100 Teile',
+    'Playmobil Spielplatz 5024', 'Monopoly Parkplatz 4',
+  ]) assert.equal(personalDetail(value, undefined), null, value);
+  for (const value of ['10C Oak Court', '4C Grand Court Springfield', '3A Harbour Drive', 'Am Parkplatzweg 4', 'Neuer Spielplatz-Weg 4']) {
+    assert.equal(personalDetail(value, undefined), 'a street address', value);
+  }
+  for (const value of ['ring 0451 103 079', 'Jane Bosch, 0451 103 079']) {
+    assert.equal(personalDetail(value, undefined), 'a phone number', value);
+  }
+});
+
+test('access keys and order numbers are refused, while model names of similar shape pass', () => {
+  for (const value of [
+    'sk-' + 'x1'.repeat(10), 'Sony lens sk-proj-' + 'x1'.repeat(10), 'pplx-' + 'x1'.repeat(16), 'AKIA' + 'X1'.repeat(8),
+    'ghp_' + 'x1'.repeat(18), 'ax_live_' + 'x1'.repeat(8), 'pai_live_' + 'x1'.repeat(8),
+  ]) assert.equal(personalDetail(value, undefined), 'an access key', value);
+  for (const value of ['Order AB12345', 'order no. 48213', 'Order #A-48213', 'order number 48213']) {
+    assert.equal(personalDetail(value, undefined), 'an account, order or other long number', value);
+  }
+  for (const value of [
+    'SK-II Facial Treatment Essence', 'Sennheiser SK-100', 'Harry Potter Order of the Phoenix', 'Made to order 1200 W heater',
+    'Pre-order PS5 2024 model', 'Law and Order Season 20', 'Cherry MX sk-61 keyboard',
+  ]) assert.equal(personalDetail(value, undefined), null, value);
+});

@@ -306,6 +306,20 @@ test('failed runs count toward the allowance and never retry or switch providers
   assert.equal(attempts, 20);
 });
 
+test('an approval issued before the last run cannot spend a run beyond the allowance', async () => {
+  const checks = createShortlistChecks(offline);
+  const input = { ...scope, providers: ['search'] };
+  for (let n = 1; n < 20; n++) assert.ok(!('error' in await checks.execute('reader', approve(checks, input))));
+  const [last, late] = ['reader', 'other'].map(session => {
+    const preview = checks.preview(session, input);
+    assert.ok(!('error' in preview));
+    return { ...input, approval: preview.approval };
+  });
+  assert.ok(!('error' in await checks.execute('reader', last)));
+  assert.deepEqual(await checks.execute('other', late), { error: 'allowance_used' });
+  assert.deepEqual(checks.preview('other', input), { error: 'allowance_used' });
+});
+
 test('a matching token is spent even for a malformed approval, while a delayed token cannot cancel its successor', async () => {
   const checks = createShortlistChecks(offline);
   const input = { ...scope, providers: ['search'] };
