@@ -133,3 +133,9 @@ test('a tenant policy page belongs to the tenant and cannot stand in for its pla
   assert.deepEqual(await source.find('amazonaws.com', 'returns'), []);
   assert.equal((await source.find('spec-example.s3.amazonaws.com', 'returns')).length, 1);
 });
+
+test('a policy page whose link is too long for a case file is left out', async () => {
+  const { fetch } = stub(() => json({ results: [page('https://www.retailer.example/' + 'a'.repeat(2000)), page('https://www.retailer.example/returns')] }));
+  const pages = await createTavilyPolicySource('example-only', { fetch }).find('retailer.example', 'returns');
+  assert.deepEqual(pages.map(({ url }) => url), ['https://www.retailer.example/returns']);
+});

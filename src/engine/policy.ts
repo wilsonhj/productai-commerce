@@ -1,5 +1,6 @@
 // Policy search: finds a seller's own policy pages through the Tavily search API.
 import { getDomain } from 'tldts';
+import { maxLink } from './schema.ts';
 
 export type PolicyTopic = 'price_match' | 'returns' | 'warranty';
 export type PolicyPage = { url: string; title: string; text: string };
@@ -44,7 +45,8 @@ function sellerPage(url: unknown, domain: string): string | null {
   let parts: string[];
   try { parts = decodeURIComponent(parsed.pathname).split('/'); } catch { return null; }
   if (host.split('.').some(label => userContent.test(label)) || parts.some(part => userContent.test(part))) return null;
-  return parsed.origin + parsed.pathname;
+  const link = parsed.origin + parsed.pathname;
+  return link.length > maxLink ? null : link;
 }
 
 /** The seller's host name in lower case, or null when the value is not one seller's own host. */

@@ -10,6 +10,7 @@ import { webAmounts } from './web-amounts.ts';
 import { addOnLabel, isTablePrice, withoutUnrelatedTerms } from '../price-context.ts';
 import { conditionRightAfter, groupListingsByPage, interpretListing, listingTextLimit, otherCondition } from '../listing.ts';
 import type { Condition } from './case.ts';
+import { maxLink } from './schema.ts';
 
 export type OfferQuery = { text: string; partNumber?: string; country: string; currency: string };
 export type OfferLead = {
@@ -121,7 +122,8 @@ function publicLink(value: unknown): URL | null {
   if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\/[a-z\d.-]+(?:[/?#]|$)/i.test(value)
     || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
   const url = URL.parse(value);
-  if (!url || url.port || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
+  // A case stores the origin and path. Encoding can make them longer than the link was.
+  if (!url || url.port || (url.origin + url.pathname).length > maxLink || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
     || /(?:^|\.)(?:local|internal|localhost|invalid|home|arpa|onion)$/i.test(url.hostname)) return null;
   return url;
 }
