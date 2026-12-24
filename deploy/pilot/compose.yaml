@@ -1,0 +1,72 @@
+services:
+  edge:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    stop_grace_period: 5m
+    depends_on: [plugin]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Listen on 443 and read a Caddyfile owned by the operator.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    environment:
+      COMMERCE_ORIGIN:
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    networks:
+      pilot:
+        ipv4_address: &proxy 172.28.244.6
+
+  plugin:
+    image: &commerce ${COMMERCE_IMAGE:?Set the approved repository@sha256 digest}
+    restart: unless-stopped
+    stop_grace_period: 5m
+    networks: [pilot]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      COMMERCE_ORIGIN:
+      COMMERCE_TRUSTED_PROXY: *proxy
+      COMMERCE_DATABASE_URL: &database ${COMMERCE_DATABASE_URL:?Supply a protected database URL}
+      COMMERCE_PROFILE:
+      COMMERCE_ISSUER:
+      COMMERCE_CLIENT_ID:
+      COMMERCE_CLIENT_SECRET:
+      COMMERCE_GRANT_KEY:
+      COMMERCE_REVOCATION_SECRET:
+      COMMERCE_CLIENTS:
+      COMMERCE_MEMBERS:
+      COMMERCE_VAULT_ORIGIN:
+      COMMERCE_VAULT_MOUNT:
+      COMMERCE_VAULT_TOKEN:
+      COMMERCE_POLICY_REVISION:
+      COMMERCE_DAILY_LIMITS:
+      # Leave provider settings unset until separately approved.
+      COMMERCE_PERPLEXITY_ALLOWED:
+      COMMERCE_AXIOMS_ISSUER:
+      COMMERCE_AXIOMS_CLIENT_ID:
+      COMMERCE_AXIOMS_TOKEN_AUTH_METHOD:
+      COMMERCE_AXIOMS_RESOURCE:
+      COMMERCE_AXIOMS_SCOPES:
+
+  migrate:
+    image: *commerce
+    profiles: [maintenance]
+    command: [node, src/plugin/migrate.ts]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      COMMERCE_DATABASE_URL: *database
+
+volumes:
+  certificates:
+
+networks:
+  # Only the edge and plugin share this bridge. The migration job is separate.
+  pilot:
+    ipam:
+      config:
+        - subnet: 172.28.244.0/29
+          ip_range: 172.28.244.0/30

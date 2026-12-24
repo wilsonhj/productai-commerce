@@ -42,6 +42,50 @@ jobs:
             if (process.getuid() === 0) process.exit(1)'
           docker run --rm --network host -e COMMERCE_DATABASE_URL="$TEST_DATABASE_URL" commerce-plugin:pilot node src/plugin/migrate.ts
       - run: npm test
+      - name: Validate the pilot deployment with example settings
+        env:
+          COMPOSE_PROFILES: maintenance
+          COMMERCE_ORIGIN: https://managed.commerce.example
+          COMMERCE_IMAGE: registry.example/commerce@sha256:1111111111111111111111111111111111111111111111111111111111111111
+          COMMERCE_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/commerce_test
+        run: |
+          docker compose -f deploy/pilot/compose.yaml config --quiet
+          docker compose -f deploy/pilot/compose.yaml config --format json | jq -e '
+            .networks.pilot.ipam.config == [{subnet: "172.28.244.0/29", ip_range: "172.28.244.0/30"}] and
+            (.services |
+            all(.[]; .network_mode == null and .cap_drop == ["ALL"] and .security_opt == ["no-new-privileges:true"]) and
+            (.edge.image | test("@sha256:[0-9a-f]{64}$")) and
+            any(.edge.volumes[]; .type == "bind" and (.source | endswith("/deploy/pilot/Caddyfile")) and
+              .target == "/etc/caddy/Caddyfile" and .read_only) and
+            any(.edge.volumes[]; .type == "volume" and .source == "certificates" and .target == "/data") and
+            .edge.environment == {COMMERCE_ORIGIN: env.COMMERCE_ORIGIN} and
+            .edge.networks.pilot.ipv4_address == "172.28.244.6" and
+            .plugin.environment.COMMERCE_TRUSTED_PROXY == .edge.networks.pilot.ipv4_address and
+            [.edge.ports[] | [.published, .target]] == [["443", 443]] and
+            (.plugin.networks | keys) == ["pilot"] and
+            ["ORIGIN", "DATABASE_URL", "PROFILE", "ISSUER", "CLIENT_ID", "CLIENT_SECRET", "GRANT_KEY",
+              "REVOCATION_SECRET", "CLIENTS", "MEMBERS", "VAULT_ORIGIN", "VAULT_MOUNT", "VAULT_TOKEN",
+              "POLICY_REVISION", "DAILY_LIMITS"] - (.plugin.environment | keys | map(ltrimstr("COMMERCE_"))) == [] and
+            .migrate.profiles == ["maintenance"] and
+            (.plugin.ports == null and .migrate.ports == null) and
+            .plugin.image == .migrate.image and
+            .migrate.command == ["node", "src/plugin/migrate.ts"] and
+            (.migrate.networks | has("pilot") | not) and
+            .migrate.environment == {COMMERCE_DATABASE_URL: env.COMMERCE_DATABASE_URL})'
+          COMMERCE_CA_FILE=/example/ca.pem docker compose -f deploy/pilot/compose.yaml -f deploy/pilot/private-ca.yaml config --quiet
+          # Load the mounted rules in the pinned image with its reduced privileges. This requests no certificate.
+          docker compose -f deploy/pilot/compose.yaml run --rm --no-deps -T edge caddy validate --config /etc/caddy/Caddyfile
+          unset COMMERCE_ORIGIN
+          docker compose -f deploy/pilot/compose.yaml config --quiet migrate
+      - name: Install the pinned Caddy release for Linux x86-64
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz -o caddy.tgz
+          echo '0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  caddy.tgz' | sha512sum --check
+          tar -xzf caddy.tgz caddy
+      - name: Verify discovery and consent through local TLS before and after restart
+        run: PATH="$RUNNER_TEMP:$PATH" node --test scripts/validation/plugin-edge.mjs
       - name: Install isolated browser tools
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.56.1
