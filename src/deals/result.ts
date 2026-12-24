@@ -314,6 +314,29 @@ export function mapCheckout(merchant: string, payload: unknown, isError: boolean
   };
 }
 
+const publicChannels = new Set(['web', 'app', 'scssl_catalog', 'shopper_extension', 'expert_verification']);
+const publicCaveats = new Set(['stale_upstream', 'regional_storefront']);
+
+/** Whether an answer holds the codes themselves: it says so, or an offer has one. */
+export function holdsCodes(payload: unknown): boolean {
+  const { serving_mode, offers } = (payload as { simplycodes: { serving_mode: string; offers: Data[] } }).simplycodes;
+  return serving_mode !== 'reveal' || offers.some(row => row.code != null);
+}
+
+/**
+ * A paid plan's answer with the codes left behind. The provider does not document which field holds a code, and
+ * a link can spell it differently, so only numbers, dates, the test status and known names are kept.
+ */
+export function withoutCodes(answer: MerchantLookup): MerchantLookup {
+  return {
+    ...answer, capsule: null, checkoutLink: null,
+    channels: answer.channels.filter(channel => publicChannels.has(channel)),
+    caveats: [...answer.caveats.filter(caveat => publicCaveats.has(caveat)), 'codes_withheld'],
+    offers: answer.offers.map(offer => ({ ...offer, title: 'Store offer', codeRef: null, destination: null })),
+    deals: answer.deals.map(deal => ({ ...deal, title: 'Store deal', destination: null })),
+  };
+}
+
 const storeVerdicts = new Set<unknown>(['VERIFIED_OK', 'CONFIDENT_NO', 'UNTESTED']);
 // Caveats under which the provider asserts nothing usable about this store.
 const voidingCaveats = new Set(['merchant_mismatch', 'not_yet_materialized', 'merchant_identity_unverified', 'projection_mismatch']);

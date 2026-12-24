@@ -108,15 +108,72 @@ test('verification has its own approval and result while local callers still ver
   } finally { await client.close?.(); }
 });
 
-test('only approved reveal links leave the adapter, never the store page, literal codes or checkout', async () => {
+test('only approved reveal links leave the adapter, never the store page or checkout', async () => {
   const answer = structuredClone(liveShapeEnvelope);
   answer.simplycodes.offers[0].reveal_url = 'https://other.example/reveal';
   const [result] = await claims.read(plan({ merchant }), stub(answer).io);
   assert.deepEqual(result.evidence.slice(0, 3).map(e => e.destination),
     [null, answer.simplycodes.offers[1].reveal_url, null]);
   assert.doesNotMatch(JSON.stringify(result), /other.example|clearance|checkout_link|synthetic-live|example.com\/store/);
-  answer.simplycodes.serving_mode = 'literal';
-  assert.deepEqual((await claims.read(plan({ merchant }), stub(answer).io))[0].evidence, []);
+});
+
+// A paid plan answers with the code itself. The provider does not document the field, and a link can spell the
+// code differently, so nothing that could carry one is kept.
+test('a paid plan keeps its offer terms and no code leaves the adapter, wherever the answer holds it', async () => {
+  const link = (code: string) => 'https://example.com/reveal?offer=' + code;
+  type Row = Record<string, unknown>;
+  const cases: [string, (row: Row, record: Row, answer: Row) => void][] = [
+    ['field and link', row => { row.code = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+    ['number', row => { row.code = 738291; row.reveal_url = link('738291'); }],
+    ['other spelling', row => { row.code = 'SAVE-20'; row.reveal_url = link('SAVE20'); }],
+    ['sentence', row => { row.instructions = 'Use SAVE20 at checkout'; row.reveal_url = link('SAVE20'); }],
+    ['object key', row => { row.codes = { SAVE20: true }; row.reveal_url = link('SAVE20'); }],
+    ['title', row => { row.title = 'Use save20 now'; row.reveal_url = link('save20'); }],
+    ['link only', row => { row.reveal_url = link('SAVE20'); }],
+    ['re-encoded', row => { row.code = 'SAVE20'; row.reveal_url = link('U0FWRTIw'); }],
+    ['store link', row => { row.reveal_url = null; row.store_url = 'https://example.com/?coupon=SAVE20'; }],
+    ['reference', row => { row.code_ref = 'SAVE20'; }],
+    ['record', (_row, record) => { Object.assign(record, { best_code: 'SAVE20', capsule: 'Try SAVE20', caveats: ['SAVE20'], channels_observed: ['web', 'SAVE20'] }); }],
+    ['checkout', (_row, _record, answer) => { answer.checkout_link = link('SAVE20'); }],
+    ['deal', (_row, record) => { record.deals = [{ title: 'SAVE20', code: 'SAVE20', deal_url: link('SAVE20'), percent_off: 5 }]; }],
+    // An answer that says it has no codes but carries one.
+    ['mislabelled', (row, record) => { record.serving_mode = 'reveal'; row.code = 'SAVE20'; row.reveal_url = link('SAVE20'); }],
+  ];
+  async function read(change: (row: Row, record: Row, answer: Row) => void) {
+    const answer: Row = structuredClone(liveShapeEnvelope);
+    const record = answer.simplycodes as Row;
+    Object.assign(record, { serving_mode: 'literal', tier: 'pro' });
+    change((record.offers as Row[])[0], record, answer);
+    const { io } = stub(answer);
+    const deals = createReadOnlyDeals('example-simplycodes', { fetch: io.fetch, now });
+    const adapted = JSON.stringify(await deals.lookupMerchant(merchant.domain));
+    await deals.close?.();
+    const [result] = await claims.read(plan({ merchant }), io);
+    return { adapted, result };
+  }
+  for (const [label, change] of cases) {
+    const { adapted, result } = await read(change);
+    for (const text of [adapted, JSON.stringify(result), JSON.stringify(publicSource(result))]) {
+      assert.doesNotMatch(text, /save|738291|U0FW|reveal\?|coupon/i, label);
+    }
+    assert.equal(result.status, 'ok', label);
+    const [offer, second, third] = result.evidence;
+    assert.deepEqual([offer.store?.percentOff, offer.store?.minimumSpendCents, offer.store?.testStatus], [15, 19900, 'green'], label);
+    assert.deepEqual([second.store?.percentOff, second.store?.endsOn, third.store?.testStatus], [10, '2026-12-31', 'untested'], label);
+    for (const row of result.evidence) {
+      assert.equal(row.destination, null, label);
+      assert.ok(row.limitations.includes('Codes are not shown here. Look up the store on SimplyCodes.'), label);
+    }
+  }
+  // A store without a working code reads the same, and only channels the service knows are named.
+  const { adapted, result } = await read((_row, record) => Object.assign(record,
+    { verdict: 'CONFIDENT_NO', offers: [], channels_observed: ['web', 'SAVE20'], caveats: ['stale_upstream'] }));
+  assert.doesNotMatch(adapted + JSON.stringify(result), /save20/i);
+  assert.ok(result.evidence[0].store?.stale);
+  // Long or deep text costs nothing, because it is never searched.
+  const started = process.cpuUsage().user;
+  await read(row => { row.title = '-'.repeat(200_000); row.extra = JSON.parse('['.repeat(3000) + ']'.repeat(3000)); });
+  assert.ok(process.cpuUsage().user - started < 2_000_000);
 });
 
 test('Gemini, unapproved merchants, unapproved hosts and disabled operations spend nothing', async () => {
