@@ -19,11 +19,11 @@ const previewId = random();
 const path = '/review/' + previewId;
 const login = '/auth/login?previewId=' + previewId;
 const callback = '/auth/callback';
-const request = (path: string, cookie = '') => new Request(origin + path, { headers: { cookie } });
+const request = (path: string, cookie = '', base = origin) => new Request(base + path, { headers: { cookie } });
 const database = process.env.TEST_DATABASE_URL;
 const integration = { skip: !database && 'requires loopback TEST_DATABASE_URL' };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, deployment = origin) {
   const url = new URL(database!);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && !url.search);
   const schema = 'auth_' + randomBytes(10).toString('hex');
@@ -36,12 +36,11 @@ async function fixture(t: TestContext) {
   await pool.query(await readFile(new URL('../src/plugin/sql/002-sessions.sql', import.meta.url), 'utf8'));
 
   const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const bearer = random();
   const older = random();
   const now = Math.floor(Date.now() / 1000);
   const data = {
     claims: {} as Record<string, unknown>, subject: alice.subject, nonce: '', corrupt: false,
-    challenge: '', introspections: 0, code: random(),
+    challenge: '', introspections: 0, code: random(), bearer: random(),
   };
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -60,8 +59,8 @@ async function fixture(t: TestContext) {
     if (req.url === '/introspect') {
       data.introspections++;
       const token = form.get('token');
-      return json(token === bearer || token === older ? {
-        active: true, token_type: 'Bearer', iss: issuer, aud: origin + '/mcp',
+      return json(token === data.bearer || token === older ? {
+        active: true, token_type: 'Bearer', iss: issuer, aud: deployment + '/mcp',
         tenant: alice.tenant, sub: alice.subject, client_id: 'chat', scope: all.join(' '),
         grant_version: 1, iat: now, exp: now + 300, ...data.claims,
         ...(token === older ? { iat: now - 120, exp: now + 180 } : {}),
@@ -83,14 +82,14 @@ async function fixture(t: TestContext) {
   const issuer = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
   const config: IdentityConfig = {
     protectionKey: random(),
-    issuer, clientId: 'browser', clientSecret: randomBytes(32).toString('hex'), redirectUri: origin + callback, origin,
+    issuer, clientId: 'browser', clientSecret: randomBytes(32).toString('hex'), redirectUri: deployment + callback, origin: deployment,
     revocationSecret: random(), maxTokenAgeSeconds: 600,
     clients: [{ clientId: 'chat', host: 'gemini', scopes: all }, { clientId: 'api', host: 'rest', scopes: all }],
     members: [alice, { ...alice, subject: 'bob' }],
   };
   const identity = createIdentity(config, pool);
-  const authenticate = (path = '/mcp') => identity.authenticate(new Request(origin + path, {
-    headers: { authorization: 'Bearer ' + bearer, 'x-client-name': 'claude' },
+  const authenticate = (path = '/mcp') => identity.authenticate(new Request(deployment + path, {
+    headers: { authorization: 'Bearer ' + data.bearer, 'x-client-name': 'claude' },
   }));
   function cookie(response: Response) {
     const value = response.headers.getSetCookie().find(c => c.startsWith('__Host-') && !c.includes('Max-Age=0'))!;
@@ -98,7 +97,7 @@ async function fixture(t: TestContext) {
     return value.split(';')[0];
   }
   async function startLogin(sessions: Sessions, previous = '') {
-    const start = await sessions.signIn(request(login, previous));
+    const start = await sessions.signIn(request(login, previous, deployment));
     const url = new URL(start.headers.get('location')!);
     assert.equal(url.origin, config.issuer);
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
@@ -108,7 +107,7 @@ async function fixture(t: TestContext) {
     data.code = random();
     const route = callback + '?code=' + data.code + '&state=' + url.searchParams.get('state');
     const cookies = [cookie(start), previous].filter(Boolean).join('; ');
-    return request(route, cookies);
+    return request(route, cookies, deployment);
   }
   return { data, config, pool, authenticate, identity, older, now, cookie, startLogin };
 }
@@ -145,6 +144,17 @@ test('wrong resource or client', integration, async t => {
   await assert.rejects(authenticate('/v1/comparisons'), { status: 403 });
   assert.equal((await authenticate('/v1/research')).host, 'rest');
   assert.equal((await authenticate('/v1/briefs')).host, 'rest');
+});
+
+test('each deployment rejects the other MCP audience even when member and client IDs match', integration, async t => {
+  const managed = await fixture(t);
+  const selfHosted = await fixture(t, 'https://other-installation.example');
+  assert.deepEqual(await managed.authenticate(), await selfHosted.authenticate());
+  // Keep the local issuer, member and client valid. Change only the audience.
+  for (const [local, other] of [[managed, selfHosted], [selfHosted, managed]]) {
+    local.data.claims = { aud: other.config.origin + '/mcp' };
+    await assert.rejects(local.authenticate(), { status: 401 });
+  }
 });
 
 test('local revocation and live introspection protect dispatch on another replica', integration, async t => {
@@ -185,13 +195,20 @@ test('local revocation and live introspection protect dispatch on another replic
   assert.equal(await concurrent.active(actor), false);
   assert.equal(await peer.active(actor), false);
   await assert.rejects(authenticate(), PluginError);
-  data.claims = { grant_version: 2 };
+  // Even a freshly issued bearer cannot reconnect a retired grant.
+  const retiredVersion = revoked.grantVersion;
+  data.bearer = random();
+  data.claims = { grant_version: retiredVersion };
+  await assert.rejects(authenticate(), { status: 401 });
+  data.bearer = random();
+  data.claims = { grant_version: retiredVersion + 1 };
   const next = await authenticate();
+  assert.equal(next.grantVersion, retiredVersion + 1);
   await identity.revoke(revoked);
   assert.equal(await peer.active(next), true);
-  data.claims = { grant_version: 3 };
+  data.claims = { grant_version: next.grantVersion + 1 };
   await authenticate();
-  data.claims = { grant_version: 2 };
+  data.claims = { grant_version: next.grantVersion };
   await assert.rejects(authenticate(), PluginError);
   assert.equal(await peer.active(next), false);
 });

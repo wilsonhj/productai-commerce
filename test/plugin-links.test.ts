@@ -573,12 +573,16 @@ test('public OAuth binds S256, token exchange and refresh to the same MCP resour
   const { links, state, start, post, plan } = await fixture(t, true);
   const callback = await start();
   await links.settings(callback);
-  assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  const oldPlan = await plan('axioms');
+  assert.ok((await links.open(alice, oldPlan)).axioms === state.access);
   await assert.rejects(links.settings(callback), PluginError);
   state.access = random();
-  await post('refresh');
-  assert.equal(state.authCalls, 2);
+  assert.equal((await post('refresh')).status, 303);
+  const reads = state.reads;
+  await assert.rejects(links.open(alice, oldPlan), { status: 409 });
+  assert.equal(state.reads, reads);
   assert.ok((await links.open(alice, await plan('axioms'))).axioms === state.access);
+  assert.equal(state.authCalls, 2);
 });
 
 test('a provider method mismatch never triggers an authentication fallback', integration, async t => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parseEnv } from 'node:util';
 import { pluginSettings } from '../src/pilot.ts';
 import { parseInput } from '../src/plugin/contract.ts';
 import { routes } from '../src/plugin/rest.ts';
@@ -24,7 +25,8 @@ test('every host has a connection and recovery path', () => {
     assert.match(section, /\]\(https:\/\//);
     assert.match(section, /OAuth/);
   }
-  const matrixRows = read(guides[2]).split('\n').filter(line => /^\| \w+ \| (Managed|Self-hosted) \|/.test(line));
+  const guide = read(guides[2]);
+  const matrixRows = guide.split('\n').filter(line => /^\| \w+ \| (Managed|Self-hosted) \|/.test(line));
   assert.equal(matrixRows.length, 8);
   for (const host of hosts) {
     for (const profile of ['Managed', 'Self-hosted']) {
@@ -39,6 +41,9 @@ test('every host has a connection and recovery path', () => {
   }
   assert.equal(unverifiedClaims.length, 0);
   assert.match(read(guides[0]), /0\/8/);
+  assert.match(guide, /one live web chat per assistant and deployment/i);
+  assert.match(guide, /same revision and image digest/i);
+  assert.match(guide, /record Axioms coverage separately/i);
 });
 
 test('the developer entry points and local guide links resolve, including section anchors', () => {
@@ -82,20 +87,33 @@ test('the documented client registrations configure both profiles with provider 
   const clients = JSON.parse(read(guides[1]).match(/```json\n([\s\S]*?)\n```/)![1]);
   const settings = read('docs/configuration.md').split('## Private HTTPS Commerce plugin')[1];
   const example = JSON.parse(settings.match(/```json\n([\s\S]*?)\n```/)![1]);
+  const provider = guide.match(/```dotenv\n([\s\S]*?)\n```/)![1];
   const secret = () => randomBytes(32).toString('base64url');
   for (const profile of ['managed', 'self-hosted']) {
-    const config = pluginSettings({
-      COMMERCE_PROFILE: profile, COMMERCE_ORIGIN: 'https://commerce.example', COMMERCE_TRUSTED_PROXY: '127.0.0.1',
+    const origin = 'https://' + profile + '.example';
+    const env = {
+      COMMERCE_PROFILE: profile, COMMERCE_ORIGIN: origin, COMMERCE_TRUSTED_PROXY: '127.0.0.1',
       COMMERCE_ISSUER: 'https://issuer.example', COMMERCE_DATABASE_URL: 'postgresql://127.0.0.1/test',
       COMMERCE_CLIENT_ID: 'example-browser', COMMERCE_CLIENT_SECRET: secret(), COMMERCE_GRANT_KEY: secret(),
       COMMERCE_REVOCATION_SECRET: secret(), COMMERCE_CLIENTS: JSON.stringify(clients),
       COMMERCE_MEMBERS: JSON.stringify(example.COMMERCE_MEMBERS), COMMERCE_VAULT_ORIGIN: 'https://vault.example',
       COMMERCE_VAULT_MOUNT: 'example', COMMERCE_VAULT_TOKEN: secret(), COMMERCE_POLICY_REVISION: 'example',
       COMMERCE_DAILY_LIMITS: JSON.stringify(example.COMMERCE_DAILY_LIMITS),
-    });
+    };
+    const config = pluginSettings(env);
     assert.deepEqual(config.identity.clients.map(c => c.host), [...names.map(n => n.toLowerCase()), 'rest']);
+    assert.equal(config.providers.axioms, undefined);
     assert(Object.values(config.limits.daily).every(n => n === 0));
     assert(guide.includes('COMMERCE_PROFILE=' + profile));
+
+    const clientId = 'example-axioms-' + profile;
+    const linked = pluginSettings({ ...env, ...parseEnv(provider.replace('<assigned-per-deployment>', clientId)) });
+    assert.equal(linked.identity.redirectUri, origin + '/auth/callback');
+    assert.deepEqual(linked.providers.axioms, {
+      clientId, redirectUri: origin + '/settings/providers/callback', issuer: 'https://auth.axioms.ai/api/auth',
+      tokenAuthMethod: 'none', resource: 'https://mcp.axioms.ai', scopes: ['fact_checking'], merchantScopes: [],
+    });
+    assert(Object.values(linked.limits.daily).every(n => n === 0));
   }
   const docs = guide + read(guides[2]);
   for (const path of ['examples/plugin.ts', 'src/plugin/migrate.ts', 'src/plugin/start.ts',
