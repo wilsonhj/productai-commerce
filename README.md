@@ -10,9 +10,9 @@ Compare the exact product you want across sellers. Check whether the right model
 
 ## Watch the app in action
 
-These captioned demos use **example data**. The approval and sign-in clips use a simulated assistant and OAuth service. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
+These captioned demos use **example data**. On a phone, use fullscreen to read the product details. You can also [try the plugin locally](docs/plugin/README.md#try-it-offline).
 
-**Which MacBook fits your AI workflow? · 21 seconds**
+**Compare MacBooks for AI development** · 21 seconds · Example configurations
 
 Compare three builds, hide matching specs and open the source behind a memory claim. Pin a different baseline to see where a comparable benchmark is still missing.
 
@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/7b8b6554-1f54-411a-90a4-20b7b2019615
 [Download MP4 · 8.3 MB](https://raw.githubusercontent.com/wilsonhj/productai-commerce/444004a684b72f97946ecae19b4bce74d28f6545/docs/media/Commerce-Shortlist.mp4) · [Try the shortlist](docs/shortlist.md#try-the-two-examples)
 
 <details>
-<summary><strong>Would importing a Sony a7 V save money?</strong> · 22 seconds</summary>
+<summary><strong>Compare Sony a7 V prices in the US and Japan</strong> · 22 seconds · Example charges</summary>
 
 A $500 price gap narrows to $420 after shipping and card fees. This example sets the remaining charges to zero. Leave unknown charges blank for a real purchase.
 
