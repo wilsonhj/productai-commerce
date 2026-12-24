@@ -47,7 +47,8 @@ test('a listing for another model of the same line does not price the requested 
     ['Galaxy S25', ['Samsung Galaxy S25 Ultra 256GB', 'Samsung Galaxy S25 FE'], ['Samsung Galaxy S25 256GB']],
     ['AirPods Pro', ['Apple AirPods Pro 3'], ['Apple AirPods Pro with MagSafe']],
     // A size, a count or a mount after the name is not another model.
-    ['Instant Pot Duo', ['Instant Pot Duo Plus 6 Quart'], ['Instant Pot Duo 6 Quart', 'Instant Pot Duo 7-in-1 Pressure Cooker']],
+    ['Instant Pot Duo', ['Instant Pot Duo Plus 6 Quart'], ['Instant Pot Duo 6 Quart', 'Instant Pot Duo 7-in-1 Pressure Cooker', 'Instant Pot Duo 5.7 L', 'Instant Pot Duo 5,7L Cooker']],
+    ['Ninja Foodi', [], ['Ninja Foodi 6.5-Quart Air Fryer', 'Ninja Foodi 2-Basket Air Fryer']],
     ['DeWalt 20 drill', [], ['DeWalt 20 V Drill']], ['DeWalt DCD791 20V drill', [], ['DeWalt DCD791 20V MAX Drill']], ['Sony 24-70 GM lens', [], ['Sony FE 24-70 GM Lens']], ['Nike Max 90', [], ['Nike Air Max 90']],
     ['Acme Mixer', [], ['Acme Mixer 5 Qt', 'Acme Mixer 3-Speed']],
   ] as const) {
