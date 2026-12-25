@@ -395,8 +395,9 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
     const { condition, priceCents } = listing;
     if (!priceCents) continue;
     const name = titleKey(title);
+    // An open-box unit of the recommended product is still that product. Its condition is shown beside it.
     const relation = listing.relation === 'unresolved'
-      ? name === anchor && name ? 'matching_title' : 'alternative'
+      ? anchor && itemTitle(title, condition) === anchor ? 'matching_title' : 'alternative'
       : listing.relation;
     if (!relation || (relation === 'alternative' && !catalogSearch(card.productName) && !related(title, card.productName))) continue;
     const fingerprint = JSON.stringify([name, normalized(merchant), country, priceCents]);
@@ -410,16 +411,17 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
   const items = [...offers.values()];
   const result: ComparisonOption[] = [];
   for (const relation of ['matching_title', 'alternative'] as const) {
-    const merchants = new Map<string, number>();
-    let count = 0;
+    const places = new Map<string, number>();
     for (const item of items) {
       if (item.relation !== relation) continue;
-      const key = normalized(item.merchant);
-      const used = merchants.get(key) ?? 0;
-      if (used >= 2) continue;
-      merchants.set(key, used + 1);
+      // Used, refurbished and open-box units of the same item have their own places, so they never push out a new one.
+      const group = relation === 'matching_title' && !['new', 'unspecified'].includes(item.condition) ? 'labelled' : 'other';
+      const key = `${group} ${normalized(item.merchant)}`;
+      const total = places.get(group) ?? 0;
+      const seller = places.get(key) ?? 0;
+      if (total >= 4 || seller >= 2) continue;
+      places.set(group, total + 1).set(key, seller + 1);
       result.push(item);
-      if (++count === 4) break;
     }
   }
   return result;
@@ -500,6 +502,15 @@ function affirmativeOffer(excerpt: string, nowMs: number): boolean {
   });
 }
 
+const pickupRuledOut = /\b(?:not|never|cannot|no longer|(?:can|don|doesn|isn|aren|won) t|unavailable|unable|ineligible|suspended|discontinued)\b|\bno (?:(?:in )?store|curbside) pickup\b/;
+
+// Pickup counts only from sentences that do not rule it out.
+function describesPickup(excerpt: string): boolean {
+  const terms = excerpt.split(/(?<=[.!?;])\s/).map(normalized).filter(sentence => !pickupRuledOut.test(sentence)).join(' ');
+  return /\b(?:store pickup|curbside pickup|pick up at)\b/.test(terms)
+    && /\b(?:available|eligible|pick up at|ready|select|offered)\b/.test(terms);
+}
+
 function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
@@ -545,8 +556,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       'An indexed item page mentions availability. Confirm current online stock on that page.');
     add('condition', isItem && condition !== 'unspecified',
       'The retailer item title specifies a condition. Confirm the variant and included items on the product page.');
-    add('pickup', !returnsContext && /\b(?:store pickup|curbside pickup|pick up at)\b/.test(terms)
-      && /\b(?:available|eligible|pick up at|ready|select|offered)\b/.test(terms),
+    add('pickup', !returnsContext && describesPickup(excerpt),
     'The retailer describes pickup. Store-specific inventory and timing need confirmation.');
     add('delivery', !returnsContext && /\b(?:domestic shipping|free shipping|shipping rates?|delivery options?|ships? within)\b/.test(terms)
       && !/\b(?:return shipping|shipping on (?:your |a )?return|ship it back)\b/.test(terms),
