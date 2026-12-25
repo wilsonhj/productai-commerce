@@ -411,16 +411,17 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
   const items = [...offers.values()];
   const result: ComparisonOption[] = [];
   for (const relation of ['matching_title', 'alternative'] as const) {
-    const merchants = new Map<string, number>();
-    let count = 0;
+    const places = new Map<string, number>();
     for (const item of items) {
       if (item.relation !== relation) continue;
-      const key = normalized(item.merchant);
-      const used = merchants.get(key) ?? 0;
-      if (used >= 2) continue;
-      merchants.set(key, used + 1);
+      // Used, refurbished and open-box units of the same item have their own places, so they never push out a new one.
+      const group = relation === 'matching_title' && !['new', 'unspecified'].includes(item.condition) ? 'labelled' : 'other';
+      const key = `${group} ${normalized(item.merchant)}`;
+      const total = places.get(group) ?? 0;
+      const seller = places.get(key) ?? 0;
+      if (total >= 4 || seller >= 2) continue;
+      places.set(group, total + 1).set(key, seller + 1);
       result.push(item);
-      if (++count === 4) break;
     }
   }
   return result;

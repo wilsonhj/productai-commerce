@@ -427,6 +427,16 @@ test('an open-box, used or refurbished listing of the recommended product is the
   ]);
 });
 
+test('labelled listings of the same item never take the places of new ones, or the reverse', async () => {
+  const same = 'Focusrite Scarlett 2i2 USB Audio Interface Gen 4';
+  const used = ['$80', '$85', '$90'].map((price, i) => listing(`Used ${same}`, price, `used-${i}`));
+  const plain = ['$150', '$155', '$160'].map((price, i) => listing(same, price, `new-${i}`));
+  for (const [rows, expected] of [[[...used, ...plain], [80, 85, 150, 155]], [[...plain, ...used], [150, 155, 80, 85]]] as const) {
+    const answer = await readRetailer([...rows]);
+    assert.deepEqual(answer.options.map(option => [option.relation, option.priceCents / 100]), expected.map(price => ['matching_title', price]));
+  }
+});
+
 test('a retailer page that rules out pickup is not evidence of pickup', async () => {
   const status = async (snippet: string) => {
     const answer = await readRetailer([listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$150', 'matching')],
