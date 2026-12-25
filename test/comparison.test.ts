@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advisorEnvironment, createComparisonAdvisor, readDecisionReply } from '../src/comparison-ai.ts';
-import { createLiveComparison, fixtureComparison } from '../src/comparison.ts';
+import { createLiveComparison, fixtureComparison, preferences } from '../src/comparison.ts';
 import type { ComparisonResult } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
 
@@ -450,5 +450,88 @@ test('a retailer page that rules out pickup is not evidence of pickup', async ()
   for (const snippet of ['Store pickup is available at no extra cost.', 'Choose store pickup. Your order is ready in two hours.',
     'Store pickup is available. Curbside pickup is not available.']) {
     assert.equal(await status(snippet), 'published', snippet);
+  }
+});
+
+test('a condition label in angle brackets still counts, in a title and in a prompt', async () => {
+  const same = 'Focusrite Scarlett 2i2 USB Audio Interface Gen 4';
+  const labelled = await readRetailer([listing(`${same} <Used>`, '$80', 'used'), listing(`<b>${same}</b>`, '$150', 'bold')]);
+  assert.deepEqual(labelled.options.map(option => [option.title, option.condition]),
+    [[`${same} (Used)`, 'used'], [same, 'unspecified']]);
+  for (const other of ['<h3>', '<Sale>', '<Not Refurbished>', '<a href="https://example.com/used">']) {
+    const answer = await readRetailer([listing(`${same} ${other}`, '$150', 'a')]);
+    assert.deepEqual(answer.options.map(option => [option.title, option.relation, option.condition]), [[same, 'matching_title', 'unspecified']], other);
+  }
+  const { budgetCents, accepts } = preferences({ prompt: '<$2,000, used only, >20MP' });
+  assert.deepEqual([budgetCents, accepts(150000, 'used'), accepts(150000, 'unspecified')], [200000, true, false]);
+  for (const [prompt, cents, used, refurbished] of [
+    ['new only<$200', null, false, false], ['budget<$500', 50000, true, true], ["Please don't show <$100 used units", null, false, true],
+    ['anything <$200 used', null, true, true], [`Audio interface <$200.${' please'.repeat(80)}. New only`, null, false, false],
+  ] as const) {
+    const read = preferences({ prompt });
+    assert.deepEqual([read.accepts(5000, 'used'), read.accepts(5000, 'refurbished')], [used, refurbished], prompt);
+    if (cents) assert.equal(read.budgetCents, cents, prompt);
+  }
+  assert.equal(preferences({ prompt: 'Not like <https://shop.example/used/scarlett-2i2>, under $200' }).accepts(15000, 'unspecified'), true);
+});
+
+test('a long run of dashes in a search snippet is read quickly', async () => {
+  const start = performance.now();
+  await retailerFacts('Return policy', 'returns', `Return within 30 days <scratch${'-'.repeat(200_000)}>`);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test('the generation of the recommended interface can be written in words or without a space', async () => {
+  for (const generation of ['Fourth Generation', 'Gen4', '4th Gen', 'Generation 4']) {
+    const answer = await readRetailer([listing(`Focusrite Scarlett 2i2 ${generation} USB Audio Interface`, '$150', 'x')]);
+    assert.deepEqual(answer.options.map(option => option.relation), ['matching_title'], generation);
+  }
+  assert.deepEqual((await readRetailer([listing('Focusrite Scarlett 2i2 Third Generation USB Audio Interface', '$150', 'x')])).options.map(option => option.relation),
+    ['alternative']);
+});
+
+test('plural accessories are left out, and interfaces that mention one are kept', async () => {
+  for (const title of ['Focusrite Scarlett 2i2 4th Gen Stickers', 'Focusrite Scarlett 2i2 Wall Mounts', 'Focusrite Scarlett 2i2 Decal',
+    'Focusrite Scarlett 2i2 3rd & 4th Gen Hard Case', 'Focusrite Scarlett 2i2 Dust Covers for 3rd Gen']) {
+    assert.deepEqual((await readRetailer([listing(title, '$12.99', 'x')])).options, [], title);
+  }
+  for (const title of ['Mackie Big Knob, 2x2 USB Audio Interface', 'Behringer USB Audio Interface to Record Song Covers',
+    'Focusrite Scarlett 2i2 4th Gen Audio Interface and Mic Stands', 'Focusrite Scarlett 2i2 3rd Gen - Missing Knob',
+    'Focusrite Scarlett 2i2 4th Gen Podcast Bundle - Mics, Headphones, Stands']) {
+    assert.equal((await readRetailer([listing(title, '$189', 'x')])).options.length, 1, title);
+  }
+});
+
+async function retailerFacts(title: string, path: string, snippet: string, host = 'example.com') {
+  const answer = await readRetailer([listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$150', 'matching')],
+    [{ title, link: `https://${host}/${path}`, snippet }]);
+  return Object.fromEntries(answer.evidence.filter(fact => fact.status === 'published').map(fact => [fact.field, fact.text]));
+}
+
+test('a shopper thread or another country\'s page is not the US retailer\'s policy', async () => {
+  const snippet = 'Return items within 30 days for a refund.';
+  for (const [path, host] of [['t5/Returns/return-policy/td-p/123', 'forums.example.com'], ['forum/threads/return-policy', 'example.com'], ['en-gb/returns', 'example.com'], ['en-de/returns', 'example.com'], ['uk/returns', 'example.com'],
+    ['returns', 'uk.example.com']]) {
+    assert.deepEqual(await retailerFacts('Return policy', path!, snippet, host), {}, `${host}/${path}`);
+  }
+  for (const [path, host] of [['en-us/returns', 'example.com'], ['us-en/returns', 'example.com'], ['returns', 'us.example.com'], ['help/returns', 'www.example.com'], ['hi-fi/returns', 'example.com'], ['hc/en-gb/articles/1-returns', 'support.example.com'],
+    ['en-gb/returns', 'support.example.com'], ['s/article/return-policy', 'community.example.com']]) {
+    assert.ok((await retailerFacts('Return policy', path!, snippet, host)).returns, `${host}/${path}`);
+  }
+});
+
+test('policy evidence never says that a service is offered, because the text may rule it out', async () => {
+  for (const [title, path, field, snippet] of [
+    ['Shipping policy', 'shipping', 'delivery', 'We do not offer domestic shipping or free shipping. In-store purchase only.'],
+    ['Warranty', 'warranty', 'warranty', 'Clearance items are sold as is with no warranty.'],
+    ['Return policy', 'returns', 'returns', 'All sales are final. We do not accept returns, refunds or exchanges.'],
+    ['Return policy', 'returns', 'returns', 'No hassle returns within 30 days.'],
+  ] as const) assert.match((await retailerFacts(title, path, snippet))[field] ?? '', /can limit or rule out/, snippet);
+});
+
+test('availability evidence does not suggest that a sold-out item is in stock', async () => {
+  const title = 'Focusrite Scarlett 2i2 USB Audio Interface Gen 4';
+  for (const snippet of ['Sold out. Notify me when back in stock.', 'In stock. Red is sold out.']) {
+    assert.match((await retailerFacts(title, 'matching', snippet)).online_availability ?? '', /in stock or sold out/, snippet);
   }
 });

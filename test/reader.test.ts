@@ -1156,6 +1156,21 @@ test('research rechecks carry price changes and filtered sellouts into the works
   assert.deepEqual([change?.previousCents, change?.priceCents], [10000, 12000]);
 });
 
+test('a search listing that the retailer lists as out of stock says so beside its price', async () => {
+  const { researchForm } = await import('./fixtures/research-form.ts');
+  const { createStockTracker } = await import('../src/reader/stock.js');
+  const tracker = createStockTracker();
+  const observedAt = '2026-12-01T18:20:00Z';
+  const option = (id: string) => ({ id, title: `Piano ${id}`, merchant: 'Shop', currency: 'USD', priceCents: 239900,
+    url: 'https://shop.example/' + id, relation: 'matching_title', condition: 'unspecified', observedAt });
+  const page = researchForm(async () => Response.json({ mode: 'live', options: [option('gone'), option('here'), option('gone?variant=refurb')], evidence: [],
+    stockUpdates: [{ url: 'https://shop.example/gone', checkedAt: observedAt, stock: 'out_of_stock' }] }),
+  'live', rows => tracker.update(rows), tracker.soldOut);
+  await page.submit();
+  const labels = page.results.descendants.filter(node => node.className === 'listing-stock').map(node => node.textContent);
+  assert.deepEqual(labels, ['Listed out of stock at the last check', '', '']);
+});
+
 test('a live worksheet explains how to enter euro estimates without treating checkout quotes as euros', async () => {
   const { renderComparison } = await import('../src/reader/page.ts');
   const html = renderComparison(card, 'live');

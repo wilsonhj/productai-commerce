@@ -25,10 +25,14 @@ const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, str
   deals: 'Check eligibility and final discounts in the retailer cart.',
 };
 
+// Text in angle brackets is dropped as markup, except these labels that sellers write themselves and an
+// amount: "<$2,000, used only, >20MP" is a shopper's request, not a tag.
+const sellerLabel = /<\s?(used|pre-?owned|open[ -]box|refurbished|renewed|box only|for parts(?: only)?|sold out|out of stock)\s?>/gi;
+
 function text(value: unknown, limit: number): string {
   return typeof value === 'string'
     ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
-      .replace(/<[^<>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
+      .replace(sellerLabel, ' ($1) ').replace(/<(?!\s?\$?\s?\d)[^<>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
     : '';
 }
 
@@ -36,10 +40,13 @@ function normalized(value: string): string {
   return value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').match(/[\p{L}\d]+/gu)?.join(' ') ?? '';
 }
 
+const ordinals = ['first', 'second', 'third', 'fourth', 'fifth'];
+
 function titleKey(value: string): string {
   return normalized(value)
     .replace(/\b(\d)(?:st|nd|rd|th) gen(?:eration)?\b/g, 'gen $1')
-    .replace(/\bgeneration (\d)\b/g, 'gen $1')
+    .replace(/\b(?:generation |gen)(\d)\b/g, 'gen $1')
+    .replace(/\b(first|second|third|fourth|fifth) gen(?:eration)?\b/g, (_, name: string) => `gen ${ordinals.indexOf(name) + 1}`)
     .replace(/\b(?:usb (?:c )?)?audio interface\b/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -89,11 +96,15 @@ function category(productName: string): string {
   return normalized(productName).split(' ').slice(0, 5).join(' ');
 }
 
+const accessory = /\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/;
+// Plurals also describe real interfaces, so they count only where the title names nothing else.
+const accessories = /\b(?:adapters|bags|brackets|cases|covers|decals?|mounts|skins|stands|stickers)$/;
+
 function related(title: string, productName: string): boolean {
   const words = normalized(title);
-  if (/\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/.test(words)) return false;
+  const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
+  if (accessory.test(words) || (accessories.test(mainItem) && !title.includes(',') && !/\baudio interface\b| and |\bw /.test(words))) return false;
   if (/audio interface/i.test(category(productName))) {
-    const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
     return !/\b(?:cables?|power suppl(?:y|ies)|manuals?|pdf|user guides?)\b/.test(mainItem)
       && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
@@ -502,6 +513,13 @@ function affirmativeOffer(excerpt: string, nowMs: number): boolean {
   });
 }
 
+// Threads written by shoppers, and storefronts for other countries, are not the US retailer's own terms.
+// A help centre such as support.example.com/en-gb/ names the language of its articles, not a country.
+const shopperThread = /^(?:discussions?|forums?)\.|\/(?:discussions?|forums?|t5|threads?)\//i;
+const helpCentre = /^(?:help|support)\.|\/(?:hc|help|support)\//i;
+const otherStorefront = new RegExp(String.raw`^(?:au|ca|de|eu|fr|ie|it|jp|nz|uk)\.|/(?:au|eu|gb|ie|jp|nz|uk`
+  + String.raw`|(?:da|de|en|es|fr|it|ja|nl|no|pl|pt|sv)[-_](?:at|au|be|ca|ch|de|dk|es|eu|fr|gb|ie|it|jp|nl|no|nz|pl|pt|se|uk))(?:/|$)`, 'i');
+
 const pickupRuledOut = /\b(?:not|never|cannot|no longer|(?:can|don|doesn|isn|aren|won) t|unavailable|unable|ineligible|suspended|discontinued)\b|\bno (?:(?:in )?store|curbside) pickup\b/;
 
 // Pickup counts only from sentences that do not rule it out.
@@ -519,6 +537,8 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     const title = retailerPageTitle(text(row.title, 200), scope.domain);
     const excerpt = text(row.snippet, 500);
     if (!url || !officialHost(url, scope.domain) || !excerpt || !title) continue;
+    const address = url.hostname + url.pathname;
+    if (shopperThread.test(address) || (otherStorefront.test(address) && !helpCentre.test(address))) continue;
     const surface = normalized(`${url.pathname} ${title}`);
     if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const terms = normalized(excerpt);
@@ -545,22 +565,22 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       }
     }
     add('returns', returnsContext && returnWords.test(terms),
-      'The retailer publishes return terms. Check the item-specific window, fees, and exceptions.');
+      'The retailer publishes return terms, which can limit or rule out returns. Check the item-specific window, fees, and exceptions.');
     add('warranty', /\bwarranty\b/.test(surface) && /\b(?:warranty|coverage|guarantee)\b/.test(terms),
-      'The retailer publishes warranty information. Confirm product and seller eligibility.');
+      'The retailer publishes warranty information, which can limit or rule out cover. Confirm product and seller eligibility.');
     add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
       'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
     add('deals', !returnsContext && (isPromotion || isItem) && affirmativeOffer(excerpt, nowMs),
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
-      'An indexed item page mentions availability. Confirm current online stock on that page.');
+      'An indexed item page mentions availability, in stock or sold out. Confirm current online stock on that page.');
     add('condition', isItem && condition !== 'unspecified',
       'The retailer item title specifies a condition. Confirm the variant and included items on the product page.');
     add('pickup', !returnsContext && describesPickup(excerpt),
     'The retailer describes pickup. Store-specific inventory and timing need confirmation.');
     add('delivery', !returnsContext && /\b(?:domestic shipping|free shipping|shipping rates?|delivery options?|ships? within)\b/.test(terms)
       && !/\b(?:return shipping|shipping on (?:your |a )?return|ship it back)\b/.test(terms),
-    'The retailer describes shipping terms. Confirm the cost and arrival date for the destination.');
+    'The retailer describes shipping terms, which can limit or rule out delivery. Confirm the cost and arrival date for the destination.');
   }
   return (Object.keys(unknowns) as (keyof typeof unknowns)[]).map(field => policy.get(field)
     ?? { merchant: scope.domain, field, status: 'needs_confirmation', text: unknowns[field], url: null });
