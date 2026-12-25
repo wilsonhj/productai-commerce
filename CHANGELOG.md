@@ -20,3 +20,4 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - The buying-options comparison reads "Fourth Generation" and "Gen4" as the same generation, keeps a seller's label such as "<Used>", and leaves out more accessories. A listing the retailer shows as out of stock says so.
 - Retailer evidence now says that a published policy can limit or rule out returns, warranty cover or shipping, and that an availability note can mean sold out. Shopper forum threads and storefronts for other countries are no longer used as a US retailer's terms.
 - Buying-options research was rewritten from a description of its behavior, together with its tests and validation guide. The form, the retailer notes and the result cards have new wording and spacing. Searches, prices and request limits work as before.
+- The project is licensed under the Apache License 2.0.

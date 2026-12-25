@@ -1,0 +1,13 @@
+Product.ai Commerce
+Copyright 2026 Hiro J. Wilson
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The license covers the code and documentation in this repository. It does not cover:
+
+- The Plus Jakarta Sans font in src/reader/jakarta.woff2, which is under the
+  SIL Open Font License 1.1. See src/reader/jakarta-OFL.txt.
+- The Canon and Nikon camera photos from Wikimedia Commons, which their
+  photographer released under CC0. See docs/product-rules.md.
+- The Product.ai, Axioms and SimplyCodes names, services, data and API content,
+  which belong to their owners.

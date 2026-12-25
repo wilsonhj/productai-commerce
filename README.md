@@ -195,3 +195,7 @@ For ordinary pull requests, describe user-visible changes under **Unreleased** i
 2. On a release branch, run `npm version patch --no-git-tag-version`, replacing `patch` with `minor` or `major` as needed. This updates the manifest and both root versions in the lockfile without making a commit or tag.
 3. Move the changes to a dated `## X.Y.Z - YYYY-MM-DD` changelog entry and keep an empty **Unreleased** section. Run `npm run check` and `npm test`. Submit both package files and the changelog together for review.
 4. After merge and passing CI, a maintainer can create an annotated `vX.Y.Z` tag on the reviewed release commit and push that tag. CI checks the tag against the package version. The package is private and releases do not publish to npm.
+
+## License
+
+Copyright 2026 Hiro J. Wilson. The code is under the [Apache License 2.0](LICENSE). The [notice](NOTICE) lists what the license does not cover, such as the bundled font and the Product.ai, Axioms and SimplyCodes names and data.
