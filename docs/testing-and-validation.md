@@ -109,12 +109,12 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/retailer-catalog.test.ts` | 35 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/retailer-delivery.test.ts` | 19 | none | Delivery and shipping terms on seller pages: description prose that disqualifies only through a clear statement about the unit, and a shipping destination equal to the storefront market. |
 | `test/retailer-guards.test.ts` | 6 | none | Seller-page guards: non-200 and non-HTML responses, repeated copies, quantity limits, unclosed microdata, export storefronts and ambiguous rows kept as links. |
-| `test/comparison.test.ts` | 31 | none | Offer selection, title matching, scope and evidence. |
+| `test/comparison.test.ts` | 35 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-search.test.ts` | 23 | none | Named models, markets, filters and local pricing. A country, nationality or unit used as an ordinary word, or "the new <model>", changes neither the market nor the condition. |
 | `test/research-stock.test.ts` | 6 | none | Stock updates, filtered price changes, out-of-order observations and timestamp ties. |
 | `test/research-retailers.test.ts` | 10 | none | Direct prices, stock, budgets, advisor scope and source failures. |
-| `test/comparison-preferences.test.ts` | 12 | none | Budget and condition preferences. |
+| `test/comparison-preferences.test.ts` | 40 | none | Budget and condition preferences. |
 | `test/comparison-retail-evidence.test.ts` | 52 | none | Published policies and deal wording. |
 | `test/engine-postal.test.ts` | 4 | none | Stored postal digits, mixed scripts and intermediate encodings across case pages and outgoing requests. |
 | `test/engine-market-search.test.ts` | 8 | none | Seller markets, complete price tokens and ambiguous amounts. |
@@ -151,7 +151,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/pilot-settings.test.ts` | 5 | none | Pilot startup rules (`src/pilot.ts`): `PILOT_MODE` values, pilot settings set without `PILOT_MODE`, distinct passphrase, operator token and provider key, whole-number limits, and a fixture pilot that needs no key. |
 | `test/product-photos.test.ts` | 16 | none | Exact-model placement, local overrides, static WebP frame headers and dimensions, size and file type, rejected overrides and fallback. |
 | `test/reader.test.ts` | 87 | none | Landed charge errors and recovery, EU shipment confirmation, catalog attribution, page HTML, [claim findings and manual follow-ups](../test/reader-claims.ts), [research and retailer check states](../test/reader-research.ts), escaped text, links, offer terms, dates, reuse, feedback and click counting. |
-| `test/compare.test.ts` | 39 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing and unreadable amounts, protection wording and when the result updates. |
+| `test/compare.test.ts` | 40 | none | The buying-options worksheet (`src/reader/compare.js`): which quotes are ranked, the lowest confirmed total and its difference, ties, eligible imports and matches, missing and unreadable amounts, protection wording and when the result updates. |
 | `test/purchase-quote-totals.test.ts` | 2 | none | The quote calculator used by the `compare-purchase-options` skill (`.agents/skills/compare-purchase-options/scripts/quote-totals.mjs`). |
 | `test/case-page.test.ts` | 62 | none | The local case pages (`src/reader/case.ts`, `src/cases.ts`): the case list, the decision for confirmed, provisional and held cases, row order and each held reason, store-check wording, the price-match sheet and its estimate wording, the **Example data** label, the postal code withheld everywhere including free text, escaping and links, unreadable files, path traversal, and the local-only startup rules. |
 | `test/case-save.test.ts` | 10 | none | `case_save` through the purchase-case server (`src/engine/server.ts`, `src/cases.ts`): a saved file is a valid case with its store checks and no code references, overlapping saves, the cases directory and file-name rules, and that saved guidance, claim grades and checkout lookups keep their verification, qualifier and evidence date. Uses the in-memory server harness in `test/fixtures/case-server.ts`. |

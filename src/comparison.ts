@@ -594,7 +594,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       && !/\b(?:import(?:s|ed)?|customs|canad(?:a|ian))\b/.test(terms),
       'The retailer discusses sales tax. Get a checkout quote for the destination.');
     add('deals', !returnsContext && (isPromotion || isItem) && affirmativeOffer(excerpt, nowMs),
-      'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
+      'The retailer advertises a promotion. Check in its cart whether this item and order qualify.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability, in stock or sold out. Confirm current online stock on that page.');
     add('condition', isItem && condition !== 'unspecified',
