@@ -449,6 +449,7 @@ The SDK starts request 3 without waiting for it, so it can overlap request 4. Th
 - Named access refusals become `403 access`. Named rate refusals become `429 rate_limited`.
 - Required offer evidence (test status, code reference shape, dates, store URL) must be well formed or the whole result is refused. Optional display terms (percent, minimum spend, end date) fail soft: a malformed value becomes `null`.
 - Code-free deals are read only for the states `offers`, `empty` and `untested`.
+- An answer that holds the codes themselves, as on a paid plan, goes through `withoutCodes` before it leaves the client. Only numbers, dates, the test status and known channel names remain, with the caveat `codes_withheld`.
 
 `lookup(card)` then calls `projectCheckout`, which applies the per-card link rules described under [Security properties](#security-properties) and keeps at most five deals.
 

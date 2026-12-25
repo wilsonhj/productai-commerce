@@ -1412,3 +1412,30 @@ test('a standalone check can discover verification again after a lost session or
     await deals.close?.();
   }
 });
+
+// The publisher page and the local case server use this client, and neither may pass a code on.
+test('a paid-plan answer reaches the page and the local server without its codes', async () => {
+  const changes: [string, (record: Record<string, any>) => void][] = [
+    ['declared', record => { record.serving_mode = 'literal'; record.tier = 'pro'; }],
+    ['mislabelled', () => {}],
+  ];
+  for (const [label, change] of changes) {
+    const answer: Record<string, any> = structuredClone(liveShapeEnvelope);
+    const record = answer.simplycodes;
+    const link = 'https://example.com/reveal?offer=SAVE20';
+    Object.assign(answer, { checkout_link: link });
+    Object.assign(record, { capsule: 'Try SAVE20', deals: [{ title: 'SAVE20', deal_url: link, percent_off: 5 }] });
+    Object.assign(record.offers[0], { code: 'SAVE20', title: 'Use SAVE20', reveal_url: link, code_ref: 'SAVE20' });
+    change(record);
+    const stub = transportStub(() => structured(answer));
+    const deals = createLiveDeals('example-only', { fetch: stub.fetch });
+    const results = [await deals.lookup(card), await deals.lookupMerchant(card.merchant)];
+    await deals.close?.();
+    for (const result of results) {
+      assert.doesNotMatch(JSON.stringify(result), /save20/i, label);
+      assert.deepEqual(result.caveats, ['codes_withheld'], label);
+      assert.deepEqual([result.offers[0].percentOff, result.offers[0].minimumSpendCents, result.offers[0].testStatus], [15, 19900, 'green'], label);
+      assert.deepEqual(result.offers.map(offer => [offer.destination, offer.codeRef]), [[null, null], [null, null], [null, null]], label);
+    }
+  }
+});

@@ -212,6 +212,18 @@ test('provider text stays inert and an offer without a destination stays visible
   assert.match(html, /Offer link unavailable/);
 });
 
+test('offers without their codes say so above the list and offer no link', () => {
+  const offers = exampleLookup.offers.map(offer => ({ ...offer, title: 'Store offer', destination: null, linkKind: null }));
+  const held: Lookup = { ...exampleLookup, mode: 'live', checkoutLink: null, caveats: ['codes_withheld'], offers };
+  const { html } = renderLookup(held);
+  const note = html.indexOf('Codes are not shown here. Look up the store on SimplyCodes.');
+  assert.ok(note > 0 && note < html.indexOf('offer-list'));
+  assert.doesNotMatch(html, /Additional evidence details|<a /);
+  assert.doesNotMatch(renderLookup(exampleLookup).html, /Codes are not shown here/);
+  // With nothing listed there is no code to look up.
+  assert.doesNotMatch(renderLookup({ ...held, state: 'empty', offers: [], deals: [] }).html, /Codes are not shown|Additional evidence/);
+});
+
 test('only eligible live offers render an explicit unselected feedback form', () => {
   const eligibleOffer = { ...exampleLookup.offers[0], feedbackToken: 'opaque-token' };
   const lookup = { ...exampleLookup, offers: [eligibleOffer, exampleLookup.offers[1]] };
@@ -391,7 +403,7 @@ test('code-free store offers get their own untested list, links and terms, and n
       { ...deal, title: 'Second sale', destination: null },
     ],
   };
-  const { html, status } = renderLookup(lookup);
+  const { html, status } = renderLookup(lookup, Date.parse('2026-12-05T00:00:00Z'));
   const start = html.indexOf('Other store offers');
   const deals = html.slice(start);
 

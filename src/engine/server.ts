@@ -442,7 +442,8 @@ export function createCaseServer(options: {
       summary, offers, deals, checkoutLink: shown.checkoutLink, store: shown.store ?? null,
       scope: storeScope,
       note: 'An offer is evidence that a code was recently tested at this store, not a saving on this cart. State a saving only from the cart total before and after a code is applied.'
-        + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : ''),
+        + (hasLinks ? ' Give the shopper each link exactly as returned. SimplyCodes may earn a commission.' : '')
+        + (shown.caveats.includes('codes_withheld') ? ' Codes are not shown here. The shopper can look up the store on SimplyCodes.' : ''),
     };
   };
 
@@ -452,7 +453,7 @@ export function createCaseServer(options: {
     if (!options.checkout) throw new ToolError('not_configured', 'this server has no SimplyCodes access; start it with a provider key');
     const entry = served.get(offerId);
     if (!entry || entry.caseId !== caseId) throw new ToolError('not_found', 'no code check on this case returned that offer');
-    if (!entry.codeRef) throw new ToolError('not_available', 'SimplyCodes gave no reference for this offer, so no outcome can be reported for it');
+    if (!entry.codeRef) throw new ToolError('not_available', 'This offer has no reference to report against, so no outcome can be sent for it');
     if (entry.state === 'sending' || (entry.outcome && entry.outcome !== outcome)) throw new ToolError('conflict', 'a different outcome was already reported for this offer');
     if (entry.state === 'ready') {
       // One attempt only: a report that may have arrived is never sent again.

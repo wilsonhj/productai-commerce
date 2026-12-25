@@ -15,4 +15,4 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - A listing for a sibling model, such as an iPhone 16 Pro Max for "iPhone 16" or a Switch 2 for "Nintendo Switch", says **Check model** and shows no price.
 - The comparison page shows how it read the condition and budget, and withdraws a confirmed quote when the listed price or condition changes.
 - A failed Axioms renewal keeps the current connection when its access is still valid.
-- The hosted plugin shows store offers to members on paid Axioms plans, whose answers include the codes. It keeps the discount, minimum spend, end date and test result. Codes, and links that could contain one, are left out.
+- Store offers from a paid Axioms plan, whose answers include the codes, are shown without them in the hosted plugin, on the publisher page and in the local purchase-case server. The discount, minimum spend, end date and test result are kept. Codes, and links that could contain one, are left out.
