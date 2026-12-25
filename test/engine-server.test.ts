@@ -607,6 +607,17 @@ test('a code check sends one lookup for the one seller and returns the offers in
   assert.ok(!JSON.stringify(data).includes('synthetic-ref-a'));
 });
 
+test('a code check whose codes were left out tells the assistant where the shopper can find them', async () => {
+  const offers = codesFound().offers.map(row => ({ ...row, title: 'Store offer', codeRef: null, destination: null }));
+  const stub = checkoutStub(() => codesFound({ caveats: ['codes_withheld'], checkoutLink: null, offers }));
+  const { call, caseId } = await withCheckout(stub);
+  const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });
+  assert.match(data.note, /Codes are not shown here\. The shopper can look up the store on SimplyCodes\.$/);
+  const report = await call('case_report_outcome', { caseId, offerId: data.offers[0].offerId, outcome: 'worked' });
+  assert.equal(report.data.error, 'not_available');
+  assert.match(JSON.stringify(report.data), /This offer has no reference to report against/);
+});
+
 test('a store recorded under a regional page comes with a warning about the country', async () => {
   const { call, caseId } = await withCheckout(checkoutStub(() => codesFound({ caveats: ['regional_storefront'] })));
   const { data } = await call('case_check_codes', { caseId, pathId: 'best-buy' });

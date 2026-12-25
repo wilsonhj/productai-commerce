@@ -331,7 +331,9 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
   const reused = lookup.reused === true;
   const note = outOfDateNegative ? staleNegative
     : Object.hasOwn(stateNotes, state) ? stateNotes[state] : '';
-  const caveatNotes = [...new Set(caveats.map((item) => Object.hasOwn(caveatLabels, item)
+  // Shown above the offers, because it explains why they have no links.
+  const codesWithheld = caveats.includes('codes_withheld');
+  const caveatNotes = [...new Set(caveats.filter((item) => item !== 'codes_withheld').map((item) => Object.hasOwn(caveatLabels, item)
     ? caveatLabels[item] : 'Additional evidence details are unavailable.'))];
 
   const checkedAt = checked ? `<p class="checked-at">${checked}</p>` : '';
@@ -345,6 +347,7 @@ export function renderLookup(lookup, now = Date.now(), timeZone = undefined) {
       ${hasOffers && offers.length ? `<p class="summary">${testSummary(offers, now)}</p>` : ''}
       ${(hasOffers || hasDeals) && freshness === 'stale' ? '<p class="stale-warning">Offer evidence may be out of date.</p>' : ''}
       ${hasLinks ? `<p class="muted link-note" id="offer-link-note">Offer links open in a new tab.${mode === 'live' ? ' SimplyCodes may earn a commission.' : ''}</p>` : ''}
+      ${codesWithheld && (hasOffers || hasDeals) ? '<p class="muted">Codes are not shown here. Look up the store on SimplyCodes.</p>' : ''}
       ${separateCheckout ? newTabLink(checkoutLink, 'View store offers', 'checkout_click') : ''}
       ${hasOffers ? `<ol class="offer-list">${offers.map((offer, index) => offerRow(offer, index, mode, clock)).join('')}</ol>` : ''}
       ${hasDeals ? `<section class="deals" aria-labelledby="deals-heading">

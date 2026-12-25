@@ -355,10 +355,8 @@ function createClient(
       // result, which mapCheckout raises. Both start the hold.
       const result = await checkout;
       answer = mapCheckout(merchant, result.payload, result.isError);
-      if (mode === 'readOnly' && answer.state !== 'unresolved') {
-        // mapCheckout validates both serving modes. A paid plan's codes never go further than this.
-        if (holdsCodes(result.payload)) answer = withoutCodes(answer);
-      }
+      // mapCheckout validates both serving modes. A paid plan's codes never go further than this.
+      if (answer.state !== 'unresolved' && holdsCodes(result.payload)) answer = withoutCodes(answer);
     } catch (error) {
       // Lookups for other stores can be in flight together and answer in any order: neither a
       // later success nor a later, shorter delay may end the hold early.
