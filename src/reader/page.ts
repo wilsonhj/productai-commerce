@@ -205,8 +205,8 @@ function researchSection(card: Card, mode: SourceMode, provider: string, advisor
   const prompt = `Find listings and alternatives for ${card.productName}.`.slice(0, promptLimit);
   return `<section aria-labelledby="buying-research-heading" class="buying-research">
         <h2 id="buying-research-heading">Research buying options</h2>
-        ${live ? '' : '<span class="fixture-label">Example data</span>'}
         <p>Look up listings and the policies retailers publish. Before you buy, ask the retailer to confirm the exact item, its stock and price, and whether you are eligible.</p>
+        ${live ? '' : '<span class="fixture-label">Example data</span>'}
         <noscript><p>This search runs in your browser and needs JavaScript. Without it, use the retailer link below.</p></noscript>
         <form id="automatic-comparison" data-card-id="${escapeHtml(card.id)}" data-mode="${mode}" hidden>
           <label for="research-prompt">What matters to you?</label>

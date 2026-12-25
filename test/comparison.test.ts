@@ -581,3 +581,14 @@ test('free shipping that covers only sending an item back is not a delivery term
   const { evidence } = await readRetailer([], [{ title: 'Shipping policy', link: 'https://example.com/shipping', snippet: 'Free shipping on orders over $49.' }]);
   assert.equal(evidence.find(fact => fact.field === 'delivery')?.status, 'published');
 });
+
+test('warranty and tax pages count in the plural too, and a note about imports is not US sales tax', async () => {
+  const published = async (title: string, snippet: string) =>
+    (await readRetailer([], [{ title, link: 'https://example.com/help/page', snippet }])).evidence
+      .filter(fact => fact.status === 'published').map(fact => fact.field);
+  assert.deepEqual(await published('Warranties', 'Our warranties cover defects for one year.'), ['warranty']);
+  assert.deepEqual(await published('Sales taxes', 'Sales taxes are added to your order.'), ['tax']);
+  assert.deepEqual(await published('Taxes', 'We add tax at checkout.'), ['tax']);
+  assert.deepEqual(await published('Taxes', 'Imports can owe taxes at checkout.'), []);
+  assert.deepEqual(await published('Tax', 'Canadian orders pay sales tax.'), []);
+});

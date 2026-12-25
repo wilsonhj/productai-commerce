@@ -618,7 +618,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       return condition === option.condition;
     });
     const heading = normalized(title);
-    const isPolicy = /^(?:(?:our|customer|store|in store|order|domestic|online|curbside|sales) )*(?:polic(?:y|ies)|returns?|refunds?|exchanges?|shipping|delivery|pickup|warranty|help|faq|support|terms|tax)\b/.test(heading);
+    const isPolicy = /^(?:(?:our|customer|store|in store|order|domestic|online|curbside|sales) )*(?:polic(?:y|ies)|returns?|refunds?|exchanges?|shipping|delivery|pickup|warrant(?:y|ies)|help|faq|support|terms|tax(?:es)?)\b/.test(heading);
     const isPromotion = /^(?:(?:current|online|store|weekly|exclusive) )?(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)(?: (?:and|deals?|promotions?|coupons?|discounts?|offers?|terms|policy))*$/.test(heading);
     if (!isItem && (condition !== 'unspecified' || (!isPolicy && !isPromotion))) continue;
     const page = { surface, excerpt, terms: normalized(excerpt), condition, isItem, isPromotion, aboutReturns: returnWords.test(surface) };
