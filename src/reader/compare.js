@@ -529,6 +529,9 @@ function initComparison(form, stock) {
       }
       if (!picks.childElementCount) picks.closest('.research-decision').remove();
     }
+    for (const label of form.closest('main').querySelectorAll('.listing-stock')) {
+      label.textContent = stockLabel(label.parentElement.querySelector('a').href, stock.soldOut);
+    }
     for (const row of grid.children) {
       applyObservation(row);
       applyStock(row);
@@ -632,7 +635,10 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
   item.append(button);
 }
 
-function listingGroup(document, title, rows, mode) {
+// A check covers one product page. A link that picks a variant with its query may be a different unit.
+const stockLabel = (url, soldOut) => !new URL(url).search && soldOut(url) ? 'Listed out of stock at the last check' : '';
+
+function listingGroup(document, title, rows, mode, soldOut) {
   const section = researchElement(document, 'section', 'research-group');
   section.append(researchElement(document, 'h3', '', title));
   if (!rows.length) {
@@ -650,7 +656,8 @@ function listingGroup(document, title, rows, mode) {
     if (dated) item.append(researchElement(document, 'p', 'muted', dated));
     const anchor = researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
     if (anchor) {
-      item.append(anchor);
+      const stock = researchElement(document, 'p', 'listing-stock', stockLabel(row.url, soldOut));
+      item.append(stock, anchor);
       offerEstimate(item, row, { mode, condition });
     }
     list.append(item);
@@ -787,8 +794,8 @@ function renderResearch(results, answer, soldOut) {
   }
   const pages = answer.evidence.filter(row => row.field === 'product_page');
   if (rows.length || (!pages.length && !byModel.size)) {
-    results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode),
-      listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode));
+    results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode, soldOut),
+      listingGroup(document, 'Alternatives', rows.filter(row => row.relation === 'alternative'), answer.mode, soldOut));
   }
   if (pages.length) results.append(evidenceGroup(document, pages, answer.mode, true));
   results.append(evidenceGroup(document, answer.evidence.filter(row => row.field !== 'product_page'), answer.mode));

@@ -37,7 +37,8 @@ export class FakeButton extends EventTarget {
   }
 }
 
-export function researchForm(request: typeof fetch, mode = 'fixture', refreshStock = (_rows: unknown[]) => {}) {
+export function researchForm(request: typeof fetch, mode = 'fixture', refreshStock = (_rows: unknown[]) => {},
+  soldOut: (url: string) => boolean = () => false) {
   const status = new ResearchNode('p');
   const results = new ResearchNode('div');
   const button = new FakeButton();
@@ -53,7 +54,7 @@ export function researchForm(request: typeof fetch, mode = 'fixture', refreshSto
       listeners[capture ? type + ':capture' : type] = listener;
     },
   };
-  initAutomaticComparison(form, request, refreshStock);
+  initAutomaticComparison(form, request, refreshStock, soldOut);
   return {
     form, results, status, button,
     invalidField: () => listeners['invalid:capture']?.({ preventDefault() {} }),

@@ -17,3 +17,5 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - A failed Axioms renewal keeps the current connection when its access is still valid.
 - Store offers from a paid Axioms plan, whose answers include the codes, are shown without them in the hosted plugin, on the publisher page and in the local purchase-case server. The discount, minimum spend, end date and test result are kept. Codes, and links that could contain one, are left out.
 - An open-box, used or refurbished listing of the recommended product is grouped with the same item instead of the alternatives. A retailer page that says pickup is unavailable is no longer shown as offering it.
+- The buying-options comparison reads "Fourth Generation" and "Gen4" as the same generation, keeps a seller's label such as "<Used>", and leaves out more accessories. A listing the retailer shows as out of stock says so.
+- Retailer evidence now says that a published policy can limit or rule out returns, warranty cover or shipping, and that an availability note can mean sold out. Shopper forum threads and storefronts for other countries are no longer used as a US retailer's terms.
