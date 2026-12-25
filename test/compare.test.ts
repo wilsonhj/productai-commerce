@@ -247,6 +247,7 @@ test('research is sent only on submit, with only what the shopper entered, and s
     mode: 'fixture', notice: 'Example data.',
     options: [
       option('safe', permitted, markup), option('script', 'javascript:alert(1)'), option('plain', 'http://shop.example.com/a'),
+      option('address', 'https://127.0.0.1/'), option('port', 'https://shop.example.com:8443/'),
       option('login', 'https://user:secret@shop.example.com/a'), option('local', 'https://printer.local/a'),
     ],
     evidence: [{ merchant: 'shop.example.com', field: 'returns', status: 'published', text: markup, url: 'javascript:alert(2)' }],

@@ -571,3 +571,13 @@ test('availability evidence does not suggest that a sold-out item is in stock', 
     assert.match((await retailerFacts(title, 'matching', snippet)).online_availability ?? '', /in stock or sold out/, snippet);
   }
 });
+
+test('free shipping that covers only sending an item back is not a delivery term', async () => {
+  for (const snippet of ['Free shipping on return orders.', 'Free shipping on your return.', 'Free shipping on a return within 30 days.',
+    'Free return shipping and a shipping rates table.', 'Free shipping labels when you ship it back.']) {
+    const { evidence } = await readRetailer([], [{ title: 'Shipping policy', link: 'https://example.com/shipping', snippet }]);
+    assert.equal(evidence.find(fact => fact.field === 'delivery')?.status, 'needs_confirmation', snippet);
+  }
+  const { evidence } = await readRetailer([], [{ title: 'Shipping policy', link: 'https://example.com/shipping', snippet: 'Free shipping on orders over $49.' }]);
+  assert.equal(evidence.find(fact => fact.field === 'delivery')?.status, 'published');
+});

@@ -109,7 +109,7 @@ The rows for these two files use the counts from `e99fe49`. At `3ddf0cc`, these 
 | `test/retailer-catalog.test.ts` | 35 | none | Seller configuration, UPC and brand aliases, nested Brand scopes, placeholder titles, explicit new condition, safe links, related offers, inert HTML and reasons for manual checks. |
 | `test/retailer-delivery.test.ts` | 19 | none | Delivery and shipping terms on seller pages: description prose that disqualifies only through a clear statement about the unit, and a shipping destination equal to the storefront market. |
 | `test/retailer-guards.test.ts` | 6 | none | Seller-page guards: non-200 and non-HTML responses, repeated copies, quantity limits, unclosed microdata, export storefronts and ambiguous rows kept as links. |
-| `test/comparison.test.ts` | 35 | none | Offer selection, title matching, scope and evidence. |
+| `test/comparison.test.ts` | 36 | none | Offer selection, title matching, scope and evidence. |
 | `test/comparison-http.test.ts` | 8 | none | Research and retail requests, limits and profile checks. |
 | `test/comparison-search.test.ts` | 23 | none | Named models, markets, filters and local pricing. A country, nationality or unit used as an ordinary word, or "the new <model>", changes neither the market nor the condition. |
 | `test/research-stock.test.ts` | 6 | none | Stock updates, filtered price changes, out-of-order observations and timestamp ties. |

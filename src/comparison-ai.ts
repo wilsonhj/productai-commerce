@@ -1,8 +1,10 @@
 import { createStockTracker } from './reader/stock.js';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { Card, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
 
 export type ComparisonDecision = { model: string; summary: string; picks: { id: string; reason: string }[] };
@@ -54,39 +56,42 @@ export function advisorEnvironment(env: Record<string, string | undefined>): Rec
   return Object.fromEntries(advisorVariables.flatMap(name => env[name] ? [[name, env[name]]] : []));
 }
 
-async function askClaude(prompt: string): Promise<unknown> {
-  const env = advisorEnvironment(process.env);
-  // An empty folder of its own, so the CLI finds no project files or instructions.
-  const cwd = await mkdtemp(join(tmpdir(), 'comparison-advisor-'));
-  let timer: NodeJS.Timeout | undefined;
+async function boundedReply(chunks: AsyncIterable<string>): Promise<string> {
+  let reply = '';
+  for await (const chunk of chunks) {
+    reply += chunk;
+    if (reply.length > replyLimit) throw new Error('Advisor reply too long');
+  }
+  return reply;
+}
+
+async function runClaude(prompt: string, cwd: string): Promise<unknown> {
+  const child = spawn('claude', advisorArguments, { cwd, env: advisorEnvironment(process.env), stdio: ['pipe', 'pipe', 'ignore'] });
   try {
-    return await new Promise<unknown>(resolve => {
-      const child = spawn('claude', advisorArguments, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
-      let output = '';
-      // Settle at once: a process that the CLI started could hold the output open after the CLI is gone.
-      function stop() {
-        child.kill('SIGKILL');
-        child.stdout?.destroy();
-        resolve(undefined);
-      }
-      timer = setTimeout(stop, advisorTimeoutMs);
-      child.on('error', stop);
-      child.stdin.on('error', stop);
-      child.stdout.on('error', stop).setEncoding('utf8').on('data', (chunk: string) => {
-        output += chunk;
-        if (output.length > replyLimit) stop();
-      });
-      child.on('close', code => resolve(code === 0 ? readDecisionReply(output) : undefined));
-      child.stdin.end(prompt);
-    });
-  } catch {
-    return undefined; // Some spawn failures are thrown rather than emitted.
+    const [[code], reply] = await Promise.all([
+      once(child, 'close', { signal: AbortSignal.timeout(advisorTimeoutMs) }),
+      boundedReply(child.stdout.setEncoding('utf8')),
+      pipeline([prompt], child.stdin),
+    ]);
+    return code === 0 ? readDecisionReply(reply) : undefined;
   } finally {
-    clearTimeout(timer);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+    child.kill('SIGKILL');
+    // A process that the CLI started could hold the output open after the CLI is gone.
+    child.stdout.destroy();
   }
 }
 
+async function askClaude(prompt: string): Promise<unknown> {
+  // An empty folder of its own, so the CLI finds no project files or instructions.
+  const cwd = await mkdtemp(join(tmpdir(), 'comparison-advisor-'));
+  try {
+    return await runClaude(prompt, cwd);
+  } catch {
+    return undefined; // It could not start, ran too long, said too much or closed its input early.
+  } finally {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
 function fits(reason: string, { relation, condition }: ComparisonOption): boolean {
   if (reason === 'matching_title' || reason === 'alternative') return reason === relation;
   return reason !== 'condition' || condition !== 'unspecified';
@@ -109,7 +114,7 @@ function acceptedPicks(reply: unknown, options: ComparisonOption[]): ComparisonD
 
 export function createComparisonAdvisor(ask: (prompt: string) => Promise<unknown> = askClaude) {
   return async (card: Card, request: ComparisonRequest, result: ComparisonResult): Promise<ComparisonDecision | undefined> => {
-    if (result.mode !== 'live' || !result.options.length) return undefined;
+    if (result.mode !== 'live') return undefined;
     const updates = result.stockUpdates ?? result.retailerObservations ?? [];
     const stock = createStockTracker();
     stock.update(updates);

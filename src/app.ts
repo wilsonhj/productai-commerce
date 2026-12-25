@@ -10,7 +10,7 @@ import { createClaimCheck, type ClaimSource } from './claims.ts';
 import { hasRetailerLookup } from './retailer-snapshots.ts';
 import type { RetailerSnapshot } from './retailer-snapshots.ts';
 import { cards as defaultCards } from './cards.ts';
-import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
+import { DealsError, type Card, type ComparisonRequest, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
 import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
@@ -157,6 +157,18 @@ class InputError extends Error {
     super('Invalid request');
     this.status = status;
   }
+}
+
+// The shopper's words and ZIP code for a research run, and nothing else.
+function researchRequest({ cardId, prompt, zip, ...others }: Input): { cardId: string; request: ComparisonRequest } {
+  if (Object.keys(others).length || typeof cardId !== 'string') throw new InputError(400);
+  if (typeof prompt !== 'string' || prompt.length > 600 || !prompt.trim()) throw new InputError(400);
+  const request: ComparisonRequest = { prompt: prompt.trim() };
+  if (zip !== undefined) {
+    if (typeof zip !== 'string' || !/^\d{5}$/.test(zip)) throw new InputError(400);
+    request.zip = zip;
+  }
+  return { cardId, request };
 }
 
 function json(res: ServerResponse, status: number, data: unknown) {
@@ -346,35 +358,25 @@ export function createApp(options: AppOptions) {
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
   }
 
-  async function researchOptions(comparison: LocalComparison, input: Input, reply: Reply) {
-    const { cardId, prompt, zip } = input;
-    if (Object.keys(input).some(key => key !== 'cardId' && key !== 'prompt' && key !== 'zip')
-      || typeof cardId !== 'string' || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 600
-      || (zip !== undefined && (typeof zip !== 'string' || !/^\d{5}$/.test(zip)))) {
-      throw new InputError(400);
-    }
+  async function researchOptions({ mode: source, lookup, recommend }: LocalComparison, input: Input, reply: Reply) {
+    const { cardId, request } = researchRequest(input);
     const card = catalog.get(cardId);
     if (!card) throw new InputError(404);
-    const live = comparison.mode === 'live';
-    // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
-    if (live && liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
-    if (live && researchActive) return reply(429, { mode, error: 'busy' });
-    if (live) {
-      liveResearchRuns++;
-      researchActive = true;
-    }
-    try {
-      const request = { prompt: prompt.trim(), ...(typeof zip === 'string' ? { zip } : {}) };
-      const result = await comparison.lookup(card, request);
-      if (result.mode !== comparison.mode) throw new Error('Research answered in another mode');
+    const research = async () => {
+      const result = await lookup(card, request);
+      if (result.mode !== source) throw new Error('Research answered in another mode');
       // The listings stand on their own, so a failed advisor only leaves out the shortlist.
-      const decision = await comparison.recommend?.(card, request, result).catch(() => undefined);
-      return reply(200, decision ? { ...result, decision } : result, 'ok');
-    } finally {
-      if (live) researchActive = false;
-    }
+      const decision = await recommend?.(card, request, result).catch(() => undefined);
+      reply(200, { ...result, ...(decision && { decision }) }, 'ok');
+    };
+    if (source !== 'live') return research();
+    // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
+    if (liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+    if (researchActive) return reply(429, { mode, error: 'busy' });
+    researchActive = true;
+    liveResearchRuns++;
+    return research().finally(() => { researchActive = false; });
   }
-
   async function recordOutcome(input: Input, session: string | undefined, reply: Reply) {
     const { feedbackToken, outcome } = input;
     if (Object.keys(input).length !== 2 || typeof feedbackToken !== 'string' || !outcomes.has(outcome as Outcome)) {

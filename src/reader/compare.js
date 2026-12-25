@@ -553,10 +553,16 @@ const statedConditions = { ...listingConditions, damaged: 'Damaged' };
 
 // Server and provider text only ever becomes text, never markup.
 function researchElement(document, tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined && text !== null) element.textContent = text;
-  return element;
+  return Object.assign(document.createElement(tag), className && { className }, (text ?? null) !== null && { textContent: text });
+}
+
+const paragraph = (document, text, className) => researchElement(document, 'p', className, text);
+const joinFacts = (...facts) => facts.filter(Boolean).join(' · ');
+
+// Adds the parts that apply. A refused link or an unknown date arrives here as nothing.
+function fill(parent, ...parts) {
+  parent.append(...parts.filter(Boolean));
+  return parent;
 }
 
 const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -641,14 +647,8 @@ const stockLabel = (url, soldOut) => !new URL(url).search && soldOut(url) ? 'Lis
 
 // A heading over its cards, or over one line that says why there are none.
 function researchGroup(document, title, cards, empty) {
-  const section = researchElement(document, 'section', 'research-group');
-  section.append(researchElement(document, 'h3', '', title));
-  if (cards.length) {
-    const list = researchElement(document, 'ul', 'research-list');
-    list.append(...cards);
-    section.append(list);
-  } else section.append(researchElement(document, 'p', 'muted', empty));
-  return section;
+  const content = cards.length ? fill(researchElement(document, 'ul', 'research-list'), ...cards) : paragraph(document, empty, 'muted');
+  return fill(researchElement(document, 'section', 'research-group'), researchElement(document, 'h3', '', title), content);
 }
 
 function listingGroup(document, title, rows, mode, soldOut) {
@@ -656,20 +656,17 @@ function listingGroup(document, title, rows, mode, soldOut) {
 }
 
 function listingCard(document, row, mode, soldOut) {
-  const item = researchElement(document, 'li', 'research-listing');
   const condition = Object.hasOwn(listingConditions, row.condition) ? listingConditions[row.condition] : 'Condition unconfirmed';
-  const details = [row.merchant, listedPrice(row), condition];
-  item.append(researchElement(document, 'h4', '', row.title),
-    researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
   const dated = researchDateText(row.observedAt, mode);
-  if (dated) item.append(researchElement(document, 'p', 'muted', dated));
-  const anchor = listingLink(document, row, mode);
-  if (anchor) {
-    const stock = researchElement(document, 'p', 'listing-stock', stockLabel(row.url, soldOut));
-    item.append(stock, anchor);
-    offerEstimate(item, row, { mode, condition });
-  }
-  return item;
+  const link = listingLink(document, row, mode);
+  const card = fill(researchElement(document, 'li', 'research-listing'),
+    researchElement(document, 'h4', '', row.title),
+    paragraph(document, joinFacts(row.merchant, listedPrice(row), condition)),
+    dated && paragraph(document, dated, 'muted'),
+    link && paragraph(document, stockLabel(row.url, soldOut), 'listing-stock'),
+    link);
+  if (link) offerEstimate(card, row, { mode, condition });
+  return card;
 }
 
 function listingLink(document, row, mode) {
@@ -760,32 +757,31 @@ function readingNote({ requiredConditions, excludedConditions, conflictingCondit
 // The advisor chooses among the listings in the same answer, so a pick that names no listing here,
 // or one since seen sold out, is dropped. A summary with no pick left would recommend nothing.
 function recommendation(document, { decision, options, mode }, soldOut) {
-  if (!decision?.summary) return;
-  const picks = researchElement(document, 'ol', 'research-picks');
-  for (const pick of Array.isArray(decision.picks) ? decision.picks : []) {
-    if (!pick?.reason) continue;
-    const row = options.find(option => option.id && option.id === pick.id);
-    if (!row || soldOut(row.url)) continue;
-    const item = researchElement(document, 'li');
-    item.append(researchElement(document, 'strong', '', row.title),
-      researchElement(document, 'p', '', [row.merchant, listedPrice(row)].filter(Boolean).join(' · ')),
-      researchElement(document, 'p', '', pick.reason));
-    const anchor = listingLink(document, row, mode);
-    if (anchor) item.append(anchor);
-    picks.append(item);
-  }
-  if (!picks.childElementCount) return;
-  const section = researchElement(document, 'section', 'research-decision');
-  section.append(researchElement(document, 'h3', '', 'AI recommendation'), researchElement(document, 'p', '', decision.summary));
-  if (decision.model) section.append(researchElement(document, 'p', 'muted', decision.model));
-  section.append(picks);
-  return section;
+  if (!decision?.summary || !Array.isArray(decision.picks)) return;
+  const picks = decision.picks.flatMap(pick => {
+    const row = pick?.reason && options.find(({ id }) => id && id === pick.id);
+    return row && !soldOut(row.url) ? [pickedListing(document, row, pick.reason, mode)] : [];
+  });
+  if (!picks.length) return;
+  return fill(researchElement(document, 'section', 'research-decision'),
+    researchElement(document, 'h3', '', 'AI recommendation'),
+    paragraph(document, decision.summary),
+    decision.model && paragraph(document, decision.model, 'muted'),
+    fill(researchElement(document, 'ol', 'research-picks'), ...picks));
+}
+
+function pickedListing(document, row, reason, mode) {
+  return fill(researchElement(document, 'li'),
+    researchElement(document, 'strong', '', row.title),
+    paragraph(document, joinFacts(row.merchant, listedPrice(row))),
+    paragraph(document, reason),
+    listingLink(document, row, mode));
 }
 
 function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
-  if (answer.notice) results.append(researchElement(document, 'p', 'research-notice muted', answer.notice));
+  if (answer.notice) results.append(paragraph(document, answer.notice, 'research-notice muted'));
   const byModel = new Map();
   for (const row of answer.retailerObservations ?? []) {
     if (!byModel.has(row.title)) byModel.set(row.title, []);
@@ -821,10 +817,41 @@ function priceRows(value) {
     && Number.isSafeInteger(row.priceCents) && row.priceCents > 0);
 }
 
+// The request body for what the shopper typed, or nothing when it cannot be sent.
+function researchBody(form) {
+  const [prompt, zip] = ['prompt', 'zip'].map(name => form.elements[name].value.trim());
+  const sendable = prompt && prompt.length <= 600 && /^([0-9]{5})?$/.test(zip);
+  // A blank ZIP is undefined, which JSON leaves out.
+  return sendable ? JSON.stringify({ cardId: form.dataset.cardId, prompt, zip: zip || undefined }) : undefined;
+}
+
+function readableAnswer(answer, mode) {
+  const absentOr = (check, rows) => rows === undefined || check(rows);
+  return answer?.mode === mode && objectRows(answer.options) && objectRows(answer.evidence)
+    && absentOr(stockRows, answer.retailerObservations)
+    && absentOr(priceRows, answer.priceUpdates)
+    && absentOr(stockRows, answer.stockUpdates);
+}
+
+function refusal(status, error) {
+  if (status !== 429) return 'Research is unavailable.';
+  if (error === 'allowance_used') return 'This server has used its research runs until it restarts.';
+  return 'Another research request is running or the page is sending too many. Try again in a moment.';
+}
+
+// Gives a readable answer, or the problem to report. An unreachable server rejects.
+async function fetchResearch(request, body, mode) {
+  const response = await request('/api/comparison', {
+    signal: AbortSignal.timeout(60_000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  });
+  // A body that is not JSON is an unreadable answer, not an unreachable server.
+  const answer = await response.json().catch(() => null);
+  if (!response.ok) return { problem: refusal(response.status, answer?.error) };
+  return readableAnswer(answer, mode) ? { answer } : { problem: 'The research response could not be read.' };
+}
+
 export function initAutomaticComparison(form, request = globalThis.fetch, refreshStock = () => {}, soldOut = () => false) {
-  const status = form.querySelector('.research-status');
-  const results = form.querySelector('.research-results');
-  const button = form.querySelector('button[type="submit"]');
+  const [status, results, button] = ['.research-status', '.research-results', '[type="submit"]'].map(part => form.querySelector(part));
   let displayedRequest;
   // The reading line describes the listings on screen, so it stays in the status for as long as they do.
   let reading;
@@ -832,77 +859,64 @@ export function initAutomaticComparison(form, request = globalThis.fetch, refres
     status.textContent = text;
     if (reading) status.append(researchElement(status.ownerDocument, 'span', 'research-reading', reading));
   }
-  function showInvalidInput() {
+  function clearResults() {
     displayedRequest = reading = undefined;
     results.replaceChildren();
+  }
+  function showInvalidInput() {
+    clearResults();
     say('Enter a research request and, if helpful, a five-digit US ZIP.');
   }
-  // Native validation fires on each invalid field, before submit, and does not bubble.
-  form.addEventListener('invalid', () => {
-    if (!button.hasAttribute('aria-disabled')) showInvalidInput();
-  }, true);
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (button.hasAttribute('aria-disabled')) return;
-    const prompt = form.elements.prompt.value.trim();
-    const zip = form.elements.zip.value.trim();
-    if (!prompt || prompt.length > 600 || (zip && !/^[0-9]{5}$/.test(zip))) {
-      showInvalidInput();
-      return;
-    }
-    const input = { cardId: form.dataset.cardId, prompt };
-    if (zip) input.zip = zip;
-    const body = JSON.stringify(input);
-    const previousNote = displayedRequest === body ? ' Showing results from your previous search.' : '';
-    if (!previousNote) {
-      results.replaceChildren();
-      displayedRequest = reading = undefined;
-    }
-    // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
-    button.setAttribute('aria-disabled', 'true');
-    results.setAttribute('aria-busy', 'true');
+  // Busy is aria-disabled: a disabled button would drop keyboard focus to the page body.
+  const isBusy = () => button.hasAttribute('aria-disabled');
+  function setBusy(busy) {
+    if (busy) button.setAttribute('aria-disabled', 'true');
+    else button.removeAttribute('aria-disabled');
+    results.setAttribute('aria-busy', String(busy));
+  }
+
+  function showAnswer(answer, body) {
+    const nextResults = results.ownerDocument.createElement('div');
+    // The tracker keeps the first observation at a timestamp. Give it prices before stock-only rows.
+    // Filtered prices refresh copied quotes without adding listings to the research results.
+    const updates = [answer.retailerObservations, answer.priceUpdates, answer.stockUpdates].flatMap(rows => rows ?? []);
+    if (answer.mode === 'live' && updates.length) refreshStock(updates);
+    // Research may have waited for advice while a newer direct check completed.
+    renderResearch(nextResults, answer, soldOut);
+    results.replaceChildren(...nextResults.children);
+    displayedRequest = body;
+    // Inside the status, so it is announced, and shown even when no listing passed.
+    reading = answer.interpretation && readingNote(answer.interpretation);
+    say(answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.');
+  }
+
+  async function runResearch(body) {
+    const repeated = body === displayedRequest;
+    if (!repeated) clearResults();
+    const previousNote = repeated ? ' Showing results from your previous search.' : '';
+    const report = problem => say(`${problem} You can still compare your checkout quotes below.${previousNote}`);
+    setBusy(true);
     say('Looking up listings and retailer information…' + previousNote);
     try {
-      const response = await request('/api/comparison', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        signal: AbortSignal.timeout(60_000),
-      });
-      // A body that is not JSON is an unreadable answer, not an unreachable server.
-      const answer = await response.json().catch(() => null);
-      if (!response.ok) {
-        say((response.status !== 429 ? 'Research is unavailable.'
-          : answer?.error === 'allowance_used' ? 'This server has used its research runs until it restarts.'
-          : 'Another research request is running or the page is sending too many. Try again in a moment.')
-          + ' You can still compare your checkout quotes below.' + previousNote);
-        return;
-      }
-      if (answer?.mode !== form.dataset.mode || !objectRows(answer.options) || !objectRows(answer.evidence)
-          || (answer.retailerObservations !== undefined && !stockRows(answer.retailerObservations))
-          || (answer.priceUpdates !== undefined && !priceRows(answer.priceUpdates))
-          || (answer.stockUpdates !== undefined && !stockRows(answer.stockUpdates))) {
-        say('The research response could not be read. You can still compare your checkout quotes below.' + previousNote);
-        return;
-      }
-      const nextResults = results.ownerDocument.createElement('div');
-      // The tracker keeps the first observation at a timestamp. Give it prices before stock-only rows.
-      // Filtered prices refresh copied quotes without adding listings to the research results.
-      const updates = [...(answer.retailerObservations ?? []), ...(answer.priceUpdates ?? []), ...(answer.stockUpdates ?? [])];
-      if (answer.mode === 'live' && updates?.length) refreshStock(updates);
-      // Research may have waited for advice while a newer direct check completed.
-      renderResearch(nextResults, answer, soldOut);
-      results.replaceChildren(...nextResults.children);
-      displayedRequest = body;
-      // Inside the status, so it is announced, and shown even when no listing passed.
-      reading = answer.interpretation && readingNote(answer.interpretation);
-      say(answer.mode === 'fixture' ? 'Example research results ready.' : 'Research results ready.');
+      const { answer, problem } = await fetchResearch(request, body, form.dataset.mode);
+      if (problem) report(problem);
+      else showAnswer(answer, body);
     } catch {
-      say('Research could not be reached. You can still compare your checkout quotes below.' + previousNote);
+      report('Research could not be reached.');
     } finally {
-      button.removeAttribute('aria-disabled');
-      results.setAttribute('aria-busy', 'false');
+      setBusy(false);
     }
+  }
+
+  // Native validation fires on each invalid field, before submit, and does not bubble.
+  form.addEventListener('invalid', () => {
+    if (!isBusy()) showInvalidInput();
+  }, true);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (isBusy()) return;
+    const body = researchBody(form);
+    return body ? runResearch(body) : showInvalidInput();
   });
   form.hidden = false;
 }
@@ -991,14 +1005,17 @@ export function bindRetailers(button, status, list, request = globalThis.fetch, 
   });
 }
 
-if (typeof document !== 'undefined') {
-  const worksheet = document.querySelector('#quote-comparison');
+// The server leaves out the parts that are switched off, so each one is optional.
+function startPage(page) {
+  const [worksheet, checkButton, researchForm] = ['quote-comparison', 'check-retailers', 'automatic-comparison']
+    .map(id => page.getElementById(id));
   const stock = createStockTracker();
+  // Without a worksheet there are no quotes to refresh, only stock to remember.
   const refreshStock = worksheet ? initComparison(worksheet, stock) : stock.update;
-  const retailerButton = document.querySelector('#check-retailers');
-  if (retailerButton) {
-    bindRetailers(retailerButton, document.querySelector('#retailer-status'), document.querySelector('#retailer-results'), globalThis.fetch, refreshStock);
+  if (checkButton) {
+    bindRetailers(checkButton, page.getElementById('retailer-status'), page.getElementById('retailer-results'), globalThis.fetch, refreshStock);
   }
-  const research = document.querySelector('#automatic-comparison');
-  if (research) initAutomaticComparison(research, globalThis.fetch, refreshStock, stock.soldOut);
+  if (researchForm) initAutomaticComparison(researchForm, globalThis.fetch, refreshStock, stock.soldOut);
 }
+
+if (globalThis.document) startPage(document);
