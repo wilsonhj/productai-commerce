@@ -406,3 +406,39 @@ test('a fenced Claude reply still passes through ID and reason validation', asyn
   ]))(card, { prompt: 'cheap' }, live);
   assert.equal(rejected, undefined);
 });
+
+async function readRetailer(shopping: unknown[], organic: unknown[] = []) {
+  const compare = createLiveComparison('test-only', {
+    provider: 'serper', now: () => time,
+    fetch: async destination => Response.json(new URL(String(destination)).pathname === '/shopping' ? { shopping } : { organic }),
+  });
+  return compare(card, { prompt: '' });
+}
+
+test('an open-box, used or refurbished listing of the recommended product is the same item, not an alternative', async () => {
+  const same = 'Focusrite Scarlett 2i2 USB Audio Interface Gen 4';
+  const answer = await readRetailer([
+    listing(`Open-box ${same}`, '$120', 'open-box'),
+    listing(`${same} (Refurbished)`, '$125', 'refurbished'),
+    listing('Used Focusrite Scarlett 2i2 USB Audio Interface Gen 3', '$70', 'used-gen-3'),
+  ]);
+  assert.deepEqual(answer.options.map(option => [option.relation, option.condition, option.priceCents]), [
+    ['matching_title', 'open_box', 12000], ['matching_title', 'refurbished', 12500], ['alternative', 'used', 7000],
+  ]);
+});
+
+test('a retailer page that rules out pickup is not evidence of pickup', async () => {
+  const status = async (snippet: string) => {
+    const answer = await readRetailer([listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$150', 'matching')],
+      [{ title: 'Pickup', link: 'https://example.com/pickup', snippet }]);
+    return answer.evidence.find(fact => fact.field === 'pickup')?.status;
+  };
+  for (const snippet of ['Store pickup is not available for online orders.', "Curbside pickup isn't offered.",
+    'Store pickup is no longer available. Shipping is available.', 'Store pickup? Currently unavailable.', 'No store pickup. Ready to ship.']) {
+    assert.equal(await status(snippet), 'needs_confirmation', snippet);
+  }
+  for (const snippet of ['Store pickup is available at no extra cost.', 'Choose store pickup. Your order is ready in two hours.',
+    'Store pickup is available. Curbside pickup is not available.']) {
+    assert.equal(await status(snippet), 'published', snippet);
+  }
+});

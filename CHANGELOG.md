@@ -16,3 +16,4 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - The comparison page shows how it read the condition and budget, and withdraws a confirmed quote when the listed price or condition changes.
 - A failed Axioms renewal keeps the current connection when its access is still valid.
 - Store offers from a paid Axioms plan, whose answers include the codes, are shown without them in the hosted plugin, on the publisher page and in the local purchase-case server. The discount, minimum spend, end date and test result are kept. Codes, and links that could contain one, are left out.
+- An open-box, used or refurbished listing of the recommended product is grouped with the same item instead of the alternatives. A retailer page that says pickup is unavailable is no longer shown as offering it.

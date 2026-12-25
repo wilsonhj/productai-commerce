@@ -395,8 +395,9 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
     const { condition, priceCents } = listing;
     if (!priceCents) continue;
     const name = titleKey(title);
+    // An open-box unit of the recommended product is still that product. Its condition is shown beside it.
     const relation = listing.relation === 'unresolved'
-      ? name === anchor && name ? 'matching_title' : 'alternative'
+      ? anchor && itemTitle(title, condition) === anchor ? 'matching_title' : 'alternative'
       : listing.relation;
     if (!relation || (relation === 'alternative' && !catalogSearch(card.productName) && !related(title, card.productName))) continue;
     const fingerprint = JSON.stringify([name, normalized(merchant), country, priceCents]);
@@ -500,6 +501,15 @@ function affirmativeOffer(excerpt: string, nowMs: number): boolean {
   });
 }
 
+const pickupRuledOut = /\b(?:not|never|cannot|no longer|(?:can|don|doesn|isn|aren|won) t|unavailable|unable|ineligible|suspended|discontinued)\b|\bno (?:(?:in )?store|curbside) pickup\b/;
+
+// Pickup counts only from sentences that do not rule it out.
+function describesPickup(excerpt: string): boolean {
+  const terms = excerpt.split(/(?<=[.!?;])\s/).map(normalized).filter(sentence => !pickupRuledOut.test(sentence)).join(' ');
+  return /\b(?:store pickup|curbside pickup|pick up at)\b/.test(terms)
+    && /\b(?:available|eligible|pick up at|ready|select|offered)\b/.test(terms);
+}
+
 function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
@@ -545,8 +555,7 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
       'An indexed item page mentions availability. Confirm current online stock on that page.');
     add('condition', isItem && condition !== 'unspecified',
       'The retailer item title specifies a condition. Confirm the variant and included items on the product page.');
-    add('pickup', !returnsContext && /\b(?:store pickup|curbside pickup|pick up at)\b/.test(terms)
-      && /\b(?:available|eligible|pick up at|ready|select|offered)\b/.test(terms),
+    add('pickup', !returnsContext && describesPickup(excerpt),
     'The retailer describes pickup. Store-specific inventory and timing need confirmation.');
     add('delivery', !returnsContext && /\b(?:domestic shipping|free shipping|shipping rates?|delivery options?|ships? within)\b/.test(terms)
       && !/\b(?:return shipping|shipping on (?:your |a )?return|ship it back)\b/.test(terms),
