@@ -1,7 +1,7 @@
+import { createHash } from 'node:crypto';
 import { groupListingsByPage, interpretListing, listingTextLimit, productCondition, retailerPageTitle } from './listing.ts';
 import { cameraMentions, comparisonTargets, markets, regionalPrice, regionalProduct, type Country, type Target } from './comparison-search.ts';
 import { catalogSearch, mixedModels } from './models.ts';
-import { createHash } from 'node:crypto';
 import { audioInterface, retailerDomains } from './cards.ts';
 import type { Card, ComparisonEvidence, ComparisonOption, ComparisonRequest, ComparisonResult } from './contract.ts';
 import { directProduct, perplexitySearch, productSites, snippetPrice, standalone } from './perplexity.ts';
@@ -11,33 +11,39 @@ export type ComparisonAdapter = (card: Card, input: ComparisonRequest) => Promis
 
 const SHOPPING = 'https://google.serper.dev/shopping';
 const SEARCH = 'https://google.serper.dev/search';
-const RESPONSE_LIMIT = 512 * 1024;
-const TIMEOUT_MS = 6500;
-const SHOPPING_TIME_MS = 4000;
+const responseLimit = 512 * 1024;
+const actionTimeoutMs = 6500;
+const shoppingTimeoutMs = 4000;
+
+// What to settle before paying, one line for each fact that no source has established.
 const unknowns: Record<Exclude<ComparisonEvidence['field'], 'product_page'>, string> = {
-  online_availability: 'Confirm that this exact item is available to order.',
-  pickup: 'Confirm pickup and stock with the selected store.',
-  delivery: 'Confirm shipping cost and arrival date for the item and destination.',
-  tax: 'Use a retailer checkout quote for destination-specific tax.',
-  condition: 'Confirm condition, included accessories, and any open-box terms.',
-  returns: 'Check the return window, fees, and exceptions for this item.',
-  warranty: 'Check warranty eligibility, term, and coverage with the seller.',
-  deals: 'Check eligibility and final discounts in the retailer cart.',
+  online_availability: 'Open the retailer’s product page and check that this exact version can be ordered today.',
+  pickup: 'Ask the store you would collect from whether it holds the item and when it could be ready.',
+  delivery: 'Enter the destination in the retailer’s cart to see the shipping charge and arrival date.',
+  tax: 'Go as far as the retailer’s checkout to see the tax charged for the destination.',
+  condition: 'Ask the seller whether the unit is new, open box, refurbished or used, and what comes with it.',
+  returns: 'Read the retailer’s return policy for this item, including the deadline and any fees.',
+  warranty: 'Check with the seller and the manufacturer who covers repairs, and for how long.',
+  deals: 'Try any coupon or promotion in the retailer’s cart and rely only on the total shown there.',
 };
 
 // Text in angle brackets is dropped as markup, except these labels that sellers write themselves and an
 // amount: "<$2,000, used only, >20MP" is a shopper's request, not a tag.
 const sellerLabel = /<\s?(used|pre-?owned|open[ -]box|refurbished|renewed|box only|for parts(?: only)?|sold out|out of stock)\s?>/gi;
 
+const hiddenCharacters = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
 function text(value: unknown, limit: number): string {
-  return typeof value === 'string'
-    ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
-      .replace(sellerLabel, ' ($1) ').replace(/<(?!\s?\$?\s?\d)[^<>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, limit)
-    : '';
+  if (typeof value !== 'string') return '';
+  return value.replace(hiddenCharacters, ' ')
+    .replace(sellerLabel, ' ($1) ').replace(/<(?!\s?\$?\s?\d)[^<>]*>/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, limit);
 }
 
+// Decompose before lowercasing, so that marks added by either step are removed together.
 function normalized(value: string): string {
-  return value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').match(/[\p{L}\d]+/gu)?.join(' ') ?? '';
+  const letters = value.normalize('NFKD').toLowerCase().replace(/\p{M}+/gu, '');
+  return (letters.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
 }
 
 const ordinals = ['first', 'second', 'third', 'fourth', 'fifth'];
@@ -47,70 +53,82 @@ function titleKey(value: string): string {
     .replace(/\b(\d)(?:st|nd|rd|th) gen(?:eration)?\b/g, 'gen $1')
     .replace(/\b(?:generation |gen)(\d)\b/g, 'gen $1')
     .replace(/\b(first|second|third|fourth|fifth) gen(?:eration)?\b/g, (_, name: string) => `gen ${ordinals.indexOf(name) + 1}`)
-    .replace(/\b(?:usb (?:c )?)?audio interface\b/g, ' ').replace(/\s+/g, ' ').trim();
+    // Titles often add the product type, so it says nothing about which model this is.
+    .replace(/(?:^| )(?:usb (?:c )?)?audio interface\b/g, '').trim();
 }
 
+const dnsName = /^(?=.{4,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,63}$/;
+const privateName = /\.(?:local|internal|localhost|invalid)$/;
+
 function publicLink(value: unknown): URL | null {
-  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\//i.test(value)
-    || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
+  if (typeof value !== 'string' || value.length > 1800 || /[\s\\\p{Cc}]/u.test(value)) return null;
+  // The URL parser forgives missing slashes, empty user names and default ports, so read the authority as written.
+  if (!/^https:\/\/[^/?#@:]+(?:[/?#]|$)/i.test(value)) return null;
   const url = URL.parse(value);
-  if (!url || url.port || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
-    || /(?:^|\.)(?:local|internal|localhost|invalid)$/i.test(url.hostname)) return null;
-  return url;
+  return url && dnsName.test(url.hostname) && !privateName.test(url.hostname) ? url : null;
 }
 
 function officialHost(url: URL, domain: string): boolean {
   return url.hostname === domain || url.hostname.endsWith(`.${domain}`);
 }
 
+const onGoogle = (url: URL) => url.hostname === 'google.com' || url.hostname === 'www.google.com';
+
+function googleShoppingPage({ pathname, searchParams }: URL): boolean {
+  if (pathname !== '/search') return /^\/shopping\/product\/\d+\/?$/.test(pathname);
+  return searchParams.has('prds') || searchParams.get('udm') === '28' || searchParams.get('tbm') === 'shop';
+}
+
 function shoppingLink(value: unknown, seller: string, anchorMerchant: string, retailers: ReadonlyMap<string, string>): string | null {
   const url = publicLink(value);
   if (!url || typeof value !== 'string') return null;
-  if (url.hostname === 'www.google.com' || url.hostname === 'google.com') {
-    const shoppingSearch = url.pathname === '/search'
-      && (url.searchParams.has('prds') || url.searchParams.get('udm') === '28' || url.searchParams.get('tbm') === 'shop');
-    return shoppingSearch || /^\/shopping\/product\/\d+\/?$/.test(url.pathname) ? value : null;
-  }
+  if (onGoogle(url)) return googleShoppingPage(url) ? value : null;
+  if (url.pathname === '/') return null;
   const domain = retailers.get(normalized(seller));
-  return url.pathname !== '/' && ((domain && officialHost(url, domain))
-    || (seller.toLowerCase() === anchorMerchant && officialHost(url, anchorMerchant)))
-    ? value : null;
+  const known = (domain !== undefined && officialHost(url, domain))
+    || (seller.toLowerCase() === anchorMerchant && officialHost(url, anchorMerchant));
+  return known ? value : null;
 }
 
+// Trimming first leaves the pattern no two neighbouring runs of spaces to retry.
+const dollarPrice = /^(?:US\s*)?\$\s*(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{1,2}))?(?:\s*USD)?$/i;
+
 function dollars(value: unknown): number | null {
-  if (typeof value !== 'string') return null;
-  const match = /^\s*(?:US\s*)?\$\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?(?:\s*USD)?\s*$/i.exec(value);
+  const match = typeof value === 'string' ? dollarPrice.exec(value.trim()) : null;
   if (!match) return null;
-  const amount = Number(match[1].replaceAll(',', '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  return amount > 0 && amount <= 100_000_000 ? amount : null;
+  const cents = Number(match[1]!.replaceAll(',', '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return cents > 0 && cents <= 100_000_000 ? cents : null;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// The product type to search for when looking for an alternative.
 function category(productName: string): string {
   const search = catalogSearch(productName);
   if (search) return search.category;
   if (/\b(?:scarlett|audio interface)\b/i.test(productName)) return audioInterface.category;
-  return normalized(productName).split(' ').slice(0, 5).join(' ');
+  return normalized(productName).split(' ', 5).join(' ');
 }
 
 const accessory = /\b(?:adapter|bag|bracket|case|cover|mount|replacement|repair|skin|stand|sticker)\b/;
 // Plurals also describe real interfaces, so they count only where the title names nothing else.
 const accessories = /\b(?:adapters|bags|brackets|cases|covers|decals?|mounts|skins|stands|stickers)$/;
 
+// Whether a listing that no catalog rule covers could stand in for the product.
 function related(title: string, productName: string): boolean {
   const words = normalized(title);
   const mainItem = normalized(title.split(/\b(?:for|with|includes?|including|plus)\b|[+&]/i, 1)[0]!);
   if (accessory.test(words) || (accessories.test(mainItem) && !title.includes(',') && !/\baudio interface\b| and |\bw /.test(words))) return false;
-  if (/audio interface/i.test(category(productName))) {
+  if (category(productName).toLowerCase().includes('audio interface')) {
     return !/\b(?:cables?|power suppl(?:y|ies)|manuals?|pdf|user guides?)\b/.test(mainItem)
       && /\baudio interface\b|\bscarlett (?:solo|2i2|4i4|8i6|16i16|18i20)\b/.test(mainItem);
   }
-  const anchor = new Set(titleKey(productName).split(' ').filter(word => word.length > 2));
-  const overlap = new Set(words.split(' ').filter(word => anchor.has(word)));
-  return overlap.size >= 2 && overlap.size * 2 >= anchor.size;
+  const offered = new Set(words.split(' '));
+  const wanted = [...new Set(titleKey(productName).split(' '))].filter(word => word.length > 2);
+  const shared = wanted.filter(word => offered.has(word)).length;
+  return shared >= 2 && shared * 2 >= wanted.length;
 }
 
 const leadBudget = /(?:\b(?:under|below|up to|no more than|max(?:imum)?(?: of)?|budget(?: is| of)?:?)|(?:\bless than|<)(?=\s*\$|\s*\d[\d,.]*k\b))\s*(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k\b)?(?![\p{L}\d%]|[.,]\d)/giu;
@@ -400,8 +418,8 @@ function shoppingObservations(rows: unknown[], card: Card, retailers: ReadonlyMa
 }
 
 function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): ComparisonOption[] {
-  const offers = new Map<string, ComparisonOption>();
   const anchor = titleKey(card.productName);
+  const offers = new Map<string, ComparisonOption>();
   for (const { country, title, source: merchant, link: url, listing } of rows) {
     const { condition, priceCents } = listing;
     if (!priceCents) continue;
@@ -412,18 +430,18 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
       : listing.relation;
     if (!relation || (relation === 'alternative' && !catalogSearch(card.productName) && !related(title, card.productName))) continue;
     const fingerprint = JSON.stringify([name, normalized(merchant), country, priceCents]);
-    const existing = offers.get(fingerprint);
-    if (existing && (!existing.url.includes('google.com/') || url.includes('google.com/'))) continue;
+    // One offer can come back from several searches. Prefer the link that opens the retailer's own page.
+    const earlier = offers.get(fingerprint);
+    if (earlier && (!onGoogle(new URL(earlier.url)) || onGoogle(new URL(url)))) continue;
     offers.set(fingerprint, {
       id: createHash('sha256').update(fingerprint).digest('hex').slice(0, 20),
       title: title.slice(0, 180), merchant, priceCents, currency: markets[country].currency, country, url, relation, condition, observedAt,
     });
   }
-  const items = [...offers.values()];
-  const result: ComparisonOption[] = [];
+  const chosen: ComparisonOption[] = [];
   for (const relation of ['matching_title', 'alternative'] as const) {
     const places = new Map<string, number>();
-    for (const item of items) {
+    for (const item of offers.values()) {
       if (item.relation !== relation) continue;
       // Used, refurbished and open-box units of the same item have their own places, so they never push out a new one.
       const group = relation === 'matching_title' && !['new', 'unspecified'].includes(item.condition) ? 'labelled' : 'other';
@@ -432,10 +450,10 @@ function optionsFrom(rows: ListingRow[], card: Card, observedAt: string): Compar
       const seller = places.get(key) ?? 0;
       if (total >= 4 || seller >= 2) continue;
       places.set(group, total + 1).set(key, seller + 1);
-      result.push(item);
+      chosen.push(item);
     }
   }
-  return result;
+  return chosen;
 }
 
 type MerchantScope = { domain: string; options: ComparisonOption[] };
@@ -443,15 +461,17 @@ type MerchantScope = { domain: string; options: ComparisonOption[] };
 function merchantScopes(card: Card, options: ComparisonOption[], retailers: ReadonlyMap<string, string>,
   pages: ReadonlyMap<string, ComparisonEvidence> = new Map()): MerchantScope[] {
   const scopes = new Map<string, MerchantScope>();
-  const primary = publicLink(card.retailerUrl);
-  if (primary && officialHost(primary, card.merchant)) {
+  const home = publicLink(card.retailerUrl);
+  if (home && officialHost(home, card.merchant)) {
     scopes.set(card.merchant, { domain: card.merchant, options: [] });
   }
   const limit = scopes.size + 2;
   for (const option of options) {
     const domain = retailers.get(normalized(option.merchant))
       ?? (option.merchant.toLowerCase() === card.merchant ? card.merchant : undefined);
-    if (!domain || publicLink(`https://${domain}/`)?.hostname !== domain || (!scopes.has(domain) && scopes.size >= limit)) continue;
+    // The domain goes into a search query, so it must be a plain host name.
+    if (!domain || publicLink(`https://${domain}/`)?.hostname !== domain) continue;
+    if (!scopes.has(domain) && scopes.size >= limit) continue;
     const scope = scopes.get(domain) ?? { domain, options: [] };
     scope.options.push(option);
     scopes.set(domain, scope);
@@ -532,16 +552,17 @@ function describesPickup(excerpt: string): boolean {
 function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): ComparisonEvidence[] {
   const policy = new Map<ComparisonEvidence['field'], ComparisonEvidence>();
   for (const row of rows) {
-    if (!object(row)) continue;
-    const url = publicLink(row.link);
+    const url = object(row) ? publicLink(row.link) : null;
+    if (!object(row) || !url || !officialHost(url, scope.domain)) continue;
     const title = retailerPageTitle(text(row.title, 200), scope.domain);
     const excerpt = text(row.snippet, 500);
-    if (!url || !officialHost(url, scope.domain) || !excerpt || !title) continue;
+    if (!title || !excerpt) continue;
     const address = url.hostname + url.pathname;
     if (shopperThread.test(address) || (otherStorefront.test(address) && !helpCentre.test(address))) continue;
     const surface = normalized(`${url.pathname} ${title}`);
-    if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const terms = normalized(excerpt);
+    // Three separators or more make a navigation menu, not a statement.
+    if (/\b(?:privacy|cookies?)\b/.test(surface) || excerpt.split('·').length > 3) continue;
     const condition = productCondition(title);
     const name = itemTitle(title, condition);
     const isItem = name !== '' && scope.options.some(option => {
@@ -559,56 +580,62 @@ function evidenceFor(scope: MerchantScope, rows: unknown[], nowMs: number): Comp
     const isPromotion = /^(?:(?:current|online|store|weekly|exclusive) )?(?:deals?|promotions?|coupons?|discounts?|clearance|special offers?)(?: (?:and|deals?|promotions?|coupons?|discounts?|offers?|terms|policy))*$/.test(heading);
     if (!isItem && (condition !== 'unspecified' || (!isPolicy && !isPromotion))) continue;
     const returnsContext = returnWords.test(surface);
-    function add(field: ComparisonEvidence['field'], available: boolean, copy: string): void {
-      if (available && !policy.has(field)) {
-        policy.set(field, { merchant: scope.domain, field, status: 'published', text: copy, url: url!.href });
+    // The first page that qualifies speaks for the field, in our words and never in the page's.
+    const add = (field: keyof typeof unknowns, qualifies: boolean, fact: string) => {
+      if (qualifies && !policy.has(field)) {
+        policy.set(field, { merchant: scope.domain, field, status: 'published', text: fact, url: url.href });
       }
-    }
+    };
     add('returns', returnsContext && returnWords.test(terms),
       'The retailer publishes return terms, which can limit or rule out returns. Check the item-specific window, fees, and exceptions.');
-    add('warranty', /\bwarranty\b/.test(surface) && /\b(?:warranty|coverage|guarantee)\b/.test(terms),
+    add('warranty', /\bwarrant(?:y|ies)\b/.test(surface) && /\b(?:warrant(?:y|ies)|coverage|guarantees?)\b/.test(terms),
       'The retailer publishes warranty information, which can limit or rule out cover. Confirm product and seller eligibility.');
-    add('tax', /\b(?:sales tax|taxes? at checkout|applicable taxes)\b/.test(terms) && !/\b(?:import|customs|canada)\b/.test(terms),
-      'The retailer discusses sales tax. Obtain a destination-specific checkout quote.');
+    add('tax', /\b(?:sales tax(?:es)?|tax(?:es)? at checkout|applicable taxes)\b/.test(terms)
+      && !/\b(?:import(?:s|ed)?|customs|canad(?:a|ian))\b/.test(terms),
+      'The retailer discusses sales tax. Get a checkout quote for the destination.');
     add('deals', !returnsContext && (isPromotion || isItem) && affirmativeOffer(excerpt, nowMs),
       'The retailer advertises offer terms. Verify eligibility and the final price in the cart.');
     add('online_availability', isItem && /\b(?:in stock|out of stock|available to order|sold out)\b/.test(terms),
       'An indexed item page mentions availability, in stock or sold out. Confirm current online stock on that page.');
     add('condition', isItem && condition !== 'unspecified',
-      'The retailer item title specifies a condition. Confirm the variant and included items on the product page.');
+      'The item title states a condition. Confirm the variant and what is included on the product page.');
     add('pickup', !returnsContext && describesPickup(excerpt),
-    'The retailer describes pickup. Store-specific inventory and timing need confirmation.');
+      'The retailer describes pickup. Confirm store stock and timing before you travel.');
     add('delivery', !returnsContext && /\b(?:domestic shipping|free shipping|shipping rates?|delivery options?|ships? within)\b/.test(terms)
-      && !/\b(?:return shipping|shipping on (?:your |a )?return|ship it back)\b/.test(terms),
-    'The retailer describes shipping terms, which can limit or rule out delivery. Confirm the cost and arrival date for the destination.');
+      && !/\b(?:return shipping|shipping on (?:a|your) return|ship it back)\b/.test(terms),
+      'The retailer describes shipping terms, which can limit or rule out delivery. Confirm the cost and arrival date for the destination.');
   }
   return (Object.keys(unknowns) as (keyof typeof unknowns)[]).map(field => policy.get(field)
     ?? { merchant: scope.domain, field, status: 'needs_confirmation', text: unknowns[field], url: null });
 }
 
+// Give up on a body without waiting for the provider to agree.
+function discard(body: { cancel(): Promise<void> } | null) {
+  void body?.cancel().catch(() => {});
+}
+
 export async function boundedJson(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) {
-    void response.body?.cancel().catch(() => {});
+    discard(response.body);
     throw new Error('Comparison provider unavailable');
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const blocks = [];
+  let body = '';
   let size = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > RESPONSE_LIMIT) throw new Error('Comparison response too large');
-      blocks.push(decoder.decode(value, { stream: true }));
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > responseLimit) {
+        discard(reader);
+        throw new Error('Comparison response too large');
+      }
+      body += decoder.decode(part.value, { stream: true });
     }
-    blocks.push(decoder.decode());
-    return JSON.parse(blocks.join('')) as unknown;
   } finally {
-    void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+  return JSON.parse(body + decoder.decode());
 }
 
 export const fixtureComparison: ComparisonAdapter = async (card, input) => {
@@ -622,17 +649,17 @@ export const fixtureComparison: ComparisonAdapter = async (card, input) => {
       condition: 'open_box', observedAt },
   ];
   const { accepts, interpretation } = preferences(input);
-  const examples = {
-    delivery: 'Example data. A sample shipping policy describes delivery options. Confirm a real price and date at checkout.',
-    returns: 'Example data. A sample return policy shows where conditions and fees would appear.',
+  const published: Partial<Record<ComparisonEvidence['field'], string>> = {
+    delivery: 'Example data. This sample retailer describes its delivery options.',
+    returns: 'Example data. This sample retailer describes its return terms.',
   };
   const evidence: ComparisonEvidence[] = (Object.keys(unknowns) as (keyof typeof unknowns)[]).map(field =>
-    field === 'delivery' || field === 'returns'
-      ? { merchant: 'example.com', field, status: 'published', text: examples[field], url: `https://example.com/sample-${field}` }
-      : { merchant: 'example.com', field, status: 'needs_confirmation', text: unknowns[field], url: null });
+    ({ merchant: 'example.com', field, ...(published[field]
+      ? { status: 'published', text: published[field], url: `https://example.com/sample-${field}` }
+      : { status: 'needs_confirmation', text: unknowns[field], url: null }) }));
   return {
     mode: 'fixture', options: options.filter(option => accepts(option.priceCents, option.condition)), evidence, interpretation,
-    notice: 'Example data. These sample listing prices illustrate comparison. Verify real checkout totals with the retailer.',
+    notice: 'Example data. These listings and prices are samples. Verify real checkout totals with each retailer.',
   };
 };
 
@@ -724,7 +751,7 @@ export function createLiveComparison(
     const profile = catalogSearch(card.productName);
     const alternatives = [category(card.productName), intent.condition].filter(Boolean).join(' ') + price;
     const policy = intent.zip ? `${intent.policy} store pickup ${intent.zip}` : intent.policy;
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const signal = AbortSignal.timeout(actionTimeoutMs);
 
     async function query(q: string, kind: 'shopping' | 'organic', deadline: AbortSignal, country: Country = 'US'): Promise<unknown[]> {
       const endpoint = perplexity ? perplexitySearch : kind === 'shopping' ? SHOPPING : SEARCH;
@@ -736,13 +763,13 @@ export function createLiveComparison(
       });
       const data = await boundedJson(response);
       const field = perplexity ? 'results' : kind;
-      if (!object(data) || data.error != null || !Array.isArray(data[field])) throw new Error('Invalid comparison response');
+      if (!object(data) || (data.error ?? null) !== null || !Array.isArray(data[field])) throw new Error('Invalid comparison response');
       const rows: unknown[] = data[field].slice(0, perplexity ? 12 : 24);
       if (!perplexity || kind === 'shopping') return rows;
       return rows.filter(object).map(({ title, snippet, url }) => ({ title, snippet, link: url }));
     }
 
-    const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(SHOPPING_TIME_MS)]);
+    const shoppingSignal = AbortSignal.any([signal, AbortSignal.timeout(shoppingTimeoutMs)]);
     const searches = targets.flatMap(({ card: target, country }) => {
       const product = text(target.productName, 120).replace(/[^\p{L}\d-]+/gu, ' ').trim();
       const variant = profile?.kind === 'camera' ? 'body only' : profile?.kind === 'keyboard' ? '73 hammer action' : '';
@@ -785,11 +812,11 @@ export function createLiveComparison(
       ? merchantScopes(card, options, retailers, pages) : [];
     // Pages and prices came from the same search, before the separate policy lookup.
     const observedAt = options[0]?.observedAt ?? new Date(now()).toISOString();
-    const sites = scopes.map(scope => `site:${scope.domain}`);
-    const scopeQuery = sites.length === 1 ? sites[0] : `(${sites.join(' OR ')})`;
+    const sites = scopes.map(scope => `site:${scope.domain}`).join(' OR ');
+    const scopeQuery = scopes.length > 1 ? `(${sites})` : sites;
     const [research] = scopes.length && shopping.length < 3
       ? await Promise.allSettled([query(`${scopeQuery} ${policy}`, 'organic', signal)]) : [];
-    if (shopping.every(result => result.status === 'rejected') && research?.status !== 'fulfilled') {
+    if (research?.status !== 'fulfilled' && shopping.every(result => result.status === 'rejected')) {
       throw new Error('Comparison provider unavailable');
     }
     const sources = research?.status === 'fulfilled' ? research.value : [];
@@ -815,7 +842,7 @@ export function createLiveComparison(
       notice += ' Foreign listings do not establish US delivery, import costs, warranty or price-match eligibility.';
       if (intent.budgetCents !== null) notice += ' Foreign prices are withheld for a US dollar budget.';
     }
-    if (shopping.some(result => result.status === 'rejected') || research?.status === 'rejected') {
+    if ([...shopping, research].some(result => result?.status === 'rejected')) {
       notice = `Some live sources were unavailable. ${notice}`;
     }
     return { mode: 'live', options, evidence, interpretation, notice };

@@ -545,42 +545,43 @@ const observationTime = new Intl.DateTimeFormat(undefined, {
   year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 });
 const researchFields = {
-  availability: 'Availability',
-  online_availability: 'Online availability',
-  pickup: 'Pickup and store stock',
-  delivery: 'Delivery',
-  condition: 'Condition',
-  returns: 'Returns',
-  warranty: 'Warranty',
-  deals: 'Deals',
-  tax: 'Tax',
+  availability: 'Availability', online_availability: 'Online availability', pickup: 'Pickup and store stock',
+  delivery: 'Delivery', condition: 'Condition', returns: 'Returns', warranty: 'Warranty', deals: 'Deals', tax: 'Tax',
 };
 const listingConditions = { new: 'New', open_box: 'Open box', used: 'Used', refurbished: 'Refurbished' };
 const statedConditions = { ...listingConditions, damaged: 'Damaged' };
 
+// Server and provider text only ever becomes text, never markup.
 function researchElement(document, tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
-  if (text) element.textContent = text;
+  if (text !== undefined && text !== null) element.textContent = text;
   return element;
 }
 
+const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const privateSuffixes = ['local', 'internal', 'localhost', 'invalid'];
+
+// A dotted name that public DNS could hold. IP addresses and single names fail on the last label.
+function publicHost(hostname) {
+  const labels = hostname.split('.');
+  const suffix = labels.at(-1);
+  return labels.length > 1 && hostname.length <= 253 && labels.every(label => hostLabel.test(label))
+    && /^[a-z]{2,63}$/.test(suffix) && !privateSuffixes.includes(suffix);
+}
+
+// Listing addresses come from search results. Anything but a plain public https page gets no link.
+// The parser drops tabs and turns backslashes into slashes, so the original string is checked first.
 function researchLink(document, value, label) {
-  if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /[\s\\\u0000-\u001f\u007f]/u.test(value)) return null;
-  try {
-    const url = new URL(value);
-    const publicName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
-    if (url.username || url.password || url.port || !publicName.test(url.hostname)
-        || /(?:^|\.)(?:local|internal|localhost|invalid)$/i.test(url.hostname)) return null;
-    const shopping = url.hostname === 'google.com' || url.hostname === 'www.google.com';
-    const anchor = researchElement(document, 'a', 'source', label || (shopping ? 'Open Google Shopping result' : 'Open retailer listing'));
-    anchor.setAttribute('href', value);
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    return anchor;
-  } catch {
-    return null;
-  }
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /[\s\\\p{Cc}]/u.test(value) || !URL.canParse(value)) return null;
+  const { hostname, username, password, port } = new URL(value);
+  if (username || password || port || !publicHost(hostname)) return null;
+  const google = hostname === 'google.com' || hostname === 'www.google.com';
+  const link = researchElement(document, 'a', 'source', label ?? (google ? 'Open Google Shopping result' : 'Open retailer listing'));
+  link.setAttribute('href', value);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
 }
 
 // The date on a live listing is when the server ran the search, not when the retailer last set the
@@ -638,54 +639,56 @@ function offerEstimate(item, row, { mode, stock = 'Stock unconfirmed', condition
 // A check covers one product page. A link that picks a variant with its query may be a different unit.
 const stockLabel = (url, soldOut) => !new URL(url).search && soldOut(url) ? 'Listed out of stock at the last check' : '';
 
-function listingGroup(document, title, rows, mode, soldOut) {
+// A heading over its cards, or over one line that says why there are none.
+function researchGroup(document, title, cards, empty) {
   const section = researchElement(document, 'section', 'research-group');
   section.append(researchElement(document, 'h3', '', title));
-  if (!rows.length) {
-    section.append(researchElement(document, 'p', 'muted', 'No listings found in this group.'));
-    return section;
-  }
-  const list = researchElement(document, 'ul', 'research-list');
-  for (const row of rows) {
-    const item = researchElement(document, 'li', 'research-listing');
-    const condition = Object.hasOwn(listingConditions, row.condition) ? listingConditions[row.condition] : 'Condition unconfirmed';
-    const details = [row.merchant, listedPrice(row), condition];
-    item.append(researchElement(document, 'h4', '', row.title),
-      researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
-    const dated = researchDateText(row.observedAt, mode);
-    if (dated) item.append(researchElement(document, 'p', 'muted', dated));
-    const anchor = researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
-    if (anchor) {
-      const stock = researchElement(document, 'p', 'listing-stock', stockLabel(row.url, soldOut));
-      item.append(stock, anchor);
-      offerEstimate(item, row, { mode, condition });
-    }
-    list.append(item);
-  }
-  section.append(list);
+  if (cards.length) {
+    const list = researchElement(document, 'ul', 'research-list');
+    list.append(...cards);
+    section.append(list);
+  } else section.append(researchElement(document, 'p', 'muted', empty));
   return section;
 }
 
-function evidenceGroup(document, evidence, mode, pages = false) {
-  const section = researchElement(document, 'section', 'research-group');
-  section.append(researchElement(document, 'h3', '', pages ? 'Check current prices' : 'Retailer evidence'));
-  if (!evidence.length) {
-    section.append(researchElement(document, 'p', 'muted', 'Retailer-specific details need confirmation.'));
-    return section;
+function listingGroup(document, title, rows, mode, soldOut) {
+  return researchGroup(document, title, rows.map(row => listingCard(document, row, mode, soldOut)), 'No listings found in this group.');
+}
+
+function listingCard(document, row, mode, soldOut) {
+  const item = researchElement(document, 'li', 'research-listing');
+  const condition = Object.hasOwn(listingConditions, row.condition) ? listingConditions[row.condition] : 'Condition unconfirmed';
+  const details = [row.merchant, listedPrice(row), condition];
+  item.append(researchElement(document, 'h4', '', row.title),
+    researchElement(document, 'p', '', details.filter(Boolean).join(' · ')));
+  const dated = researchDateText(row.observedAt, mode);
+  if (dated) item.append(researchElement(document, 'p', 'muted', dated));
+  const anchor = listingLink(document, row, mode);
+  if (anchor) {
+    const stock = researchElement(document, 'p', 'listing-stock', stockLabel(row.url, soldOut));
+    item.append(stock, anchor);
+    offerEstimate(item, row, { mode, condition });
   }
-  const list = researchElement(document, 'ul', 'research-list');
-  if (pages) {
-    for (const fact of evidence) list.append(pageCard(document, fact, mode));
-  } else {
+  return item;
+}
+
+function listingLink(document, row, mode) {
+  return researchLink(document, row.url, mode === 'fixture' ? 'Open example listing' : undefined);
+}
+
+function evidenceGroup(document, evidence, mode, pages = false) {
+  let cards;
+  if (pages) cards = evidence.map(fact => pageCard(document, fact, mode));
+  else {
     const sellers = new Map();
     for (const fact of evidence) {
       if (!sellers.has(fact.merchant)) sellers.set(fact.merchant, []);
       sellers.get(fact.merchant).push(fact);
     }
-    for (const [merchant, facts] of sellers) list.append(sellerCard(document, merchant, facts, mode));
+    cards = Array.from(sellers, ([merchant, facts]) => sellerCard(document, merchant, facts, mode));
   }
-  section.append(list);
-  return section;
+  return researchGroup(document, pages ? 'Check current prices' : 'Retailer evidence', cards,
+    'Retailer-specific details need confirmation.');
 }
 
 function pageCard(document, fact, mode) {
@@ -754,6 +757,31 @@ function readingNote({ requiredConditions, excludedConditions, conflictingCondit
   return note || 'No condition or price limit was read from your request. Add words such as “new only” or “under $2,000” to filter.';
 }
 
+// The advisor chooses among the listings in the same answer, so a pick that names no listing here,
+// or one since seen sold out, is dropped. A summary with no pick left would recommend nothing.
+function recommendation(document, { decision, options, mode }, soldOut) {
+  if (!decision?.summary) return;
+  const picks = researchElement(document, 'ol', 'research-picks');
+  for (const pick of Array.isArray(decision.picks) ? decision.picks : []) {
+    if (!pick?.reason) continue;
+    const row = options.find(option => option.id && option.id === pick.id);
+    if (!row || soldOut(row.url)) continue;
+    const item = researchElement(document, 'li');
+    item.append(researchElement(document, 'strong', '', row.title),
+      researchElement(document, 'p', '', [row.merchant, listedPrice(row)].filter(Boolean).join(' · ')),
+      researchElement(document, 'p', '', pick.reason));
+    const anchor = listingLink(document, row, mode);
+    if (anchor) item.append(anchor);
+    picks.append(item);
+  }
+  if (!picks.childElementCount) return;
+  const section = researchElement(document, 'section', 'research-decision');
+  section.append(researchElement(document, 'h3', '', 'AI recommendation'), researchElement(document, 'p', '', decision.summary));
+  if (decision.model) section.append(researchElement(document, 'p', 'muted', decision.model));
+  section.append(picks);
+  return section;
+}
+
 function renderResearch(results, answer, soldOut) {
   const document = results.ownerDocument;
   const rows = answer.options;
@@ -769,29 +797,8 @@ function renderResearch(results, answer, soldOut) {
     const label = observations[0].relation === 'alternative' ? 'Alternative' : 'Retailer pages';
     results.append(researchElement(document, 'h3', '', label + ' · ' + title), list);
   }
-  if (answer.decision?.summary) {
-    const decision = researchElement(document, 'section', 'research-decision');
-    decision.append(researchElement(document, 'h3', '', 'AI recommendation'),
-      researchElement(document, 'p', '', answer.decision.summary));
-    if (answer.decision.model) decision.append(researchElement(document, 'p', 'muted', answer.decision.model));
-    const picks = researchElement(document, 'ol', 'research-picks');
-    for (const pick of Array.isArray(answer.decision.picks) ? answer.decision.picks : []) {
-      if (!pick?.reason) continue;
-      const row = rows.find(option => option.id === pick.id);
-      if (!row || soldOut(row.url)) continue;
-      const item = researchElement(document, 'li');
-      item.append(researchElement(document, 'strong', '', row.title),
-        researchElement(document, 'p', '', [row.merchant, listedPrice(row)].filter(Boolean).join(' · ')),
-        researchElement(document, 'p', '', pick.reason));
-      const anchor = researchLink(document, row.url, answer.mode === 'fixture' ? 'Open example listing' : undefined);
-      if (anchor) item.append(anchor);
-      picks.append(item);
-    }
-    if (picks.childElementCount) {
-      decision.append(picks);
-      results.append(decision);
-    }
-  }
+  const decision = recommendation(document, answer, soldOut);
+  if (decision) results.append(decision);
   const pages = answer.evidence.filter(row => row.field === 'product_page');
   if (rows.length || (!pages.length && !byModel.size)) {
     results.append(listingGroup(document, 'Possible same-item listings', rows.filter(row => row.relation === 'matching_title'), answer.mode, soldOut),

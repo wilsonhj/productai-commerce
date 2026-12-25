@@ -203,19 +203,19 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
 } = {}): string {
   const provider = options.provider === 'serper' ? 'Serper' : 'Perplexity Search';
   const product = escapeHtml(card.productName);
-  const research = options.automatic ? `
-      <section class="buying-research" aria-labelledby="buying-research-heading">
+  const request = `Compare listings and alternatives for ${card.productName}. Include price, stock, delivery and returns.`;
+  const research = options.automatic ? `<section class="buying-research" aria-labelledby="buying-research-heading">
         <h2 id="buying-research-heading">Research buying options</h2>
-        <p>Find listings and published retailer policies. Confirm the exact item, current stock, price and eligibility with the retailer.</p>
-        ${mode === 'fixture' ? '<p><span class="fixture-label">Example data</span></p>' : ''}
+        <p>Find listings and published retailer policies for this product. Confirm the exact item, stock, price and your eligibility with the retailer.</p>
+        ${mode === 'fixture' ? '<span class="fixture-label">Example data</span>' : ''}
         <noscript><p>Turn on JavaScript to research buying options.</p></noscript>
         <form id="automatic-comparison" data-card-id="${escapeHtml(card.id)}" data-mode="${mode}" hidden>
           <label>What matters to you?
-            <textarea name="prompt" maxlength="600" rows="3" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(('Compare listings and alternatives for ' + card.productName + '.').slice(0, 600))}</textarea>
+            <textarea name="prompt" rows="3" maxlength="600" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(request.slice(0, 600))}</textarea>
           </label>
           ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details. Camera and keyboard searches also check fixed retailer pages without sending your prompt or ZIP to those stores.</p>` : ''}
           <div class="research-actions">
-            <label>US ZIP (optional)
+            <label>US ZIP code (optional)
               <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${mode === 'live' ? ' aria-describedby="research-privacy"' : ''} pattern="[0-9]{5}" maxlength="5">
             </label>
             <button class="action action-check" type="submit">Find buying options</button>

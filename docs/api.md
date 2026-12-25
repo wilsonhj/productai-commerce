@@ -332,7 +332,7 @@ curl -s -c jar.txt -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/cards/
 
 ### Buying options for a card
 
-`GET /cards/<id>/compare` opens the comparison page with the same host, access, HEAD and unknown-card behavior as the recommendation. The shopper-confirmed worksheet compares quotes in the browser. When local research is enabled, the page also shows a research form. Loading either section contacts no provider.
+`GET /cards/<id>/compare` returns the quote worksheet for a catalog card. When local research is on, the page also has a **Find buying options** form. Opening the page starts no search. Only submitting the form calls [`POST /api/comparison`](#post-apicomparison).
 
 ### `POST /api/claims/check`
 
@@ -378,7 +378,13 @@ Disabled profiles, unknown cards and cards without configured lookups return `40
 
 ### `POST /api/comparison`
 
-The loopback server accepts the same-origin JSON object `{"cardId":"scarlett-2i2","prompt":"Prioritize open-box and returns","zip":"00000"}`. The prompt accepts up to 600 characters and needs at least one non-whitespace character. The ZIP is optional and must have five digits when supplied. Extra fields are rejected. The server resolves the card from the catalog and controls the provider endpoints.
+Looks up listings and published retailer terms for one catalog card. It works only on a loopback server with [research on](configuration.md#comparison_mode). The shared [POST rules](#post-requests) apply.
+
+```json
+{ "cardId": "scarlett-2i2", "prompt": "Under $200, prefer store pickup", "zip": "90401" }
+```
+
+`cardId` names a card in the catalog. `prompt` is required, cannot be blank and holds at most 600 characters. `zip` is optional. Leave it out or send a string of five digits. No other field is accepted, and the body holds at most 4096 bytes. The server takes the product name and retailer from the catalog, never from the request.
 
 A successful response contains `mode`, `options`, `evidence` and `notice`. Listings contain `id`, `title`, `merchant`, `priceCents`, `currency`, `url`, `relation`, `condition` and `observedAt`. `observedAt` is the server's clock when it ran the search, not when the retailer last set the price; the page shows it as "Searched". Evidence contains `merchant`, `field`, `status`, `text` and a nullable `url`. If an enabled Claude advisor returns a usable result, `decision` contains a model label, a summary and picks referencing listed option IDs. A matching title is a lead for verifying the exact variant.
 
@@ -406,18 +412,18 @@ Each of up to three retailers contributes eight standard evidence rows. Perplexi
 
 A published `product_page` includes `observedAt`, the UTC time of the search. Check the exact model and configuration on the linked page. The worksheet keeps these links as estimates only.
 
-| Status | Meaning |
+| HTTP | Meaning |
 |---|---|
-| `400` | Invalid JSON object or fields |
-| `403` | Wrong Host or Origin |
-| `404` | Unknown card or research disabled for this profile |
-| `405` | Method other than POST |
-| `413` | Body exceeds 4096 bytes |
-| `415` | Content type other than JSON |
+| `400` | The body is not valid JSON, a field is missing or invalid, or there is an extra field. |
+| `403` | Wrong `Host`, or a missing or wrong `Origin`. |
+| `404` | No card has this `cardId`, or research is off. |
+| `405` | The method is not `POST`. The response carries `Allow: POST`. |
+| `413` | The body is larger than 4096 bytes. |
+| `415` | The `Content-Type` is not `application/json`. |
 | `429` | Error `busy`: a live comparison is in progress. Error `allowance_used`: the server has used its 20 live actions, which lasts until it restarts. Neither carries `Retry-After`. |
-| `502` | Provider failure or incompatible response mode |
+| `502` | Error `unavailable`: the search provider failed, or the result was for the wrong mode. The response gives no provider detail. |
 
-Hosted and pilot access checks still run before this handler.
+The server does not retry a failed search. If only some of the searches fail, the response is still `200` and `notice` says that some sources were unavailable. Each request logs one line with the operation `comparison`, its duration, state and status. The line holds no prompt, ZIP or card ID. To test this route, follow the [comparison validation guide](comparison-validation.md).
 
 ### Static assets
 

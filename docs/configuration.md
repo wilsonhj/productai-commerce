@@ -57,7 +57,7 @@ The defaults below apply to the direct server entry point. The [local npm comman
 | [`COMPARISON_PROVIDER`](#comparison_mode) | Search provider for live research | `perplexity` | no |
 | [`PERPLEXITY_API_KEY`](#comparison_mode) | Required for live Perplexity Search | none | **yes** |
 | [`SERPER_API_KEY`](#comparison_mode) | Required for live Serper search | none | **yes** |
-| [`COMPARISON_AI`](#comparison_mode) | Optional local Claude advisor | `off` | no |
+| [`COMPARISON_AI`](#comparison_mode) | Optional Claude shortlist for live research | `off` | no |
 | [`CASES_DIR`](#cases_dir) | Directory of purchase-case files for the local case pages and `case_save` | none (case pages off) | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
@@ -139,11 +139,12 @@ See [provider access](provider-access.md) for how to get and protect a key.
 
 ### `COMPARISON_MODE`
 
-- `off` keeps the browser-only manual quote worksheet available.
-- `fixture` enables labelled examples on a loopback server using `DEALS_MODE=fixture`. No provider or model is contacted.
+Turns on **Find buying options** on the comparison page. Allowed values are `off`, `fixture` and `live`. The server refuses to start with any other value, or when research does not match `DEALS_MODE`.
+
+- `off` removes the research form. `fixture` returns example listings without contacting anyone. It requires a loopback server and `DEALS_MODE=fixture`.
 - `live` requires a loopback server, `DEALS_MODE=live` and the selected provider’s key. The server admits one live comparison at a time and 20 per process start.
 - `COMPARISON_PROVIDER=perplexity` uses `PERPLEXITY_API_KEY` by default. To use Serper, set `COMPARISON_PROVIDER=serper` and `SERPER_API_KEY`. Live research rejects unknown providers and missing or blank selected keys at startup. It never switches providers automatically.
-- `COMPARISON_AI=claude` optionally uses the operator's authenticated Claude CLI in live mode. The CLI receives the entered priorities and a shortlist. Keep personal details out of the prompt. `off` is the default.
+- `COMPARISON_AI` is `off` or `claude`. With `claude`, which requires `COMPARISON_MODE=live`, a local Claude CLI picks a shortlist from the listings already found. If this step fails, the listings still appear.
   The step uses the Claude CLI's own login. No API key from the server's environment is passed to it, so an `ANTHROPIC_API_KEY` set for the server is not used or billed. The CLI receives only `HOME`, `PATH`, `USER` and `LANG`, and, when set, the proxy variables `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (in upper or lower case), the certificate variables `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, and the configuration variables `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `TMPDIR`.
 
 Hosted, pilot and container settings keep research and claim checks off. Empty comparison settings use their defaults. [Comparison validation guide](comparison-validation.md)
