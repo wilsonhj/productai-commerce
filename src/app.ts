@@ -10,12 +10,12 @@ import { createClaimCheck, type ClaimSource } from './claims.ts';
 import { hasRetailerLookup } from './retailer-snapshots.ts';
 import type { RetailerSnapshot } from './retailer-snapshots.ts';
 import { cards as defaultCards } from './cards.ts';
-import { DealsError, type Card, type Deals, type Outcome, type SourceMode } from './contract.ts';
+import { DealsError, type Card, type ComparisonRequest, type Deals, type Outcome, type SourceMode } from './contract.ts';
 import { Feedback, type FeedbackReceipt } from './feedback.ts';
 import { clickEvents, Metrics } from './metrics.ts';
 import { renderComparison, renderIndex, renderReader } from './reader/page.ts';
-import type { ComparisonAdapter, ComparisonRequest, ComparisonResult } from './comparison.ts';
-import type { ComparisonDecision } from './comparison-ai.ts';
+import type { ComparisonAdapter } from './comparison.ts';
+import type { createComparisonAdvisor } from './comparison-ai.ts';
 import { caseStore } from './cases.ts';
 import type { CaseSettings } from './case-settings.ts';
 import { createShortlistChecks } from './shortlist/checks.ts';
@@ -130,6 +130,7 @@ function showPilotAccess(res: ServerResponse, returnTo: string, incorrect = fals
 }
 
 export type Hosted = { host: string; token: string };
+// Buying-options research for a server on this computer only.
 export type LocalComparison = {
   mode: SourceMode;
   lookup: ComparisonAdapter;
@@ -138,7 +139,7 @@ export type LocalComparison = {
   rateFetch?: typeof fetch;
   provider?: 'perplexity' | 'serper';
   snapshots?: (cardId: string) => Promise<RetailerSnapshot[]>;
-  recommend?: (card: Card, request: ComparisonRequest, result: ComparisonResult) => Promise<ComparisonDecision | undefined>;
+  recommend?: ReturnType<typeof createComparisonAdvisor>;
 };
 export type Pilot = {
   operatorToken: string;
@@ -156,6 +157,18 @@ class InputError extends Error {
     super('Invalid request');
     this.status = status;
   }
+}
+
+// The shopper's words and ZIP code for a research run, and nothing else.
+function researchRequest({ cardId, prompt, zip, ...others }: Input): { cardId: string; request: ComparisonRequest } {
+  if (Object.keys(others).length || typeof cardId !== 'string') throw new InputError(400);
+  if (typeof prompt !== 'string' || prompt.length > 600 || !prompt.trim()) throw new InputError(400);
+  const request: ComparisonRequest = { prompt: prompt.trim() };
+  if (zip !== undefined) {
+    if (typeof zip !== 'string' || !/^\d{5}$/.test(zip)) throw new InputError(400);
+    request.zip = zip;
+  }
+  return { cardId, request };
 }
 
 function json(res: ServerResponse, status: number, data: unknown) {
@@ -258,6 +271,7 @@ type AppOptions = {
   // Off unless given. Expects a TLS-terminating proxy in front.
   hosted?: Hosted;
   pilot?: Pilot;
+  // Local buying-options research. Off unless given.
   comparison?: LocalComparison;
   shortlistResearch?: Pick<Parameters<typeof createShortlistChecks>[0], 'apiKey' | 'fetch' | 'timeoutMs'>;
   // Local case pages, read from case files on this computer. Off unless given.
@@ -278,7 +292,7 @@ export function createApp(options: AppOptions) {
   const shortlist = Boolean(checks) || (mode === 'fixture' && !hosted && !pilot);
   const catalog = catalogOf(cards);
   if (comparison && (hosted || pilot || comparison.mode !== mode ||
-      (comparison.mode === 'fixture' && comparison.recommend))) {
+    (comparison.mode === 'fixture' && comparison.recommend))) {
     throw new Error('Buying-options research requires the matching local comparison and deals mode');
   }
   const discovery = mode === 'live' && comparison?.provider && comparison.offers
@@ -344,34 +358,25 @@ export function createApp(options: AppOptions) {
     reply(200, { ...result, offers, checkedAt: result.checkedAt ?? new Date(now()).toISOString() });
   }
 
-  async function researchOptions(comparison: LocalComparison, input: Input, reply: Reply) {
-    const { cardId, prompt, zip } = input;
-    if (Object.keys(input).some(key => !['cardId', 'prompt', 'zip'].includes(key)) ||
-        typeof cardId !== 'string' || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 600 ||
-        (zip !== undefined && (typeof zip !== 'string' || !/^\d{5}$/.test(zip)))) {
-      throw new InputError(400);
-    }
+  async function researchOptions({ mode: source, lookup, recommend }: LocalComparison, input: Input, reply: Reply) {
+    const { cardId, request } = researchRequest(input);
     const card = catalog.get(cardId);
     if (!card) throw new InputError(404);
-    const live = comparison.mode === 'live';
+    const research = async () => {
+      const result = await lookup(card, request);
+      if (result.mode !== source) throw new Error('Research answered in another mode');
+      // The listings stand on their own, so a failed advisor only leaves out the shortlist.
+      const decision = await recommend?.(card, request, result).catch(() => undefined);
+      reply(200, { ...result, ...(decision && { decision }) }, 'ok');
+    };
+    if (source !== 'live') return research();
     // Two different refusals: a run in progress clears on its own, a used-up allowance lasts until restart.
-    if (live && liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
-    if (live && researchActive) return reply(429, { mode, error: 'busy' });
-    const request = { prompt: prompt.trim(), ...(zip !== undefined ? { zip } : {}) };
-    if (live) {
-      researchActive = true;
-      liveResearchRuns++;
-    }
-    try {
-      const result = await comparison.lookup(card, request);
-      if (result.mode !== comparison.mode) throw new Error('Comparison mode mismatch');
-      const decision = await comparison.recommend?.(card, request, result).catch(() => undefined);
-      return reply(200, { ...result, ...(decision ? { decision } : {}) }, 'ok');
-    } finally {
-      if (live) researchActive = false;
-    }
+    if (liveResearchRuns >= 20) return reply(429, { mode, error: 'allowance_used' });
+    if (researchActive) return reply(429, { mode, error: 'busy' });
+    researchActive = true;
+    liveResearchRuns++;
+    return research().finally(() => { researchActive = false; });
   }
-
   async function recordOutcome(input: Input, session: string | undefined, reply: Reply) {
     const { feedbackToken, outcome } = input;
     if (Object.keys(input).length !== 2 || typeof feedbackToken !== 'string' || !outcomes.has(outcome as Outcome)) {

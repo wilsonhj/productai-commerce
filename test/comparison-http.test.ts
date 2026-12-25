@@ -1,102 +1,125 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/app.ts';
+import { cards } from '../src/cards.ts';
 import { createComparisonAdvisor } from '../src/comparison-ai.ts';
 import { comparisonSettings } from '../src/comparison-settings.ts';
-import type { ComparisonResult } from '../src/comparison.ts';
-import { cards } from '../src/cards.ts';
+import type { ComparisonOption, ComparisonRequest, ComparisonResult } from '../src/contract.ts';
 import { fixtureDeals } from '../src/deals/fixture.ts';
 import { readJson, startApp } from './fixtures/http.ts';
 
-const cardId = 'scarlett-2i2';
-const request = { cardId, prompt: 'Compare returns and pickup', zip: '00000' };
+const cardId = cards[0].id;
+const request = { cardId, prompt: 'Something quiet for a flat', zip: '90401' };
 const empty = (mode: 'fixture' | 'live'): ComparisonResult => ({
-  mode, options: [], evidence: [], notice: 'No listings were returned.',
+  mode, options: [], evidence: [], notice: 'Example data.',
+  interpretation: { requiredConditions: [], excludedConditions: [], conflictingConditions: [], budgetCents: null },
 });
 
-test('comparison requires an explicit same-origin action for a known card', async t => {
-  const calls: unknown[] = [];
-  const logs = t.mock.method(console, 'info', () => {});
-  const app = await startApp(t, {
-    mode: 'fixture', deals: fixtureDeals, comparison: {
-      mode: 'fixture',
-      lookup: async (card, input) => { calls.push([card.id, input]); return empty('fixture'); },
-    },
+test('research starts only from a same-origin POST for a catalog card, and the log names no input', async t => {
+  const log: string[] = [];
+  t.mock.method(console, 'info', (line: string) => { log.push(line); });
+  const received: [string, ComparisonRequest][] = [];
+  const app = await startApp(t, { mode: 'fixture', deals: fixtureDeals, comparison: {
+    mode: 'fixture', lookup: async (card, input) => { received.push([card.id, input]); return empty('fixture'); },
+  } });
+  const route = '/api/comparison';
+  const send = (headers: Record<string, string>) => app.request(route, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(request),
   });
-  const page = await app.request(`/cards/${cardId}/compare`);
-  assert.match(await page.text(), /Research buying options/i);
-  assert.equal(calls.length, 0);
-  await readJson(await app.request('/api/comparison'), 405);
-  await readJson(await app.request('/api/comparison', {
-    method: 'POST', headers: { Origin: 'https://example.net', 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  }), 403);
-  const wrongHost = await app.raw('/api/comparison', {
-    method: 'POST', headers: { Host: 'example.net', Origin: app.origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-  assert.equal(wrongHost.status, 403);
-  await readJson(await app.post('/api/comparison', { ...request, merchant: 'example.net' }), 400);
-  await readJson(await app.post('/api/comparison', { ...request, zip: '12' }), 400);
-  await readJson(await app.post('/api/comparison', { ...request, cardId: 'missing' }), 404);
-  assert.equal(calls.length, 0);
 
-  assert.equal((await readJson(await app.post('/api/comparison', request), 200)).mode, 'fixture');
-  assert.deepEqual(calls, [[cardId, { prompt: request.prompt, zip: request.zip }]]);
-  const logged = logs.mock.calls.flatMap(call => call.arguments).join(' ');
-  assert.doesNotMatch(logged, /Compare returns|00000|scarlett-2i2/);
+  assert.match(await (await app.request(`/cards/${cardId}/compare`)).text(), /id="automatic-comparison"/);
+  const opened = await app.request(route);
+  assert.equal(opened.headers.get('allow'), 'POST');
+  await readJson(opened, 405);
+  await readJson(await send({}), 403);
+  await readJson(await send({ Origin: 'https://example.net' }), 403);
+  const otherHost = await app.raw(route, { method: 'POST', body: JSON.stringify(request),
+    headers: { Host: 'cards.example.com', Origin: 'http://cards.example.com', 'Content-Type': 'application/json' } });
+  assert.equal(otherHost.status, 403);
+  for (const changed of [
+    { url: 'https://example.com/item' }, { zip: '9040' }, { zip: '90401-1234' }, { zip: 90401 }, { zip: '' }, { prompt: '  ' }, { prompt: 7 }, { cardId: 7 },
+  ]) {
+    assert.deepEqual(await readJson(await app.post(route, { ...request, ...changed }), 400), { mode: 'fixture', error: 'invalid_request' });
+  }
+  await readJson(await app.post(route, { cardId }), 400);
+  await readJson(await app.post(route, { ...request, cardId: 'no-such-card' }), 404);
+  assert.deepEqual(received, []);
+
+  assert.deepEqual(await readJson(await app.post(route, { ...request, prompt: ` ${request.prompt} ` }), 200), empty('fixture'));
+  await readJson(await app.post(route, { cardId, prompt: request.prompt }), 200);
+  assert.deepEqual(received, [
+    [cardId, { prompt: request.prompt, zip: request.zip }], [cardId, { prompt: request.prompt }],
+  ]);
+  const { operation, state, status } = JSON.parse(log.at(-1)!);
+  assert.deepEqual({ operation, state, status }, { operation: 'comparison', state: 'ok', status: 200 });
+  for (const secret of [request.prompt, request.zip, cardId]) assert.ok(!log.join('\n').includes(secret), secret);
 });
 
-test('comparison mode protects hosted access and the fixture never enables an advisor', () => {
+test('settings turn research on only for a matching local server, and the advisor only for live research', () => {
   assert.equal(comparisonSettings({}, 'fixture', true)?.mode, 'fixture');
-  assert.equal(comparisonSettings({}, 'fixture', false), undefined);
-  assert.equal(comparisonSettings({}, 'live', true), undefined);
-  assert.equal(comparisonSettings({ COMPARISON_MODE: 'off' }, 'fixture', true), undefined);
-  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'fixture', true), /matching DEALS_MODE/);
+  assert.equal(comparisonSettings({ COMPARISON_MODE: '', COMPARISON_AI: '' }, 'fixture', true)?.mode, 'fixture');
+  for (const [env, mode, local] of [
+    [{}, 'live', true], [{}, 'fixture', false], [{ COMPARISON_MODE: 'off' }, 'fixture', true],
+  ] as const) assert.equal(comparisonSettings(env, mode, local), undefined);
+
+  const key = { PERPLEXITY_API_KEY: 'test-only' };
+  for (const [env, mode, local, message] of [
+    [{ COMPARISON_MODE: 'demo' }, 'fixture', true, /COMPARISON_MODE must be off, fixture or live/],
+    [{ COMPARISON_AI: 'yes' }, 'fixture', true, /COMPARISON_AI must be off or claude/],
+    [{ COMPARISON_AI: 'claude' }, 'fixture', true, /COMPARISON_AI requires COMPARISON_MODE=live/],
+    [{ COMPARISON_MODE: 'fixture' }, 'fixture', false, /requires loopback/],
+    [{ COMPARISON_MODE: 'fixture' }, 'live', true, /COMPARISON_MODE matching DEALS_MODE/],
+    [{ ...key, COMPARISON_MODE: 'live' }, 'live', false, /requires loopback/],
+    [{ ...key, COMPARISON_MODE: 'live' }, 'fixture', true, /COMPARISON_MODE matching DEALS_MODE/],
+  ] as const) assert.throws(() => comparisonSettings(env, mode, local), message);
   assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'live' }, 'live', true), /PERPLEXITY_API_KEY/);
-  assert.throws(() => comparisonSettings({ COMPARISON_MODE: 'fixture' }, 'fixture', false), /loopback/);
-  assert.throws(() => comparisonSettings({ COMPARISON_AI: 'claude' }, 'fixture', true), /requires COMPARISON_MODE=live/);
+
+  assert.equal(comparisonSettings({ ...key, COMPARISON_MODE: 'live' }, 'live', true)?.recommend, undefined);
+  assert.equal(typeof comparisonSettings({ ...key, COMPARISON_MODE: 'live', COMPARISON_AI: 'claude' }, 'live', true)?.recommend, 'function');
 });
 
-test('provider failures and incompatible results use a generic response', async t => {
-  t.mock.method(console, 'info', () => {});
-  let mismatch = false;
-  const app = await startApp(t, {
-    mode: 'fixture', deals: fixtureDeals, comparison: { mode: 'fixture', lookup: async () => {
-      if (mismatch) return empty('live');
-      throw new Error('provider details must never be returned');
-    } },
-  });
-  assert.deepEqual(await readJson(await app.post('/api/comparison', request), 502), { mode: 'fixture', error: 'unavailable' });
-  mismatch = true;
-  assert.deepEqual(await readJson(await app.post('/api/comparison', request), 502), { mode: 'fixture', error: 'unavailable' });
+test('a provider failure or an answer in the wrong mode gives one plain error, and the next run can start', async t => {
+  const lookups = [
+    async () => { throw new Error('test-only key refused'); },
+    async () => empty('fixture'),
+    async () => empty('live'),
+  ];
+  const app = await startApp(t, { mode: 'live', deals: fixtureDeals, comparison: {
+    mode: 'live', lookup: () => lookups.shift()!(),
+  } });
+  for (const cause of ['failure', 'wrong mode']) {
+    assert.deepEqual(await readJson(await app.post('/api/comparison', request), 502), { mode: 'live', error: 'unavailable' }, cause);
+  }
+  await readJson(await app.post('/api/comparison', request), 200);
 });
 
-test('local live comparison bounds concurrency and total actions and keeps results if the advisor fails', async t => {
-  t.mock.method(console, 'info', () => {});
-  const entered = Promise.withResolvers<void>();
-  const first = Promise.withResolvers<ComparisonResult>();
-  let calls = 0;
-  const app = await startApp(t, {
-    mode: 'live', deals: fixtureDeals, comparison: { mode: 'live', lookup: async () => {
-      if (++calls === 1) { entered.resolve(); return first.promise; }
-      return empty('live');
-    }, recommend: async () => { throw new Error('advisor unavailable'); } },
-  });
-  const pending = app.post('/api/comparison', request);
-  await entered.promise;
+test('live research runs one at a time, 20 per start, and keeps its results when the advisor fails', async t => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const decision = { model: 'Example model', summary: 'Example summary.', picks: [] };
+  let runs = 0;
+  const app = await startApp(t, { mode: 'live', deals: fixtureDeals, comparison: {
+    mode: 'live',
+    lookup: async () => { runs += 1; started.resolve(); await release.promise; return empty('live'); },
+    recommend: async () => {
+      if (runs === 1) throw new Error('advisor offline');
+      return decision;
+    },
+  } });
+  const first = app.post('/api/comparison', request);
+  await started.promise;
   // A run in progress clears on its own; the used-up allowance below lasts until restart. The reader words them differently.
   assert.deepEqual(await readJson(await app.post('/api/comparison', request), 429), { mode: 'live', error: 'busy' });
-  first.resolve(empty('live'));
-  const initial = await readJson(await pending, 200);
-  assert(!('decision' in initial));
-  for (let i = 1; i < 20; i++) await readJson(await app.post('/api/comparison', request), 200);
+  release.resolve();
+  assert.deepEqual(await readJson(await first, 200), empty('live'));
+  for (let n = 2; n <= 20; n++) {
+    assert.deepEqual(await readJson(await app.post('/api/comparison', request), 200), { ...empty('live'), decision });
+  }
   assert.deepEqual(await readJson(await app.post('/api/comparison', request), 429), { mode: 'live', error: 'allowance_used' });
-  assert.equal(calls, 20);
+  assert.equal(runs, 20);
 });
 
 test('research is refused when it is off, for a non-JSON or oversized body, and on any public profile', async t => {
-  t.mock.method(console, 'info', () => {});
   let calls = 0;
   const comparison = { mode: 'fixture' as const, lookup: async () => { calls += 1; return empty('fixture'); } };
 
@@ -121,28 +144,47 @@ test('research is refused when it is off, for a non-JSON or oversized body, and 
   assert.throws(() => createApp({ ...base, comparison: { ...comparison, recommend: async () => undefined } }), /Buying-options research/);
 });
 
-test('Claude can select only provided listings and reason codes, and fixtures invoke no model', async () => {
-  let called = 0;
-  const advisor = createComparisonAdvisor(async () => {
-    called++;
-    return { picks: [
-      { id: 'other', reason: 'compare_price' },
-      { id: 'observed', reason: '<script>claim a discount</script>' },
-      { id: 'observed', reason: 'matching_title' },
-    ] };
+test('the advisor sees limited fields, and only supplied listings with known reasons come back, in fixed words', async () => {
+  const option = (id: string, changes: Partial<ComparisonOption>): ComparisonOption => ({
+    id, title: `Listing ${id}`, merchant: 'Shop', priceCents: 14900, currency: 'USD', url: `https://shop.example/${id}`,
+    relation: 'alternative', condition: 'unspecified', observedAt: '2026-01-01T00:00:00.000Z', ...changes,
   });
-  const option: ComparisonResult['options'][number] = {
-    id: 'observed', title: 'Listed product', priceCents: 10000, currency: 'USD',
-    condition: 'unspecified', merchant: 'Example', relation: 'matching_title',
-    url: 'https://example.com/listing', observedAt: '2026-12-06T00:00:00Z',
-  };
-  const fixture = await advisor(cards[0], request, { ...empty('fixture'), options: [option] });
-  assert.equal(fixture, undefined);
-  assert.equal(called, 0);
-  const result = await advisor(cards[0], request, { ...empty('live'), options: [option] });
-  assert.equal(called, 1);
-  assert.deepEqual(result?.picks.map(pick => pick.id), ['observed']);
-  assert.doesNotMatch(JSON.stringify(result), /script|discount/);
+  const live: ComparisonResult = { ...empty('live'),
+    options: [option('same', { relation: 'matching_title' }), option('other', { condition: 'used' })] };
+  const prompts: string[] = [];
+  const advise = (reply: unknown, result = live) =>
+    createComparisonAdvisor(async prompt => { prompts.push(prompt); return reply; })(cards[0], request, result);
+  const picked = async (picks: unknown[]) => (await advise({ picks }))?.picks.map(pick => pick.id);
+
+  const decision = await advise({ summary: 'Buy today!', picks: [
+    { id: 'same', reason: 'matching_title', note: 'Free gift' }, { id: 'other', reason: 'condition' },
+  ] });
+  assert.equal(decision?.model, 'Claude Sonnet');
+  assert.deepEqual(decision?.picks.map(pick => pick.id), ['same', 'other']);
+  assert.ok(decision?.picks.every(pick => /\s/.test(pick.reason)), 'a reason is a sentence, not a code');
+  assert.doesNotMatch(JSON.stringify(decision), /Buy today|Free gift/);
+  assert.ok(!prompts[0].includes('shop.example'));
+  const sent = JSON.parse(prompts[0].slice(prompts[0].indexOf('\n') + 1));
+  assert.equal(sent.priorities, request.prompt);
+  assert.deepEqual(Object.keys(sent.options[0]).sort(), ['condition', 'id', 'merchant', 'priceCents', 'relation', 'title']);
+
+  // An ignored pick does not use up its listing, and a listing is picked once.
+  assert.deepEqual(await picked([
+    { id: 'same', reason: 'constructor' }, { id: 'same', reason: 'compare_price' }, { id: 'same', reason: 'matching_title' },
+  ]), ['same']);
+  assert.equal(await picked([
+    { id: 'other', reason: 'matching_title' }, { id: 'same', reason: 'alternative' }, { id: 'same', reason: 'condition' },
+  ]), undefined);
+  assert.equal(await picked([
+    { id: 'unlisted', reason: 'compare_price' }, null, { id: 'same' }, { id: 'same', reason: 'compare_price' },
+  ]), undefined, 'only the first three picks count');
+  for (const reply of [undefined, null, 'same', [], {}, { picks: 'same' }]) assert.equal(await advise(reply), undefined);
+
+  prompts.length = 0;
+  const valid = { picks: [{ id: 'same', reason: 'compare_price' }] };
+  assert.equal(await advise(valid, { ...live, mode: 'fixture' }), undefined);
+  assert.equal(await advise(valid, { ...live, options: [] }), undefined);
+  assert.deepEqual(prompts, []);
 });
 
 test('only an explicit same-origin local request checks the catalog sellers, never a client URL', async t => {

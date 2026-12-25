@@ -195,6 +195,35 @@ export function renderIndex(cards: Card[], mode: SourceMode, options: { shortlis
 </html>`;
 }
 
+// The longest research request the server accepts.
+const promptLimit = 600;
+
+// The form stays hidden until compare.js can handle it. Print keeps only .research-results, a direct child of the form.
+function researchSection(card: Card, mode: SourceMode, provider: string, advisor = false) {
+  const live = mode === 'live';
+  const describedBy = live ? ' aria-describedby="research-privacy"' : '';
+  const prompt = `Find listings and alternatives for ${card.productName}.`.slice(0, promptLimit);
+  return `<section aria-labelledby="buying-research-heading" class="buying-research">
+        <h2 id="buying-research-heading">Research buying options</h2>
+        <p>Look up listings and the policies retailers publish. Before you buy, ask the retailer to confirm the exact item, its stock and price, and whether you are eligible.</p>
+        ${live ? '' : '<span class="fixture-label">Example data</span>'}
+        <noscript><p>This search runs in your browser and needs JavaScript. Without it, use the retailer link below.</p></noscript>
+        <form id="automatic-comparison" data-card-id="${escapeHtml(card.id)}" data-mode="${mode}" hidden>
+          <label for="research-prompt">What matters to you?</label>
+          <textarea id="research-prompt" name="prompt" required maxlength="${promptLimit}" rows="3"${describedBy}>${escapeHtml(prompt)}</textarea>
+          ${live ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details. Camera and keyboard searches also check fixed retailer pages without sending your prompt or ZIP to those stores.</p>` : ''}
+          <div class="research-actions">
+            <label>US ZIP (optional)
+              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${describedBy} pattern="[0-9]{5}" maxlength="5">
+            </label>
+            <button type="submit" class="action action-check">Find buying options</button>
+          </div>
+          <p role="status" aria-atomic="true" class="research-status"></p>
+          <div class="research-results"></div>
+        </form>
+      </section>`;
+}
+
 export function renderComparison(card: Card, mode: SourceMode, options: {
   automatic?: boolean;
   provider?: 'perplexity' | 'serper';
@@ -203,27 +232,7 @@ export function renderComparison(card: Card, mode: SourceMode, options: {
 } = {}): string {
   const provider = options.provider === 'serper' ? 'Serper' : 'Perplexity Search';
   const product = escapeHtml(card.productName);
-  const research = options.automatic ? `
-      <section class="buying-research" aria-labelledby="buying-research-heading">
-        <h2 id="buying-research-heading">Research buying options</h2>
-        <p>Find listings and published retailer policies. Confirm the exact item, current stock, price and eligibility with the retailer.</p>
-        ${mode === 'fixture' ? '<p><span class="fixture-label">Example data</span></p>' : ''}
-        <noscript><p>Turn on JavaScript to research buying options.</p></noscript>
-        <form id="automatic-comparison" data-card-id="${escapeHtml(card.id)}" data-mode="${mode}" hidden>
-          <label>What matters to you?
-            <textarea name="prompt" maxlength="600" rows="3" required${mode === 'live' ? ' aria-describedby="research-privacy"' : ''}>${escapeHtml(('Compare listings and alternatives for ' + card.productName + '.').slice(0, 600))}</textarea>
-          </label>
-          ${mode === 'live' ? `<p class="research-privacy muted" id="research-privacy">${provider} receives the model, any budget and condition filters, and your ZIP if provided for store policies. ${options.advisor ? 'Claude receives the priorities you enter. ' : ''}Leave out personal details. Camera and keyboard searches also check fixed retailer pages without sending your prompt or ZIP to those stores.</p>` : ''}
-          <div class="research-actions">
-            <label>US ZIP (optional)
-              <input name="zip" type="text" inputmode="numeric" autocomplete="postal-code"${mode === 'live' ? ' aria-describedby="research-privacy"' : ''} pattern="[0-9]{5}" maxlength="5">
-            </label>
-            <button class="action action-check" type="submit">Find buying options</button>
-          </div>
-          <p class="research-status" role="status" aria-atomic="true"></p>
-          <div class="research-results"></div>
-        </form>
-      </section>
+  const research = options.automatic ? `${researchSection(card, mode, provider, options.advisor)}
       ${options.retailers && mode === 'live' ? `<section class="buying-research" aria-labelledby="retailer-heading">
         <h2 id="retailer-heading">Retailer prices and stock</h2>
         <p>Read public product pages where available. Open the seller links to confirm the model, delivery and checkout total. Prices in different currencies stay separate.</p>

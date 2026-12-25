@@ -4,8 +4,8 @@ import { createLiveComparison } from '../src/comparison.ts';
 import type { Card } from '../src/contract.ts';
 
 const card: Card = {
-  id: 'test', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Fixture claim.',
-  sourceUrl: 'https://example.org/manufacturer', retailerUrl: 'https://example.com/item', merchant: 'example.com',
+  id: 'example-interface', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Example claim.',
+  sourceUrl: 'https://example.com/source', retailerUrl: 'https://example.com/item', merchant: 'example.com',
 };
 const newTitle = `${card.productName} - Brand New`;
 const listingUrl = 'https://example.com/listings/2i2?configuration=standalone';

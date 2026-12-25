@@ -4,8 +4,8 @@ import { createLiveComparison, fixtureComparison, preferences } from '../src/com
 import type { Card } from '../src/contract.ts';
 
 const card: Card = {
-  id: 'test', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Fixture claim.',
-  sourceUrl: 'https://example.org/manufacturer', retailerUrl: 'https://example.com/item', merchant: 'example.com',
+  id: 'example-interface', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Example claim.',
+  sourceUrl: 'https://example.com/source', retailerUrl: 'https://example.com/item', merchant: 'example.com',
 };
 
 test('delivery durations do not override a dollar budget or become a budget themselves', async () => {
@@ -48,7 +48,7 @@ const shopping = [
   { title: 'Refurbished Scarlett Solo audio interface', price: '$70', source: 'example.com', link: 'https://example.com/refurbished' },
   { title: 'Open-box Scarlett Solo audio interface', price: '$80', source: 'example.com', link: 'https://example.com/open-box' },
 ];
-const compare = createLiveComparison('test-only', {
+const compare = createLiveComparison('fixture-key', {
   provider: 'serper',
   fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
 });

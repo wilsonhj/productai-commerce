@@ -218,16 +218,17 @@ test('a row holding only spaces is still an empty row', () => {
   assert.doesNotMatch(compareQuotes([pickup, delivery, spaces], true), /Option 3/);
 });
 
-test('automatic research is opt-in, labels fixtures, and escapes the card-seeded prompt', () => {
-  assert.doesNotMatch(renderComparison(cards[0], 'fixture'), /automatic-comparison/);
-  const html = renderComparison({ ...cards[0], productName: '</textarea><img src=x>' }, 'fixture', { automatic: true });
-  assert.match(html, /Research buying options/);
-  assert.match(html, /automatic-comparison[^>]*data-mode="fixture" hidden/);
-  assert.match(html, /Example data/);
-  assert.match(html, /&lt;\/textarea&gt;&lt;img src=x&gt;/);
-  assert.doesNotMatch(html, /<img src=x>/);
-  assert.match(html, /Compare your checkout quotes/);
-  assert.match(html, /id="quote-comparison"/);
+test('research appears only when switched on, says when it is an example and escapes catalog text', () => {
+  assert.doesNotMatch(renderComparison(cards[0], 'fixture'), /Research buying options|automatic-comparison/);
+
+  const card = { ...cards[0], id: 'a"b', productName: '<b>Interface</b> & "cable"' };
+  const example = renderComparison(card, 'fixture', { automatic: true });
+  const section = example.slice(example.indexOf('buying-research'), example.indexOf('research-results'));
+  assert.match(section, /Example data/);
+  assert.match(section, /<form\b[^>]*\bid="automatic-comparison"[^>]*\bdata-mode="fixture"[^>]*\bhidden\b/);
+  assert.match(section, /<noscript\b/);
+  assert.ok(section.includes('data-card-id="a&quot;b"'));
+  assert.doesNotMatch(section, /<b>Interface/);
   const live = renderComparison(cards[0], 'live', { automatic: true });
   assert.match(live, /Perplexity Search receives the model, any budget and condition filters, and your ZIP/);
   assert.doesNotMatch(live, /Claude receives/);
@@ -235,74 +236,90 @@ test('automatic research is opt-in, labels fixtures, and escapes the card-seeded
   assert.match(advised, /Serper receives.*Claude receives the priorities you enter/);
 });
 
-test('research starts only on submit, sends the expected fields, and renders safe attributed listings', async () => {
-  const permitted = 'https://shop.example.com/items/%2f';
-  const body = {
-    mode: 'fixture', notice: 'Example listings.',
+test('research is sent only on submit, with only what the shopper entered, and shown as plain text', async () => {
+  const permitted = 'https://shop.example.com/interface?ref=1';
+  const markup = '<img src=x onerror=alert(1)>';
+  const option = (id: string, url: string, title = `Listing ${id}`) => ({
+    id, title, url, relation: 'matching_title', merchant: 'Example shop', priceCents: 12900, currency: 'USD',
+    condition: 'unspecified', observedAt: '2026-12-06',
+  });
+  const answer = {
+    mode: 'fixture', notice: 'Example data.',
     options: [
-      { id: 'allowed', title: '<img src=x>', relation: 'matching_title', merchant: 'Example', url: permitted,
-        priceCents: 12900, currency: 'USD', condition: 'open_box', observedAt: '2026-12-06' },
-      { id: 'unsafe', title: 'Unsafe listing', relation: 'alternative', url: 'javascript:alert(1)' },
+      option('safe', permitted, markup), option('script', 'javascript:alert(1)'), option('plain', 'http://shop.example.com/a'),
+      option('address', 'https://127.0.0.1/'), option('port', 'https://shop.example.com:8443/'),
+      option('login', 'https://user:secret@shop.example.com/a'), option('local', 'https://printer.local/a'),
     ],
-    evidence: [
-      { merchant: 'Example', field: 'pickup', status: 'needs_confirmation', text: 'Ask the store.', url: 'https://127.0.0.1/' },
-    ],
-    decision: { model: 'example', summary: 'Compare the listings.', picks: [
-      { id: 'allowed', reason: 'Check the open-box terms.' },
-      { id: 'missing', reason: 'Unbound recommendation.' },
+    evidence: [{ merchant: 'shop.example.com', field: 'returns', status: 'published', text: markup, url: 'javascript:alert(2)' }],
+    decision: { model: 'Example model', summary: 'Example summary.', picks: [
+      { id: 'safe', reason: 'A reason to keep.' }, { id: 'unlisted', reason: 'A reason to drop.' },
     ] },
   };
-  const requests: RequestInit[] = [];
-  const harness = researchForm(async (path, init) => {
-    assert.equal(path, '/api/comparison');
+  const sent: { url: string; method?: string; body: unknown }[] = [];
+  const harness = researchForm(async (url, init) => {
     assert.equal(harness.button.busy, true);
-    requests.push(init!);
-    return Response.json(body);
+    assert.equal(harness.results.attrs['aria-busy'], 'true');
+    sent.push({ url: String(url), method: init?.method, body: JSON.parse(String(init?.body)) });
+    return Response.json(answer);
   });
   assert.equal(harness.form.hidden, false);
-  assert.equal(requests.length, 0);
-  harness.form.elements.zip.value = '90210';
+  assert.deepEqual(sent, []);
+
   await harness.submit();
-  assert.deepEqual(JSON.parse(String(requests[0].body)), { cardId: 'scarlett-2i2', prompt: 'Compare sound cards', zip: '90210' });
-  assert.equal(requests[0].method, 'POST');
-  assert.equal(harness.status.textContent, 'Example research results ready.');
+  harness.form.elements.prompt.value = '  Prefer pickup  ';
+  harness.form.elements.zip.value = ' 90401 ';
+  await harness.submit();
+  assert.deepEqual(sent, [
+    { cardId: 'scarlett-2i2', prompt: 'Compare sound cards' }, { cardId: 'scarlett-2i2', prompt: 'Prefer pickup', zip: '90401' },
+  ].map(body => ({ url: '/api/comparison', method: 'POST', body })));
   const rendered = harness.results.descendants;
   // The shortlist and the listing both link to the selected source.
   assert.deepEqual(rendered.filter(node => node.tag === 'a').map(node => node.attrs.href), [permitted, permitted]);
-  assert.ok(rendered.some(node => node.textContent === 'Open example listing'));
-  assert.deepEqual(rendered.filter(node => node.tag === 'img'), []);
-  assert.ok(rendered.some(node => node.textContent === '<img src=x>'));
-  assert.ok(rendered.some(node => node.textContent === 'Example · $129.00 listed · Open box'));
+  assert.ok(rendered.some(node => node.textContent === markup));
+  assert.ok(!rendered.some(node => node.tag === 'img'));
+  assert.ok(rendered.some(node => node.textContent.includes('A reason to keep.')));
+  assert.ok(!rendered.some(node => node.textContent.includes('A reason to drop.')));
   // An example listing was never observed anywhere, so it carries no date.
   assert.ok(rendered.some(node => node.textContent === 'Example listing'));
   assert.ok(!rendered.some(node => /Dec 6, 2026/.test(node.textContent)));
-  assert.ok(rendered.some(node => node.textContent === 'Needs confirmation'));
-  assert.ok(!rendered.some(node => node.textContent === 'Unbound recommendation.'));
+  assert.equal(harness.results.attrs['aria-busy'], 'false');
+  assert.equal(harness.status.textContent, 'Example research results ready.');
 });
 
-test('research leaves the quote worksheet usable on rate limit, offline failure, and a wrong-mode answer', async () => {
-  let requests = 0;
-  const harness = researchForm(async (_path, init) => {
-    assert.equal(Object.hasOwn(JSON.parse(String(init!.body)), 'zip'), false);
-    if (++requests === 1) return Response.json({}, { status: 429 });
-    if (requests === 2) throw new TypeError('network unavailable');
-    return Response.json({ mode: 'live', options: [{
-      id: 'shopping', title: 'Shopping listing', relation: 'matching_title',
-      url: 'https://www.google.com/shopping/product/123',
-    }], evidence: [] });
+test('a link to Google Shopping is not called a retailer listing', async () => {
+  const option = (id: string, url: string) => ({
+    id, title: id, url, relation: 'matching_title', merchant: 'Example shop', priceCents: 12900, currency: 'USD', observedAt: '2026-12-06',
+  });
+  const harness = researchForm(async () => Response.json({ mode: 'live', evidence: [], options: [
+    option('google', 'https://www.google.com/shopping/product/123'), option('shop', 'https://google.example.com/interface'),
+  ] }), 'live');
+  await harness.submit();
+  assert.deepEqual(harness.results.descendants.filter(node => node.tag === 'a').map(node => node.textContent),
+    ['Open Google Shopping result', 'Open retailer listing']);
+});
+
+test('a refused, unreachable or wrong-mode answer explains itself and leaves research ready to try again', async () => {
+  const replies = [
+    async () => Response.json({ mode: 'fixture', error: 'busy' }, { status: 429 }),
+    async (): Promise<Response> => { throw new TypeError('fetch failed'); },
+    async () => Response.json({ mode: 'live', options: [], evidence: [] }),
+  ];
+  const harness = researchForm(async () => {
+    assert.equal(harness.button.busy, true);
+    return replies.shift()!();
   });
   await harness.submit();
   assert.match(harness.status.textContent, /Try again in a moment\. You can still compare your checkout quotes below\.$/);
+  assert.equal(harness.button.busy, false);
   await harness.submit();
-  assert.match(harness.status.textContent, /could not be reached/);
+  assert.equal(harness.status.textContent, 'Research could not be reached. You can still compare your checkout quotes below.');
+  assert.equal(harness.button.busy, false);
   await harness.submit();
-  assert.match(harness.status.textContent, /could not be read/);
-  assert.equal(harness.results.children.length, 0);
+  assert.equal(harness.status.textContent, 'The research response could not be read. You can still compare your checkout quotes below.');
   assert.equal(harness.button.busy, false);
   assert.equal(harness.results.attrs['aria-busy'], 'false');
-  harness.form.dataset.mode = 'live';
-  await harness.submit();
-  assert.equal(harness.results.descendants.find(node => node.tag === 'a')?.textContent, 'Open Google Shopping result');
+  assert.deepEqual(harness.results.descendants, []);
+  assert.deepEqual(replies, []);
 });
 
 test('a live listing is dated by when the search ran, and a second run replaces the first results', async () => {
@@ -327,7 +344,7 @@ test('an answer whose listings or evidence are not objects is unreadable, not un
     const harness = researchForm(async () => Response.json({ mode: 'fixture', ...body }));
     await harness.submit();
     assert.match(harness.status.textContent, /^The research response could not be read\./, JSON.stringify(body));
-    assert.equal(harness.results.children.length, 0);
+    assert.deepEqual(harness.results.descendants, []);
   }
 });
 

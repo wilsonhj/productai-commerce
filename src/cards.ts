@@ -125,12 +125,12 @@ export const cards: Card[] = products.map(({ id, productName, claim, sourceUrl, 
 });
 
 // Search links have a separate allowlist. A domain here never authorizes a server page read.
-export const retailerDomains = new Map([
-  ['apple', 'apple.com'], ['apple store', 'apple.com'], ['b h photo video audio', 'bhphotovideo.com'],
-  ['b h photo video', 'bhphotovideo.com'], ['b h photo', 'bhphotovideo.com'], ['best buy', 'bestbuy.com'],
-  ['costco', 'costco.com'], ['crutchfield', 'crutchfield.com'], ['focusrite', 'focusrite.com'],
-  ['guitar center', 'guitarcenter.com'], ['micro center', 'microcenter.com'],
-  ['musician s friend', 'musiciansfriend.com'], ['adorama', 'adorama.com'],
-  ['rei', 'rei.com'], ['reverb', 'reverb.com'], ['sweetwater', 'sweetwater.com'],
-  ['target', 'target.com'], ['the home depot', 'homedepot.com'], ['walmart', 'walmart.com'],
-]);
+// The names are normalized: lowercase words with single spaces for punctuation. Callers rely on the order.
+export const retailerDomains = new Map(Object.entries({
+  'apple.com': ['apple', 'apple store'],
+  'bhphotovideo.com': ['b h photo video audio', 'b h photo video', 'b h photo'],
+  'bestbuy.com': ['best buy'], 'costco.com': ['costco'], 'crutchfield.com': ['crutchfield'], 'focusrite.com': ['focusrite'],
+  'guitarcenter.com': ['guitar center'], 'microcenter.com': ['micro center'], 'musiciansfriend.com': ['musician s friend'],
+  'adorama.com': ['adorama'], 'rei.com': ['rei'], 'reverb.com': ['reverb'], 'sweetwater.com': ['sweetwater'],
+  'target.com': ['target'], 'homedepot.com': ['the home depot'], 'walmart.com': ['walmart'],
+}).flatMap(([domain, names]) => names.map(name => [name, domain] as const)));

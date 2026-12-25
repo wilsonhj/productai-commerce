@@ -2,98 +2,144 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advisorEnvironment, createComparisonAdvisor, readDecisionReply } from '../src/comparison-ai.ts';
 import { createLiveComparison, fixtureComparison, preferences } from '../src/comparison.ts';
-import type { ComparisonResult } from '../src/comparison.ts';
-import type { Card } from '../src/contract.ts';
+import type { Card, ComparisonOption, ComparisonResult } from '../src/contract.ts';
 
-// All returned merchant links in the test transport are reserved example domains.
 const card: Card = {
-  id: 'test', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Fixture claim.',
-  sourceUrl: 'https://example.org/manufacturer', retailerUrl: 'https://example.com/item', merchant: 'example.com',
+  id: 'example-interface', productName: 'Focusrite Scarlett 2i2 (4th Generation)', claim: 'Example claim.',
+  sourceUrl: 'https://example.com/source', retailerUrl: 'https://example.com/item', merchant: 'example.com',
 };
-const time = Date.parse('2026-01-01T00:00:00.000Z');
+const time = Date.parse('2026-01-01T00:00:00Z');
 
 function listing(title: string, price: string, path: string, source = 'example.com') {
   return { title, price, source, link: `https://example.com/${path}` };
 }
 
-test('fixture is labeled, uses example links, and honors a recognizable budget', async () => {
-  const full = await fixtureComparison(card, { prompt: '' });
-  assert.equal(full.mode, 'fixture');
-  assert.match(full.notice, /^Example data\./);
-  assert.equal(full.options.length, 2);
-  assert.ok(full.options.every(option => ['example.com', 'example.org'].includes(new URL(option.url).hostname)));
-  assert.ok(full.evidence.some(fact => fact.status === 'published' && fact.text.startsWith('Example data.')));
-  const budget = await fixtureComparison(card, { prompt: 'Under $100' });
-  assert.deepEqual(budget.options.map(option => option.priceCents), [9900]);
+test('example research is labelled, stays on reserved domains and obeys a budget', async () => {
+  const example = await fixtureComparison(card, { prompt: '' });
+  assert.equal(example.mode, 'fixture');
+  assert.match(example.notice, /^Example data\./);
+  assert.deepEqual(example.options.map(option => option.relation), ['matching_title', 'alternative']);
+  const links = [...example.options, ...example.evidence].flatMap(row => row.url ?? []);
+  assert.deepEqual([...new Set(links.map(link => new URL(link).hostname))].sort(), ['example.com', 'example.org']);
+  const published = example.evidence.filter(fact => fact.status === 'published');
+  assert.deepEqual(published.map(fact => fact.field).sort(), ['delivery', 'returns']);
+  assert.ok(published.every(fact => fact.text.startsWith('Example data.')));
+
+  const cheaper = await fixtureComparison(card, { prompt: 'Under $120' });
+  assert.deepEqual(cheaper.options.map(option => option.relation), ['alternative']);
 });
 
-test('live adapter bounds requests, keeps valid listings, and narrows a label to exact configuration', async () => {
-  const shopping = [
-    listing('Focusrite Scarlett 2i2 USB-C Audio Interface Gen 4', '$149.95', 'matching'),
-    listing('Focusrite Scarlett 2i2 USB-C Audio Interface Gen 4', '$149.95', 'matching'),
-    listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 3', '$89.25', 'earlier-model'),
-    listing('Open-box Scarlett Solo USB Audio Interface Gen 4', '$99', 'open-box'),
-    listing('Guitar hard case for Scarlett 2i2 USB Audio Interface', '$25', 'accessory'),
-    listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', 'C$99', 'foreign-currency'),
-    listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$139–159', 'price-range'),
-    listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$120', 'wrong-merchant', 'unknown vendor'),
-    { ...listing('Scarlett Solo USB Audio Interface Gen 4', '$90', 'bad'), link: 'https://user@example.com/escape' },
-    { ...listing('Scarlett Solo USB Audio Interface Gen 4', '$90', 'bad'), link: 'https://example.com.other.example/escape' },
-    listing('Focusrite Scarlett 2i2 USB Audio Interface Gen 4', '$450', 'over-budget'),
-  ];
-  const organic = [
-    { title: 'Returns and exchanges', link: 'https://example.com/returns', snippet: 'Our policy offers free shipping on your return.' },
-    { title: 'Domestic Shipping Policy', link: 'https://example.com/shipping', snippet: 'Domestic shipping rates apply. Call 800-555-0123.' },
-    { title: 'Pickup', link: 'https://example.com/pickup', snippet: 'Store pickup is available. Ready today at Roseville.' },
-    { title: 'Store policies', link: 'https://unrelated.example/return-policy', snippet: 'Bad external snippet.' },
-  ];
-  const dispatches: Array<{ path: string; query: string; init: RequestInit }> = [];
-  const compare = createLiveComparison('test-only', {
-    provider: 'serper',
-    now: () => time,
-    fetch: async (destination, init) => {
-      const url = new URL(String(destination));
-      assert.equal(url.origin, 'https://google.serper.dev');
-      const body = JSON.parse(String(init?.body));
-      dispatches.push({ path: url.pathname, query: body.q, init: init! });
-      return Response.json(url.pathname === '/shopping' ? { shopping } : { organic });
+test('one live run sends two product searches and one store search, and none of them carries private words', async () => {
+  const calls: { url: string; init: RequestInit; q: string }[] = [];
+  const compare = createLiveComparison(' test-only ', {
+    provider: 'serper', now: () => time,
+    fetch: async (url, init = {}) => {
+      calls.push({ url: String(url), init, q: JSON.parse(String(init.body)).q });
+      return Response.json({ shopping: [], organic: [] });
     },
   });
-  const answer = await compare(card, { prompt: 'Under $200. Private shopper notes. Open box is okay.', zip: '90401' });
-  assert.equal(answer.mode, 'live');
-  assert.deepEqual(dispatches.map(call => call.path), ['/shopping', '/shopping', '/search']);
-  assert.ok(dispatches.every(({ query, init }) => !query.includes('Private') && init.redirect === 'error'
-    && init.method === 'POST' && init.signal instanceof AbortSignal));
-  assert.equal(dispatches.filter(call => call.query.includes('90401')).length, 1);
-  assert.match(dispatches[2].query, /^site:example\.com .* store pickup 90401$/);
-  assert.deepEqual(answer.options.map(option => [option.relation, option.priceCents, option.condition]), [
-    ['matching_title', 14995, 'unspecified'], ['alternative', 8925, 'unspecified'], ['alternative', 9900, 'open_box'],
+  await compare(card, { prompt: 'A birthday gift for Rosalind in Fernvale. Under $150.', zip: '90401' });
+  assert.deepEqual(calls.map(call => call.url), [
+    'https://google.serper.dev/shopping', 'https://google.serper.dev/shopping', 'https://google.serper.dev/search',
   ]);
-  assert.equal(answer.options[0].observedAt, '2026-01-01T00:00:00.000Z');
-  assert.equal(answer.evidence.find(fact => fact.field === 'delivery')?.url, 'https://example.com/shipping');
-  assert.equal(answer.evidence.find(fact => fact.field === 'online_availability')?.status, 'needs_confirmation');
-  assert.ok(!JSON.stringify(answer).includes('555-0123'));
-  assert.ok(!JSON.stringify(answer).includes('Roseville'));
+  for (const { init, q } of calls) {
+    assert.equal(init.method, 'POST');
+    assert.equal(init.redirect, 'error');
+    assert.ok(init.signal instanceof AbortSignal);
+    assert.equal(new Headers(init.headers).get('x-api-key'), 'test-only');
+    assert.doesNotMatch(q, /birthday|gift|Rosalind|Fernvale/i);
+  }
+  const [product, alternatives, stores] = calls.map(call => call.q);
+  assert.match(product, /Scarlett 2i2/);
+  assert.match(alternatives, /audio interface.* under \$150\.00$/);
+  assert.deepEqual([product, alternatives, stores].map(q => q.includes('90401')), [false, false, true]);
 });
 
-test('provider refusals and malformed bodies fail soft while retaining validated options', async () => {
-  let count = 0;
+const sellers = new Map([['north audio', 'example.net'], ['south audio', 'example.org'], ['west audio', 'shop.example']]);
+
+async function offersFrom(shopping: unknown[], prompt = '') {
   const compare = createLiveComparison('test-only', {
-    provider: 'serper',
-    now: () => time,
-    fetch: async () => {
-      count++;
-      if (count === 1) return Response.json({ shopping: [listing(card.productName, '$149.99', 'retailer')] });
-      if (count === 2) return Response.json({ error: 'provider detail to suppress', shopping: [] }, { status: 429 });
-      return new Response('not JSON');
-    },
+    provider: 'serper', now: () => time, retailers: sellers,
+    fetch: async url => Response.json(String(url).endsWith('/shopping') ? { shopping } : { organic: [] }),
   });
-  const answer = await compare(card, { prompt: '' });
-  assert.equal(count, 3);
-  assert.equal(answer.options.length, 1);
-  assert.ok(answer.evidence.every(fact => fact.status === 'needs_confirmation'));
-  assert.match(answer.notice, /Some live sources were unavailable/);
-  assert.ok(!JSON.stringify(answer).includes('provider detail'));
+  return (await compare(card, { prompt })).options;
+}
+
+test('the same offer found twice is listed once, by its direct link where there is one', async () => {
+  const viaGoogle = { ...listing(card.productName, '$149.99', ''), link: 'https://www.google.com/shopping/product/123' };
+  const options = await offersFrom([
+    viaGoogle,
+    listing(card.productName, '$155', 'dearer'),
+    listing('Focusrite Scarlett 2i2 4th Gen', '$149.99', 'direct'),
+    listing(card.productName, '$149.99', 'direct-again'),
+  ]);
+  assert.deepEqual(options.map(option => [option.priceCents, option.url]), [
+    [14999, 'https://example.com/direct'], [15500, 'https://example.com/dearer'],
+  ]);
+  assert.equal(new Set(options.map(option => option.id)).size, 2);
+});
+
+test('a listing needs one US dollar price, a known seller, a safe link to that seller and the right kind of product', async () => {
+  const good = listing(card.productName, '$149.99', 'interface');
+  assert.equal((await offersFrom([good])).length, 1);
+  assert.equal((await offersFrom([{ ...good, source: 'West Audio', link: 'https://www.shop.example/interface' }])).length, 1);
+  const price = (value: unknown) => ({ ...good, price: value });
+  const link = (value: string) => ({ ...good, link: value });
+  for (const row of [
+    price('£149.99'), price('CA$149.99'), price('149,99 €'), price('$140 - $160'), price('$140 to $160'), price('$0'), price(149.99),
+    { ...good, source: 'Corner Stall' }, { ...good, source: 'North Audio' },
+    link('https://buyer:secret@example.com/interface'), link('https://@example.com/interface'), link('https://example.com:8443/interface'),
+    link('http://example.com/interface'), link('https://example.com/'), link('https://example.com.example.net/interface'),
+    { ...good, source: 'West Audio', link: 'https://myshop.example/interface' },
+    link('https://www.google.com/url?q=https://example.com/interface'),
+    { ...good, title: 'Carrying case for Focusrite Scarlett 2i2' }, { ...good, title: 'Focusrite Scarlett 2i2 replacement knob' },
+    null, 'interface',
+  ]) {
+    assert.deepEqual(await offersFrom([row]), [], JSON.stringify(row));
+  }
+});
+
+test('a budget keeps offers up to and including the amount', async () => {
+  const options = await offersFrom([
+    listing(card.productName, '$150.01', 'over'), listing(card.productName, '$150', 'exact'),
+    listing('Focusrite Scarlett Solo USB audio interface', '$99', 'solo'),
+  ], 'Under $150');
+  assert.deepEqual(options.map(option => option.priceCents), [15000, 9900]);
+});
+
+test('retailer facts use our own sentences and never repeat the page', async () => {
+  const organic = [
+    { title: 'Return policy', link: 'https://example.com/returns', snippet: 'Returns accepted within 45 days. Call 555-0100 with questions.' },
+    { title: 'Store pickup', link: 'https://example.com/pickup', snippet: 'Store pickup is available at our Fernvale branch.' },
+    { title: 'Warranty', link: 'https://example.com/warranty', snippet: 'Warranty coverage is handled by Rosalind on 555-0101.' },
+  ];
+  const result = await readRetailer([listing(card.productName, '$149.99', 'interface')], organic);
+  assert.deepEqual(result.evidence.filter(fact => fact.status === 'published').map(fact => [fact.field, fact.url]), [
+    ['pickup', 'https://example.com/pickup'], ['returns', 'https://example.com/returns'], ['warranty', 'https://example.com/warranty'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /555-|45 days|Fernvale|Rosalind/);
+});
+
+test('a search that fails leaves the others in use, adds a notice and hides the provider error', async () => {
+  // Outcomes in call order: the two product searches, then the store search.
+  const run = (outcomes: (() => Response)[]) => createLiveComparison('test-only', {
+    provider: 'serper', now: () => time, fetch: async () => outcomes.shift()!(),
+  })(card, { prompt: '' });
+  const refused = () => new Response('quota spent by account 7781', { status: 503 });
+  const dropped = (): Response => { throw new Error('socket closed for account 7781'); };
+  const rejected = () => Response.json({ error: 'account 7781 is suspended', organic: [] });
+
+  const listed = await run([dropped, () => Response.json({ shopping: [listing(card.productName, '$149.99', 'interface')] }), rejected]);
+  assert.deepEqual(listed.options.map(option => option.url), ['https://example.com/interface']);
+  const policyOnly = await run([refused, refused, () => Response.json({ organic: [
+    { title: 'Return policy', link: 'https://example.com/returns', snippet: 'Returns accepted within 45 days.' },
+  ] })]);
+  assert.deepEqual(policyOnly.options, []);
+  assert.equal(policyOnly.evidence.find(fact => fact.field === 'returns')?.status, 'published');
+  for (const result of [listed, policyOnly]) {
+    assert.ok(result.notice.startsWith('Some live sources were unavailable. '));
+    assert.doesNotMatch(JSON.stringify(result), /7781|quota|socket|suspended/);
+  }
 });
 
 test('interface alternatives distinguish accessories for an interface from the interface itself', async () => {
@@ -114,42 +160,34 @@ test('interface alternatives distinguish accessories for an interface from the i
   assert.deepEqual(result.options.map(option => option.url), ['https://example.com/interface', 'https://example.com/mac-interface']);
 });
 
-test('one scoped policy request attributes each source to its own validated retailer', async () => {
-  const dispatches: Array<{ path: string; query: string }> = [];
+test('policy facts belong to the retailer that published them, with eight fields for each of three sellers', async () => {
+  const from = (source: string, host: string) => ({ title: card.productName, price: '$149.99', source, link: `https://${host}/interface` });
+  const returns = (host: string) => ({ title: 'Return policy', link: `https://${host}/returns`, snippet: 'Returns accepted within 45 days.' });
+  let storeSearch = '';
   const compare = createLiveComparison('test-only', {
-    provider: 'serper',
-    now: () => time,
-    retailers: new Map([['second seller', 'example.org'], ['third seller', 'example.net']]),
-    fetch: async (destination, init) => {
-      const { pathname } = new URL(String(destination));
-      const body = JSON.parse(String(init?.body));
-      dispatches.push({ path: pathname, query: body.q });
-      if (pathname === '/shopping') {
+    provider: 'serper', now: () => time, retailers: sellers,
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/shopping')) {
         return Response.json({ shopping: [
-          listing(card.productName, '$145.99', 'primary'),
-          { ...listing(card.productName, '$135.99', 'secondary', 'Second Seller'), link: 'https://example.org/secondary' },
-          { ...listing(card.productName, '$125.99', 'third', 'Third Seller'), link: 'https://example.net/third' },
+          from('North Audio', 'example.net'), from('West Audio', 'www.shop.example'), from('South Audio', 'example.org'),
         ] });
       }
+      storeSearch = JSON.parse(String(init?.body)).q;
+      // One real page, then two hosts that only look like a seller, then a seller past the limit of three.
       return Response.json({ organic: [
-        { title: 'Shipping policy', snippet: 'Domestic shipping rates apply.', link: 'https://example.com/shipping' },
-        { title: 'Return policy', snippet: 'Returns accepted within 30 days.', link: 'https://example.org/returns' },
-        { title: 'Store pickup', snippet: 'Store pickup is available. Ready today at Another Town.', link: 'https://example.net/pickup' },
-        { title: 'Warranty policy', snippet: 'Find warranty eligibility.', link: 'https://example.org.lookalike.example/warranty' },
+        returns('help.example.net'), returns('shop.example.lookalike.example'), returns('myshop.example'), returns('example.org'),
       ] });
     },
   });
-  const result = await compare(card, { prompt: 'Compare pickups', zip: '90401' });
-  assert.deepEqual(dispatches.map(call => call.path), ['/shopping', '/shopping', '/search']);
-  assert.match(dispatches[2].query, /^\(site:example\.com OR site:example\.org OR site:example\.net\) .*90401$/);
-  const published = result.evidence.filter(row => row.status === 'published');
-  assert.deepEqual(published.map(row => [row.merchant, row.field, row.url]), [
-    ['example.com', 'delivery', 'https://example.com/shipping'],
-    ['example.org', 'returns', 'https://example.org/returns'],
-    ['example.net', 'pickup', 'https://example.net/pickup'],
+  const result = await compare(card, { prompt: 'Prioritize pickup' });
+  assert.ok(storeSearch.startsWith('(site:example.com OR site:example.net OR site:shop.example) '), storeSearch);
+  const fields = ['condition', 'deals', 'delivery', 'online_availability', 'pickup', 'returns', 'tax', 'warranty'];
+  const byMerchant = Map.groupBy(result.evidence, fact => fact.merchant);
+  assert.deepEqual([...byMerchant.keys()], ['example.com', 'example.net', 'shop.example']);
+  for (const [merchant, facts] of byMerchant) assert.deepEqual(facts.map(fact => fact.field).sort(), fields, merchant);
+  assert.deepEqual(result.evidence.filter(fact => fact.status === 'published').map(fact => [fact.merchant, fact.field, fact.url]), [
+    ['example.net', 'returns', 'https://help.example.net/returns'],
   ]);
-  assert.ok(!JSON.stringify(result).includes('Another Town'));
-  assert.equal(result.evidence.length, 24);
 
   let advisorEvidence: unknown;
   await createComparisonAdvisor(async prompt => {
@@ -178,18 +216,18 @@ test('a promo code mentioned in refund terms does not establish a retailer deal'
   assert.equal(promotion.evidence.find(row => row.field === 'deals')?.url, 'https://example.com/promotions');
 });
 
-test('missing credentials and oversized provider bodies are handled without retries', async () => {
-  let count = 0;
-  const fetch: typeof globalThis.fetch = async () => {
-    count++;
-    return new Response(`{"shopping":[],"filler":"${'a'.repeat(513 * 1024)}"}`);
+test('research without a key contacts nobody, and an oversized answer is refused without a retry', async () => {
+  let calls = 0;
+  const fetch = async () => {
+    calls += 1;
+    return Response.json({ shopping: [], organic: [], padding: 'x'.repeat(512 * 1024) });
   };
   const missing = await createLiveComparison('', { provider: 'serper', fetch, now: () => time })(card, { prompt: '' });
-  assert.equal(count, 0);
-  assert.equal(missing.options.length, 0);
+  assert.deepEqual([missing.mode, missing.options, calls], ['live', [], 0]);
+  assert.ok(missing.evidence.every(fact => fact.status === 'needs_confirmation'));
   await assert.rejects(createLiveComparison('test-only', { provider: 'serper', fetch, now: () => time })(card, { prompt: '' }),
     { message: 'Comparison provider unavailable' });
-  assert.equal(count, 3);
+  assert.equal(calls, 3);
 });
 
 // Filler that the preference patterns do not recognise, used to push constraints past character 300.
@@ -211,7 +249,6 @@ test('a condition preference after character 300 shapes the live searches', asyn
   const queries: string[] = [];
   const compare = createLiveComparison('test-only', {
     provider: 'serper',
-    now: () => time,
     fetch: async (destination, init) => {
       queries.push(JSON.parse(String(init?.body)).q);
       return Response.json(new URL(String(destination)).pathname === '/shopping' ? { shopping: [] } : { organic: [] });
@@ -269,7 +306,6 @@ test('the Claude CLI environment keeps login, proxy and configuration variables 
 function recordingCompare(queries: string[]) {
   return createLiveComparison('test-only', {
     provider: 'serper',
-    now: () => time,
     fetch: async (destination, init) => {
       queries.push(JSON.parse(String(init?.body)).q);
       return Response.json(new URL(String(destination)).pathname === '/shopping'
@@ -392,7 +428,7 @@ test('a budget written without a dollar sign or after the amount is applied', as
 });
 
 test('a fenced Claude reply still passes through ID and reason validation', async () => {
-  const option: ComparisonResult['options'][number] = {
+  const option: ComparisonOption = {
     id: 'observed', title: card.productName, priceCents: 10000, currency: 'USD', condition: 'unspecified',
     merchant: 'example.com', relation: 'matching_title', url: 'https://example.com/listing', observedAt: '2026-01-01T00:00:00.000Z',
   };
@@ -534,4 +570,25 @@ test('availability evidence does not suggest that a sold-out item is in stock', 
   for (const snippet of ['Sold out. Notify me when back in stock.', 'In stock. Red is sold out.']) {
     assert.match((await retailerFacts(title, 'matching', snippet)).online_availability ?? '', /in stock or sold out/, snippet);
   }
+});
+
+test('free shipping that covers only sending an item back is not a delivery term', async () => {
+  for (const snippet of ['Free shipping on return orders.', 'Free shipping on your return.', 'Free shipping on a return within 30 days.',
+    'Free return shipping and a shipping rates table.', 'Free shipping labels when you ship it back.']) {
+    const { evidence } = await readRetailer([], [{ title: 'Shipping policy', link: 'https://example.com/shipping', snippet }]);
+    assert.equal(evidence.find(fact => fact.field === 'delivery')?.status, 'needs_confirmation', snippet);
+  }
+  const { evidence } = await readRetailer([], [{ title: 'Shipping policy', link: 'https://example.com/shipping', snippet: 'Free shipping on orders over $49.' }]);
+  assert.equal(evidence.find(fact => fact.field === 'delivery')?.status, 'published');
+});
+
+test('warranty and tax pages count in the plural too, and a note about imports is not US sales tax', async () => {
+  const published = async (title: string, snippet: string) =>
+    (await readRetailer([], [{ title, link: 'https://example.com/help/page', snippet }])).evidence
+      .filter(fact => fact.status === 'published').map(fact => fact.field);
+  assert.deepEqual(await published('Warranties', 'Our warranties cover defects for one year.'), ['warranty']);
+  assert.deepEqual(await published('Sales taxes', 'Sales taxes are added to your order.'), ['tax']);
+  assert.deepEqual(await published('Taxes', 'We add tax at checkout.'), ['tax']);
+  assert.deepEqual(await published('Taxes', 'Imports can owe taxes at checkout.'), []);
+  assert.deepEqual(await published('Tax', 'Canadian orders pay sales tax.'), []);
 });

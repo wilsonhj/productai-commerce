@@ -75,11 +75,10 @@ export class DealsError extends Error {
   }
 }
 
+// One fact about one merchant.
 export type ComparisonEvidence = {
-  merchant: string;
+  merchant: string; text: string; url: string | null; status: 'published' | 'needs_confirmation';
   field: 'product_page' | 'online_availability' | 'pickup' | 'delivery' | 'tax' | 'condition' | 'returns' | 'warranty' | 'deals';
-  status: 'published' | 'needs_confirmation';
-  text: string; url: string | null;
   relation?: 'matching_title' | 'alternative';
   currency?: 'USD' | 'GBP' | 'EUR';
   country?: 'US' | 'GB' | 'DE';
@@ -91,7 +90,7 @@ export type ComparisonOption = {
   id: string; title: string; merchant: string; priceCents: number; currency: 'USD' | 'GBP' | 'EUR'; country?: 'US' | 'GB' | 'DE'; url: string;
   relation: 'matching_title' | 'alternative';
   condition: 'new' | 'open_box' | 'used' | 'refurbished' | 'unspecified';
-  observedAt: string;
+  observedAt: string; // ISO time of the search.
 };
 // How the shopper's request was read, so a misreading is visible. It never repeats the request.
 export type RequestInterpretation = {
@@ -102,7 +101,7 @@ export type RequestInterpretation = {
 };
 
 export type ComparisonResult = {
-  mode: 'fixture' | 'live'; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
+  mode: SourceMode; options: ComparisonOption[]; evidence: ComparisonEvidence[]; notice: string;
   interpretation: RequestInterpretation;
   retailerObservations?: ResearchObservation[];
   stockUpdates?: StockUpdate[];

@@ -1,113 +1,105 @@
-# Independent validation for buying-options research
+# Validate buying-options research
 
-Run these checks against the exact pull request commit from a clean checkout. Use the fixture first. An authorized operator can record a separate live result using their own credentials. This guide is a procedure, and independent validation of the candidate commit is pending until a reviewer records their results. [Contributor guide](../AGENTS.md) · [Product rules](product-rules.md)
+Use this guide to check **Find buying options** on a clean checkout. The first three sections use example data and need no key. The live check is optional and belongs to an operator.
 
-## Run the offline suite
+## Run the offline checks
 
 From the repository root, with Node 24 and no copied `.env` or `.local.env` files:
 
 ```sh
-git rev-parse HEAD
-git status --short
-node --version
-npm --version
 npm ci
 npm run check
 npm test
+node --test test/comparison*.test.ts test/compare.test.ts
 ```
 
-Record the exit status and test totals. Dependency installation may use the npm registry. The tests themselves, the fixture browser session and fixture HTTP checks need no provider access. Keep saved credentials out of this checkout and use the test suite's local stubs for live-mode failure cases. [Broader testing guide](testing-and-validation.md)
+Every command should exit with status 0. The tests use invented data and contact no provider. [Testing and validation](testing-and-validation.md#1-quick-start) describes the output.
 
-## Exercise the fixture in a browser
+## Walk through it in a browser
+
+Start the example server on its own port:
 
 ```sh
 PORT=3017 npm run demo
 ```
 
-1. Open [the Scarlett 2i2 recommendation](http://127.0.0.1:3017/cards/scarlett-2i2) in a fresh tab. Start recording requests in browser developer tools. Confirm **Example data** is visible and the existing retailer and source links work.
-2. Choose **Compare buying options**. Before using either form, verify that navigation and assets make no `/api/comparison` or savings lookup request.
-3. Under **Research buying options**, enter `Compare Scarlett 2i2 offers for a gift. I care about price and pickup.` Enter the synthetic ZIP `02139` and choose **Find buying options**. Verify one same-origin `POST /api/comparison` for the current card. Its JSON contains `cardId`, `prompt`, and the optional `zip`. It carries no worksheet totals or payment data.
+1. Open `http://127.0.0.1:3017/cards/scarlett-2i2` with the browser's Network panel recording. Choose **Compare buying options**. Opening the worksheet should send no request to `/api/comparison`.
+2. Enter two invented quotes in the worksheet and choose **Compare quotes**. The [worksheet exercise](testing-and-validation.md#46-buying-options-worksheet) has amounts you can use.
+3. Under **Research buying options**, enter `Under $200, prefer pickup` and the ZIP `90401`. Choose **Find buying options** once. The Network panel should show one `POST /api/comparison` holding only the card ID, prompt and ZIP.
 4. Confirm the research pane says **Example data**. Review **Possible same-item listings**, **Alternatives**, and **Retailer evidence** (one card per seller) when populated. Follow the displayed listing links only if needed. Fixture results use the reserved example domains and carry sample listing prices, never a real quote or stock promise for the ZIP.
-5. Under **Compare your checkout quotes**, enter two test sellers. Set their checkout totals to `120.00` and `150.00`, and mark both **Exact item, available at this price**. Choose **Compare quotes**. The first seller wins by `$30.00`. Change the first row to **Needs confirmation** and verify that only the second qualifies. Turn on **Include extra protection**, verify a blank protection quote is excluded, then fill the protection totals and verify the arithmetic again.
+5. Clear the prompt and submit, then try the ZIP `9040`. The form should refuse both, clear the earlier results and send nothing. Restore the prompt and ZIP.
 6. Use **Find buying options** again and verify that the worksheet's entries and eligibility remain intact. Choose **Compare this listing**. The new option keeps the example source, amount and currency visible as you edit the item price or add shipping. Check that no amount or status transfers into a confirmed quote. The example stays outside the ranking. Editing and comparing send no network requests.
 7. Choose **Clear this option** and verify that both manual quotes remain intact. Return to the recommendation and exercise **Check store savings** in fixture mode to verify that the original store-scope copy and example results still work.
 
-Repeat the research form with the optional ZIP blank and confirm the request omits it. A ZIP narrows public research. Pickup at a particular store, delivery to an address, tax, and checkout total still need retailer confirmation. Check the workflow with keyboard navigation and at a narrow viewport. An error should leave both the manual worksheet and the retailer link usable.
+The [table of research states](testing-and-validation.md#buying-options-research) lists the message for each failure. In every one, the worksheet must keep working.
 
-## Fixture HTTP checks
+## Check the HTTP route
 
-Use a second terminal while the fixture runs. The commands use only synthetic inputs and send requests to loopback.
+Keep the example server running. In a second terminal, define a helper that prints only the status:
 
 ```sh
 BASE=http://127.0.0.1:3017
-BODY='{"cardId":"scarlett-2i2","prompt":"Compare Scarlett 2i2 listings","zip":"02139"}'
-
-post_comparison() {
-  curl -sS -i "$BASE/api/comparison" \
-    -H "Origin: $BASE" -H 'Content-Type: application/json' \
+post() {
+  curl -s -o /dev/null -w '%{http_code}\n' "$BASE/api/comparison" \
+    -H "Origin: ${2-$BASE}" -H "Content-Type: ${3-application/json}" \
     --data-binary "$1"
 }
 
-post_comparison "$BODY"
-post_comparison '{"cardId":"unknown-card","prompt":"Show buying options"}'
-post_comparison '{"cardId":"scarlett-2i2","prompt":"Show buying options","merchant":"example.invalid"}'
-post_comparison '{"cardId":"scarlett-2i2","prompt":"Show buying options","zip":"wrong"}'
-post_comparison '{broken-json'
-curl -sS -i "$BASE/api/comparison"
-curl -sS -i "$BASE/api/comparison" -H "Origin: $BASE" -H 'Content-Type: text/plain' --data-binary "$BODY"
-curl -sS -i "$BASE/api/comparison" -H 'Origin: https://other.example' -H 'Content-Type: application/json' --data-binary "$BODY"
-curl -sS -i "$BASE/api/comparison" -H 'Host: other.example' -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "$BODY"
-node -e 'console.log(JSON.stringify({cardId:"scarlett-2i2",prompt:"x".repeat(5000)}))' |
-  curl -sS -i "$BASE/api/comparison" -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary @-
+GOOD='{"cardId":"scarlett-2i2","prompt":"Under $200","zip":"90401"}'
+post "$GOOD"
+post '{"cardId":"scarlett-2i2","prompt":"Under $200","zip":"9040"}'
+post '{"cardId":"scarlett-2i2","prompt":"Under $200","url":"https://example.com"}'
+post "$GOOD" https://example.net
+post '{"cardId":"no-such-card","prompt":"Under $200"}'
+curl -s -o /dev/null -w '%{http_code}\n' "$BASE/api/comparison"
+post "$(printf '%5000s' '')"
+post "$GOOD" "$BASE" text/plain
 ```
 
-| Case | Expected HTTP response |
+| Request, in order | Expected status |
 |---|---|
-| Valid request | `200` and labelled fixture data |
-| Unknown card | `404` |
-| Extra field, invalid ZIP, malformed JSON | `400` |
-| GET instead of POST | `405` |
-| Non-JSON content type | `415` |
-| Wrong origin or host | `403` |
-| Body exceeds 4,096 bytes | `413` |
+| A valid request | `200` |
+| A four-digit ZIP | `400` |
+| An extra field | `400` |
+| Another site's `Origin` | `403` |
+| An unknown card | `404` |
+| `GET` instead of `POST` | `405` |
+| A body over 4096 bytes | `413` |
+| A body that is not declared as JSON | `415` |
 
-Restart the fixture on the same port with `COMPARISON_MODE=off` and repeat the valid request. Expect `404`, with the existing recommendation, store savings, and manual worksheet still available. Confirm the comparison endpoint is likewise unavailable in hosted and pilot fixture profiles. Attempting to start live comparison on a public profile or without required live configuration should fail without contacting a provider. [Profile setup](configuration.md)
+The tests cover `429` and `502`, which example data does not produce. The [API reference](api.md#post-apicomparison) explains every status.
 
-With the local fixture running, use `bash scripts/validate-fixture.sh http://127.0.0.1:3017` to replay the existing recommendation, store-savings, and metrics smoke tests.
+## Confirm what must never happen
 
-## Adversarial checklist
+Tick each item only after you have seen it hold. Any failure here blocks the change.
 
-- [ ] **Explicit action.** Page render, refresh, typing into the prompt, and manual quote edits produce no automatic provider lookup. Rejected request inputs stop before research.
-- [ ] **Evidence scope.** In stubs, include a different condition, incompatible variant, unrelated product, ambiguous merchant, or a non-USD offer. The result must not present them as confirmed exact matches or eligible checkout totals. Prices carry their listing origin, and a missing price, return term, or warranty stays unknown.
-- [ ] **Location fidelity.** A national delivery policy, a public pickup page and a ZIP-specific search result provide context. They must not become verified store inventory, an arrival promise, or a ZIP-specific tax quote. With no supporting retailer source, the item stays **Needs confirmation**.
-- [ ] **Content and links.** In offline stubs, use synthetic HTML-like titles, instruction-shaped excerpts and malformed or non-HTTPS links. Text must display inertly. Unsafe destinations must never become clickable links, retailer policy links must match the retailer, and link navigation must never be automatic.
-- [ ] **Model output.** In an offline model stub, return an unknown product ID, an out-of-range amount, or a made-up stock, delivery or warranty claim. Those additions must never reach the reader. A model timeout or invalid output must leave any deterministic evidence intact and must not label fallback output as model-generated.
+- [ ] **No automatic lookups.** Opening, reloading or editing the page sends no research request. Only **Find buying options** does.
+- [ ] **No retries.** One submission sends one request to the server and at most three searches to the provider. A failure waits for the shopper to try again.
+- [ ] **No invented facts.** A missing price, stock status or policy says it needs confirmation. A published fact links to a page on that retailer's own site and never repeats text from the page.
 - [ ] **Search evidence.** Run `node --test test/comparison-perplexity.test.ts`. Verify ambiguous prices, installments and conflicting amounts never become listings. A relevant unpriced product page can still provide a link, but only for the card's own model: an unpriced page for another model never becomes a retailer's product page, even when it comes first. Reject accessory and bundle titles, rentals, leases and international, import or grey-market units named in a title or URL path (including "Intl Version" and a bracketed market such as "(Asia)"), mismatched models and unapproved hosts. A snippet that calls the unit an international or non-US model, grey market or without US warranty leaves the page unpriced; "no import fees" does not. Keep a sale that offers financing toward ownership (hire purchase, lease-to-own, rent-to-own), and a title or path whose only hint is a bare "imports" or "imported"; an import is rejected when it is labelled "(Import)", an import model or version, or a grey or parallel import. Check the selected provider receives all searches with no fallback.
-- [ ] **Retries and failure.** Use test doubles for timeout, upstream `429`, malformed results and partial failure. Verify no automatic retry and no fixture result presented as live. Check bounded research calls, a `429` on concurrent work or after 20 live actions per server start, and that a fresh explicit attempt remains possible after an eligible failure. Avoid consuming a live allowance to test a rate limit.
+- [ ] **No unsafe links.** Links open only `https` pages on public sites. Listing text appears as text, never as HTML. Run `node --test test/compare.test.ts`.
 - [ ] **Privacy.** Inspect captured fixture or stub requests and logs using synthetic inputs. Comparison logs must not contain shopper prompts, ZIPs, credentials, session IDs, code references, link queries or raw provider responses. Perplexity Search or Serper receives catalog search terms and recognized filters. Only the policy query includes the optional ZIP. Verify the full prompt stays out of search queries. If Claude is enabled, it receives the shopper's research prompt and limited listing and evidence fields. Keep private details out of the prompt. No retailer may receive the shopper's quote totals, personal address, payment details, or model credentials. Keep HAR files and unredacted payloads out of review evidence.
 - [ ] **Fixture fidelity.** Every illustration stays labelled **Example data**. Fixture mode makes no requests to Perplexity Search, Serper, Axioms, SimplyCodes or a model. A checkout total and eligibility come only from the shopper's own worksheet or the retailer at checkout.
 
-## Optional operator-only live check
+## Optional live check
 
 Only an authorized operator should run this section by hand using their own keys. Set `PERPLEXITY_API_KEY` in the [local environment](configuration.md#local-credentials) for default search. To use Serper instead, set `COMPARISON_PROVIDER=serper` and load `SERPER_API_KEY`. Store savings and claim checks use `AXIOMS_API_KEY` separately. Keep the server on loopback. Set `COMPARISON_AI=claude` only if testing AI with the operator's signed-in local CLI. [Provider access and allowance](provider-access.md)
 
 ```sh
-PORT=3017 DEALS_MODE=live COMPARISON_MODE=live npm start
+DEALS_MODE=live COMPARISON_MODE=live npm start
 ```
 
 Open the existing recommendation and issue one comparison with a generic product request. Verify source labels, merchant names, observed listing prices, and the distinction between published terms and details that still need confirmation. Check each source against the linked page. A result with no usable price can still contain a product link for review. Expect up to 27 evidence rows across three retailers. If testing AI, verify every recommendation points to a displayed option and the displayed reason does not invent detail. Record network call counts without recording payloads. Collect no payment, submit no order, and do not send store feedback without a real shopper-confirmed outcome.
 
-## Record results
+## Record the result
 
-| Item | Reviewer record |
+| Record | What to write |
 |---|---|
-| Candidate Git SHA and clean checkout | |
-| Reviewer, date, OS and browser | |
-| Node, npm and selected modes | |
-| `npm ci`, `npm run check`, `npm test` status and totals | |
-| Fixture browser and HTTP observations | |
-| Negative cases exercised, expected result and observed result | |
-| Provider call counts and how they were verified | |
-| Live result by authorized operator, or pending | |
-| Findings, severity and reproduction steps | |
-| Redacted evidence links and checks still pending | |
+| Revision | The output of `git rev-parse HEAD` |
+| Environment | Node version, operating system and browser |
+| Offline checks | Tests passed and failed |
+| Walkthrough | The first step that went wrong, or "all steps passed" |
+| HTTP checks | Any status that differs from the table |
+| Never-happen list | Each item, passed or failed |
+| Live check | Not run, or the provider, time and number of calls |
+| Problems | What you did, what you expected and what you saw, using invented inputs |

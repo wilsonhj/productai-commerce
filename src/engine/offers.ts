@@ -119,9 +119,9 @@ function namesPart(text: string, partNumber: string | undefined): boolean {
 }
 
 function publicLink(value: unknown): URL | null {
-  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\/[a-z\d.-]+(?:[/?#]|$)/i.test(value)
-    || /[\s\\\u0000-\u001f\u007f]/u.test(value) || value.slice(8).split(/[/?#]/, 1)[0]?.includes('@')) return null;
-  const url = URL.parse(value);
+  // The host as written holds letters, digits, dots and hyphens only, so no port, user name or password.
+  if (typeof value !== 'string' || value.length > 1800 || !/^https:\/\/[a-z\d.-]+(?:[/?#]|$)/i.test(value)) return null;
+  const url = /[\s\\\p{Cc}]/u.test(value) ? null : URL.parse(value);
   // A case stores the origin and path. Encoding can make them longer than the link was.
   if (!url || url.port || (url.origin + url.pathname).length > maxLink || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(url.hostname)
     || /(?:^|\.)(?:local|internal|localhost|invalid|home|arpa|onion)$/i.test(url.hostname)) return null;
