@@ -2,6 +2,7 @@
 import { parse } from 'tldts';
 import { z } from 'zod';
 import { personalDetail } from '../../../../src/engine/privacy.ts';
+import { assessMultiUse } from './multi-use.mjs';
 
 const privateMarker = /(?:^|[\W_])(?:bearer|(?:access|auth|refresh|client|csrf|id)?(?:token|secret)|(?:user)?password|passwd|pwd|ssn|api[ _-]?key|sessions?|phpsessid|user[ _-]?name|accounts?|(?:j?session|user|account|order|profile)[ _-]?id)(?=$|[\W_])/i;
 // The same words at the end of a joined name, such as deviceToken or APIToken, but not 1Password.
@@ -46,13 +47,21 @@ const unit = text.refine(s => /[\p{L}%°]/u.test(s));
 const scalar = z.union([z.number(), z.boolean(), text]);
 const interval = z.tuple([z.number(), z.number()]).refine(([low, high]) => low <= high);
 const objective = ['manufacturer', 'manual', 'measurement'];
+const predicate = z.strictObject({
+  id, attribute: text, op: z.enum(['lt', 'lte', 'eq', 'gte', 'gt']), target: scalar,
+  unit: unit.optional(), kind: z.enum(['objective', 'personal']).default('objective'),
+});
+const multiUseSchema = z.strictObject({
+  version: z.literal(1),
+  uses: z.array(z.strictObject({ id, must: z.array(id), prefer: z.array(id).max(4) })).min(2).max(6),
+  preferences: z.array(predicate).max(24),
+  weights: z.array(z.strictObject({ useId: id, points: z.int().min(1).max(100) })).min(2).max(6).optional(),
+});
 const inputSchema = z.strictObject({
   asOf: instant,
   candidates: z.array(z.strictObject({ id, variant: text, resolved: z.boolean() })).min(2).max(5),
-  requirements: z.array(z.strictObject({
-    id, attribute: text, op: z.enum(['lt', 'lte', 'eq', 'gte', 'gt']), target: scalar,
-    unit: unit.optional(), kind: z.enum(['objective', 'personal']).default('objective'),
-  })),
+  requirements: z.array(predicate),
+  multiUse: multiUseSchema.optional(),
   observations: z.array(z.strictObject({
     id, candidateId: id, attribute: text, scope: z.enum(['exact', 'other']),
     source: z.enum([...objective, 'audition', 'review', 'owner', 'guidance', 'corroboration', 'dispute']),
@@ -67,21 +76,59 @@ const inputSchema = z.strictObject({
 
 class InvalidInput extends Error {}
 
-function validate(input) {
-  const ids = new Map();
-  for (const name of ['candidates', 'requirements', 'observations']) {
-    const seen = new Set();
-    for (const [index, row] of input[name].entries()) {
-      if (seen.has(row.id)) throw new InvalidInput(`$.${name}[${index}].id`);
-      seen.add(row.id);
-    }
-    ids.set(name, seen);
+function distinctIds(rows, path) {
+  const ids = new Set();
+  for (const [i, row] of rows.entries()) {
+    if (ids.has(row.id)) throw new InvalidInput(`${path}[${i}].id`);
+    ids.add(row.id);
   }
+  return ids;
+}
+
+function validateUses({ uses, preferences, weights }, required) {
+  const useIds = distinctIds(uses, '$.multiUse.uses');
+  const unassigned = distinctIds(preferences, '$.multiUse.preferences');
+  for (const [i, use] of uses.entries()) {
+    const at = `$.multiUse.uses[${i}]`;
+    const seen = new Set();
+    for (const [j, ref] of use.must.entries()) {
+      if (!required.has(ref) || seen.has(ref)) throw new InvalidInput(`${at}.must[${j}]`);
+      seen.add(ref);
+    }
+    // A mandatory check may explain several uses. A preference earns points in exactly one.
+    for (const [j, ref] of use.prefer.entries()) {
+      if (!unassigned.delete(ref)) throw new InvalidInput(`${at}.prefer[${j}]`);
+    }
+    if (weights && !use.prefer.length) throw new InvalidInput(at + '.prefer');
+  }
+  for (const [i, { id }] of preferences.entries()) {
+    if (required.has(id) || unassigned.has(id)) throw new InvalidInput(`$.multiUse.preferences[${i}].id`);
+  }
+  if (weights) {
+    for (const [i, { useId }] of weights.entries()) {
+      if (!useIds.delete(useId)) throw new InvalidInput(`$.multiUse.weights[${i}].useId`);
+    }
+    if (useIds.size) throw new InvalidInput('$.multiUse.weights');
+  }
+}
+
+function stricter(preference, requirement) {
+  const { op, target } = preference;
+  if (op === 'eq' || requirement.op === 'eq' || op[0] !== requirement.op[0]) return false;
+  if (same(target, requirement.target))
+    return (op === 'lt' && requirement.op === 'lte') || (op === 'gt' && requirement.op === 'gte');
+  return op === 'lt' || op === 'lte' ? target < requirement.target : target > requirement.target;
+}
+
+function validate(input) {
+  const candidates = distinctIds(input.candidates, '$.candidates');
+  const required = distinctIds(input.requirements, '$.requirements');
+  distinctIds(input.observations, '$.observations');
+  if (input.multiUse) validateUses(input.multiUse, required);
 
   // Multiple bounds on an attribute must refer to the same normalized quantity.
   const attributes = new Map();
-  for (const [i, requirement] of input.requirements.entries()) {
-    const at = `$.requirements[${i}]`;
+  function validatePredicate(requirement, at) {
     const { attribute, target, kind, op, unit } = requirement;
     const previous = attributes.get(attribute);
     if ((kind === 'personal' && typeof target !== 'boolean') || (previous && typeof previous.target !== typeof target))
@@ -89,11 +136,22 @@ function validate(input) {
     if (typeof target !== 'number' && op !== 'eq') throw new InvalidInput(at + '.op');
     if ((typeof target === 'number') !== !!unit || (previous && previous.unit !== unit))
       throw new InvalidInput(at + '.unit');
+    if (input.multiUse && previous && previous.kind !== kind) throw new InvalidInput(at + '.kind');
     attributes.set(attribute, requirement);
+  }
+  input.requirements.forEach((r, i) => validatePredicate(r, `$.requirements[${i}]`));
+  const preferred = new Set();
+  for (const [i, pref] of (input.multiUse?.preferences ?? []).entries()) {
+    const at = `$.multiUse.preferences[${i}]`;
+    validatePredicate(pref, at);
+    if (preferred.has(pref.attribute) ||
+        input.requirements.some(r => r.attribute === pref.attribute && !stricter(pref, r)))
+      throw new InvalidInput(at + '.attribute');
+    preferred.add(pref.attribute);
   }
   for (const [i, row] of input.observations.entries()) {
     const at = `$.observations[${i}]`;
-    if (!ids.get('candidates').has(row.candidateId)) throw new InvalidInput(at + '.candidateId');
+    if (!candidates.has(row.candidateId)) throw new InvalidInput(at + '.candidateId');
     const requirement = attributes.get(row.attribute);
     if (!requirement) throw new InvalidInput(at + '.attribute');
     const value = Array.isArray(row.value) ? row.value[0] : row.value;
@@ -178,22 +236,27 @@ function check(requirement, resolved, current) {
   return outcomes.has('pass') ? finding('pass', 'met') : finding('fail', 'not_met');
 }
 
-function assess({ asOf, candidates, requirements, observations }) {
-  return candidates.map(({ id, resolved }) => {
+function assess({ asOf, candidates, requirements, observations, multiUse }) {
+  const preferenceChecks = [];
+  const results = candidates.map(({ id, resolved }) => {
     const current = observations.filter(row => row.candidateId === id && row.scope === 'exact' &&
       row.observedAt <= asOf && (row.expiresAt === undefined || row.expiresAt > asOf));
-    const checks = requirements.map(requirement => check(requirement, resolved, current));
+    const evaluate = predicate => check(predicate, resolved, current);
+    const checks = requirements.map(evaluate);
+    if (multiUse) preferenceChecks.push(multiUse.preferences.map(evaluate));
     let status = 'needs_evidence';
     if (resolved && !checks.length) status = 'compare_only';
     else if (checks.some(check => check.status === 'fail')) status = 'excluded';
     else if (resolved && checks.every(check => check.status === 'pass')) status = 'fits';
     return { candidateId: id, status, checks };
   });
+  if (!multiUse) return { results };
+  return { results, multiUse: assessMultiUse(multiUse, candidates, results, preferenceChecks) };
 }
 
 try {
   const input = await readInput();
-  console.log(JSON.stringify({ results: assess(input) }));
+  console.log(JSON.stringify(assess(input)));
 } catch (error) {
   console.error('Invalid input at', error instanceof InvalidInput ? error.message : '$');
   process.exitCode = 1;

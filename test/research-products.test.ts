@@ -103,17 +103,18 @@ test('checks both inclusive endpoints, interior equality and unrounded values ag
 
 test('without requirements only resolved models are ready to compare', () => {
   const models = [candidates[0], { ...candidates[1], resolved: false }];
-  assert.deepEqual(assess({ asOf, candidates: models, requirements: [], observations: [] }).results, [
+  assert.deepEqual(assess({ asOf, candidates: models, requirements: [], observations: [] }), { results: [
     { candidateId: 'z', status: 'compare_only', checks: [] },
     { candidateId: 'a', status: 'needs_evidence', checks: [] },
-  ]);
+  ] });
 });
 
 function reject(input: object | string, path: string) {
   const result = run(typeof input === 'string' || Buffer.isBuffer(input) ? input : JSON.stringify(input));
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
-  assert.ok(result.stderr.includes(path), result.stderr);
+  if (path.endsWith('.locator')) assert.ok(result.stderr.startsWith(`Invalid input at ${path} (`), result.stderr);
+  else assert.equal(result.stderr, `Invalid input at ${path}\n`);
   assert.doesNotMatch(result.stderr, /EXAMPLE_CANARY|SyntaxError|ZodError|\n\s+at /);
 }
 
