@@ -8,6 +8,8 @@ The purchase adviser is a repository-local skill for any product. Open this chec
 
 If you're still choosing, start with [`$research-products`](../.agents/skills/research-products/SKILL.md) in Codex. Ask for the exact variants, dated sources and the one fact most likely to change your choice. The skill can compare public sources or documents you supply. The [offline evaluator](../.agents/skills/research-products/references/evidence.md) checks hard requirements. You can change a limit without repeating a provider call.
 
+The [proposed multi-use extension](superpowers/specs/2026-12-25-multi-use-purchase-decisions.md) uses headphones to show how a shopper could weigh several uses and test what would change the decision. The current evaluator accepts hard requirements only.
+
 ### Try it offline
 
 Before disconnecting, use Node 24 and run `npm ci` from the repository root to install the project dependencies.

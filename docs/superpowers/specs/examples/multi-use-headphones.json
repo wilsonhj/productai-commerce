@@ -1,0 +1,54 @@
+{
+  "asOf": "2026-12-25T18:00:00Z",
+  "candidates": [
+    {"id": "A", "variant": "Example A, over-ear ANC, revision 1", "resolved": true},
+    {"id": "B", "variant": "Example B, over-ear ANC, revision 1", "resolved": true},
+    {"id": "C", "variant": "Example C, over-ear ANC, revision 1", "resolved": true},
+    {"id": "D", "variant": "Example D, over-ear ANC, revision 1", "resolved": true},
+    {"id": "E", "variant": "Example E, over-ear ANC, revision 1", "resolved": true}
+  ],
+  "requirements": [
+    {"id": "carry", "attribute": "headsetMass", "op": "lt", "target": 300, "unit": "g"}
+  ],
+  "multiUse": {
+    "version": 1,
+    "uses": [
+      {"id": "coding", "must": [], "prefer": ["comfort"]},
+      {"id": "flights", "must": ["carry"], "prefer": ["endurance"]},
+      {"id": "music", "must": [], "prefer": ["digital"]},
+      {"id": "calls", "must": [], "prefer": ["voice"]}
+    ],
+    "preferences": [
+      {"id": "comfort", "attribute": "comfort90", "kind": "personal", "op": "eq", "target": true},
+      {"id": "endurance", "attribute": "labAncPlayback", "op": "gte", "target": 30, "unit": "h"},
+      {"id": "digital", "attribute": "usbPlayback", "op": "eq", "target": true},
+      {"id": "voice", "attribute": "callSample", "kind": "personal", "op": "eq", "target": true}
+    ],
+    "weights": [
+      {"useId": "coding", "points": 1},
+      {"useId": "flights", "points": 1},
+      {"useId": "music", "points": 1},
+      {"useId": "calls", "points": 1}
+    ]
+  },
+  "observations": [
+    {"id": "A-headsetMass", "candidateId": "A", "attribute": "headsetMass", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/A", "observedAt": "2026-12-24T18:00:00Z", "value": 264, "unit": "g", "original": "264 g without case"},
+    {"id": "A-labAncPlayback", "candidateId": "A", "attribute": "labAncPlayback", "source": "measurement", "scope": "exact", "locator": "https://lab.example/anc-v1/A", "observedAt": "2026-12-24T18:00:00Z", "value": 27, "unit": "h", "original": "27 hours of ANC playback", "version": "Lab protocol 1", "qualifier": "Bluetooth AAC, 75 dB, ANC on, spatial processing off"},
+    {"id": "A-usbPlayback", "candidateId": "A", "attribute": "usbPlayback", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/A", "observedAt": "2026-12-24T18:00:00Z", "value": true},
+    {"id": "A-comfort90", "candidateId": "A", "attribute": "comfort90", "source": "audition", "scope": "exact", "locator": "Your audition", "observedAt": "2026-12-24T18:00:00Z", "value": true},
+    {"id": "A-callSample", "candidateId": "A", "attribute": "callSample", "source": "audition", "scope": "exact", "locator": "Your audition", "observedAt": "2026-12-24T18:00:00Z", "value": false},
+    {"id": "B-headsetMass", "candidateId": "B", "attribute": "headsetMass", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/B", "observedAt": "2026-12-24T18:00:00Z", "value": 254, "unit": "g", "original": "254 g without case"},
+    {"id": "B-labAncPlayback", "candidateId": "B", "attribute": "labAncPlayback", "source": "measurement", "scope": "exact", "locator": "https://lab.example/anc-v1/B", "observedAt": "2026-12-24T18:00:00Z", "value": 37, "unit": "h", "original": "37 hours of ANC playback", "version": "Lab protocol 1", "qualifier": "Bluetooth AAC, 75 dB, ANC on, spatial processing off"},
+    {"id": "B-usbPlayback", "candidateId": "B", "attribute": "usbPlayback", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/B", "observedAt": "2026-12-24T18:00:00Z", "value": false},
+    {"id": "B-callSample", "candidateId": "B", "attribute": "callSample", "source": "audition", "scope": "exact", "locator": "Your audition", "observedAt": "2026-12-24T18:00:00Z", "value": true},
+    {"id": "C-headsetMass", "candidateId": "C", "attribute": "headsetMass", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/C", "observedAt": "2026-12-24T18:00:00Z", "value": 386, "unit": "g", "original": "386 g without case"},
+    {"id": "C-labAncPlayback", "candidateId": "C", "attribute": "labAncPlayback", "source": "measurement", "scope": "exact", "locator": "https://lab.example/anc-v1/C", "observedAt": "2026-12-24T18:00:00Z", "value": 21, "unit": "h", "original": "21 hours of ANC playback", "version": "Lab protocol 1", "qualifier": "Bluetooth AAC, 75 dB, ANC on, spatial processing off"},
+    {"id": "C-usbPlayback", "candidateId": "C", "attribute": "usbPlayback", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/C", "observedAt": "2026-12-24T18:00:00Z", "value": true},
+    {"id": "D-headsetMass", "candidateId": "D", "attribute": "headsetMass", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/D", "observedAt": "2026-12-24T18:00:00Z", "value": 312, "unit": "g", "original": "312 g without case"},
+    {"id": "D-labAncPlayback", "candidateId": "D", "attribute": "labAncPlayback", "source": "measurement", "scope": "exact", "locator": "https://lab.example/anc-v1/D", "observedAt": "2026-12-24T18:00:00Z", "value": 32, "unit": "h", "original": "32 hours of ANC playback", "version": "Lab protocol 1", "qualifier": "Bluetooth AAC, 75 dB, ANC on, spatial processing off"},
+    {"id": "D-usbPlayback", "candidateId": "D", "attribute": "usbPlayback", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/D", "observedAt": "2026-12-24T18:00:00Z", "value": true},
+    {"id": "E-headsetMass", "candidateId": "E", "attribute": "headsetMass", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/E", "observedAt": "2026-12-24T18:00:00Z", "value": 322, "unit": "g", "original": "322 g without case"},
+    {"id": "E-labAncPlayback", "candidateId": "E", "attribute": "labAncPlayback", "source": "measurement", "scope": "exact", "locator": "https://lab.example/anc-v1/E", "observedAt": "2026-12-24T18:00:00Z", "value": 35, "unit": "h", "original": "35 hours of ANC playback", "version": "Lab protocol 1", "qualifier": "Bluetooth AAC, 75 dB, ANC on, spatial processing off"},
+    {"id": "E-usbPlayback", "candidateId": "E", "attribute": "usbPlayback", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/E", "observedAt": "2026-12-24T18:00:00Z", "value": true}
+  ]
+}
