@@ -1,0 +1,37 @@
+{
+  "asOf": "2026-12-23T12:00:00Z",
+  "candidates": [
+    {"id": "base", "variant": "Example L14, X1 chip, 14-inch LCD, 16 GB RAM, 512 GB SSD", "resolved": true},
+    {"id": "plus", "variant": "Example L14, X1 chip, 14-inch LCD, 24 GB RAM, 512 GB SSD", "resolved": true},
+    {"id": "work", "variant": "Example L14, X1 chip, 14-inch LCD, 32 GB RAM, 512 GB SSD", "resolved": true}
+  ],
+  "requirements": [
+    {"id": "memory", "attribute": "ram", "op": "gte", "target": 24, "unit": "GB"}
+  ],
+  "multiUse": {
+    "version": 1,
+    "uses": [
+      {"id": "development", "must": [], "prefer": ["build"]},
+      {"id": "travel", "must": [], "prefer": ["battery"]}
+    ],
+    "preferences": [
+      {"id": "build", "attribute": "buildTime", "op": "lte", "target": 120, "unit": "s"},
+      {"id": "battery", "attribute": "labRuntime", "op": "gte", "target": 10, "unit": "h"}
+    ],
+    "weights": [
+      {"useId": "development", "points": 1},
+      {"useId": "travel", "points": 1}
+    ]
+  },
+  "observations": [
+    {"id": "base-ram", "candidateId": "base", "attribute": "ram", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/l14-base", "observedAt": "2026-12-22T10:00:00Z", "value": 16, "unit": "GB", "original": "16 GB"},
+    {"id": "plus-ram", "candidateId": "plus", "attribute": "ram", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/l14-plus", "observedAt": "2026-12-22T10:15:00Z", "value": 24, "unit": "GB", "original": "24 GB"},
+    {"id": "work-ram", "candidateId": "work", "attribute": "ram", "source": "manufacturer", "scope": "exact", "locator": "https://specs.example/l14-work", "observedAt": "2026-12-22T11:00:00Z", "value": 32, "unit": "GB", "original": "32 GB"},
+    {"id": "base-buildTime", "candidateId": "base", "attribute": "buildTime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-base", "observedAt": "2026-12-22T11:00:00Z", "value": 90, "unit": "s", "original": "90 s", "qualifier": "Project 1, clean build on AC"},
+    {"id": "base-labRuntime", "candidateId": "base", "attribute": "labRuntime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-base", "observedAt": "2026-12-22T11:00:00Z", "value": 12, "unit": "h", "original": "12 h", "qualifier": "Workload 1, balanced mode, 200 nits"},
+    {"id": "plus-buildTime", "candidateId": "plus", "attribute": "buildTime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-plus", "observedAt": "2026-12-22T11:00:00Z", "value": 115, "unit": "s", "original": "115 s", "qualifier": "Project 1, clean build on AC"},
+    {"id": "plus-labRuntime", "candidateId": "plus", "attribute": "labRuntime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-plus", "observedAt": "2026-12-22T11:00:00Z", "value": 8, "unit": "h", "original": "8 h", "qualifier": "Workload 1, balanced mode, 200 nits"},
+    {"id": "work-buildTime", "candidateId": "work", "attribute": "buildTime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-work", "observedAt": "2026-12-22T11:00:00Z", "value": 135, "unit": "s", "original": "135 s", "qualifier": "Project 1, clean build on AC"},
+    {"id": "work-labRuntime", "candidateId": "work", "attribute": "labRuntime", "source": "measurement", "scope": "exact", "locator": "https://lab.example/l14-work", "observedAt": "2026-12-22T11:00:00Z", "value": 11, "unit": "h", "original": "11 h", "qualifier": "Workload 1, balanced mode, 200 nits"}
+  ]
+}
