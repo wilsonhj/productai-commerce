@@ -68,9 +68,9 @@ Record each exercise as **passed**, **failed** or **untested**, with decisive ci
 | MU-06, MU-07 | Passed | `A-headsetMass` and `B-headsetMass` passed. `B-labAncPlayback` supported endurance. Missing comfort kept the ranges overlapping. A passing `B-comfort90` put B ahead, two music points tied them and three favored A. A failed trial tied them at equal priority. Zero attempts. |
 | MU-09 | Passed | `base-ram` excluded 16 GB. The travel advantage over the faster build (`plus-buildTime`) vanished when `work-labRuntime` no longer matched. Camera and keyboard results retained `body-mount`, `hp-action` and `hp-lb`. Zero attempts. |
 | MU-10 · Keyboard and recovery | Passed | One approved edited consult, zero grounds after declining. One approved claim and one requested delayed poll left `stage-action` and `stage-lb` intact at expiry. Separate approved grounds attempted once per mismatch, refusal, missing coverage, outage or throttle, and zero times without configuration. |
-| MU-10 · Laptop | Passed | Rejected edited approval and early poll sent nothing. One approved consult, one ground, one approved claim and one requested delayed poll. A dispute suspended the lead on `work-labRuntime` until expiry. Changing priorities favored 24 GB without another send. |
+| MU-10 · Laptop | Passed | Included steps beyond the exercise above. Rejected edited approval and early poll sent nothing. One approved consult, one ground, one approved claim and one requested delayed poll. A dispute suspended the lead on `work-labRuntime` until expiry. Changing priorities favored 24 GB without another send. |
 | MU-11 | Passed | Selection alone did nothing. Each simulated buying request opened a fresh local case after confirmation. Replaying prior approval failed. Zero additional provider attempts. |
 
 **Failed** · None in the offline review.
 
-**Untested** · Real chat sessions and live Axioms.ai category coverage.
+**Untested** · Real chat sessions and live Axioms.ai category coverage. No automated test covers the conversation in MU-01, MU-02 and MU-11, or undo and a new chat in MU-08.

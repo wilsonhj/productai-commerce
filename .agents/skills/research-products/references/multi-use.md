@@ -6,7 +6,7 @@ Mirror each situation the shopper named. For coding, flights, critical listening
 
 Confirm over-ear or in-ear, generation, condition, region and relevant firmware. Show “XM6” or “X1000XM6” as a possible Sony WH-1000XM6 match. After confirmation count it once. Keep uncertain identities unresolved. Compare WF-1000XM6 earbuds separately if intended. Confirm a short link's destination and variant before using the product, and cite only the clean public source.
 
-Use one row per situation. Agree on the setup, test and evidence before comparing. Leave “no agreed test” visible. For another category start with the same questions.
+Use one row per situation. Agree on the setup, test and evidence before comparing. Leave “no agreed test” visible. If one preference matters in several uses, count it once. Ask which use should carry its points or whether it should be mandatory, because that choice can change the leader. Mention it under the other uses. For another category start with the same questions.
 
 | Use | Possible test and source | What to check with the shopper |
 | --- | --- | --- |
@@ -40,14 +40,14 @@ Show each use's passes, misses and unknowns. A shared requirement can explain se
 | `tied` | Name all resolved leaders in order. Never break ties using sellers, discounts, commission or list order. |
 | `overlap` | Even touching ranges leave the decision open. Show what would resolve it. |
 
-Ask about `nextCheck` when present. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. Show a tie before a reversal if a whole-number allocation produces one. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
+Ask about `nextCheck` when present. It is the most useful next test but may not settle the choice, so preview both answers before saying it will. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. Show a tie before a reversal if a whole-number allocation produces one. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
 
 ## Revise locally
 
-Give the shopper's requested change priority over automatic suggestions. Reevaluate a copy at the current `asOf`. Show old and new values, affected checks, changed candidates and why. Keep a preview separate until adopted. Never save a hypothetical trial as evidence.
+Give the shopper's requested change priority over automatic suggestions. Set `asOf` to the time of the edit, no earlier than any new observation, because later rows are ignored. Keep a supplied example's recorded `asOf` when only replaying it. Then reevaluate a copy. Show old and new values, affected checks, changed candidates and why. Keep a preview separate until adopted. Never save a hypothetical trial as evidence.
 
 - Recheck thresholds against unrounded observations and applicable disputes. Switching from rated to tested runtime requires the matching attribute and evidence.
-- To make comfort mandatory, move its test to `requirements` and its ID from `prefer` to `must`. Keep the attribute and observations. Remove `weights` after any change to uses or preference membership. Ask for confirmation before restoring weights on a revised set. Omit observations for unused attributes.
+- To make comfort mandatory, move its test to `requirements` and its ID from `prefer` to `must`. Keep the attribute and observations. Remove `weights` after any change to uses or preference membership. Ask for confirmation before restoring weights on a revised set. If the change leaves a use without a preferred test, points stay off until the shopper agrees on another. Omit observations for unused attributes.
 - On a setup change reopen only affected checks. Undo restores the previous brief and priorities. Recheck applicability and expiry at the new decision time.
 
 **Example data** · In the [headphone comparison](../../../../docs/superpowers/specs/examples/multi-use-headphones.json), only A and B weigh under 300 g. A meets two preferences. B meets two and might meet a third. Ask about B's 90-minute comfort trial. A pass puts B ahead. A miss ties them. With a pass, raising music from one point to two ties them and three puts A ahead.

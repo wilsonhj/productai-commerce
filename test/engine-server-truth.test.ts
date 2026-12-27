@@ -145,10 +145,21 @@ test('a case shelf that is not a slug is never sent', async () => {
 
 test('guidance that fails or is not configured is a tool error, never an empty answer', async () => {
   for (const [error, code] of [[new TruthError('rate_limited', '2026-12-16T00:00:00Z'), 'rate_limited'], [new TruthError('access'), 'access'], [new Error('boom'), 'unavailable']] as const) {
-    const truth: TruthSource = { consult: async () => { throw error; }, ground: async () => { throw error; }, check: async () => { throw error; } };
+    const attempts: string[] = [];
+    const fail = (tool: string) => async () => { attempts.push(tool); throw error; };
+    const truth: TruthSource = { consult: fail('consult'), ground: fail('ground'), check: fail('check') };
     const { call, caseId } = await withTruth({ truth });
-    const result = await call('case_ground_shelf', { caseId });
-    assert.deepEqual([result.isError, result.data.error], [true, code]);
+    const { question } = (await call('case_consult', { caseId, terms: ['battery'] })).data;
+    const { claim } = (await call('case_check_claim', { caseId, claim: 'x is y' })).data;
+    for (const [tool, args] of [
+      ['case_ground_shelf', {}], ['case_consult', { terms: ['battery'], approved: question }],
+      ['case_check_claim', { claim: 'x is y', approved: claim }],
+    ] as const) {
+      const result = await call(tool, { caseId, ...args });
+      assert.deepEqual([result.isError, result.data.error], [true, code], tool);
+    }
+    // One approval pays for one attempt, even when it fails.
+    assert.deepEqual(attempts, ['ground', 'consult', 'check']);
   }
   const { call, caseId } = await opened();
   for (const [tool, args] of [['case_ground_shelf', {}], ['case_consult', { terms: ['battery'] }], ['case_check_claim', { claim: 'x is y' }]] as const) {

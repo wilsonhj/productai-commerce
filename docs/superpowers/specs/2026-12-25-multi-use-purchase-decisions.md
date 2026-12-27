@@ -1,10 +1,10 @@
 # Multi-use purchase decisions in Product Research Advisor
 
-**Implementation specification · 25 December 2026 · Proposed for review**
+**Implementation specification · 25 December 2026 · Implemented**
 
 A shopper wants one pair of headphones for long coding sessions, flights, critical listening and video calls. When they say “all of the above,” keep all four uses. Find out which failures would rule a pair out, compare the remaining trade-offs and show what could change the choice.
 
-This extends the [local Advisor design](2026-12-23-product-research-advisor-design.md) on [main at c1d8340](https://github.com/wilsonhj/productai-commerce/commit/c1d834042bc5ae25d972001e097a7c7c932d7cfb). It specifies a change to [`$research-products`](../../../.agents/skills/research-products/SKILL.md) and its [offline evaluator](../../../.agents/skills/research-products/scripts/assess-fit.mjs). The [headphone input](examples/multi-use-headphones.json) is a proposed test case. Today's CLI rejects its new field.
+This extends the [local Advisor design](2026-12-23-product-research-advisor-design.md) on [main at c1d8340](https://github.com/wilsonhj/productai-commerce/commit/c1d834042bc5ae25d972001e097a7c7c932d7cfb). It specifies a change to [`$research-products`](../../../.agents/skills/research-products/SKILL.md) and its [offline evaluator](../../../.agents/skills/research-products/scripts/assess-fit.mjs). The [headphone input](examples/multi-use-headphones.json) is the canonical test case for the implemented evaluator.
 
 ## 1. What the shopper should get
 

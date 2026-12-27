@@ -152,6 +152,13 @@ test('a preference on the same attribute must strictly narrow every mandatory bo
     assess({ ...headphones, requirements: [...headphones.requirements, { ...strict, id: 'required', op: must }],
       multiUse: { ...multiUse, preferences: [preferences[0], strict, ...preferences.slice(2)] } });
   }
+  // Mass uses an upper bound, so the stricter preference is the smaller number, against every requirement.
+  const [mass] = headphones.requirements;
+  const lighter = (target: number) => ({ ...headphones, requirements: [{ ...mass, id: 'loose', target: 400 }, mass],
+    multiUse: { ...multiUse, preferences: [preferences[0], { ...mass, id: 'endurance', target }, ...preferences.slice(2)] },
+    observations: headphones.observations.filter(o => o.attribute !== 'labAncPlayback') });
+  assert.deepEqual(assess(lighter(260)).multiUse.rows.slice(0, 2).map(r => r.uses[1].preferences[0].status), ['fail', 'pass']);
+  reject(lighter(350), '$.multiUse.preferences[1].attribute');
   for (const [change, field] of [
     [{ target: 30 }, 'attribute'], [{ target: 31 }, 'attribute'], [{ op: 'lt' }, 'attribute'],
     [{ op: 'eq' }, 'attribute'], [{ unit: 'min' }, 'unit'],
@@ -351,4 +358,51 @@ test('the points sweep reaches the far endpoint and can change leaders without a
     assert.equal(changed.leaderId, leaderId);
     assert.deepEqual(initial.sensitivity, { useId: weight.useId, from, to, outcome, leaderId, tiedIds: changed.tiedIds });
   }
+});
+
+test('a personal trial that is expired, later than the decision or for another setup never counts', () => {
+  const trial = { id: 'B-comfort90', candidateId: 'B', attribute: 'comfort90', source: 'audition', scope: 'exact',
+    locator: 'Your audition', observedAt: '2026-12-01T12:00:00Z', value: true };
+  const withTrial = (change: object) => assess({ ...headphones, observations: [...headphones.observations, { ...trial, ...change }] }).multiUse;
+  assert.equal(withTrial({}).leaderId, 'B');
+  for (const change of [{ expiresAt: '2026-12-10T12:00:00Z' }, { observedAt: '2026-12-25T18:00:01Z' }, { scope: 'other' }]) {
+    const answer = withTrial(change);
+    assert.equal(answer.outcome, 'overlap');
+    assert.deepEqual(answer.nextCheck, { candidateId: 'B', requirementId: 'comfort' });
+    assert.deepEqual(answer.rows[1].uses[0].preferences[0].citations, []);
+  }
+});
+
+test('nextCheck skips products that are ruled out or cannot win, and stays empty once a leader is decided', () => {
+  const reversed = { ...headphones, candidates: headphones.candidates.toReversed(), multiUse: { ...multiUse, weights: undefined } };
+  assert.deepEqual(assess(reversed).multiUse.nextCheck, { candidateId: 'B', requirementId: 'comfort' });
+  // A reaches at most 12. B and C each cover 24 to 36.
+  const behind = comparison([1, 1, 1], ['?', '-', '-'], ['+', '+', '?'], ['+', '+', '?']);
+  assert.deepEqual(assess(behind).multiUse.nextCheck, { candidateId: 'B', requirementId: 'test2.0' });
+  const { outcome, leaderId, nextCheck } = assess(comparison([3, 1], ['+', '?'], ['-', '+'])).multiUse;
+  assert.deepEqual([outcome, leaderId, nextCheck], ['ahead', 'A', null]);
+});
+
+test('nextCheck asks about a test that only a miss would settle', () => {
+  // A covers 4 to 6 and B covers 1 to 4. A pass for B leaves them level, but a miss puts A ahead.
+  const input = comparison([1, 2, 3], ['+', '?', '+'], ['+', '-', '?']);
+  assert.deepEqual(assess(input).multiUse.nextCheck, { candidateId: 'B', requirementId: 'test2.0' });
+});
+
+test('with several products pending, the first unknown mandatory test of the first one comes next', () => {
+  const requirements = [...headphones.requirements, preferences[0], preferences[3]];
+  const candidates = headphones.candidates.slice(0, 2);
+  const observations = headphones.observations.filter(o => 'AB'.includes(o.candidateId) && !['comfort90', 'callSample'].includes(o.attribute));
+  const uses = [{ id: 'desk', must: ['comfort', 'voice'], prefer: ['digital'] }, { id: 'flights', must: ['carry'], prefer: ['endurance'] }];
+  const answer = assess({ asOf, candidates, requirements, observations, multiUse: { version: 1, uses, preferences: preferences.slice(1, 3) } }).multiUse;
+  assert.equal(answer.outcome, 'needs_evidence');
+  assert.deepEqual(answer.nextCheck, { candidateId: 'A', requirementId: 'comfort' });
+});
+
+test('a comparison without multiUse can still ask an objective and a personal question about one attribute', () => {
+  const requirements = [{ ...preferences[2], id: 'spec' }, { ...preferences[2], id: 'tried', kind: 'personal' }];
+  const observations = headphones.observations.filter(o => o.attribute === 'usbPlayback' && 'AB'.includes(o.candidateId));
+  const { results, multiUse: absent } = assess({ ...empty, requirements, observations });
+  assert.equal(absent, undefined);
+  assert.deepEqual(results.map(r => r.checks.map(c => c.status)), [['pass', 'unknown'], ['fail', 'unknown']]);
 });
