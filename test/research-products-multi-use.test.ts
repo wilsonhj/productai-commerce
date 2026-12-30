@@ -175,6 +175,30 @@ test('a preference on the same attribute must strictly narrow every mandatory bo
   }
 });
 
+test('a preference can sit inside a required range but must tighten its own side and leave room', () => {
+  const mass = (id: string, op: string, target: number) => ({ id, attribute: 'mass', op, target, unit: 'g' });
+  const weigh = (candidateId: string, value: number) => ({ id: candidateId + '-mass', candidateId, attribute: 'mass',
+    source: 'manual', scope: 'exact', locator: 'Example manual', observedAt: asOf, value, unit: 'g', original: `${value} g` });
+  const within = (bounds: [string, number][], op: string, target: number) => ({
+    ...empty, requirements: bounds.map(([o, t], i) => mass(`must${i}`, o, t)), observations: [weigh('A', 240), weigh('B', 280)],
+    multiUse: { version: 1, uses: [{ id: 'carry', must: [], prefer: ['liked'] }, { id: 'desk', must: [], prefer: [] }],
+      preferences: [mass('liked', op, target)] },
+  });
+  const range: [string, number][] = [['gte', 100], ['lte', 300]];
+  for (const [op, target, statuses] of [['lte', 250, ['pass', 'fail']], ['gte', 260, ['fail', 'pass']]] as const) {
+    const { results, multiUse: answer } = assess(within(range, op, target));
+    assert.deepEqual(results.map(r => r.status), ['fits', 'fits']);
+    assert.deepEqual(answer.rows.map(r => r.uses[0].preferences[0].status), statuses);
+  }
+  assess(within(range, 'lte', 100)); // Exactly 100 g still satisfies both.
+  for (const [bounds, op, target] of [
+    [range, 'lte', 300], [range, 'lte', 350], [range, 'gte', 100], // No tighter than the range.
+    [range, 'lte', 90], [range, 'lt', 100], [range, 'gt', 300], [[['gt', 100], ['lte', 300]], 'lte', 100], // Nothing can meet both.
+    [[['gte', 100]], 'lte', 250], [[...range, ['eq', 200]], 'lte', 250],
+  ] as [[string, number][], string, number][])
+    reject(within(bounds, op, target), '$.multiUse.preferences[0].attribute');
+});
+
 test('shared and global requirements apply once, with failures before gaps and identity before evidence', () => {
   const input = {
     ...headphones, candidates: headphones.candidates.toReversed(),
@@ -405,4 +429,16 @@ test('a comparison without multiUse can still ask an objective and a personal qu
   const { results, multiUse: absent } = assess({ ...empty, requirements, observations });
   assert.equal(absent, undefined);
   assert.deepEqual(results.map(r => r.checks.map(c => c.status)), [['pass', 'unknown'], ['fail', 'unknown']]);
+});
+
+test('at the same distance, the first use to change the result wins over a later tie', () => {
+  // One more point for the first use reverses the lead. One more for the second, or one fewer for the third, only ties it.
+  const input = comparison([2, 2, 6], ['+-', '+-+', '-++'], ['--', '+--', '+++']);
+  const answer = assess(input).multiUse;
+  assert.equal(answer.leaderId, 'B');
+  const { useId, ...change } = answer.sensitivity!;
+  assert.equal(useId, input.multiUse.uses[0].id);
+  assert.deepEqual(change, { from: 2, to: 3, outcome: 'ahead', leaderId: 'A', tiedIds: [] });
+  for (const points of [[2, 3, 6], [2, 2, 5]])
+    assert.equal(assess(comparison(points, ['+-', '+-+', '-++'], ['--', '+--', '+++'])).multiUse.outcome, 'tied');
 });

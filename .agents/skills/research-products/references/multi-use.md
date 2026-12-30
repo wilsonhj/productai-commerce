@@ -40,7 +40,7 @@ Show each use's passes, misses and unknowns. A shared requirement can explain se
 | `tied` | Name all resolved leaders in order. Never break ties using sellers, discounts, commission or list order. |
 | `overlap` | Even touching ranges leave the decision open. Show what would resolve it. |
 
-Ask about `nextCheck` when present. It is the most useful next test but may not settle the choice, so preview both answers before saying it will. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. Show a tie before a reversal if a whole-number allocation produces one. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
+Ask about `nextCheck` when present. It is the most useful next test but may not settle the choice, so preview both answers before saying it will. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. It reports one nearest change, so don't call it the only one. An equally small change to another use could tie the products or change the leader. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
 
 ## Revise locally
 

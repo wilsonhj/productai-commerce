@@ -112,12 +112,19 @@ function validateUses({ uses, preferences, weights }, required) {
   }
 }
 
-function stricter(preference, requirement) {
-  const { op, target } = preference;
-  if (op === 'eq' || requirement.op === 'eq' || op[0] !== requirement.op[0]) return false;
-  if (same(target, requirement.target))
-    return (op === 'lt' && requirement.op === 'lte') || (op === 'gt' && requirement.op === 'gte');
-  return op === 'lt' || op === 'lte' ? target < requirement.target : target > requirement.target;
+// A preference must tighten every requirement on its own side and leave room for those on the other side.
+function narrows({ op, target }, requirements) {
+  const upper = op === 'lt' || op === 'lte';
+  let tightens = false;
+  for (const { op: bound, target: limit } of requirements) {
+    if (op === 'eq' || bound === 'eq') return false;
+    const level = same(target, limit);
+    if (op[0] === bound[0]) {
+      if (level ? op.length >= bound.length : upper !== target < limit) return false;
+      tightens = true;
+    } else if (level ? op.length + bound.length < 6 : upper === target < limit) return false;
+  }
+  return tightens;
 }
 
 function validate(input) {
@@ -144,8 +151,8 @@ function validate(input) {
   for (const [i, pref] of (input.multiUse?.preferences ?? []).entries()) {
     const at = `$.multiUse.preferences[${i}]`;
     validatePredicate(pref, at);
-    if (preferred.has(pref.attribute) ||
-        input.requirements.some(r => r.attribute === pref.attribute && !stricter(pref, r)))
+    const shared = input.requirements.filter(r => r.attribute === pref.attribute);
+    if (preferred.has(pref.attribute) || (shared.length && !narrows(pref, shared)))
       throw new InvalidInput(at + '.attribute');
     preferred.add(pref.attribute);
   }
