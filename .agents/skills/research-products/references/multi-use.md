@@ -40,7 +40,7 @@ Show each use's passes, misses and unknowns. A shared requirement can explain se
 | `tied` | Name all resolved leaders in order. Never break ties using sellers, discounts, commission or list order. |
 | `overlap` | Even touching ranges leave the decision open. Show what would resolve it. |
 
-Ask about `nextCheck` when present. It is the most useful next test but may not settle the choice, so preview both answers before saying it will. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. It reports one nearest change, so don't call it the only one. An equally small change to another use could tie the products or change the leader. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
+Ask about `nextCheck` when present. For `overlap` it is chosen for its effect on the result. Otherwise it is the first open test in input order. It may not settle the choice, so preview both answers before saying it will. If that check's `reason` is `disputed`, a new test cannot settle it until the dispute expires, so ask about another unknown. If trials conflict, another try cannot settle them. Ask which answer applies, then keep only that one. Otherwise ask about a material trade-off if needed. For `ahead`, show the nearest single change in `sensitivity`, including old and new points and the hypothetical result. It reports one nearest change, so don't call it the only one. An equally small change to another use could tie the products or change the leader. If `sensitivity` is null for an `ahead` result, no single point allocation from 1 to 100 changes the lead. Simultaneous edits could still matter.
 
 ## Revise locally
 
@@ -48,6 +48,7 @@ Give the shopper's requested change priority over automatic suggestions. Set `as
 
 - Recheck thresholds against unrounded observations and applicable disputes. Switching from rated to tested runtime requires the matching attribute and evidence.
 - A new limit can make a preference redundant, such as requiring 32 h after preferring 30 h. The evaluator refuses that input. Say the new limit covers the preference, then remove from the copy the preference, its ID in `prefer` and `weights`. Keep the original tests and points until the shopper adopts the change. If no value could meet both, ask which one to change.
+- The evaluator also refuses a preference with a limit only on the opposite side, such as requiring at least 13 in and preferring at most 15 in. The limit does not cover that preference. Keep it in the brief, say it is not counted and ask whether the shopper also has a hard maximum. Never invent one.
 - To make comfort mandatory, move its test to `requirements` and its ID from `prefer` to `must`. Keep the attribute and observations. Remove `weights` after any change to uses or preference membership. Ask for confirmation before restoring weights on a revised set. If the change leaves a use without a preferred test, points stay off until the shopper agrees on another. Omit observations for unused attributes.
 - On a setup change reopen only affected checks. Undo restores the previous brief and priorities. Recheck applicability and expiry at the new decision time.
 

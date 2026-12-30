@@ -145,7 +145,7 @@ A result is a local calculation. Grounding and shopper intent govern what the as
 
 ## 6. Worked acceptance example
 
-**Example data** · [Complete proposed input](examples/multi-use-headphones.json). A–E are synthetic over-ear ANC products. The values exercise the earlier decision. They do not verify any commercial model. The assumed 300 g limit, lab target, personal responses and weights belong only to this example.
+**Example data** · [Complete input](examples/multi-use-headphones.json). A–E are synthetic over-ear ANC products. The values exercise the earlier decision. They do not verify any commercial model. The assumed 300 g limit, lab target, personal responses and weights belong only to this example.
 
 The shopper has confirmed four preferences. Coding means comfort after 90 minutes. Flights mean at least 30 hours of measured ANC playback. Music means a preference for digital USB playback on the chosen source device. Calls mean a satisfactory voice sample in the chosen setup. The only hard requirement is a mass below 300 g.
 
