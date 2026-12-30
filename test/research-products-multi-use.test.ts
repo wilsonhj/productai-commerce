@@ -199,6 +199,20 @@ test('a preference can sit inside a required range but must tighten its own side
     reject(within(bounds, op, target), '$.multiUse.preferences[0].attribute');
 });
 
+test('raising a must-have past a preference is answered once the redundant preference and points are dropped', () => {
+  const [comfort, endurance, ...rest] = preferences;
+  const raised = { ...headphones, requirements: [...headphones.requirements, { ...endurance, id: 'minimum', target: 32 }] };
+  reject(raised, '$.multiUse.preferences[1].attribute');
+  const { results, multiUse: answer } = assess({ ...raised, multiUse: {
+    version: 1, preferences: [comfort, ...rest],
+    uses: uses.map(use => use.prefer.includes(endurance.id) ? { ...use, must: ['minimum'], prefer: [] } : use),
+  } });
+  // The 27 h and 37 h measurements already on file answer the new limit.
+  assert.deepEqual(results.slice(0, 2).map(r => r.status), ['excluded', 'fits']);
+  assert.equal(answer.outcome, 'only_fit');
+  assert.equal(answer.leaderId, 'B');
+});
+
 test('shared and global requirements apply once, with failures before gaps and identity before evidence', () => {
   const input = {
     ...headphones, candidates: headphones.candidates.toReversed(),
