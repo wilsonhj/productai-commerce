@@ -6,9 +6,11 @@ The purchase adviser is a repository-local skill for any product. Open this chec
 
 ## Choose a model first
 
-If you're still choosing, start with [`$research-products`](../.agents/skills/research-products/SKILL.md) in Codex. Ask for the exact variants, dated sources and the one fact most likely to change your choice. The skill can compare public sources or documents you supply. The [offline evaluator](../.agents/skills/research-products/references/evidence.md) checks hard requirements. You can change a limit without repeating a provider call.
+If you're still choosing, start with [`$research-products`](../.agents/skills/research-products/SKILL.md) in Codex. Ask for the exact variants, dated sources and the one fact most likely to change your choice. The skill can compare public sources or documents you supply. The [offline evaluator](../.agents/skills/research-products/references/evidence.md) checks your requirements and lets you change a limit locally.
 
-The [proposed multi-use extension](superpowers/specs/2026-12-25-multi-use-purchase-decisions.md) uses headphones to show how a shopper could weigh several uses and test what would change the decision. The current evaluator accepts hard requirements only.
+For one product with [several uses](../.agents/skills/research-products/references/multi-use.md), compare two to five variants across two to six situations. Say which failures would rule one out. A missed preference leaves it in contention. Start with the trade-offs for each use. If you want a combined result, confirm the tests and give the uses equal or different points. Each use splits its points equally among its preferred tests. The range shows the share of points supported by evidence and the share possible if every unknown passes.
+
+Ask “What if …?” to see both outcomes before adopting a change. Changing which uses or preferred tests count clears the weights. You can undo an edit in the same conversation. These calculations make no provider calls. Public research and optional Axioms checks are separate steps. Until the leading model has a relevant category match, expect an **Independent comparison** without endorsement.
 
 ### Try it offline
 
@@ -18,13 +20,29 @@ Before disconnecting, use Node 24 and run `npm ci` from the repository root to i
 
 > Use $research-products with only the [keyboard fixture](../test/fixtures/research-products/keyboards.json). I need hammer action and a bare weight below 30 lb. Which models qualify? Show your sources and tell me what I still need to try. Then change the limit to 37 lb.
 
-Only the Electro 7 HP meets both requirements at 30 lb. At 37 lb the Stage 4 73 joins it. The Compact is light enough but fails the action requirement. The V-STAGE 88 exceeds both limits. Try 48.5 lb and look for both conflicting V-STAGE weights. A review of the 61 cannot tell you how the HP feels. Without a relevant Axioms category match, expect an independent comparison without a model endorsement.
+Only the Electro 7 HP meets both requirements at 30 lb. At 37 lb the Stage 4 73 joins it. The Compact is light enough but fails the action requirement. The V-STAGE 88 exceeds both limits. Try 48.5 lb and look for both conflicting V-STAGE weights. A review of the 61 cannot tell you how the HP feels.
 
-Replay the same evidence from the repository root with Node 24. The first command prints the initial findings. The tests exercise changes and check citations across the [keyboards](../test/fixtures/research-products/keyboards.json), [cameras](../test/fixtures/research-products/cameras.json) and [laptops](../test/fixtures/research-products/laptops.json).
+> Use $research-products with only the [headphone example](superpowers/specs/examples/multi-use-headphones.json). I need one pair under 300 g for coding, flights, music and calls. Use the four tests in the file. Show the trade-offs first, then give each use one point. What should I try next?
+
+Only A and B clear the weight limit. A passed the 90-minute comfort trial and supports USB playback. B passed the flight and call tests. B's comfort is still unknown. A failed comfort trial for B would tie them. Try two more turns.
+
+> I wore B for 90 minutes on December 25, 2026, finishing at 16:00 UTC. It was comfortable.
+
+> What if music counted for two points? What about three?
+
+B now meets three of four preferences. Two points for music tie A and B. Three put A ahead because only A supports USB playback among the eligible pairs. B still leads under your original priorities until you adopt a change.
+
+> Use only the [laptop example](../test/fixtures/research-products/laptops-multi-use.json). I need 24 GB or more. I prefer a build in at most 120 seconds and at least 10 hours of tested runtime. Give development and travel one point each. What if I give travel two?
+
+The fast 16 GB model misses the memory requirement. At equal points the 24 GB model's quicker build and the 32 GB model's longer runtime leave them tied. Two points for travel favor 32 GB as long as the battery workloads match.
+
+Replay the supplied inputs at their recorded decision times from the repository root with Node 24. The tests check edits and citations.
 
 ```sh
 node .agents/skills/research-products/scripts/assess-fit.mjs < test/fixtures/research-products/keyboards.json
-node --test test/research-products.test.ts test/research-products-journeys.test.ts
+node .agents/skills/research-products/scripts/assess-fit.mjs < docs/superpowers/specs/examples/multi-use-headphones.json
+node .agents/skills/research-products/scripts/assess-fit.mjs < test/fixtures/research-products/laptops-multi-use.json
+node --test test/research-products*.test.ts
 ```
 
 Have a second reviewer run the [offline prompts and stub scenarios](../test/fixtures/research-products/README.md) in a clean conversation. Check each deciding fact against its source and inspect attempted calls. Record each scenario as passed, failed or untested. Expect zero unauthorized calls. Only after you select a model and request seller comparisons should `$compare-purchase-options` start a fresh purchase case. Confirm actual buying details there. A temporary scenario and its permissions stay behind.

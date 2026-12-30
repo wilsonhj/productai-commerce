@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import cameras from './fixtures/research-products/cameras.json' with { type: 'json' };
 import keyboards from './fixtures/research-products/keyboards.json' with { type: 'json' };
 import laptops from './fixtures/research-products/laptops.json' with { type: 'json' };
+import mobileWork from './fixtures/research-products/laptops-multi-use.json' with { type: 'json' };
+import headphones from '../docs/superpowers/specs/examples/multi-use-headphones.json' with { type: 'json' };
 
 const helper = fileURLToPath(new URL('../.agents/skills/research-products/scripts/assess-fit.mjs', import.meta.url));
 
@@ -119,4 +121,113 @@ test('the supplied range leaves actual weight open while the guaranteed maximum 
   const [guaranteed] = assess({ asOf, candidates, requirements: [maximum, play], observations: [upper, trial] });
   assert.equal(guaranteed.status, 'excluded');
   assert.deepEqual(guaranteed.checks.map(check => [check.status, check.citations]), [['fail', ['upper']], ['pass', ['trial']]]);
+});
+
+function compare(decision: object) {
+  return JSON.parse(run(decision)).multiUse;
+}
+
+const audition = {
+  id: 'B-comfort90', candidateId: 'B', attribute: 'comfort90', source: 'audition', scope: 'exact',
+  locator: 'Your audition', observedAt: '2026-12-25T16:00:00Z', value: true,
+};
+
+test('the headphone comparison keeps all uses and asks for the one missing trial that can change the decision', () => {
+  const { rows, ...summary } = compare(headphones);
+  assert.deepEqual(summary, {
+    version: 1, outcome: 'overlap', leaderId: null, tiedIds: [], sensitivity: null,
+    nextCheck: { candidateId: 'B', requirementId: 'comfort' },
+  });
+  assert.deepEqual(rows.map((row: {range: unknown}) => row.range), [
+    { minimum: 24, maximum: 24, outOf: 48 }, { minimum: 24, maximum: 36, outOf: 48 }, null, null, null,
+  ]);
+  assert.deepEqual(rows[1].uses[0].preferences[0], {
+    requirementId: 'comfort', status: 'unknown', reason: 'missing_evidence', citations: [], disagreement: false,
+  });
+  assert.deepEqual(rows[1].uses[1].preferences[0].citations, ['B-labAncPlayback']);
+  const unweighted = compare({ ...headphones, multiUse: { ...headphones.multiUse, weights: undefined } });
+  assert.equal(unweighted.outcome, 'unweighted');
+  assert.deepEqual(unweighted.rows, rows.map((row: object) => ({ ...row, range: null })));
+});
+
+test('a dated trial leads to a tie or a leader, and the nearest priority change is reproducible', () => {
+  const decision = structuredClone(headphones);
+  decision.observations.push({ ...audition, value: false });
+  const failed = compare(decision);
+  assert.equal(failed.outcome, 'tied');
+  assert.deepEqual(failed.tiedIds, ['A', 'B']);
+  decision.observations[decision.observations.length - 1].value = true;
+  const passed = compare(decision);
+  assert.equal(passed.leaderId, 'B');
+  assert.equal(passed.outcome, 'ahead');
+  assert.deepEqual(passed.rows[1].range, { minimum: 36, maximum: 36, outOf: 48 });
+  assert.deepEqual(passed.sensitivity, {
+    useId: 'music', from: 1, to: 2, outcome: 'tied', leaderId: null, tiedIds: ['A', 'B'],
+  });
+  const music = decision.multiUse.weights.find(w => w.useId === 'music')!;
+  music.points = passed.sensitivity.to;
+  const boundary = compare(decision);
+  assert.equal(boundary.outcome, 'tied');
+  for (const row of boundary.rows.slice(0, 2)) assert.deepEqual(row.range, { minimum: 36, maximum: 36, outOf: 60 });
+  music.points = 3;
+  const reversed = compare(decision);
+  assert.equal(reversed.leaderId, 'A');
+  assert.deepEqual(reversed.rows[0].range, { minimum: 48, maximum: 48, outOf: 72 });
+  assert.deepEqual(reversed.rows[1].range, { minimum: 36, maximum: 36, outOf: 72 });
+  assert.deepEqual(compare(headphones).nextCheck, { candidateId: 'B', requirementId: 'comfort' });
+});
+
+// A promotion edits the shopper's brief, preserving the original evidence.
+function requirePreference(id: string) {
+  const { uses, preferences } = headphones.multiUse;
+  const predicate = preferences.find(p => p.id === id)!;
+  return {
+    ...headphones,
+    requirements: [...headphones.requirements, predicate],
+    multiUse: {
+      version: 1, preferences: preferences.filter(p => p.id !== id),
+      uses: uses.map(u => u.prefer.includes(id)
+        ? { ...u, must: [...u.must, id], prefer: u.prefer.filter(p => p !== id) } : u),
+    },
+  };
+}
+
+test('mandatory comfort holds the choice open until the exact pair has been tried', () => {
+  const decision = requirePreference('comfort');
+  const { results, multiUse } = JSON.parse(run(decision));
+  assert.deepEqual(results.map((r: Result) => r.status), ['fits', 'needs_evidence', 'excluded', 'excluded', 'excluded']);
+  assert.equal(multiUse.outcome, 'needs_evidence');
+  const trial = { ...audition, value: false };
+  const after = compare({ ...decision, observations: [...decision.observations, trial] });
+  assert.equal(after.outcome, 'only_fit');
+  assert.equal(after.leaderId, 'A');
+  const conflict = compare({ ...decision, observations: [...decision.observations, trial, { ...audition, id: 'retake' }] });
+  assert.equal(conflict.outcome, 'needs_evidence');
+});
+
+test('changing hard playback and carry limits reuses the same evidence and respects strict boundaries', () => {
+  const decision = requirePreference('endurance');
+  for (const [hours, grams, fits] of [[24, 300, ['A', 'B']], [30, 300, ['B']], [30, 325, ['B', 'D', 'E']]] as const) {
+    const requirements = decision.requirements.map(r => ({ ...r, target: r.id === 'carry' ? grams : hours }));
+    assert.deepEqual(assess({ ...decision, requirements }).filter(r => r.status === 'fits').map(r => r.candidateId), fits);
+  }
+  const strict = structuredClone(headphones);
+  strict.requirements[0].target = 254;
+  assert.equal(compare(strict).outcome, 'no_fit');
+  strict.requirements[0].op = 'lte';
+  assert.equal(compare(strict).leaderId, 'B');
+});
+
+test('the laptop decision keeps a fast 16 GB machine out and holds a lead on mismatched battery workloads', () => {
+  const decision = structuredClone(mobileWork);
+  const { results, multiUse } = JSON.parse(run(decision));
+  assert.equal(results[0].status, 'excluded');
+  assert.deepEqual(multiUse.tiedIds, ['plus', 'work']);
+  decision.multiUse.weights[1].points = 2;
+  assert.equal(compare(decision).leaderId, 'work');
+  decision.observations.find(o => o.id === 'work-labRuntime')!.scope = 'other';
+  const uncertain = compare(decision);
+  assert.equal(uncertain.outcome, 'overlap');
+  assert.deepEqual(uncertain.rows[2].range, { minimum: 0, maximum: 24, outOf: 36 });
+  assert.deepEqual(uncertain.nextCheck, { candidateId: 'work', requirementId: 'battery' });
 });
