@@ -112,6 +112,13 @@ function validateUses({ uses, preferences, weights }, required) {
   }
 }
 
+// A reading between two strict limits must survive rounding to either endpoint.
+// Test a representable midpoint because adding the tolerances can miss adjacent floats.
+function noRoomBetween(a, b) {
+  const middle = Number.isFinite(a + b) ? (a + b) / 2 : a / 2 + b / 2;
+  return same(middle, a) || same(middle, b);
+}
+
 // A preference must tighten every requirement on its own side and leave room for those on the other side.
 function narrows({ op, target }, requirements) {
   const upper = op === 'lt' || op === 'lte';
@@ -120,14 +127,13 @@ function narrows({ op, target }, requirements) {
   for (const { op: bound, target: limit } of requirements) {
     if (op === 'eq' || bound === 'eq') return false;
     const requiredStrict = bound === 'lt' || bound === 'gt';
-    // Each check snaps readings to its own limit. Overlapping tolerances can
-    // let a preferred value fail a strict requirement or leave no room between two strict limits.
     if (op[0] === bound[0]) {
-      const level = same(target, limit, requiredStrict && !strict ? 2 : 1);
+      // Some reading must pass the requirement and miss the preference.
+      const level = requiredStrict && !strict ? noRoomBetween(target, limit) : same(target, limit);
       if (level ? requiredStrict || !strict : upper !== (target < limit)) return false;
       tightens = true;
     } else {
-      const level = same(target, limit, requiredStrict && strict ? 2 : 1);
+      const level = requiredStrict && strict ? noRoomBetween(target, limit) : same(target, limit);
       if (level ? requiredStrict || strict : upper === (target < limit)) return false;
     }
   }
@@ -211,8 +217,7 @@ function compare([low, high], { op, target }) {
 }
 
 // Equal but for the last digits a unit conversion can leave, such as 33.02 cm / 2.54 for 13 in.
-const same = (a, b, bands = 1) => a === b ||
-  (typeof a === 'number' && Math.abs(a - b) <= bands * 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
+const same = (a, b) => a === b || (typeof a === 'number' && Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)));
 const plain = value => typeof value === 'string' ? value.toLowerCase().normalize('NFC') : value;
 
 // A measurement can settle a published range or disagreement, but only from inside the published values,

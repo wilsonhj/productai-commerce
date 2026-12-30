@@ -193,9 +193,12 @@ test('a preference can sit inside a required range but must tighten its own side
   assess(within(range, 'lte', 100)); // Exactly 100 g still satisfies both.
   // A reading can round to both limits within the unit-conversion tolerance.
   // At 100.000000000075 g it would fail >100 g but pass >=100.00000000015 g.
-  assess(within([['gt', 100]], 'gte', 100.0000000004));
-  assess(within([['gt', 100], ['lte', 300]], 'lt', 100.0000000004));
+  assess(within([['gt', 100]], 'gte', 100.0000000002));
+  assess(within([['gt', 100], ['lte', 300]], 'lt', 100.0000000002));
   for (const [bounds, op, target] of [
+    // Adjacent readings 10.00000000001 and 10.000000000010001 each round to a different limit.
+    [[['gt', 10]], 'gte', 10.00000000002],
+    [[['gt', 10], ['lte', 300]], 'lt', 10.00000000002],
     [[['gt', 100]], 'gte', 100.00000000015], [[['lt', 100]], 'lte', 99.99999999985],
     [[['gt', 100], ['lte', 300]], 'lt', 100.00000000015], // No reading clears both strict limits.
     [[['gte', 50], ['lt', 100]], 'gt', 99.99999999985],
