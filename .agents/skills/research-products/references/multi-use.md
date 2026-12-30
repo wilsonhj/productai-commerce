@@ -44,7 +44,7 @@ Ask about `nextCheck` when present. It is the most useful next test but may not 
 
 ## Revise locally
 
-Give the shopper's requested change priority over automatic suggestions. Set `asOf` to the time of the edit, no earlier than any new observation, because later rows are ignored. Keep a supplied example's recorded `asOf` when only replaying it. Then reevaluate a copy. Show old and new values, affected checks, changed candidates and why. Keep a preview separate until adopted. Never save a hypothetical trial as evidence.
+Give the shopper's requested change priority over automatic suggestions. Set `asOf` to the actual time of the edit. Flag future observations for clarification and leave them out of the decision. Never advance the clock to include them. Keep a supplied example's recorded `asOf` when only replaying it. Then reevaluate a copy. Show old and new values, affected checks, changed candidates and why. Keep a preview separate until adopted. Never save a hypothetical trial as evidence.
 
 - Recheck thresholds against unrounded observations and applicable disputes. Switching from rated to tested runtime requires the matching attribute and evidence.
 - A new limit can make a preference redundant, such as requiring 32 h after preferring 30 h. The evaluator refuses that input. Say the new limit covers the preference, then remove from the copy the preference, its ID in `prefer` and `weights`. Keep the original tests and points until the shopper adopts the change. If no value could meet both, ask which one to change.

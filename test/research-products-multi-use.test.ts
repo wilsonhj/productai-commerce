@@ -191,7 +191,14 @@ test('a preference can sit inside a required range but must tighten its own side
     assert.deepEqual(answer.rows.map(r => r.uses[0].preferences[0].status), statuses);
   }
   assess(within(range, 'lte', 100)); // Exactly 100 g still satisfies both.
+  // A reading can round to both limits within the unit-conversion tolerance.
+  // At 100.000000000075 g it would fail >100 g but pass >=100.00000000015 g.
+  assess(within([['gt', 100]], 'gte', 100.0000000004));
+  assess(within([['gt', 100], ['lte', 300]], 'lt', 100.0000000004));
   for (const [bounds, op, target] of [
+    [[['gt', 100]], 'gte', 100.00000000015], [[['lt', 100]], 'lte', 99.99999999985],
+    [[['gt', 100], ['lte', 300]], 'lt', 100.00000000015], // No reading clears both strict limits.
+    [[['gte', 50], ['lt', 100]], 'gt', 99.99999999985],
     [range, 'lte', 300], [range, 'lte', 350], [range, 'gte', 100], // No tighter than the range.
     [range, 'lte', 90], [range, 'lt', 100], [range, 'gt', 300], [[['gt', 100], ['lte', 300]], 'lte', 100], // Nothing can meet both.
     [[['gte', 100]], 'lte', 250], [[...range, ['eq', 200]], 'lte', 250],
