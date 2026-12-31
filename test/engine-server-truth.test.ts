@@ -159,6 +159,9 @@ test('guidance that fails or is not configured is a tool error, never an empty a
       assert.deepEqual([result.isError, result.data.error], [true, code], tool);
     }
     // One approval pays for one attempt, even when it fails.
+    for (const [tool, args] of [
+      ['case_consult', { terms: ['battery'], approved: question }], ['case_check_claim', { claim: 'x is y', approved: claim }],
+    ] as const) assert.equal((await call(tool, { caseId, ...args })).data.error, 'invalid_input', tool);
     assert.deepEqual(attempts, ['ground', 'consult', 'check']);
   }
   const { call, caseId } = await opened();

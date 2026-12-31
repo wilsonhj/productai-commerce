@@ -204,6 +204,7 @@ test('a preference can sit inside a required range but must tighten its own side
     [[['gte', 50], ['lt', 100]], 'gt', 99.99999999985],
     [range, 'lte', 300], [range, 'lte', 350], [range, 'gte', 100], // No tighter than the range.
     [range, 'lte', 90], [range, 'lt', 100], [range, 'gt', 300], [[['gt', 100], ['lte', 300]], 'lte', 100], // Nothing can meet both.
+    [range, 'gte', 350], [[['gte', 13]], 'gte', 33.02 / 2.54], // Above the range, and 13 in converted from cm.
     [[['gte', 100]], 'lte', 250], [[...range, ['eq', 200]], 'lte', 250],
   ] as [[string, number][], string, number][])
     reject(within(bounds, op, target), '$.multiUse.preferences[0].attribute');
@@ -465,4 +466,39 @@ test('at the same distance, the first use to change the result wins over a later
   assert.deepEqual(change, { from: 2, to: 3, outcome: 'ahead', leaderId: 'A', tiedIds: [] });
   for (const points of [[2, 3, 6], [2, 2, 5]])
     assert.equal(assess(comparison(points, ['+-', '+-+', '-++'], ['--', '+--', '+++'])).multiUse.outcome, 'tied');
+});
+
+test('no lead is announced while another product still lacks evidence for a must-have', () => {
+  const input = comparison([1, 1], ['+', '+'], ['-', '+'], ['+', '+']);
+  const observations = [...input.observations, ...['A', 'B'].map(id =>
+    ({ ...input.observations[0], id: `${id}-gate`, candidateId: id, attribute: 'gate', value: true }))];
+  const { outcome, leaderId, nextCheck } = assess({ ...input, observations, requirements: [{ id: 'gate', attribute: 'gate', op: 'eq', target: true }] }).multiUse;
+  assert.deepEqual([outcome, leaderId, nextCheck], ['needs_evidence', null, { candidateId: 'C', requirementId: 'gate' }]);
+});
+
+test('a suggested point change never exceeds 100', () => {
+  // Raising use1 from 55 to 101 would be nearer, but points stop at 100.
+  const { useId, from, to } = assess(comparison([18, 55, 83], ['+', '?', '+'], ['-', '?', '-'])).multiUse.sensitivity!;
+  assert.deepEqual([useId, from, to], ['use2', 83, 37]);
+});
+
+test('nextCheck keeps a decisive question over a later one worth more points', () => {
+  assert.deepEqual(assess(comparison([1, 2], ['?', '+'], ['-', '?'], ['-', '+'])).multiUse.nextCheck, { candidateId: 'A', requirementId: 'test0.0' });
+});
+
+test('evidence never counts for a product whose identity is unconfirmed', () => {
+  const input = comparison([1, 1], ['+', '+'], ['+', '-']);
+  const candidates = input.candidates.map((candidate, i) => ({ ...candidate, resolved: i > 0 }));
+  const [{ status, reason, citations }] = assess({ ...input, candidates }).multiUse.rows[0].uses[0].preferences;
+  assert.deepEqual([status, reason, citations], ['unknown', 'unresolved_identity', []]);
+});
+
+test('a use reports a miss on any of its must-haves, not only the first', () => {
+  const input = comparison([1, 1], ['+', '+'], ['-', '-']);
+  const requirements = ['first', 'second'].map(id => ({ id, attribute: id, op: 'eq', target: true }));
+  const observations = [...input.observations, ...['A', 'B'].flatMap(id => requirements.map(r =>
+    ({ ...input.observations[0], id: `${id}-${r.id}`, candidateId: id, attribute: r.id, value: id === 'A' || r.id === 'first' })))];
+  const [first, ...rest] = input.multiUse.uses;
+  const { rows } = assess({ ...input, requirements, observations, multiUse: { ...input.multiUse, uses: [{ ...first, must: ['first', 'second'] }, { ...rest[0], must: ['first'] }] } }).multiUse;
+  assert.deepEqual(rows.map(row => row.uses.map(use => use.mustStatus)), [['pass', 'pass'], ['fail', 'pass']]);
 });
