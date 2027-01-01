@@ -1,6 +1,6 @@
 // Saving a purchase case to the cases directory, and reading it back as a file and as a case page.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -504,4 +504,131 @@ test('a save that fails is not remembered as the saved copy', async t => {
   rmSync(join(dir, 'c.json'), { recursive: true });
   writeFileSync(join(dir, 'c.json'), JSON.stringify(record));
   await store.write('c', { ...record, example: false });
+});
+
+test('competing saves of one case never both succeed, and a lock left by a crash does not block saving', async t => {
+  const dir = casesDir(t);
+  const record = JSON.parse(readFileSync(new URL('./fixtures/cases/espresso-example.json', import.meta.url), 'utf8'));
+  const [a, b] = [caseStore(dir), caseStore(dir)];
+  for (let round = 0; round < 40; round++) {
+    const id = `c${round}`;
+    await a.write(id, record);
+    b.take((await b.read(id))!);
+    const named = (name: string) => ({ ...record, item: { ...record.item, name } });
+    const results = await Promise.allSettled([a.write(id, named('A')), b.write(id, named('B'))]);
+    assert.deepEqual(results.map(result => result.status).sort(), ['fulfilled', 'rejected']);
+    const saved = JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')).item.name;
+    assert.equal(saved, results[0].status === 'fulfilled' ? 'A' : 'B');
+  }
+  const lock = join(dir, '.c0.json.lock');
+  writeFileSync(lock, 'left by a crash');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  const saver = caseStore(dir);
+  await saver.write('c0', record, true);
+  assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('.')), []);
+});
+
+test('a sellout recorded before the decision time moves still holds the older quote after a restock replaces it', async t => {
+  const dir = casesDir(t);
+  const first = await withCheckout(checkoutStub(), { casesDir: dir });
+  await first.call('case_save', { caseId: first.caseId });
+  const { caseId } = first;
+  for (const early of [false, true]) {
+    const { call } = await connect(undefined, undefined, undefined, { casesDir: dir, now: () => new Date('2026-12-02T04:00:00Z') });
+    await call('case_load', { caseId });
+    const quote = (await call('case_load', { caseId })).data.paths[0];
+    const second = async (stock: string, id: string, observedAt: string) => {
+      const path = JSON.parse(JSON.stringify(offer('second', 320000, 24000).path).replaceAll('"e1"', `"${id}"`));
+      const { data, isError } = await call('case_record_offer', { caseId, path: { ...path, seller: quote.seller, domain: quote.domain, offered: { ...quote.offered, evidence: id },
+        fulfilment: { ...quote.fulfilment, stock, evidence: id } }, evidence: [{ ...evidence(id, `https://${quote.domain}/second`), observedAt }] });
+      assert.equal(isError, false, JSON.stringify(data));
+    };
+    if (early) await second('sold_out', 'early', '2026-12-01T20:00:00Z');
+    await second('sold_out', 'gone', '2026-12-02T02:30:00Z');
+    await second('ready', 'back', '2026-12-02T03:00:00Z');
+    const held = (c: { unranked: { path: string; reason: string }[] }) => c.unranked.find(a => a.path === 'best-buy')?.reason;
+    // Until the time moves, the earlier sellout still holds the quote.
+    if (early) assert.equal(held((await call('case_compare', { caseId })).data as any), 'sold_out');
+    const { comparison } = (await call('case_load', { caseId, asOf: '2026-12-01T19:00:00-08:00' })).data;
+    assert.equal(comparison.first, 'second');
+    assert.equal(held(comparison), 'sold_out');
+    assert.equal(comparison.couldChange, null);
+  }
+});
+
+test('a reopened case withholds the postal code from the category, an observed currency and a savings channel', async t => {
+  const dir = casesDir(t);
+  const code = '92705';
+  const c = { id: 'private', item: { ...item, shelf: { slug: `laptops-${code}`, status: 'unresolved' } },
+    context: { ...context, destination: { country: 'US', postalCode: code } }, paths: [offer('best-buy', 300000, 24000).path, { ...offer('plain', 300000, 24000).path, domain: 'best-buy.example' }] as any[], evidence: { e1: evidence('e1') } };
+  c.paths[0].lines[0].observed = { cents: 1, currency: code, rate: 1, rateEvidence: 'e1' };
+  Object.assign(c, { platform: { lookups: { 'best-buy.example': { state: 'scoped_negative', offers: 0, channels: ['catalog', `store-${code}`], checkedAt: '2026-12-01T18:00:00Z', evidence: 'e1', freshness: 'measured' } } } });
+  writeFileSync(join(dir, 'private.json'), JSON.stringify(c));
+  const { call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const result = await call('case_load', { caseId: 'private' });
+  assert.equal(result.isError, false, JSON.stringify(result.data));
+  assert.doesNotMatch(JSON.stringify(result.data), /92705/);
+  assert.equal(result.data.platform.lookups['best-buy.example'].channels[0], 'catalog');
+  const brief = await call('case_checkout_brief', { caseId: 'private', pathId: 'plain' });
+  assert.equal(brief.isError, false, JSON.stringify(brief.data));
+  assert.doesNotMatch(JSON.stringify(brief.data), /92705/);
+});
+
+test('a source id cannot borrow a server prefix to carry the postal code', async t => {
+  const dir = casesDir(t);
+  const { call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const destination = { country: 'US', postalCode: '92705' };
+  const { caseId } = (await call('case_open', { item, context: { ...context, destination } })).data;
+  const named = offer('best-buy', 300000, 24000);
+  for (const prefix of ['claim', 'law', 'gate', 'codes', 'lead', 'policy']) {
+    const { data } = await call('case_record_offer', { caseId, path: named.path, evidence: [...named.evidence, evidence(`${prefix}:mine`)] });
+    assert.equal(data.error, 'invalid_input', prefix);
+  }
+  await call('case_record_offer', { caseId, ...named });
+  await call('case_save', { caseId });
+  const saved = JSON.parse(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+  for (const id of ['claim:92705', 'lead:92705.1', 'policy:92705.example:returns:1.1', 'codes:s-92705.example:1', 'law:92705:x']) {
+    writeFileSync(join(dir, 'older.json'), JSON.stringify({ ...saved, evidence: { ...saved.evidence, [id]: evidence(id) } }));
+    assert.equal((await call('case_load', { caseId: 'older' })).data.error, 'not_available', id);
+  }
+  // The numbers this server and its provider give are not the code.
+  const kept = { 'lead:2.1': evidence('lead:2.1'), 'law:pack-92705:x': { ...evidence('law:pack-92705:x'), source: 'truth_graph', url: null } };
+  writeFileSync(join(dir, 'newer.json'), JSON.stringify({ ...saved, evidence: { ...saved.evidence, ...kept } }));
+  assert.equal((await call('case_load', { caseId: 'newer' })).isError, false);
+});
+
+test('a code, policy or offer search pending while another session saves still records its answer', async t => {
+  const dir = casesDir(t);
+  const url = 'https://best-buy.example/returns';
+  const searches = (name: string, before: () => Promise<void> = async () => {}) => ({
+    casesDir: dir,
+    checkout: { ...checkoutStub().checkout, lookupMerchant: async () => { await before(); return codesFound(); } },
+    policy: { find: async () => { await before(); return [{ url, title: name, text: `Rule from ${name}.` }]; } },
+    offers: { find: async () => { await before(); return [{ title: `Listing from ${name}`, seller: 'Shop', url: 'https://shop.example/p', priceCents: 1000 }]; } },
+  }) as unknown as Parameters<typeof connect>[3] & { policy: Parameters<typeof connect>[1] };
+  const calls: [string, Record<string, string>, RegExp][] = [
+    ['case_check_codes', { pathId: 'best-buy' }, /^codes:/], ['case_find_policy', { pathId: 'best-buy', topic: 'price_match' }, /^policy:/], ['case_find_offers', {}, /^lead:/],
+  ];
+  for (const [tool, args, ids] of calls) {
+    let interrupt = async () => {};
+    const aOptions = searches('A', () => interrupt()), bOptions = searches('B');
+    const a = await connect(undefined, aOptions.policy, undefined, aOptions), b = await connect(undefined, bOptions.policy, undefined, bOptions);
+    const caseId = `pending-${tool.slice(5).replace('_', '-')}`;
+    const { path, evidence: sources } = offer('best-buy', 300000, 24000);
+    writeFileSync(join(dir, `${caseId}.json`), JSON.stringify({ id: caseId, item, context, paths: [path], evidence: { e1: sources[0] } }));
+    await a.call('case_load', { caseId });
+    interrupt = async () => {
+      await b.call('case_load', { caseId });
+      const other = await b.call(tool, { caseId, ...args });
+      assert.equal(other.isError, false, JSON.stringify(other.data));
+      await b.call('case_save', { caseId });
+      await a.call('case_load', { caseId, discardChanges: true });
+    };
+    const answer = await a.call(tool, { caseId, ...args });
+    assert.equal(answer.isError, false, `${tool}: ${JSON.stringify(answer.data)}`);
+    const kept = (await a.call('case_load', { caseId })).data.evidence.filter((e: { id: string }) => ids.test(e.id));
+    // Each answer keeps its own number, whatever the number of entries it wrote.
+    assert.deepEqual([...new Set(kept.map((e: { id: string }) => /^(?:codes:[^:]+|policy:[^:]+:[^:]+|lead):(\d+)/.exec(e.id)![1]))], ['1', '2'], tool);
+  }
 });

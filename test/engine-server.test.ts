@@ -1058,3 +1058,23 @@ test('the offer that could change the decision is one a check can clear, and is 
     assert.equal(couldChange === null ? null : couldChange.confirmed, expected, name);
   }
 });
+
+test('a cheaper quote is not put forward when the same stock was later seen sold out, however long ago', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const at = async (id: string, stock: string, cents: number, observedAt: string) => {
+    const { path } = offer('cheap', cents, 16000);
+    const renamed = JSON.parse(JSON.stringify(path).replaceAll('"e1"', `"${id}"`));
+    const added = await call('case_record_offer', { caseId, path: { ...renamed, id, fulfilment: { ...renamed.fulfilment, stock } },
+      evidence: [{ ...evidence(id, 'https://cheap.example/item'), observedAt }] });
+    assert.equal(added.isError, false, JSON.stringify(added.data));
+  };
+  await at('morning', 'ready', 200000, '2026-11-20T08:00:00Z');
+  const named = async () => (await call('case_compare', { caseId })).data.couldChange?.path ?? null;
+  assert.equal(await named(), 'morning');
+  await at('afternoon', 'sold_out', 210000, '2026-11-20T15:00:00Z');
+  assert.equal(await named(), null);
+  // A later check of the quote itself counts again.
+  await at('evening', 'ready', 205000, '2026-11-20T18:00:00Z');
+  assert.equal(await named(), 'evening');
+});

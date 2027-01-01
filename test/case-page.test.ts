@@ -1132,3 +1132,12 @@ test('a seller name that repeats the postal code is withheld from its cost lines
   assert.doesNotMatch(html, /98101/);
   assert.match(text(html), /Cost lines for Withheld/);
 });
+
+test('an unsupported credit shows neither its amount nor the foreign amount it came from', async t => {
+  const c = fixture('espresso-example.json');
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].lines.push({ kind: 'credit', cents: 7700, status: 'confirmed', evidence: 'weak', redeem: 'later', observed: { cents: 6543, currency: 'EUR', rate: 1.177, rateEvidence: 'e-quotes' } });
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  assert.match(text(html), /Credit — Needs confirmation/);
+  assert.doesNotMatch(text(html), /65\.43|77\.00|1\.177/);
+});

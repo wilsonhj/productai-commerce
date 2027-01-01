@@ -303,6 +303,11 @@ function inventoryKey(c: PurchaseCase, p: StockListing): string | null {
   return JSON.stringify([seller, unit, method, place?.trim().toLowerCase().replace(/\s+/g, ' ')]);
 }
 
+// Which stock an observation is about does not depend on the case clock, only whether it counts yet.
+function recordedKey(c: PurchaseCase, p: StockListing): string | null {
+  return inventoryKey({ ...c, context: { ...c.context, asOf: '9999-12-31T23:59:59Z' } }, p);
+}
+
 // Compare each pair directly. An extra identifier can refine a model, but a
 // missing GTIN must never join two conflicting GTINs through a third quote.
 function sameItem(c: PurchaseCase, a: StockListing, b: StockListing): boolean {
@@ -318,23 +323,25 @@ function supersedes(c: PurchaseCase, evidence: EvidenceId, previous: EvidenceId)
 
 /** Replacing an offer retires its price. Its stock check can still restrict other quotes.
  * Keep only the latest check per restriction and exact inventory, with the original
- * identifiers so a quote missing a GTIN cannot pass the restriction to a different unit. */
+ * identifiers so a quote missing a GTIN cannot pass the restriction to a different unit.
+ * A check later than the decision time is kept beside an earlier one: it counts once that time moves. */
 export function recordPath(c: PurchaseCase, path: Path): PurchaseCase {
   const old = c.paths.find(p => p.id === path.id);
   const next = { ...c, paths: [...c.paths.filter(p => p !== old), path] };
   if (!old) return next;
   const { method, place, stock, evidence } = old.fulfilment;
   if (stock !== 'sold_out' && stock !== 'orderable') return next;
-  const key = inventoryKey(c, old);
-  const issue = stockReason(c, old, decisionTime(c.context));
-  if (!key || (issue && issue !== 'sold_out')) return next;
+  const key = recordedKey(c, old);
+  const asOf = decisionTime(c.context);
+  if (!key || stockReason(c, old, asOf) === 'unknown_stock') return next;
+  const later = (id: EvidenceId) => compareInstant(c.evidence[id].observedAt, asOf) > 0;
 
   const history = c.priorStock ?? [];
-  const previous = history.find(p => p.fulfilment.stock === stock && inventoryKey(c, p) === key
+  const previous = history.filter(p => p.fulfilment.stock === stock && later(p.fulfilment.evidence) === later(evidence) && recordedKey(c, p) === key
     && !!p.offered.gtin === !!old.offered.gtin && !!p.offered.mpn === !!old.offered.mpn && sameItem(c, p, old));
-  if (previous && !supersedes(c, evidence, previous.fulfilment.evidence)) return next;
+  if (previous.some(p => !supersedes(c, evidence, p.fulfilment.evidence))) return next;
   const check: PriorStock = { domain: old.domain, offered: old.offered, fulfilment: { method, place, stock, evidence } };
-  return { ...next, priorStock: [...history.filter(p => p !== previous), check] };
+  return { ...next, priorStock: [...history.filter(p => !previous.includes(p)), check] };
 }
 
 // Stock can be downgraded by another observation, never upgraded. After a
@@ -363,6 +370,18 @@ function stockUpdates(c: PurchaseCase, asOf: string) {
     }
   }
   return updates;
+}
+
+/** Whether the same stock was last seen sold out, in this quote's own check or a later one, however old. */
+function lastSeenSoldOut(c: PurchaseCase, quote: Path): boolean {
+  const { stock, evidence } = quote.fulfilment;
+  if (stock === 'sold_out') return true;
+  const key = recordedKey(c, quote);
+  // A quote with no stock check of its own cannot be newer than a sellout.
+  const checked = stock !== 'unknown' && supports(c, quote, evidence, 'stock') ? c.evidence[evidence].observedAt : null;
+  return key !== null && [...c.paths, ...(c.priorStock ?? [])].some(other => other.fulfilment.stock === 'sold_out'
+    && supports(c, other, other.fulfilment.evidence, 'stock') && recordedKey(c, other) === key && sameItem(c, other, quote)
+    && (checked === null || compareInstant(c.evidence[other.fulfilment.evidence].observedAt, checked) >= 0));
 }
 
 /** Whether a line's own source can establish its amount. A line with no amount claims nothing. */
@@ -618,7 +637,6 @@ export function compareCase(c: PurchaseCase): Comparison {
     first: first?.path ?? null,
     fallback: fallback?.path ?? null,
     savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,
-    // However old the check, an offer last seen sold out is not put forward.
-    couldChange: couldChange(first, all.filter(a => !a.ranked && byId.get(a.path)!.path.fulfilment.stock !== 'sold_out')),
+    couldChange: couldChange(first, all.filter(a => !a.ranked && !lastSeenSoldOut(c, byId.get(a.path)!.path))),
   };
 }

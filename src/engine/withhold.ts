@@ -5,7 +5,7 @@ import { hasPostalCode, inspectSource } from './postal.ts';
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'window', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'window', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country', 'slug', 'currency', 'channels']);
 // Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
 const identifiers = new Set(['mpn', 'gtin']);
 export const withheld = 'Withheld: this may contain your postal code';
@@ -23,11 +23,12 @@ export function displayField(value: string, postalCode?: string, key = ''): stri
   return value;
 }
 
-function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
-  if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
+function withheldFrom(value: unknown, postalCode: string | undefined, key = ''): unknown {
+  if (typeof value === 'string') return freeText.has(key) ? displayField(value, postalCode, key) : value;
+  // A list's strings are judged by the field that holds the list.
+  if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode, key));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? displayField(entry, postalCode, key) : withheldFrom(entry, postalCode)]));
+  return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, withheldFrom(entry, postalCode, name)]));
 }
 /** The case as the pages and case_load show it: the postal code withheld from every free-text field. */
 export function withheldCase(c: PurchaseCase) {
@@ -61,11 +62,15 @@ export function sharedCase(c: PurchaseCase): PurchaseCase {
   };
 }
 
-// Ids this server makes hold a provider's own numbers, and a shopper's often hold a date. A short postal
-// code could match either by chance.
-const serverId = /^(?:claim|law|gate|codes|lead|policy):/;
+/** Evidence ids this server makes. A shopper's own source cannot use one of these prefixes. */
+export const serverId = /^(?:claim|law|gate|codes|lead|policy):/;
+// A short postal code could match a counter, a provider's pack number or a date by chance. Only the exact
+// places this server writes them are skipped; the rest of an id is checked like any other.
+const counters = [/^(?:claim|lead):\d{1,4}\.\d{1,3}(?::change)?$/, /(?<=^(?:codes|policy):.*):\d{1,4}(?:\.\d{1,3})?$/, /(?<!\d)20\d\d-\d\d-\d\d(?!\d)/g];
+const checkedId = (id: string) => counters.reduce((rest, counter) => rest.replace(counter, ''), id);
 /** Whether an offer or source id repeats the postal code. Ids tie the record together, so they cannot be withheld. */
 export function privateId(c: PurchaseCase): boolean {
   const { postalCode } = c.context.destination;
-  return [...c.paths.map(p => p.id), ...Object.keys(c.evidence).filter(id => !serverId.test(id))].some(id => hasPostalCode(id.replace(/(?<!\d)20\d\d-\d\d-\d\d(?!\d)/g, ''), postalCode, 'identifier'));
+  const sources = Object.values(c.evidence).filter(e => e.source !== 'truth_graph' || !/^(?:law|gate):/.test(e.id));
+  return [...c.paths, ...sources].some(({ id }) => hasPostalCode(checkedId(id), postalCode, 'identifier'));
 }

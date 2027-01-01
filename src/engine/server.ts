@@ -21,7 +21,7 @@ import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
-import { privateId, sharedCase, withheld } from './withhold.ts';
+import { privateId, serverId, sharedCase, withheld } from './withhold.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, stockTime, str } from './schema.ts';
 import type { Schema } from './schema.ts';
@@ -264,6 +264,14 @@ export function createCaseServer(options: {
   function withStore(c: PurchaseCase, domain: string, record: StoreRecord): PurchaseCase {
     return { ...c, platform: { ...c.platform, stores: { ...c.platform?.stores, [domain]: record } } };
   }
+  /** Adds sources the shopper or assistant supplied, which may not pass for this server's own. */
+  function withSupplied(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
+    if (added.some(e => serverId.test(e.id) && !Object.hasOwn(c.evidence, e.id))) {
+      throw invalid('evidence: ids starting with claim:, law:, gate:, codes:, lead: or policy: are made by this server; use another id');
+    }
+    return withEvidence(c, added);
+  }
+
   function withEvidence(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
     const merged: PurchaseCase['evidence'] = Object.assign(Object.create(null), c.evidence);
     for (const e of added) {
@@ -285,7 +293,8 @@ export function createCaseServer(options: {
     return merged;
   }
 
-  /** The next number whose evidence ids this case does not hold: a loaded case keeps those of earlier sessions. */
+  /** The next number whose evidence ids this case does not hold: a loaded case keeps those of earlier sessions.
+   * Take it once an answer arrives: while it was pending, the case may have taken in another session's ids. */
   function freeNumber(c: PurchaseCase, last: number, prefix: string): number {
     let n = last + 1;
     const ids = Object.keys(c.evidence);
@@ -312,7 +321,7 @@ export function createCaseServer(options: {
         .some(([cents, currency]) => currency === 'JPY' && typeof cents === 'number' && cents % 100 !== 0))) {
         throw invalid('case_record_offer: a JPY amount must be whole yen. Amounts are integer hundredths, so ¥149,800 is 14980000.');
       }
-      const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
+      const next = recordPath({ ...c, evidence: withSupplied(c, evidence) }, path);
       if (privateId(next)) throw invalid('case_record_offer: a path or evidence id repeats the postal code; use another id');
       commit(next);
       // Yen read back as currency show a hundredfold slip that no whole-yen check can catch.
@@ -324,7 +333,7 @@ export function createCaseServer(options: {
       const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');
       const c = caseOf(caseId);
       pathOf(c, pathId);
-      const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withEvidence(c, evidence) };
+      const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withSupplied(c, evidence) };
       if (privateId(next)) throw invalid('case_check_eligibility: an evidence id repeats the postal code; use another id');
       commit(next);
       const result = compareCase(next);
@@ -393,7 +402,6 @@ export function createCaseServer(options: {
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
     // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
-    const search = policySearches = freeNumber(c, policySearches, `policy:${host}:${topic}:`);
     let found;
     try {
       found = await options.policy.find(host, topic);
@@ -402,6 +410,7 @@ export function createCaseServer(options: {
       throw new ToolError(code, `the policy search for ${host} did not complete${error instanceof PolicyError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
     const observedAt = now().toISOString();
+    const search = policySearches = freeNumber(caseOf(caseId), policySearches, `policy:${host}:${topic}:`);
     // Ids carry the search number, so a later search never rewrites evidence a rule already cites.
     const pages = found.map((page, index) => ({
       evidence: `policy:${host}:${topic}:${search}.${index + 1}`,
@@ -428,7 +437,6 @@ export function createCaseServer(options: {
     if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
     // A lookup that fails after it was sent still counts: the provider may have counted it.
     checkoutLookupsLeft--;
-    const lookup = checkoutLookups = freeNumber(c, checkoutLookups, `codes:${host}:`);
     let answer: MerchantLookup;
     try {
       answer = await options.checkout.lookupMerchant(host);
@@ -441,6 +449,7 @@ export function createCaseServer(options: {
     const shown = permitLinks(answer, [host, apex, `www.${apex}`]);
     const channels = checkedChannels(shown);
     const checkedAt = now().toISOString();
+    const lookup = checkoutLookups = freeNumber(caseOf(caseId), checkoutLookups, `codes:${host}:`);
     const evidence = `codes:${host}:${lookup}`;
     const offers = shown.offers.map((offer, index) => {
       const offerId = `offer:${lookup}.${index + 1}`;
@@ -574,7 +583,6 @@ export function createCaseServer(options: {
     if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
     // A search that fails after it was sent still counts.
     offerSearchesLeft--;
-    const search = offerSearches = freeNumber(c, offerSearches, 'lead:');
     let found;
     try {
       found = await options.offers.find({ text, ...(partNumber ? { partNumber } : {}), country: c.context.destination.country, currency: c.context.currency });
@@ -583,6 +591,7 @@ export function createCaseServer(options: {
       throw new ToolError(code, `the offer search did not complete${error instanceof OfferError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
     const observedAt = now().toISOString();
+    const search = offerSearches = freeNumber(caseOf(caseId), offerSearches, 'lead:');
     const leads = found.map((lead, index) => ({ evidence: `lead:${search}.${index + 1}`, ...lead, seller: lead.seller.slice(0, 85), title: lead.title.slice(0, 180) }));
     if (leads.length) {
       const amount = (cents: number) => `${c.context.currency} ${(cents / 100).toFixed(2)}`;
@@ -699,7 +708,6 @@ export function createCaseServer(options: {
       result = { caseId: id, status: answer.status, checkId, reason: claimReason(answer.reason), note: 'The claim was not graded. This says nothing for or against it.' };
     } else {
       const observedAt = now().toISOString();
-      // Numbered when graded: while it was pending, the case may have taken in claims from another session.
       const number = claimChecks = freeNumber(caseOf(id), claimChecks, 'claim:');
       const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);

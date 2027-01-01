@@ -82,9 +82,9 @@ export function pathOf(c: PurchaseCase, id: string): Path {
  * cannot establish its amount is "unconfirmed", and such a credit's amount is withheld, as everywhere else.
  */
 export function recordedLines(c: PurchaseCase, p: Path) {
-  return p.lines.map(line => {
-    const backed = lineSupported(c, p, line);
-    return { ...line, status: backed ? line.status : 'unconfirmed' as const, cents: backed || line.kind !== 'credit' ? line.cents : null,
+  return p.lines.map(({ observed, ...line }) => {
+    const backed = lineSupported(c, p, line), shown = backed || line.kind !== 'credit';
+    return { ...line, ...(observed && shown && { observed }), status: backed ? line.status : 'unconfirmed' as const, cents: shown ? line.cents : null,
       observedAt: c.evidence[line.evidence].observedAt };
   });
 }
@@ -104,8 +104,8 @@ export function checkoutBrief(c: PurchaseCase, pathId: string) {
     throw new BriefError('not_available', `path "${pathId}" cannot be bought as recorded: ${assessed.reason}${assessed.nextCheck ? '. ' + assessed.nextCheck : ''}`);
   }
   const { path, ...details } = assessed;
-  const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
   const shown = sharedCase(c), seen = pathOf(shown, pathId);
+  const last = own(shown.platform?.lookups, sellerHost(p.domain) ?? '');
   const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, assessed.stockUpdate?.evidence, ...p.lines.map(l => l.evidence)]);
   return {
     caseId, pathId: path, asOf: result.asOf, seller: seen.seller, domain: seen.domain, ...details, ...(c.example && { example: true }),
