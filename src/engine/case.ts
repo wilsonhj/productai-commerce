@@ -322,26 +322,19 @@ function supersedes(c: PurchaseCase, evidence: EvidenceId, previous: EvidenceId)
 }
 
 /** Replacing an offer retires its price. Its stock check can still restrict other quotes.
- * Keep only the latest check per restriction and exact inventory, with the original
- * identifiers so a quote missing a GTIN cannot pass the restriction to a different unit.
- * A check later than the decision time is kept beside an earlier one: it counts once that time moves. */
+ * Keep every distinct check, since the decision time can move to between two of them, with the original
+ * identifiers so a quote missing a GTIN cannot pass the restriction to a different unit. */
 export function recordPath(c: PurchaseCase, path: Path): PurchaseCase {
   const old = c.paths.find(p => p.id === path.id);
   const next = { ...c, paths: [...c.paths.filter(p => p !== old), path] };
   if (!old) return next;
   const { method, place, stock, evidence } = old.fulfilment;
   if (stock !== 'sold_out' && stock !== 'orderable') return next;
-  const key = recordedKey(c, old);
-  const asOf = decisionTime(c.context);
-  if (!key || stockReason(c, old, asOf) === 'unknown_stock') return next;
-  const later = (id: EvidenceId) => compareInstant(c.evidence[id].observedAt, asOf) > 0;
-
-  const history = c.priorStock ?? [];
-  const previous = history.filter(p => p.fulfilment.stock === stock && later(p.fulfilment.evidence) === later(evidence) && recordedKey(c, p) === key
-    && !!p.offered.gtin === !!old.offered.gtin && !!p.offered.mpn === !!old.offered.mpn && sameItem(c, p, old));
-  if (previous.some(p => !supersedes(c, evidence, p.fulfilment.evidence))) return next;
+  if (!recordedKey(c, old) || stockReason(c, old, decisionTime(c.context)) === 'unknown_stock') return next;
   const check: PriorStock = { domain: old.domain, offered: old.offered, fulfilment: { method, place, stock, evidence } };
-  return { ...next, priorStock: [...history.filter(p => !previous.includes(p)), check] };
+  const history = c.priorStock ?? [], same = JSON.stringify(check);
+  // Editing an offer without a new check repeats the one it has.
+  return history.some(p => JSON.stringify(p) === same) ? next : { ...next, priorStock: [...history, check] };
 }
 
 // Stock can be downgraded by another observation, never upgraded. After a
@@ -372,7 +365,8 @@ function stockUpdates(c: PurchaseCase, asOf: string) {
   return updates;
 }
 
-/** Whether the same stock was last seen sold out, in this quote's own check or a later one, however old. */
+/** Whether the same stock was last seen sold out, in this quote's own check or a later one, however old. A sellout
+ * past the decision time counts too: the shopper already knows of it, so the offer is not worth suggesting. */
 function lastSeenSoldOut(c: PurchaseCase, quote: Path): boolean {
   const { stock, evidence } = quote.fulfilment;
   if (stock === 'sold_out') return true;

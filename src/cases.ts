@@ -1,7 +1,8 @@
 // Purchase-case files in one local directory, read when a page asks for them.
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { PurchaseCase } from './engine/case.ts';
 import { parseCase } from './engine/load.ts';
@@ -16,26 +17,27 @@ export class SavedCopyChanged extends Error {}
 /** The saved file is not a valid case, so nothing can say what a save would replace. */
 export class SavedCopyUnreadable extends Error {}
 
-// A save holds its lock for milliseconds, so one this old was left by a process that stopped.
-const abandonedMs = 5_000;
-/** Runs one save of a case at a time across every process using the directory. */
-async function locked(path: string, save: () => Promise<void>): Promise<void> {
-  const owner = randomUUID();
-  for (;;) {
-    try {
-      await writeFile(path, owner, { flag: 'wx' });
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-    const held = await stat(path).catch(() => null);
-    if (held && Date.now() - held.mtimeMs > abandonedMs) await rm(path, { force: true });
-    else await wait(10);
-  }
+const busy = 5; // SQLITE_BUSY: another connection holds the lock.
+const lockWaitMs = 10_000;
+/**
+ * Runs one save at a time across every process using the directory. SQLite's file lock belongs to its
+ * process: the operating system frees it when that process ends, so a crash never leaves it held and no
+ * live holder can lose it. The file itself stays empty.
+ */
+async function locked(dir: string, save: () => Promise<void>): Promise<void> {
+  const lock = new DatabaseSync(join(dir, '.cases.lock'));
   try {
+    for (const deadline = Date.now() + lockWaitMs; ; await wait(10)) {
+      try {
+        lock.exec('PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE');
+        break;
+      } catch (error) {
+        if ((error as { errcode?: number }).errcode !== busy || Date.now() > deadline) throw error;
+      }
+    }
     await save();
   } finally {
-    if (await readFile(path, 'utf8').catch(() => '') === owner) await rm(path, { force: true });
+    lock.close();
   }
 }
 export type CaseStore = ReturnType<typeof caseStore>;
@@ -70,12 +72,12 @@ export function caseStore(dir: string) {
     /** Whether the file is a different copy from the one this store last took or wrote. */
     changed: (file: CaseFile): boolean => seen.get(file.id) !== contentOf(file),
     /** Writes the case to `<id>.json`. Each write publishes one whole snapshot by renaming its own temporary file.
-     * Refuses to replace a copy another session saved, unless told to. A lock file keeps that check and the
+     * Refuses to replace a copy another session saved, unless told to. A lock keeps that check and the
      * rename together when two processes save at once. */
     async write(id: string, record: PurchaseCase, replace = false): Promise<void> {
       if (!caseId.test(id)) throw new Error('the case id is not a plain file name');
       const text = JSON.stringify(record, null, 2) + '\n';
-      const write = (writing.get(id) ?? Promise.resolve()).catch(() => {}).then(() => locked(join(dir, `.${id}.json.lock`), async () => {
+      const write = (writing.get(id) ?? Promise.resolve()).catch(() => {}).then(() => locked(dir, async () => {
         const current = replace ? undefined : await read(id);
         if (current && 'error' in current) throw new SavedCopyUnreadable(id);
         if (current && seen.get(id) !== contentOf(current)) throw new SavedCopyChanged(id);

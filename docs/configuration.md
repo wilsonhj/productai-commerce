@@ -151,7 +151,7 @@ Hosted, pilot and container settings keep research and claim checks off. Empty c
 
 ### `CASES_DIR`
 
-The directory the local case pages read purchase-case files from, and where the purchase-case server's `case_save` tool writes them and `case_load` reopens them. Unset or empty, the case pages do not exist and both tools answer `not_configured`.
+The directory the local case pages read purchase-case files from, and where the purchase-case server's `case_save` tool writes them and `case_load` reopens them. Saving also creates an empty `.cases.lock` file there, which keeps two sessions from saving at once. Unset or empty, the case pages do not exist and both tools answer `not_configured`.
 
 - The pages run on a loopback server only. The server refuses to start with `CASES_DIR` in the hosted, pilot or container profile, and when the directory does not exist.
 - Each `<name>.json` file is one case, at `/cases/<name>`. A name is letters, digits, `-` and `_`.

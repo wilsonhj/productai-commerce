@@ -65,12 +65,13 @@ export function sharedCase(c: PurchaseCase): PurchaseCase {
 /** Evidence ids this server makes. A shopper's own source cannot use one of these prefixes. */
 export const serverId = /^(?:claim|law|gate|codes|lead|policy):/;
 // A short postal code could match a counter, a provider's pack number or a date by chance. Only the exact
-// places this server writes them are skipped; the rest of an id is checked like any other.
-const counters = [/^(?:claim|lead):\d{1,4}\.\d{1,3}(?::change)?$/, /(?<=^(?:codes|policy):.*):\d{1,4}(?:\.\d{1,3})?$/, /(?<!\d)20\d\d-\d\d-\d\d(?!\d)/g];
-const checkedId = (id: string) => counters.reduce((rest, counter) => rest.replace(counter, ''), id);
+// places this server writes them in a source id are skipped; the rest of an id is checked like any other.
+const counters = [/^(?:claim|lead):\d{1,4}\.\d{1,3}(?::change)?$/, /(?<=^(?:codes|policy):.*):\d{1,4}(?:\.\d{1,3})?$/];
+const dates = /(?<!\d)20\d\d-\d\d-\d\d(?!\d)/g;
 /** Whether an offer or source id repeats the postal code. Ids tie the record together, so they cannot be withheld. */
 export function privateId(c: PurchaseCase): boolean {
   const { postalCode } = c.context.destination;
-  const sources = Object.values(c.evidence).filter(e => e.source !== 'truth_graph' || !/^(?:law|gate):/.test(e.id));
-  return [...c.paths, ...sources].some(({ id }) => hasPostalCode(checkedId(id), postalCode, 'identifier'));
+  const sources = Object.values(c.evidence).filter(e => e.source !== 'truth_graph' || !/^(?:law|gate):/.test(e.id))
+    .map(e => counters.reduce((id, counter) => id.replace(counter, ''), e.id));
+  return [...c.paths.map(p => p.id), ...sources].some(id => hasPostalCode(id.replace(dates, ''), postalCode, 'identifier'));
 }

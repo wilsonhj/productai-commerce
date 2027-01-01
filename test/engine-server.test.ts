@@ -1077,4 +1077,7 @@ test('a cheaper quote is not put forward when the same stock was later seen sold
   // A later check of the quote itself counts again.
   await at('evening', 'ready', 205000, '2026-11-20T18:00:00Z');
   assert.equal(await named(), 'evening');
+  // A sellout the shopper already knows of counts here even when it is later than the decision time.
+  await at('tomorrow', 'sold_out', 205000, '2026-12-02T09:00:00Z');
+  assert.equal(await named(), null);
 });

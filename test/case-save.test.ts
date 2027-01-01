@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -154,7 +157,7 @@ test('overlapping saves of one case both succeed and leave the later case in a v
   ]);
   for (const result of [results[0], results[2]]) assert.equal(result.isError, false, JSON.stringify(result.data));
   assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.length, 2);
-  assert.deepEqual(readdirSync(dir), [`${caseId}.json`], 'no temporary file is left behind');
+  assert.deepEqual(readdirSync(dir).filter(name => name !== '.cases.lock'), [`${caseId}.json`], 'no temporary file is left behind');
 });
 
 test('saving needs a cases directory, and a case id that is not a plain file name is refused', async t => {
@@ -215,7 +218,8 @@ test('replacing an inventory check cannot restore a different quote or its match
     assert.equal((await brief()).data.error, 'not_available');
     assert.equal((await call('case_save', { caseId })).isError, false);
     const saved = parseCase(readFileSync(join(dir, caseId + '.json'), 'utf8'));
-    assert.equal(saved.priorStock?.length, 1);
+    // Both retired checks stay: the decision time can move to between them.
+    assert.equal(saved.priorStock?.length, 2);
     const result = compareCase(saved);
     assert.deepEqual(result, data);
     const shop = [...result.ranked, ...result.unranked].find(a => a.path === 'shop');
@@ -506,7 +510,7 @@ test('a save that fails is not remembered as the saved copy', async t => {
   await store.write('c', { ...record, example: false });
 });
 
-test('competing saves of one case never both succeed, and a lock left by a crash does not block saving', async t => {
+test('competing saves of one case never both succeed, and a save waits for a live lock but not a dead one', async t => {
   const dir = casesDir(t);
   const record = JSON.parse(readFileSync(new URL('./fixtures/cases/espresso-example.json', import.meta.url), 'utf8'));
   const [a, b] = [caseStore(dir), caseStore(dir)];
@@ -520,13 +524,20 @@ test('competing saves of one case never both succeed, and a lock left by a crash
     const saved = JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')).item.name;
     assert.equal(saved, results[0].status === 'fulfilled' ? 'A' : 'B');
   }
-  const lock = join(dir, '.c0.json.lock');
-  writeFileSync(lock, 'left by a crash');
+  // A save waits while another process holds the lock, however long ago it took it, and goes on once that process dies.
+  const holder = spawn(process.execPath, ['-e', `
+    const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+    db.exec('BEGIN EXCLUSIVE'); console.log('held'); setInterval(() => {}, 1000);`, join(dir, '.cases.lock')], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => holder.kill('SIGKILL'));
+  await once(holder.stdout, 'data');
   const old = new Date(Date.now() - 60_000);
-  utimesSync(lock, old, old);
-  const saver = caseStore(dir);
-  await saver.write('c0', record, true);
-  assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('.')), []);
+  utimesSync(join(dir, '.cases.lock'), old, old);
+  let saved = false;
+  const waiting = caseStore(dir).write('c0', record, true).then(() => { saved = true; });
+  await wait(300);
+  assert.equal(saved, false);
+  holder.kill('SIGKILL');
+  await waiting;
 });
 
 test('a sellout recorded before the decision time moves still holds the older quote after a restock replaces it', async t => {
@@ -551,6 +562,19 @@ test('a sellout recorded before the decision time moves still holds the older qu
     // Until the time moves, the earlier sellout still holds the quote.
     if (early) assert.equal(held((await call('case_compare', { caseId })).data as any), 'sold_out');
     const { comparison } = (await call('case_load', { caseId, asOf: '2026-12-01T19:00:00-08:00' })).data;
+    if (early) {
+      // The earlier sellout still counts at a time between the two.
+      assert.equal(held((await call('case_load', { caseId, asOf: '2026-12-01T12:30:00-08:00' })).data.comparison), 'sold_out');
+      await second('sold_out', 'again', '2026-12-02T03:10:00Z');
+      await second('sold_out', 'again', '2026-12-02T03:10:00Z');
+      await second('sold_out', 'last', '2026-12-02T03:50:00Z');
+      await second('ready', 'restock', '2026-12-02T03:55:00Z');
+      await call('case_save', { caseId });
+      const kept = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).priorStock!;
+      assert.deepEqual(kept.map(p => p.fulfilment.evidence), ['early', 'gone', 'again', 'last']);
+      const middle = (await call('case_load', { caseId, asOf: '2026-12-01T19:30:00-08:00' })).data.comparison;
+      assert.deepEqual(middle.unranked.find((a: { path: string }) => a.path === 'best-buy').stockUpdate, { stock: 'sold_out', evidence: 'again' });
+    }
     assert.equal(comparison.first, 'second');
     assert.equal(held(comparison), 'sold_out');
     assert.equal(comparison.couldChange, null);
@@ -584,6 +608,11 @@ test('a source id cannot borrow a server prefix to carry the postal code', async
   for (const prefix of ['claim', 'law', 'gate', 'codes', 'lead', 'policy']) {
     const { data } = await call('case_record_offer', { caseId, path: named.path, evidence: [...named.evidence, evidence(`${prefix}:mine`)] });
     assert.equal(data.error, 'invalid_input', prefix);
+  }
+  // An offer id shaped like one of this server's source ids is still the shopper's own.
+  const short = (await call('case_open', { item, context: { ...context, destination: { country: 'AU', postalCode: '2026' } } })).data.caseId;
+  for (const id of ['claim:2026.1', 'lead:2026.1', 'codes:shop:2026', 'policy:shop:returns:2026.1']) {
+    assert.equal((await call('case_record_offer', { caseId: short, ...named, path: { ...named.path, id } })).data.error, 'invalid_input', id);
   }
   await call('case_record_offer', { caseId, ...named });
   await call('case_save', { caseId });
