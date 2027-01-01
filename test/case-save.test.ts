@@ -497,9 +497,11 @@ test('a save that fails is not remembered as the saved copy', async t => {
   const store = caseStore(dir);
   const record = JSON.parse(readFileSync(new URL('./fixtures/cases/espresso-example.json', import.meta.url), 'utf8'));
   await store.write('c', record);
-  rmSync(dir, { recursive: true });
-  await assert.rejects(store.write('c', { ...record, example: false }));
-  mkdirSync(dir);
+  // A directory in the file's place lets the save get as far as its final rename.
+  rmSync(join(dir, 'c.json'));
+  mkdirSync(join(dir, 'c.json'));
+  await assert.rejects(store.write('c', { ...record, example: false }, true));
+  rmSync(join(dir, 'c.json'), { recursive: true });
   writeFileSync(join(dir, 'c.json'), JSON.stringify(record));
   await store.write('c', { ...record, example: false });
 });
