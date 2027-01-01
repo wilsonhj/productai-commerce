@@ -11,7 +11,7 @@ import { DealsError } from '../contract.ts';
 import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { caseStore, isCaseId, SavedCopyChanged } from '../cases.ts';
+import { caseStore, isCaseId, SavedCopyChanged, SavedCopyUnreadable } from '../cases.ts';
 import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { purchaseCaseInfo } from '../mcp-info.ts';
 import { compareCase, domainProblem, listingRelation, purchaseDateOver, recordPath } from './case.ts';
@@ -172,7 +172,7 @@ const tools = [
     inputSchema: obj({ caseId, 'replace?': { type: 'boolean', description: 'Overwrite a newer copy another session saved. Only when the shopper says so' } }) },
   { name: 'case_load', description: 'Reopen a case an earlier session saved, to compare, edit or check it again. Without a caseId, lists the saved cases. Makes no outside call. Returns the recorded paths, evidence and comparison; the postal code is left out, and a note or name that repeats it is withheld. Prices and stock are as recorded: recheck them before the shopper buys. Offers from earlier code checks cannot be reported on; check codes again for that. Changes are kept only after case_save.',
     inputSchema: obj({ 'caseId?': str('The id of a saved case'),
-      'asOf?': { ...stockTime, description: 'Move the decision time, so that prices and stock rechecked now can count: the current time in the shopper\'s time zone, still on the purchase date' },
+      'asOf?': { ...stockTime, description: 'Move the decision time so that later checks can count. Recheck and record first, then pass the current time in the shopper\'s time zone, still on the purchase date' },
       'discardChanges?': { type: 'boolean', description: 'Replace the copy open in this session with the saved one. Only when the shopper says so' } }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
@@ -211,7 +211,7 @@ export function createCaseServer(options: {
   // New claim checks are bounded per process; previews and polls are not counted.
   let claimChecksLeft = options.claimLimit ?? 10;
   let claimChecks = 0;
-  type ClaimRecord = { number: number; notBefore: number; final?: object };
+  type ClaimRecord = { notBefore: number; final?: object };
   const claims = new Map<string, Map<string, ClaimRecord>>();
   // Each policy search costs a search credit, so one process sends a bounded number.
   let policySearchesLeft = options.policyLimit ?? 10;
@@ -509,6 +509,7 @@ export function createCaseServer(options: {
       // The case as it stands now; the store writes it after any earlier save of it finishes.
       await caseFiles.write(caseId, c, replace === true);
     } catch (error) {
+      if (error instanceof SavedCopyUnreadable) throw new ToolError('conflict', `${caseId}.json cannot be read as a case, so this save would replace something unknown. Ask the shopper before calling case_save with replace`);
       if (error instanceof SavedCopyChanged) {
         throw new ToolError('conflict', 'another session has saved this case since this one read it. Ask the shopper which copy to keep: case_load with discardChanges takes the saved one, and case_save with replace overwrites it');
       }
@@ -543,10 +544,11 @@ export function createCaseServer(options: {
     const c = caseOf(caseId), comparison = compareCase(c);
     const { item, context, paths, evidence, platform } = sharedCase(c);
     const notes = [
-      alreadyOpen && file && caseFiles.changed(file) && 'The saved copy has changed in another session, and this is the copy open here. Ask the shopper which to keep: discardChanges takes the saved one.',
+      alreadyOpen && file && 'error' in file && 'The saved file cannot be read as a case. This is the copy open here.',
+      alreadyOpen && file && !('error' in file) && caseFiles.changed(file) && 'The saved copy has changed in another session, and this is the copy open here. Ask the shopper which to keep: discardChanges takes the saved one.',
       purchaseDateOver(c.context, now().getTime())
         ? 'The purchase date has passed, and the comparison is for that date. Open a new case for a later purchase.'
-        : now().getTime() > Date.parse(comparison.asOf) && 'It is now later than this case\'s decision time, so a price or stock check made now cannot count. Call case_load again with asOf set to the current time in the shopper\'s time zone if it is still the purchase date there. Otherwise open a new case.',
+        : now().getTime() > Date.parse(comparison.asOf) && 'It is now later than this case\'s decision time, so a price or stock check made now cannot count yet. If it is still the purchase date for the shopper, recheck and record the offers, then call case_load with asOf set to the current time in their time zone. Otherwise open a new case.',
       'Prices and stock are as recorded. Recheck them with the seller before buying.',
     ];
     return {
@@ -697,7 +699,9 @@ export function createCaseServer(options: {
       result = { caseId: id, status: answer.status, checkId, reason: claimReason(answer.reason), note: 'The claim was not graded. This says nothing for or against it.' };
     } else {
       const observedAt = now().toISOString();
-      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
+      // Numbered when graded: while it was pending, the case may have taken in claims from another session.
+      const number = claimChecks = freeNumber(caseOf(id), claimChecks, 'claim:');
+      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);
       commit({ ...c, evidence: withEvidence(c, graded.flatMap(claim => {
         // When the grade applies, how long it can be reused and what the provider found travel with it, so a saved case keeps them.
@@ -742,7 +746,7 @@ export function createCaseServer(options: {
     if (claimChecksLeft <= 0) throw new ToolError('allowance_used', 'this server has used its claim checks; restart it to check again');
     // A check that fails after it was sent still counts.
     claimChecksLeft--;
-    const record = { number: claimChecks = freeNumber(c, claimChecks, 'claim:'), notBefore: 0 };
+    const record = { notBefore: 0 };
     return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 

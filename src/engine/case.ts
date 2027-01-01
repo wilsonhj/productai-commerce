@@ -221,7 +221,7 @@ const checks: Partial<Record<Reason, string>> = {
   unresolved: 'Confirm the exact item and condition with the seller.',
   unknown_stock: 'Confirm stock with the seller.',
   stale_stock: 'Recheck stock with the seller. The observation is over 24 hours old.',
-  future_stock: 'Check stock again. This observation is later than the decision time.',
+  future_stock: 'This stock check is later than the decision time. Move the decision time to now if it is still the purchase date, or open a new case.',
 };
 
 // Use the case clock even on replay. A date-only case is assessed at the end of its UTC day.

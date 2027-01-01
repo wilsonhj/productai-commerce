@@ -1036,6 +1036,7 @@ test('the offer that could change the decision is one a check can clear, and is 
     ['unknown eligibility', p => { p.eligibility = { state: 'unknown' }; }, false],
     ['an estimate', lines(l => { if (l.kind === 'tax') l.status = 'estimated'; }), false],
     ['an unsupported amount', lines(l => { if (l.kind === 'tax') l.evidence = 'weak'; }), false],
+    ['a match to an estimated price', p => { Object.assign(p, { channel: 'price_match', matches: 'guess' }); for (const key of ['offered', 'eligibility', 'fulfilment']) p[key] = { ...p[key], evidence: 'match-page' }; for (const l of p.lines) l.evidence = 'match-page'; }, false],
     ['a missing line', p => { p.lines = p.lines.filter((l: any) => l.kind !== 'tax'); }, null],
     ['a match with no competitor', p => { p.channel = 'price_match'; p.matches = 'best-buy'; p.offered = { ...p.offered, gtin: '12345678' }; p.fulfilment.stock = 'orderable'; }, null],
     ['the same total', p => { p.fulfilment = { method: 'pickup', stock: 'unknown' }; p.lines = offer('x', 300000, 24000).path.lines; }, null],
@@ -1043,9 +1044,14 @@ test('the offer that could change the decision is one a check can clear, and is 
   for (const [name, change, expected] of cases) {
     const { call, caseId } = await opened();
     await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+    const guess = offer('guess', 400000, 16000);
+    (guess.path.lines as { status: string }[])[0].status = 'estimated';
+    for (const key of ['offered', 'eligibility', 'fulfilment'] as const) (guess.path[key] as { evidence: string }).evidence = 'guess-page';
+    for (const l of guess.path.lines) l.evidence = 'guess-page';
+    await call('case_record_offer', { caseId, path: guess.path, evidence: [evidence('guess-page')] });
     const { path } = offer('cheap', 200000, 16000);
     change(path);
-    const added = await call('case_record_offer', { caseId, path, evidence: [weak, { ...evidence('old'), observedAt: '2026-11-20T10:00:00Z' }] });
+    const added = await call('case_record_offer', { caseId, path, evidence: [weak, evidence('match-page'), { ...evidence('old'), observedAt: '2026-11-20T10:00:00Z' }] });
     assert.equal(added.isError, false, `${name}: ${JSON.stringify(added.data)}`);
     const { first, couldChange } = (await call('case_compare', { caseId })).data;
     assert.equal(first, 'best-buy', name);

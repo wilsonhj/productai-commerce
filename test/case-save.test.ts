@@ -1,12 +1,13 @@
 // Saving a purchase case to the cases directory, and reading it back as a file and as a case page.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { caseStore } from '../src/cases.ts';
 import { compareCase } from '../src/engine/case.ts';
 import { parseCase } from '../src/engine/load.ts';
 import { createCaseServer } from '../src/engine/server.ts';
@@ -372,6 +373,9 @@ test('an offer or source id that repeats the postal code is refused, on recordin
     assert.equal(data.error, 'invalid_input');
     assert.doesNotMatch(data.message, /92705/);
   }
+  // A date in an id is not the code, even when a short code looks like its year.
+  const dated = (await call('case_open', { item, context: { ...context, destination: { country: 'AU', postalCode: '2026' } } })).data.caseId;
+  assert.equal((await call('case_record_offer', { caseId: dated, ...named, path: { ...named.path, id: 'quote-2026-12-01' } })).isError, false);
   await call('case_record_offer', { caseId, ...named });
   await call('case_save', { caseId });
   const saved = JSON.parse(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
@@ -397,6 +401,7 @@ test('a reopened case can move its decision time, so a recheck counts on the sam
   const path = JSON.parse(JSON.stringify(recheck.path).replaceAll('"e1"', '"recheck"'));
   await later.call('case_record_offer', { caseId, path, evidence: [fresh] });
   assert.equal((await later.call('case_compare', { caseId })).data.first, null);
+  assert.match((await later.call('case_compare', { caseId })).data.unranked[0].nextCheck, /Move the decision time to now/);
   const moved = (await later.call('case_load', { caseId, asOf: '2026-12-01T18:00:00-08:00' })).data;
   assert.equal(moved.comparison.first, 'best-buy');
   assert.equal(moved.comparison.ranked[0].totalCents, 313200);
@@ -448,4 +453,53 @@ test('a long claim keeps its reuse date', async t => {
   await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
   await call('case_save', { caseId });
   assert.match(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence['claim:1.1'].text, /reuse until Jan 6, 2027/);
+});
+
+test('a broken saved file is named as unreadable, never as another session, and is replaced only on request', async t => {
+  const dir = casesDir(t);
+  const { call, caseId } = await withCheckout(checkoutStub(), { casesDir: dir });
+  writeFileSync(join(dir, `${caseId}.json`), '{');
+  const refused = (await call('case_save', { caseId })).data;
+  assert.equal(refused.error, 'conflict');
+  assert.match(refused.message, /cannot be read/);
+  assert.doesNotMatch(refused.message, /session/);
+  const { note } = (await call('case_load', { caseId })).data;
+  assert.match(note, /cannot be read/);
+  assert.doesNotMatch(note, /another session/);
+  assert.equal((await call('case_load', { caseId, discardChanges: true })).data.error, 'invalid_case');
+  assert.equal((await call('case_compare', { caseId })).data.first, 'best-buy');
+  assert.equal((await call('case_save', { caseId, replace: true })).isError, false);
+});
+
+test('a claim check pending while another session saves a graded claim still records its answer', async t => {
+  const dir = casesDir(t);
+  const graded = (text: string) => ({ status: 'graded' as const, checkId, claims: [{ ...gradedClaim, text }] });
+  const a = await withTruth(truthStub({ check: input => ('checkId' in input ? graded('From A.') : { status: 'pending', checkId, retryAfterMs: 0 }) }), {}, { casesDir: dir });
+  const { caseId } = a;
+  await a.call('case_save', { caseId });
+  const ask = async (session: typeof a | Awaited<ReturnType<typeof connect>>) => {
+    await session.call('case_check_claim', { caseId, claim: 'Example claim.' });
+    return (await session.call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status;
+  };
+  assert.equal(await ask(a), 'pending');
+  const b = await connect(undefined, undefined, undefined, { casesDir: dir, truth: truthStub({ check: () => graded('From B.') }).truth });
+  await b.call('case_load', { caseId });
+  assert.equal(await ask(b), 'graded');
+  await b.call('case_save', { caseId });
+  await a.call('case_load', { caseId, discardChanges: true });
+  const answer = await a.call('case_check_claim', { caseId, checkId });
+  assert.equal(answer.data.status, 'graded', JSON.stringify(answer.data));
+  assert.equal(answer.data.claims[0].evidence, 'claim:2.1');
+});
+
+test('a save that fails is not remembered as the saved copy', async t => {
+  const dir = casesDir(t);
+  const store = caseStore(dir);
+  const record = JSON.parse(readFileSync(new URL('./fixtures/cases/espresso-example.json', import.meta.url), 'utf8'));
+  await store.write('c', record);
+  rmSync(dir, { recursive: true });
+  await assert.rejects(store.write('c', { ...record, example: false }));
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'c.json'), JSON.stringify(record));
+  await store.write('c', { ...record, example: false });
 });

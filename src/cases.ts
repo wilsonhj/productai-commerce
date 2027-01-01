@@ -12,6 +12,8 @@ export const isCaseId = (id: string) => caseId.test(id);
 export type CaseFile = { id: string; case: PurchaseCase } | { id: string; error: string };
 /** The saved file is not the one this store last read or wrote, so another session has saved the case since. */
 export class SavedCopyChanged extends Error {}
+/** The saved file is not a valid case, so nothing can say what a save would replace. */
+export class SavedCopyUnreadable extends Error {}
 export type CaseStore = ReturnType<typeof caseStore>;
 
 export function caseStore(dir: string) {
@@ -44,12 +46,14 @@ export function caseStore(dir: string) {
     /** Whether the file is a different copy from the one this store last took or wrote. */
     changed: (file: CaseFile): boolean => seen.get(file.id) !== contentOf(file),
     /** Writes the case to `<id>.json`. Each write publishes one whole snapshot by renaming its own temporary file.
-     * Refuses to replace a copy another session saved, unless told to. */
+     * Refuses to replace a copy another session saved, unless told to. Two processes that save at the
+     * same instant can both pass that check, and the later rename wins. */
     async write(id: string, record: PurchaseCase, replace = false): Promise<void> {
       if (!caseId.test(id)) throw new Error('the case id is not a plain file name');
       const text = JSON.stringify(record, null, 2) + '\n';
       const write = (writing.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
         const current = replace ? undefined : await read(id);
+        if (current && 'error' in current) throw new SavedCopyUnreadable(id);
         if (current && seen.get(id) !== contentOf(current)) throw new SavedCopyChanged(id);
         const temporary = join(dir, `.${id}.json.${randomUUID()}.tmp`);
         try {

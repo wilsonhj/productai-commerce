@@ -61,10 +61,11 @@ export function sharedCase(c: PurchaseCase): PurchaseCase {
   };
 }
 
-// Ids this server makes hold a provider's own numbers, which a short postal code could match by chance.
+// Ids this server makes hold a provider's own numbers, and a shopper's often hold a date. A short postal
+// code could match either by chance.
 const serverId = /^(?:claim|law|gate|codes|lead|policy):/;
 /** Whether an offer or source id repeats the postal code. Ids tie the record together, so they cannot be withheld. */
 export function privateId(c: PurchaseCase): boolean {
   const { postalCode } = c.context.destination;
-  return [...c.paths.map(p => p.id), ...Object.keys(c.evidence).filter(id => !serverId.test(id))].some(id => hasPostalCode(id, postalCode, 'identifier'));
+  return [...c.paths.map(p => p.id), ...Object.keys(c.evidence).filter(id => !serverId.test(id))].some(id => hasPostalCode(id.replace(/(?<!\d)20\d\d-\d\d-\d\d(?!\d)/g, ''), postalCode, 'identifier'));
 }
