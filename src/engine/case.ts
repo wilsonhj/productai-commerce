@@ -113,6 +113,9 @@ export type Comparison = {
   first: PathId | null;
   fallback: PathId | null;
   savingCents: number | null;
+  // The cheaper offer most likely to change the first choice, with what to check. Null without a first choice
+  // or a cheaper total. An unconfirmed total never supports a stated saving.
+  couldChange: { path: PathId; totalCents: number; confirmed: boolean; nextCheck: string } | null;
 };
 
 const counted: LineKind[] = ['item', 'shipping', 'fee', 'duty', 'tax', 'adaptation', 'plan', 'discount'];
@@ -524,6 +527,22 @@ function independentOffers(c: PurchaseCase, a: Path, b: Path): boolean {
   return !offerPages(c, b).some(id => pages.has(id));
 }
 
+// Holds a check can clear. An offer that is sold out, excluded, a different item, or an impossible match
+// cannot become the first choice as recorded.
+const clearable: Reason[] = ['unknown_stock', 'stale_stock', 'future_stock', 'unconfirmed_amount', 'estimated', 'competitor_price',
+  'pending', 'unknown_eligibility', 'unresolved'];
+
+/** A confirmed total waiting on something else comes before one that is itself unconfirmed; then the cheapest. */
+function couldChange(first: Assessment | undefined, held: Assessment[]): Comparison['couldChange'] {
+  if (!first) return null;
+  const isConfirmed = (a: Assessment) => !a.reasons.includes('estimated') && !a.reasons.includes('competitor_price')
+    && !a.unconfirmed.some(kind => kind !== 'credit');
+  const [found] = held.filter(a => a.totalCents != null && a.totalCents < (first.totalCents as number) && a.nextCheck
+    && a.reasons.every(reason => clearable.includes(reason)))
+    .sort((a, b) => Number(isConfirmed(b)) - Number(isConfirmed(a)) || (a.totalCents as number) - (b.totalCents as number));
+  return found ? { path: found.path, totalCents: found.totalCents as number, confirmed: isConfirmed(found), nextCheck: found.nextCheck as string } : null;
+}
+
 /** Rank the paths a shopper can act on, and say why each other path is not ranked. */
 export function compareCase(c: PurchaseCase): Comparison {
   const errors = checkCase(c);
@@ -581,5 +600,6 @@ export function compareCase(c: PurchaseCase): Comparison {
     first: first?.path ?? null,
     fallback: fallback?.path ?? null,
     savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,
+    couldChange: couldChange(first, all.filter(a => !a.ranked)),
   };
 }

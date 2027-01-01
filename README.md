@@ -54,7 +54,7 @@ Run `npm start` and open [the local app](http://127.0.0.1:3000/). Loading a page
 
 ## Choose a model first
 
-Still deciding what to buy? The Product Research Advisor compares two to five exact models against your must-haves. It cites a source for each deciding fact and says which ones conflict or are missing. In Codex, ask for [`$research-products`](docs/purchase-decisions.md#choose-a-model-first).
+Still deciding what to buy? The Product Research Advisor compares two to five exact models against your must-haves. It cites a source for each deciding fact and says which ones conflict or are missing. For one product with several uses, such as headphones for coding, flights and calls, it shows where each model wins or falls short. In Codex, ask for [`$research-products`](docs/purchase-decisions.md#choose-a-model-first).
 
 Try its keyboard example offline, with no keys. It lists which models have hammer action and weigh under 30 lb.
 

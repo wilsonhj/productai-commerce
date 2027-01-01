@@ -870,9 +870,14 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
 .case-table th, .case-table td { padding: .7rem .8rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: break-word; }
 .case-table thead th { color: var(--muted); font-size: .85rem; font-weight: 600; }
 .case-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
-.case-table tr.ranked th { border-inline-start: .3rem solid var(--art-lit); }
-.case-table tr.provisional th { border-inline-start: .3rem solid var(--mark); }
+.case-table tr.ranked :is(th, [colspan]) { border-inline-start: .3rem solid var(--art-lit); }
+.case-table tr.provisional :is(th, [colspan]) { border-inline-start: .3rem solid var(--mark); }
 .case-table tr.held :is(th, td) { color: var(--muted); }
+.case-table tr:has(+ tr.lines) :is(th, td) { border-block-end: 0; }
+.case-table tr.lines td { padding-block-start: 0; }
+.cost-lines summary { width: fit-content; cursor: pointer; font-size: .9rem; }
+.cost-lines ul { margin: .5rem 0 0; padding-inline-start: 1.2rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.cost-lines li { margin-block: .25rem; }
 .case-table .total { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
 .case-table .way, .case-table .credit { display: block; margin-top: .2rem; color: var(--muted); font-size: .85rem; font-weight: 400; white-space: normal; }
 .counter-link { display: block; margin-top: .35rem; font-size: .9rem; }
@@ -896,7 +901,11 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   .case-table tr.ranked, .case-table tr.provisional { border-inline-start-width: .3rem; }
   .case-table tr.ranked { border-inline-start-color: var(--art-lit); }
   .case-table tr.provisional { border-inline-start-color: var(--mark); }
-  .case-table tr.ranked th, .case-table tr.provisional th { border-inline-start: 0; }
+  .case-table tr:is(.ranked, .provisional) :is(th, [colspan]) { border-inline-start: 0; }
+  /* The cost lines close the card of the row above them. */
+  .case-table tr:has(+ tr.lines) { margin-block-end: 0; border-block-end: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+  .case-table tr.lines { border-block-start: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
+  .case-table tr.lines td { padding-block: .2rem .8rem; }
 }
 
 .print-only, .compared-at { display: none; }
@@ -908,6 +917,7 @@ h2, h3, h4 { letter-spacing: -.028em; line-height: 1.25; }
   /* Paper cannot scroll: let the table take the page width. */
   .case-table-wrap { overflow: visible; }
   .case-table { min-width: 0; font-size: 10pt; }
+  .cost-lines::details-content { content-visibility: visible; }
   .case a { color: #000; }
   .case-sources a::after { content: " (" attr(href) ")"; }
 

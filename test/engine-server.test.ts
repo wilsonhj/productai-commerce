@@ -20,7 +20,7 @@ import type { Stores } from './fixtures/case-server.ts';
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save', 'case_load']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -344,6 +344,7 @@ test('more than six sellers, an unknown path or a server without store access is
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
   const { call, caseId } = await withSellers(stores, ...ids);
   assert.equal((await call('case_check_stores', { caseId, pathIds: ids })).data.error, 'invalid_input');
+  assert.match((await call('case_check_stores', { caseId, pathIds: ids })).data.message, /pathIds takes at most 6/);
   assert.equal((await call('case_check_stores', { caseId, pathIds: [] })).data.error, 'invalid_input');
   assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'nowhere'] })).data.error, 'not_found');
   assert.deepEqual(asked, []);
@@ -979,4 +980,37 @@ test('case tools state that every amount is in hundredths, and hold a JPY case t
   // An agent that recorded yen as if they were hundredths can see what was stored.
   const { data } = await call('case_record_offer', { caseId, ...offer('shop', 149800, 0) });
   assert.deepEqual(data.readAs.slice(0, 1), ['item JPY 1,498']);
+});
+
+test('the brief gives every cost line with its status, source and date', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const { data } = await call('case_checkout_brief', { caseId, pathId: 'best-buy' });
+  assert.deepEqual(data.lines[0], { kind: 'item', cents: 300000, status: 'confirmed', evidence: 'e1', observedAt: '2026-12-01T17:40:00Z' });
+  assert.equal(data.lines.length, 4);
+  // An amount its source cannot establish is marked, and such a credit's amount is withheld.
+  const weak = offer('weak', 310000, 24800);
+  weak.evidence.push({ ...evidence('code'), source: 'simplycodes' });
+  (weak.path.lines as object[]).push({ kind: 'discount', cents: 1000, status: 'confirmed', evidence: 'code' }, { kind: 'credit', cents: 2000, status: 'confirmed', evidence: 'code' });
+  assert.equal((await call('case_record_offer', { caseId, ...weak })).isError, false);
+  const { lines } = (await call('case_checkout_brief', { caseId, pathId: 'weak' })).data;
+  assert.deepEqual(lines.slice(4).map((l: { cents: number | null; status: string }) => [l.cents, l.status]), [[1000, 'unconfirmed'], [null, 'unconfirmed']]);
+});
+
+test('a comparison names the cheaper offer that could change the first choice, confirmed totals first', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const compared = async () => (await call('case_compare', { caseId })).data;
+  assert.equal((await compared()).couldChange, null);
+  const guess = offer('guess', 200000, 16000);
+  (guess.path.lines as { status: string }[])[1].status = 'estimated';
+  await call('case_record_offer', { caseId, ...guess });
+  let result = await compared();
+  assert.equal(result.first, 'best-buy');
+  assert.deepEqual(result.couldChange, { path: 'guess', totalCents: 216000, confirmed: false, nextCheck: 'Confirm the estimates for tax at checkout.' });
+  const waiting = offer('waiting', 250000, 20000);
+  waiting.path.eligibility = { state: 'pending', rule: 'Asked the store', evidence: 'e1', effectiveOn: '2026-12-01' };
+  await call('case_record_offer', { caseId, ...waiting });
+  result = await compared();
+  assert.deepEqual([result.couldChange.path, result.couldChange.confirmed], ['waiting', true]);
 });

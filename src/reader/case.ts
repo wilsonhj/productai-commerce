@@ -1,50 +1,16 @@
 // Server-rendered pages for a purchase case read from a local file: the decision first, one row per
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
-import { priceMatchFacts } from '../engine/brief.ts';
+import { priceMatchFacts, recordedLines } from '../engine/brief.ts';
 import { compareCase, canDiscussPriceMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
-import type { Assessment, Path, PurchaseCase } from '../engine/case.ts';
+import type { Assessment, LineKind, Path, PurchaseCase } from '../engine/case.ts';
 import { hasPostalCode, inspectSource, publicAddress } from '../engine/postal.ts';
+import { displayField, inlineAddress, withheld, withheldCase } from '../engine/withhold.ts';
 import type { CaseFile, CaseStore } from '../cases.ts';
 import type { StoreCheck } from '../contract.ts';
 import { escapeHtml } from './client.js';
 
 const wordmark = '<a class="wordmark" href="/">Product<span>.ai</span></a>';
-
-// The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
-// domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
-// Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
-const identifiers = new Set(['mpn', 'gtin']);
-const withheld = 'Withheld: this may contain your postal code';
-
-const inlineAddress = /https?:[/\\][^\s<>"']*/gi;
-
-function displayField(value: string, postalCode?: string, key = ''): string {
-  if (hasPostalCode(value, postalCode, identifiers.has(key) ? 'identifier' : 'text')) return withheld;
-  // A field can repeat a private URL even when it has no source link of its own.
-  if (postalCode) {
-    for (const [address] of value.matchAll(inlineAddress)) {
-      if (inspectSource(address, postalCode) === 'private') return withheld;
-    }
-  }
-  return value;
-}
-
-function withheldFrom(value: unknown, postalCode: string | undefined): unknown {
-  if (Array.isArray(value)) return value.map(entry => withheldFrom(entry, postalCode));
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-    [key, typeof entry === 'string' && freeText.has(key) ? displayField(entry, postalCode, key) : withheldFrom(entry, postalCode)]));
-}
-/** The case as the pages show it: the postal code withheld from every free-text field. */
-function withheldCase(c: PurchaseCase) {
-  // Two different part numbers can turn into the same notice. Record only
-  // which paths need the label, before applying the display policy.
-  const distinctParts = new Set(c.paths.filter(p => p.offered.mpn && p.offered.mpn !== c.item.mpn).map(p => p.id));
-  const display = withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
-  return { ...display, distinctParts };
-}
 
 const exampleLabel = '<span class="fixture-label">Example data</span>';
 
@@ -243,6 +209,34 @@ function creditText(a: Assessment, p: Path, currency: string): string {
   return parts.join('; ');
 }
 
+const lineNames: Record<LineKind, string> = {
+  item: 'Item', discount: 'Discount', shipping: 'Shipping', fee: 'Fee', duty: 'Duty', tax: 'Tax', plan: 'Protection plan', adaptation: 'Adaptation', credit: 'Credit',
+};
+const lineStatus = { confirmed: 'Confirmed', estimated: 'Estimate', unknown: 'Not known yet', unconfirmed: 'Needs confirmation' };
+const sourceAnchor = (c: PurchaseCase, id: string) => `source-${Object.keys(c.evidence).indexOf(id) + 1}`;
+
+/** Every amount recorded for one way to buy, with what backs it, closed until the shopper opens it. */
+function costLines(c: PurchaseCase, p: Path, a: Assessment): string {
+  const { currency, withProtection } = c.context;
+  const source = (id: string) => {
+    const e = c.evidence[id];
+    return `<a href="#${sourceAnchor(c, id)}">${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}</a>`;
+  };
+  const row = (name: string, amount: string, detail: string) => `<li><span>${name}</span> <strong>${escapeHtml(amount)}</strong> <span class="muted">${detail}</span></li>`;
+  const recorded = recordedLines(c, p, a).map(line => {
+    const amount = line.cents == null ? '—' : (line.kind === 'discount' ? '−' : '') + money(line.cents, currency);
+    const notes = [
+      lineStatus[line.status] + '.',
+      line.kind === 'credit' ? 'Not taken off the total.' : line.kind === 'plan' && !withProtection ? 'Not counted in this case.' : '',
+      line.observed ? `Seen as ${escapeHtml(money(line.observed.cents, line.observed.currency))} at ${line.observed.rate}.` : '',
+      source(line.evidence),
+    ];
+    return row(lineNames[line.kind], amount, notes.filter(Boolean).join(' '));
+  });
+  const absent = a.missing.filter(kind => !p.lines.some(line => line.kind === kind)).map(kind => row(lineNames[kind], '—', 'Not recorded'));
+  return `<details class="cost-lines"><summary>Cost lines for ${escapeHtml(p.seller)}</summary><ul>${[...recorded, ...absent].join('')}</ul></details>`;
+}
+
 function storeText(check: StoreCheck | null | undefined): string {
   if (check === undefined) return '';
   // A failed or missing check says nothing about codes, so it is never shown as zero.
@@ -283,13 +277,13 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
         && !a.unconfirmed.some(kind => kind !== 'credit'));
       lines.push(confirmed.length ? 'No other way to buy can be ranked yet, so there is no fallback.'
         : 'No other total is confirmed, so there is no fallback yet.');
-      // Name the lowest such total that waits only on a stock recheck or a credit's terms, and that check.
-      const waiting = confirmed.filter(a => (a.totalCents as number) < (first.totalCents as number)
-        && a.reasons.every(reason => reason === 'unconfirmed_amount' || reason === 'unknown_stock' || reason === 'stale_stock' || reason === 'future_stock'))
-        .sort((a, b) => (a.totalCents as number) - (b.totalCents as number))[0];
-      if (waiting?.nextCheck) {
-        waits = `${seller(waiting.path)} has a lower confirmed total, ${money(waiting.totalCents as number, currency)}, but is not ranked yet. ${waiting.nextCheck}`;
-      }
+    }
+    // The cheaper offer most likely to change the first choice, and its check. Two totals, never a difference.
+    const change = result.couldChange;
+    if (change) {
+      const amount = money(change.totalCents, currency);
+      waits = (change.confirmed ? `${seller(change.path)} has a lower confirmed total, ${amount}, but is not ranked yet.`
+        : `${seller(change.path)} could cost less: ${amount}, but that total is not confirmed.`) + ` ${change.nextCheck}`;
     }
     // The first choice's credit comes before any other row, so it cannot be read as that row's.
     const credit = creditText(first, pathOf(first.path), currency);
@@ -344,13 +338,15 @@ export function renderCase(id: string, original: PurchaseCase, now = Date.now())
     const total = a.totalCents != null && a.unconfirmed.some(kind => kind !== 'credit') ? amount + ' (unconfirmed)' : amount;
     const counter = p.channel === 'price_match' && canDiscussPriceMatch(a)
       ? `<a class="counter-link" href="/cases/${encodeURIComponent(id)}/counter/${encodeURIComponent(p.id)}">Price match sheet</a>` : '';
-    return `        <tr class="${a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held'}">
+    const status = a.ranked ? 'ranked' : provisional.has(p.id) ? 'provisional' : 'held';
+    return `        <tr class="${status}">
           <th scope="row">${escapeHtml(p.seller)}<span class="way">${escapeHtml(wayToBuy(c, p))}</span></th>
           <td class="total" data-label="Cash total">${escapeHtml(total)}<span class="credit">${escapeHtml(creditText(a, p, currency))}</span></td>
           <td data-label="Status">${escapeHtml(statusText(c, p, a, rank))}${counter}</td>
           <td data-label="Stock">${escapeHtml(stockText(c, p, a))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
-        </tr>`;
+        </tr>
+        <tr class="${status} lines"><td colspan="5">${costLines(c, p, a)}</td></tr>`;
   }).join('\n');
   // A year can match the postal code. Keep the validated lookup date separate from the withheld note.
   const lookups = new Map(Object.values(c.platform?.lookups ?? {}).map(check => [check.evidence, check]));
@@ -358,7 +354,7 @@ export function renderCase(id: string, original: PurchaseCase, now = Date.now())
     const check = e.source === 'simplycodes' && e.text !== original.evidence[e.id].text ? lookups.get(e.id) : undefined;
     const date = check?.checkedAt === e.observedAt ? day(check.evidenceAt) : null;
     const provider = date ? ` · SimplyCodes evidence dated ${escapeHtml(date)}.` : '';
-    return `        <li><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}${provider}</li>`;
+    return `        <li id="${sourceAnchor(c, e.id)}"><span class="source-kind">${escapeHtml(sourceNames[e.source] ?? e.source)}</span>, ${escapeHtml(day(e.observedAt) ?? 'undated')}: ${sourceLink(c, e.url, e.text)}${provider}</li>`;
   }).join('\n');
   const variant = [c.item.mpn ? `Part number ${c.item.mpn}` : '', c.item.gtin ? `GTIN ${c.item.gtin}` : '',
     conditionNames[c.item.variant.condition] ?? 'New', c.item.variant.configuration ?? '', c.item.variant.voltage ?? '', c.item.variant.region ?? '']

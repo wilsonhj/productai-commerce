@@ -1,7 +1,7 @@
 // Facts about a purchase path that more than one surface shows: the checkout brief and the case page.
 import { compareCase, canDiscussPriceMatch, matchPrice } from './case.ts';
 import { sellerHost } from './policy.ts';
-import type { CodeCheckRecord, Path, PurchaseCase } from './case.ts';
+import type { Assessment, CodeCheckRecord, Path, PurchaseCase } from './case.ts';
 
 export type Source = { id: string; source: string; url: string | null; observedAt: string };
 export type PriceMatchFacts = {
@@ -77,6 +77,18 @@ export function pathOf(c: PurchaseCase, id: string): Path {
 }
 
 /**
+ * Every amount recorded for a path, so the shopper can check the cart line by line. A line whose source
+ * cannot establish its amount is "unconfirmed", and such a credit's amount is withheld, as everywhere else.
+ */
+export function recordedLines(c: PurchaseCase, p: Path, a: Assessment) {
+  return p.lines.map(line => {
+    const backed = line.cents == null || !a.unconfirmed.includes(line.kind);
+    return { ...line, status: backed ? line.status : 'unconfirmed' as const, cents: backed || line.kind !== 'credit' ? line.cents : null,
+      observedAt: c.evidence[line.evidence].observedAt };
+  });
+}
+
+/**
  * For the path the shopper chose: the total, the sources behind it, the seller's store and code checks
  * as the case keeps them, and for a price match the facts to show at the counter. It reads the case only.
  */
@@ -99,6 +111,7 @@ export function checkoutBrief(c: PurchaseCase, pathId: string) {
     storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
     // The seller's last code check on this case, if the shopper asked for one.
     codeCheck: last ? { ...last, source: 'SimplyCodes', scope: storeScope, summary: codeSummary(last) } : 'not_checked',
+    lines: recordedLines(c, p, assessed),
     sources: sourcesFor(c, [...cited]),
     priceMatch: priceMatchFacts(c, p),
   };

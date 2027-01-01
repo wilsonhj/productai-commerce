@@ -89,7 +89,9 @@ args = ["--env-file-if-exists=.env", "--env-file-if-exists=.local.env", "src/eng
 cwd = "/path/to/productai-commerce"
 ```
 
-Set `CASES_DIR=cases` to let `case_save` write to the ignored `cases/` directory. Create the directory first. Run `CASES_DIR=cases npm start` with [local credentials](configuration.md#local-credentials), or `CASES_DIR=cases npm run demo` for offline access. Open `http://127.0.0.1:3000/cases/<case id>` for the decision and a printable price-match sheet when applicable.
+Set `CASES_DIR=cases` to let `case_save` write to the ignored `cases/` directory. Create the directory first. Run `CASES_DIR=cases npm start` with [local credentials](configuration.md#local-credentials), or `CASES_DIR=cases npm run demo` for offline access. Open `http://127.0.0.1:3000/cases/<case id>` for the decision and a printable price-match sheet when applicable. Open **Cost lines** under a seller to check each amount, its status and its source.
+
+To continue later, start the case server with the same `CASES_DIR` and ask the assistant to reopen your saved case. `case_load` lists the saved cases, or loads one with its recorded offers and sources. It makes no outside call and leaves out your postal code. Recheck prices and stock, and save again to keep any change. To report how a code worked, check codes again in the new session.
 
 To see the two worked examples, run `CASES_DIR=test/fixtures/cases npm run demo`. Both files carry `"example": true`, so their pages say **Example data**.
 

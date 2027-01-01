@@ -21,6 +21,7 @@ import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
+import { withheld, withheldCase } from './withhold.ts';
 import type { PolicySource } from './policy.ts';
 import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, str } from './schema.ts';
 import type { Schema } from './schema.ts';
@@ -127,9 +128,10 @@ function checkoutEvidence(host: string, check: CodeCheckRecord, offers: Provider
   });
   return entries;
 }
-/** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
-function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
-  const limits = [claim.condition, claim.qualifier].filter(Boolean).join('; ');
+/** A graded claim as one line of evidence: the grade, its limits and its reuse date first, then the claim, then the finding. */
+function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null; reuseUntil: string }): string {
+  const until = providerDate(claim.reuseUntil);
+  const limits = [claim.condition, claim.qualifier, until && `reuse until ${until}`].filter(Boolean).join('; ');
   return `${claim.state}${limits ? ` (${limits})` : ''}: ${claim.text}${claim.plainTruth ? ` Finding: ${claim.plainTruth}` : ''}`;
 }
 const safeId = /^[\w.:-]{1,120}$/;
@@ -168,6 +170,8 @@ const tools = [
     inputSchema: obj({ caseId, 'checkRetailers?': { type: 'boolean', description: 'Only with explicit permission, also read fixed seller pages for a supported model. No case details go to retailers.' } }) },
   { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
     inputSchema: obj({ caseId }) },
+  { name: 'case_load', description: 'Reopen a case an earlier session saved, to compare, edit or check it again. Without a caseId, lists the saved cases. Makes no outside call. Returns the recorded paths, evidence and comparison; the postal code is left out, and a note or name that repeats it is withheld. Prices and stock are as recorded: recheck them before the shopper buys. Offers from earlier code checks cannot be reported on; check codes again for that. Changes are kept only after case_save.',
+    inputSchema: obj({ 'caseId?': str('The id of a saved case') }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -231,7 +235,13 @@ export function createCaseServer(options: {
 
   function need(args: unknown, tool: string): Record<string, any> {
     const at = mismatch(args, inputs[tool], 'arguments');
+    for (const [key, { maxItems }] of Object.entries(inputs[tool].properties ?? {})) {
+      const given = (args as Record<string, unknown> | undefined)?.[key];
+      if (at && maxItems != null && Array.isArray(given) && given.length > maxItems) throw invalid(`${tool}: ${key} takes at most ${maxItems}`);
+    }
     if (at) throw invalid(`${tool}: ${at.replace(/^arguments\.?/, '') || 'arguments'} is missing, not allowed or of the wrong kind`);
+    // The notice case_load puts in place of a detail is never a detail itself.
+    if (JSON.stringify(args)?.includes(withheld)) throw invalid(`${tool}: a detail case_load withheld cannot be used; ask the shopper for it or leave it out`);
     return args as Record<string, any>;
   }
   function caseOf(id: string): PurchaseCase {
@@ -271,6 +281,14 @@ export function createCaseServer(options: {
       }
     }
     return merged;
+  }
+
+  /** The next number whose evidence ids this case does not hold: a loaded case keeps those of earlier sessions. */
+  function freeNumber(c: PurchaseCase, last: number, prefix: string): number {
+    let n = last + 1;
+    const ids = Object.keys(c.evidence);
+    while (ids.some(id => id === prefix + n || id.startsWith(`${prefix}${n}.`) || id.startsWith(`${prefix}${n}:`))) n++;
+    return n;
   }
 
   const handlers: Record<string, (args: unknown) => object | Promise<object>> = {
@@ -370,7 +388,7 @@ export function createCaseServer(options: {
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
     // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
-    const search = ++policySearches;
+    const search = policySearches = freeNumber(c, policySearches, `policy:${host}:${topic}:`);
     let found;
     try {
       found = await options.policy.find(host, topic);
@@ -405,7 +423,7 @@ export function createCaseServer(options: {
     if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
     // A lookup that fails after it was sent still counts: the provider may have counted it.
     checkoutLookupsLeft--;
-    const lookup = ++checkoutLookups;
+    const lookup = checkoutLookups = freeNumber(c, checkoutLookups, `codes:${host}:`);
     let answer: MerchantLookup;
     try {
       answer = await options.checkout.lookupMerchant(host);
@@ -491,6 +509,38 @@ export function createCaseServer(options: {
     return { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` };
   };
 
+  handlers.case_load = async args => {
+    const { caseId } = need(args, 'case_load');
+    if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
+    if (caseId === undefined) {
+      let files;
+      try { files = await caseFiles.list(); } catch { throw new ToolError('unavailable', 'the cases directory could not be read'); }
+      return { cases: files.map(file => ('error' in file ? { caseId: file.id, error: file.error }
+        : { caseId: file.id, item: withheldCase(file.case).item.name, purchaseOn: file.case.context.purchaseOn, paths: file.case.paths.length })) };
+    }
+    const file = cases.has(caseId) ? undefined : await caseFiles.read(caseId);
+    // Looked up again after the read: a case open in this session, with changes not saved yet, is never replaced.
+    const alreadyOpen = cases.has(caseId);
+    if (!alreadyOpen) {
+      if (!file) throw new ToolError('not_found', 'no saved case with that id; call case_load without a caseId to list them');
+      if ('error' in file) throw new ToolError('invalid_case', `the saved case cannot be read: ${file.error}`);
+      // The file name is the case's address, as on the case pages.
+      commit({ ...file.case, id: file.id });
+    }
+    const c = caseOf(caseId);
+    const { item, context, paths, evidence, platform } = withheldCase(c);
+    const { postalCode, ...destination } = context.destination;
+    // Once the date has ended everywhere, at UTC-12.
+    const past = now().getTime() > Date.parse(`${context.purchaseOn}T23:59:59.999-12:00`);
+    return {
+      caseId, alreadyOpen, ...(c.example && { example: true }), item, context: { ...context, destination }, postalCodeWithheld: postalCode !== undefined,
+      paths, evidence: Object.values(evidence).map(e => ({ ...e, url: e.url && inspectSource(e.url, postalCode) === 'public' ? e.url : null })),
+      ...(platform && { platform }), comparison: compareCase(c),
+      note: (past ? 'The purchase date has passed, and the comparison is for that date. Open a new case for a later purchase. ' : '')
+        + 'Prices and stock are as recorded. Recheck them with the seller before buying.',
+    };
+  };
+
   handlers.case_find_offers = async args => {
     const { caseId, checkRetailers } = need(args, 'case_find_offers');
     const c = caseOf(caseId);
@@ -508,7 +558,7 @@ export function createCaseServer(options: {
     if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
     // A search that fails after it was sent still counts.
     offerSearchesLeft--;
-    const search = ++offerSearches;
+    const search = offerSearches = freeNumber(c, offerSearches, 'lead:');
     let found;
     try {
       found = await options.offers.find({ text, ...(partNumber ? { partNumber } : {}), country: c.context.destination.country, currency: c.context.currency });
@@ -635,9 +685,12 @@ export function createCaseServer(options: {
       const observedAt = now().toISOString();
       const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);
-      commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
-        // When the grade applies and what the provider found travel with it, so a saved case keeps them.
-        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(claimText(claim)) }))) });
+      commit({ ...c, evidence: withEvidence(c, graded.flatMap(claim => {
+        // When the grade applies, how long it can be reused and what the provider found travel with it, so a saved case keeps them.
+        const kept = (id: string, text: string) => ({ id, source: 'truth_graph' as const, url: null, observedAt, text: clipped(text) });
+        return [kept(claim.evidence, claimText(claim)),
+          ...(claim.whatWouldChange?.trim() ? [kept(`${claim.evidence}:change`, `What would change this grade: ${claim.whatWouldChange.trim()}`)] : [])];
+      })) });
       result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
         note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
     }
@@ -675,7 +728,7 @@ export function createCaseServer(options: {
     if (claimChecksLeft <= 0) throw new ToolError('allowance_used', 'this server has used its claim checks; restart it to check again');
     // A check that fails after it was sent still counts.
     claimChecksLeft--;
-    const record = { number: ++claimChecks, notBefore: 0 };
+    const record = { number: claimChecks = freeNumber(c, claimChecks, 'claim:'), notBefore: 0 };
     return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 

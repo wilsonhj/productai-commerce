@@ -1,6 +1,6 @@
 // Saving a purchase case to the cases directory, and reading it back as a file and as a case page.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -92,7 +92,11 @@ test('a saved claim grade keeps its qualifier and finding', async t => {
   assert.equal((await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status, 'graded');
   await call('case_save', { caseId });
   const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
-  assert.equal(saved.evidence['claim:1.1'].text, 'verified (For the base model only.): Example claim. Finding: Rated at 22 hours of video playback.');
+  assert.equal(saved.evidence['claim:1.1'].text, 'verified (For the base model only.; reuse until Jan 6, 2027): Example claim. Finding: Rated at 22 hours of video playback.');
+  assert.equal(saved.evidence['claim:1.1:change'].text, 'What would change this grade: A primary record.');
+  const page = renderCase(caseId, saved);
+  assert.match(page, /reuse until Jan 6, 2027/);
+  assert.match(page, /What would change this grade: A primary record\./);
 });
 test('a saved case is a valid case file with its store checks and no code references, and the case page shows it', async t => {
   const dir = casesDir(t);
@@ -223,4 +227,114 @@ test('replacing an inventory check cannot restore a different quote or its match
       assert.equal((await brief()).isError, time !== '18:01');
     }
   }
+});
+
+test('a claim grade without a reuse date or a way to change it says neither', async t => {
+  const dir = casesDir(t);
+  const claim = { ...gradedClaim, whatWouldChange: null, condition: null, reuseUntil: 'not a date' };
+  const { call, caseId } = await withTruth(truthStub({ check: () => ({ status: 'graded', checkId, claims: [claim] }) }), {}, { casesDir: dir });
+  await call('case_check_claim', { caseId, claim: 'Example claim.' });
+  await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
+  await call('case_save', { caseId });
+  const { evidence: kept } = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+  assert.deepEqual(Object.keys(kept), ['claim:1.1']);
+  assert.equal(kept['claim:1.1'].text, 'checked_not_settled: Example claim. Finding: Not settled.');
+});
+
+test('a case saved in one session is listed, loaded and edited in another without an outside call', async t => {
+  const dir = casesDir(t);
+  const first = await withCheckout(checkoutStub(), { casesDir: dir });
+  await first.call('case_save', { caseId: first.caseId });
+  const stub = checkoutStub();
+  const second = await connect(undefined, undefined, undefined, { casesDir: dir, checkout: stub.checkout, now: () => new Date('2026-12-01T20:00:00Z') });
+  const listed = (await second.call('case_load', {})).data;
+  assert.deepEqual(listed.cases, [{ caseId: first.caseId, item: 'MacBook Pro 16-inch', purchaseOn: '2026-12-01', paths: 1 }]);
+  const { data, isError } = await second.call('case_load', { caseId: first.caseId });
+  assert.equal(isError, false, JSON.stringify(data));
+  assert.equal(data.paths[0].lines[0].cents, 300000);
+  assert.equal(data.comparison.first, 'best-buy');
+  assert.deepEqual(data.evidence.map((e: { id: string }) => e.id), ['e1']);
+  assert.equal(stub.lookups.length, 0);
+  // The recorded evidence can be cited again, and the next save keeps both offers.
+  const cheaper = offer('micro-center', 280000, 25200);
+  assert.equal((await second.call('case_record_offer', { caseId: first.caseId, ...cheaper, evidence: [] })).isError, false);
+  assert.equal((await second.call('case_compare', { caseId: first.caseId })).data.first, 'micro-center');
+  await second.call('case_save', { caseId: first.caseId });
+  assert.equal(parseCase(readFileSync(join(dir, `${first.caseId}.json`), 'utf8')).paths.length, 2);
+});
+
+test('loading never replaces unsaved changes in an open case', async t => {
+  const session = await withCheckout(checkoutStub(), { casesDir: casesDir(t) });
+  const { call, caseId } = session;
+  await call('case_save', { caseId });
+  await call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  const { data } = await call('case_load', { caseId });
+  assert.equal(data.alreadyOpen, true);
+  assert.equal(data.paths.length, 2);
+});
+
+test('checks on a loaded case never reuse the evidence ids of an earlier session', async t => {
+  const dir = casesDir(t);
+  const policy = { find: async (host: string) => [{ url: `https://${host}/policy`, title: 'Policy', text: `Rule ${Math.random()}` }] };
+  const offers = { find: async () => [{ title: `Listing ${Math.random()}`, seller: 'Example', domain: null, url: 'https://seller.example/item', priceCents: null, condition: 'unspecified' }] } as any;
+  const run = async (now: string, load?: string) => {
+    const session = await connect(undefined, policy as any, undefined, { casesDir: dir, now: () => new Date(now), offers, checkout: checkoutStub().checkout,
+      ...truthStub({ check: () => ({ status: 'graded', checkId, claims: [{ ...gradedClaim, text: now }] }) }) });
+    let caseId = load as string;
+    if (load) assert.equal((await session.call('case_load', { caseId })).isError, false);
+    else {
+      caseId = (await session.call('case_open', { item, context })).data.caseId;
+      await session.call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+    }
+    for (const [tool, args] of [['case_check_codes', { pathId: 'best-buy' }], ['case_find_policy', { pathId: 'best-buy', topic: 'returns' }], ['case_find_offers', {}],
+      ['case_check_claim', { claim: 'Example claim.' }], ['case_check_claim', { claim: 'Example claim.', approved: 'Example claim.' }]] as const) {
+      const { isError, data } = await session.call(tool, { caseId, ...args });
+      assert.equal(isError, false, `${tool}: ${JSON.stringify(data)}`);
+    }
+    await session.call('case_save', { caseId });
+    return caseId;
+  };
+  const caseId = await run('2026-12-01T18:00:00Z');
+  await run('2026-12-01T19:00:00Z', caseId);
+  const ids = Object.keys(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence);
+  for (const id of ['codes:best-buy.example:1', 'codes:best-buy.example:2', 'policy:best-buy.example:returns:1.1', 'policy:best-buy.example:returns:2.1',
+    'lead:1.1', 'lead:2.1', 'claim:1.1', 'claim:2.1']) assert.ok(ids.includes(id), `${id} in ${ids}`);
+});
+
+test('loading withholds the postal code and refuses its notice as an offer detail', async t => {
+  const dir = casesDir(t);
+  const first = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const destination = { country: 'US', region: 'CA', postalCode: '92705' };
+  const { caseId } = (await first.call('case_open', { item, context: { ...context, destination } })).data;
+  const quote = offer('best-buy', 300000, 24000);
+  (quote.path.fulfilment as Record<string, unknown>).place = 'Santa Ana 92705';
+  await first.call('case_record_offer', { caseId, ...quote });
+  await first.call('case_save', { caseId });
+  const second = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const { data } = await second.call('case_load', { caseId });
+  assert.doesNotMatch(JSON.stringify(data), /92705/);
+  assert.match(data.paths[0].fulfilment.place, /^Withheld/);
+  const copied = await second.call('case_record_offer', { caseId, path: data.paths[0], evidence: [] });
+  assert.equal(copied.data.error, 'invalid_input');
+  const rule = { state: 'eligible', rule: data.paths[0].fulfilment.place, evidence: 'e1', effectiveOn: '2026-12-01' };
+  assert.equal((await second.call('case_check_eligibility', { caseId, pathId: 'best-buy', eligibility: rule, evidence: [] })).data.error, 'invalid_input');
+  // The case keeps its postal code, so later requests are still checked for it.
+  await second.call('case_save', { caseId });
+  assert.equal(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).context.destination.postalCode, '92705');
+});
+
+test('loading needs a cases directory and a readable case, and says when the purchase date is over', async t => {
+  const plain = await opened();
+  assert.equal((await plain.call('case_load', {})).data.error, 'not_configured');
+  const dir = casesDir(t);
+  const session = await withCheckout(checkoutStub(), { casesDir: dir });
+  await session.call('case_save', { caseId: session.caseId });
+  writeFileSync(join(dir, 'broken.json'), '{"secret-note":');
+  const later = await connect(undefined, undefined, undefined, { casesDir: dir });
+  for (const caseId of ['nowhere', '../escape']) assert.equal((await later.call('case_load', { caseId })).data.error, 'not_found', caseId);
+  const broken = await later.call('case_load', { caseId: 'broken' });
+  assert.equal(broken.data.error, 'invalid_case');
+  assert.doesNotMatch(JSON.stringify(broken.data), /secret-note/);
+  assert.deepEqual((await later.call('case_load', {})).data.cases.find((c: { caseId: string }) => c.caseId === 'broken'), { caseId: 'broken', error: 'Invalid JSON' });
+  assert.match((await later.call('case_load', { caseId: session.caseId })).data.note, /purchase date has passed/);
 });

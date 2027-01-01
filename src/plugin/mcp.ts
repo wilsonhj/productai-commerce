@@ -47,7 +47,7 @@ const summaries: Record<CommerceError, string> = {
   invalid_input: 'Check the tool fields and send only the requested product details or references.',
   unauthorized: 'Sign in to Commerce again.',
   forbidden: 'Check Commerce access for this operation.',
-  not_found: 'Choose a reference from this connection.',
+  not_found: 'This reference is unknown here or has expired. Use one from this connection, or start a fresh preview.',
   pending: 'Read the research status before comparing.',
   conflict: 'Check the current state before continuing.',
   expired: 'Start a fresh preview and review it before continuing.',
