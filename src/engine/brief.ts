@@ -1,7 +1,8 @@
 // Facts about a purchase path that more than one surface shows: the checkout brief and the case page.
-import { compareCase, canDiscussPriceMatch, matchPrice } from './case.ts';
+import { compareCase, canDiscussPriceMatch, lineSupported, matchPrice } from './case.ts';
 import { sellerHost } from './policy.ts';
-import type { Assessment, CodeCheckRecord, Path, PurchaseCase } from './case.ts';
+import { sharedCase } from './withhold.ts';
+import type { CodeCheckRecord, Path, PurchaseCase } from './case.ts';
 
 export type Source = { id: string; source: string; url: string | null; observedAt: string };
 export type PriceMatchFacts = {
@@ -80,9 +81,9 @@ export function pathOf(c: PurchaseCase, id: string): Path {
  * Every amount recorded for a path, so the shopper can check the cart line by line. A line whose source
  * cannot establish its amount is "unconfirmed", and such a credit's amount is withheld, as everywhere else.
  */
-export function recordedLines(c: PurchaseCase, p: Path, a: Assessment) {
+export function recordedLines(c: PurchaseCase, p: Path) {
   return p.lines.map(line => {
-    const backed = line.cents == null || !a.unconfirmed.includes(line.kind);
+    const backed = lineSupported(c, p, line);
     return { ...line, status: backed ? line.status : 'unconfirmed' as const, cents: backed || line.kind !== 'credit' ? line.cents : null,
       observedAt: c.evidence[line.evidence].observedAt };
   });
@@ -90,7 +91,8 @@ export function recordedLines(c: PurchaseCase, p: Path, a: Assessment) {
 
 /**
  * For the path the shopper chose: the total, the sources behind it, the seller's store and code checks
- * as the case keeps them, and for a price match the facts to show at the counter. It reads the case only.
+ * as the case keeps them, and for a price match the facts to show at the counter. It reads the case only,
+ * and withholds what repeats the postal code: a case can be reopened by an assistant that was never given it.
  */
 export function checkoutBrief(c: PurchaseCase, pathId: string) {
   const caseId = c.id;
@@ -103,16 +105,17 @@ export function checkoutBrief(c: PurchaseCase, pathId: string) {
   }
   const { path, ...details } = assessed;
   const last = own(c.platform?.lookups, sellerHost(p.domain) ?? '');
+  const shown = sharedCase(c), seen = pathOf(shown, pathId);
   const cited = new Set([p.offered.evidence, p.eligibility.evidence, p.fulfilment.evidence, assessed.stockUpdate?.evidence, ...p.lines.map(l => l.evidence)]);
   return {
-    caseId, pathId: path, asOf: result.asOf, seller: p.seller, domain: p.domain, ...details,
+    caseId, pathId: path, asOf: result.asOf, seller: seen.seller, domain: seen.domain, ...details, ...(c.example && { example: true }),
     // The seller's last successful store check on this case, or 'not_checked'. A failed check is never a zero.
     storeCheck: own(c.platform?.stores, p.domain)?.check ?? 'not_checked',
     storeCheckedAt: own(c.platform?.stores, p.domain)?.checkedAt ?? null,
     // The seller's last code check on this case, if the shopper asked for one.
     codeCheck: last ? { ...last, source: 'SimplyCodes', scope: storeScope, summary: codeSummary(last) } : 'not_checked',
-    lines: recordedLines(c, p, assessed),
-    sources: sourcesFor(c, [...cited]),
-    priceMatch: priceMatchFacts(c, p),
+    lines: recordedLines(c, p).map((line, i) => ({ ...line, ...(line.at !== undefined && { at: seen.lines[i].at }) })),
+    sources: sourcesFor(shown, [...cited]),
+    priceMatch: priceMatchFacts(shown, seen),
   };
 }

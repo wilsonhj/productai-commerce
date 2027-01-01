@@ -11,19 +11,19 @@ import { DealsError } from '../contract.ts';
 import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { caseStore, isCaseId } from '../cases.ts';
+import { caseStore, isCaseId, SavedCopyChanged } from '../cases.ts';
 import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { purchaseCaseInfo } from '../mcp-info.ts';
-import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
+import { compareCase, domainProblem, listingRelation, purchaseDateOver, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
-import { withheld, withheldCase } from './withhold.ts';
+import { privateId, sharedCase, withheld } from './withhold.ts';
 import type { PolicySource } from './policy.ts';
-import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, str } from './schema.ts';
+import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, stockTime, str } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { checkIdPattern, claimReason, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
@@ -131,7 +131,7 @@ function checkoutEvidence(host: string, check: CodeCheckRecord, offers: Provider
 /** A graded claim as one line of evidence: the grade, its limits and its reuse date first, then the claim, then the finding. */
 function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null; reuseUntil: string }): string {
   const until = providerDate(claim.reuseUntil);
-  const limits = [claim.condition, claim.qualifier, until && `reuse until ${until}`].filter(Boolean).join('; ');
+  const limits = [until && `reuse until ${until}`, claim.condition, claim.qualifier].filter(Boolean).join('; ');
   return `${claim.state}${limits ? ` (${limits})` : ''}: ${claim.text}${claim.plainTruth ? ` Finding: ${claim.plainTruth}` : ''}`;
 }
 const safeId = /^[\w.:-]{1,120}$/;
@@ -168,10 +168,12 @@ const tools = [
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
   { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item using selected sellers where supported. Optional checkRetailers reads up to two domestic catalog pages. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
     inputSchema: obj({ caseId, 'checkRetailers?': { type: 'boolean', description: 'Only with explicit permission, also read fixed seller pages for a supported model. No case details go to retailers.' } }) },
-  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
-    inputSchema: obj({ caseId }) },
+  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file. If another session has saved the case since, it is refused with "conflict": ask the shopper which copy to keep before passing replace.',
+    inputSchema: obj({ caseId, 'replace?': { type: 'boolean', description: 'Overwrite a newer copy another session saved. Only when the shopper says so' } }) },
   { name: 'case_load', description: 'Reopen a case an earlier session saved, to compare, edit or check it again. Without a caseId, lists the saved cases. Makes no outside call. Returns the recorded paths, evidence and comparison; the postal code is left out, and a note or name that repeats it is withheld. Prices and stock are as recorded: recheck them before the shopper buys. Offers from earlier code checks cannot be reported on; check codes again for that. Changes are kept only after case_save.',
-    inputSchema: obj({ 'caseId?': str('The id of a saved case') }) },
+    inputSchema: obj({ 'caseId?': str('The id of a saved case'),
+      'asOf?': { ...stockTime, description: 'Move the decision time, so that prices and stock rechecked now can count: the current time in the shopper\'s time zone, still on the purchase date' },
+      'discardChanges?': { type: 'boolean', description: 'Replace the copy open in this session with the saved one. Only when the shopper says so' } }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -311,6 +313,7 @@ export function createCaseServer(options: {
         throw invalid('case_record_offer: a JPY amount must be whole yen. Amounts are integer hundredths, so ¥149,800 is 14980000.');
       }
       const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
+      if (privateId(next)) throw invalid('case_record_offer: a path or evidence id repeats the postal code; use another id');
       commit(next);
       // Yen read back as currency show a hundredfold slip that no whole-yen check can catch.
       const readAs = c.context.currency === 'JPY' ? lines.flatMap(line => line.cents === null ? []
@@ -322,6 +325,7 @@ export function createCaseServer(options: {
       const c = caseOf(caseId);
       pathOf(c, pathId);
       const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withEvidence(c, evidence) };
+      if (privateId(next)) throw invalid('case_check_eligibility: an evidence id repeats the postal code; use another id');
       commit(next);
       const result = compareCase(next);
       const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
@@ -329,7 +333,8 @@ export function createCaseServer(options: {
     },
     case_compare(args) {
       const { caseId } = need(args, 'case_compare');
-      return compareCase(caseOf(caseId));
+      const c = caseOf(caseId);
+      return { ...(c.example && { example: true }), ...compareCase(c) };
     },
     case_checkout_brief(args) {
       const { caseId, pathId } = need(args, 'case_checkout_brief');
@@ -493,7 +498,7 @@ export function createCaseServer(options: {
 
   const caseFiles = options.casesDir ? caseStore(options.casesDir) : undefined;
   handlers.case_save = async args => {
-    const { caseId } = need(args, 'case_save');
+    const { caseId, replace } = need(args, 'case_save');
     const c = caseOf(caseId);
     if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
     // The case id is the file name, so it must be one plain name the case page can address.
@@ -502,42 +507,51 @@ export function createCaseServer(options: {
     // Code references stay in this server and are never written.
     try {
       // The case as it stands now; the store writes it after any earlier save of it finishes.
-      await caseFiles.write(caseId, c);
-    } catch {
+      await caseFiles.write(caseId, c, replace === true);
+    } catch (error) {
+      if (error instanceof SavedCopyChanged) {
+        throw new ToolError('conflict', 'another session has saved this case since this one read it. Ask the shopper which copy to keep: case_load with discardChanges takes the saved one, and case_save with replace overwrites it');
+      }
       throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
     }
     return { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` };
   };
 
   handlers.case_load = async args => {
-    const { caseId } = need(args, 'case_load');
+    const { caseId, asOf, discardChanges } = need(args, 'case_load');
     if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
     if (caseId === undefined) {
       let files;
       try { files = await caseFiles.list(); } catch { throw new ToolError('unavailable', 'the cases directory could not be read'); }
       return { cases: files.map(file => ('error' in file ? { caseId: file.id, error: file.error }
-        : { caseId: file.id, item: withheldCase(file.case).item.name, purchaseOn: file.case.context.purchaseOn, paths: file.case.paths.length })) };
+        : { caseId: file.id, item: sharedCase(file.case).item.name, purchaseOn: file.case.context.purchaseOn, paths: file.case.paths.length,
+          ...(file.case.example && { example: true }) })) };
     }
-    const file = cases.has(caseId) ? undefined : await caseFiles.read(caseId);
-    // Looked up again after the read: a case open in this session, with changes not saved yet, is never replaced.
-    const alreadyOpen = cases.has(caseId);
+    const file = await caseFiles.read(caseId);
+    // Looked up after the read: a case open in this session, with changes not saved yet, is replaced only on request.
+    const alreadyOpen = cases.has(caseId) && !discardChanges;
     if (!alreadyOpen) {
       if (!file) throw new ToolError('not_found', 'no saved case with that id; call case_load without a caseId to list them');
       if ('error' in file) throw new ToolError('invalid_case', `the saved case cannot be read: ${file.error}`);
-      // The file name is the case's address, as on the case pages.
-      commit({ ...file.case, id: file.id });
+      if (privateId(file.case)) throw new ToolError('not_available', 'an offer or source id in this file repeats the postal code, so the case cannot be shared here. The case page still shows it');
     }
-    const c = caseOf(caseId);
-    const { item, context, paths, evidence, platform } = withheldCase(c);
-    const { postalCode, ...destination } = context.destination;
-    // Once the date has ended everywhere, at UTC-12.
-    const past = now().getTime() > Date.parse(`${context.purchaseOn}T23:59:59.999-12:00`);
+    const source = alreadyOpen || !file || 'error' in file ? caseOf(caseId)
+      // The file name is the case's address, as on the case pages.
+      : { ...file.case, id: file.id };
+    commit(asOf === undefined ? source : { ...source, context: { ...source.context, asOf } });
+    if (!alreadyOpen && file) caseFiles.take(file);
+    const c = caseOf(caseId), comparison = compareCase(c);
+    const { item, context, paths, evidence, platform } = sharedCase(c);
+    const notes = [
+      alreadyOpen && file && caseFiles.changed(file) && 'The saved copy has changed in another session, and this is the copy open here. Ask the shopper which to keep: discardChanges takes the saved one.',
+      purchaseDateOver(c.context, now().getTime())
+        ? 'The purchase date has passed, and the comparison is for that date. Open a new case for a later purchase.'
+        : now().getTime() > Date.parse(comparison.asOf) && 'It is now later than this case\'s decision time, so a price or stock check made now cannot count. Call case_load again with asOf set to the current time in the shopper\'s time zone if it is still the purchase date there. Otherwise open a new case.',
+      'Prices and stock are as recorded. Recheck them with the seller before buying.',
+    ];
     return {
-      caseId, alreadyOpen, ...(c.example && { example: true }), item, context: { ...context, destination }, postalCodeWithheld: postalCode !== undefined,
-      paths, evidence: Object.values(evidence).map(e => ({ ...e, url: e.url && inspectSource(e.url, postalCode) === 'public' ? e.url : null })),
-      ...(platform && { platform }), comparison: compareCase(c),
-      note: (past ? 'The purchase date has passed, and the comparison is for that date. Open a new case for a later purchase. ' : '')
-        + 'Prices and stock are as recorded. Recheck them with the seller before buying.',
+      caseId, alreadyOpen, ...(c.example && { example: true }), item, context, postalCodeWithheld: c.context.destination.postalCode !== undefined,
+      paths, evidence: Object.values(evidence), ...(platform && { platform }), comparison, note: notes.filter(Boolean).join(' '),
     };
   };
 

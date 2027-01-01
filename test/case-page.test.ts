@@ -1098,8 +1098,37 @@ test('the decision names a cheaper offer that could change it, beside a fallback
   });
   const decision = async (id: string) => { const shown = text((await page(app, `/cases/${id}`)).html); return shown.slice(shown.indexOf('Decision'), shown.indexOf('Every way to buy')); };
   const shown = await decision('estimate');
-  assert.match(shown, /Fallback: Maker direct .* Cheap Shop could cost less: \$1,117\.95, but that total is not confirmed\. Confirm the estimates for tax at checkout\./);
+  assert.match(shown, /Fallback: Maker direct .* Cheap Shop could cost less: \$1,117\.95, but that is not confirmed yet\. Confirm the estimates for tax at checkout\./);
   // No difference is stated against an unconfirmed total.
   assert.doesNotMatch(shown, /499\.00/);
   for (const id of ['sold', 'other', 'dearer']) assert.doesNotMatch(await decision(id), /Cheap Shop/, id);
+});
+
+test('each cost line stands on its own source, and an import names the lines it lacks', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.withProtection = false;
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  const [kitchen, maker] = c.paths;
+  kitchen.lines.find((l: { kind: string }) => l.kind === 'plan').evidence = 'weak';
+  kitchen.lines.push({ kind: 'discount', cents: 500, status: 'confirmed', evidence: 'weak' });
+  maker.channel = 'import';
+  maker.lines = [{ ...maker.lines[0], observed: { cents: 1, currency: '<b>', rate: 1, rateEvidence: 'e-quotes' } }];
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  const lists = [...html.matchAll(/<details class="cost-lines">.*?<\/details>/gs)].map(match => text(match[0]));
+  const shown = lists.find(list => list.includes('Kitchen A'))!;
+  assert.match(shown, /Discount −\$150\.00 Confirmed\./);
+  assert.match(shown, /Discount −\$5\.00 Needs confirmation\./);
+  assert.match(shown, /Protection plan \$129\.00 Needs confirmation\. Not counted/);
+  const imported = lists.find(list => list.includes('Maker direct'))!;
+  for (const name of ['Shipping', 'Fee', 'Duty', 'Tax']) assert.match(imported, new RegExp(`${name} — Not recorded`));
+  assert.doesNotMatch(html, /<b>/);
+});
+
+test('a seller name that repeats the postal code is withheld from its cost lines too', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.destination.postalCode = '98101';
+  c.paths[0].seller = 'Kitchen 98101';
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  assert.doesNotMatch(html, /98101/);
+  assert.match(text(html), /Cost lines for Withheld/);
 });

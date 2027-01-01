@@ -114,7 +114,8 @@ export type Comparison = {
   fallback: PathId | null;
   savingCents: number | null;
   // The cheaper offer most likely to change the first choice, with what to check. Null without a first choice
-  // or a cheaper total. An unconfirmed total never supports a stated saving.
+  // or a cheaper total. `confirmed` when every cash amount is, and only stock or a credit's terms are open.
+  // It never supports a stated saving.
   couldChange: { path: PathId; totalCents: number; confirmed: boolean; nextCheck: string } | null;
 };
 
@@ -364,6 +365,26 @@ function stockUpdates(c: PurchaseCase, asOf: string) {
   return updates;
 }
 
+/** Whether a line's own source can establish its amount. A line with no amount claims nothing. */
+export function lineSupported(c: PurchaseCase, p: Path, line: CostLine): boolean {
+  return line.status === 'unknown' || supports(c, p, line.evidence, line.status === 'estimated' ? 'estimate' : 'amount');
+}
+
+/** The kinds of line a path's checkout total cannot do without. An import also owes duty. */
+export function requiredKinds(c: PurchaseCase, p: Path): LineKind[] {
+  return [...alwaysRequired, ...(p.channel === 'import' ? ['duty' as const] : []), ...(c.context.withProtection ? ['plan' as const] : [])];
+}
+
+/**
+ * Whether the purchase date is over. A decision time with an offset other than UTC carries the shopper's
+ * zone. UTC, or no decision time, says nothing about where they are, so wait until the date has ended
+ * everywhere, at UTC-12: a date is never called past while the shopper may still be on it.
+ */
+export function purchaseDateOver({ asOf, purchaseOn }: PurchaseCase['context'], now: number): boolean {
+  const offset = /[+-](?!00:00)\d\d:\d\d$/.exec(asOf ?? '')?.[0] ?? '-12:00';
+  return now > Date.parse(`${purchaseOn}T23:59:59.999${offset}`);
+}
+
 function ready(path: Path, assessment: Assessment): boolean {
   return path.fulfilment.stock === 'ready' && !assessment.stockIssue && !assessment.stockUpdate;
 }
@@ -374,10 +395,8 @@ function assess(c: PurchaseCase, p: Path, asOf: string, stockUpdate?: Assessment
   // An estimate needs a shopper observation, page or search lead. Store and category
   // guidance cannot supply a price, even before checkout confirms it.
   const relevantLines = p.lines.filter(line => line.kind !== 'plan' || c.context.withProtection);
-  const unsupportedEstimates = new Set(relevantLines.filter(line => line.status === 'estimated'
-    && !supports(c, p, line.evidence, 'estimate')));
-  const unsupportedLines = relevantLines.filter(line => unsupportedEstimates.has(line)
-    || (line.status === 'confirmed' && !supports(c, p, line.evidence, 'amount')));
+  const unsupportedLines = relevantLines.filter(line => !lineSupported(c, p, line));
+  const unsupportedEstimates = new Set(unsupportedLines.filter(line => line.status === 'estimated'));
   const unconfirmed = [...new Set(unsupportedLines.map(line => line.kind))];
   // A credit not taken at this checkout never changes the cash total or the amount paid there,
   // so an unsupported one is named for confirmation without holding the path.
@@ -529,14 +548,13 @@ function independentOffers(c: PurchaseCase, a: Path, b: Path): boolean {
 
 // Holds a check can clear. An offer that is sold out, excluded, a different item, or an impossible match
 // cannot become the first choice as recorded.
-const clearable: Reason[] = ['unknown_stock', 'stale_stock', 'future_stock', 'unconfirmed_amount', 'estimated', 'competitor_price',
-  'pending', 'unknown_eligibility', 'unresolved'];
+const stockOrCredit: Reason[] = ['unknown_stock', 'stale_stock', 'future_stock', 'unconfirmed_amount'];
+const clearable: Reason[] = [...stockOrCredit, 'estimated', 'competitor_price', 'pending', 'unknown_eligibility', 'unresolved'];
 
-/** A confirmed total waiting on something else comes before one that is itself unconfirmed; then the cheapest. */
+/** A confirmed total that waits only on stock or a credit comes before any other; then the cheapest. */
 function couldChange(first: Assessment | undefined, held: Assessment[]): Comparison['couldChange'] {
   if (!first) return null;
-  const isConfirmed = (a: Assessment) => !a.reasons.includes('estimated') && !a.reasons.includes('competitor_price')
-    && !a.unconfirmed.some(kind => kind !== 'credit');
+  const isConfirmed = (a: Assessment) => a.reasons.every(reason => stockOrCredit.includes(reason)) && !a.unconfirmed.some(kind => kind !== 'credit');
   const [found] = held.filter(a => a.totalCents != null && a.totalCents < (first.totalCents as number) && a.nextCheck
     && a.reasons.every(reason => clearable.includes(reason)))
     .sort((a, b) => Number(isConfirmed(b)) - Number(isConfirmed(a)) || (a.totalCents as number) - (b.totalCents as number));
@@ -600,6 +618,7 @@ export function compareCase(c: PurchaseCase): Comparison {
     first: first?.path ?? null,
     fallback: fallback?.path ?? null,
     savingCents: first && fallback ? (fallback.totalCents as number) - (first.totalCents as number) : null,
-    couldChange: couldChange(first, all.filter(a => !a.ranked)),
+    // However old the check, an offer last seen sold out is not put forward.
+    couldChange: couldChange(first, all.filter(a => !a.ranked && byId.get(a.path)!.path.fulfilment.stock !== 'sold_out')),
   };
 }

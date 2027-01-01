@@ -92,7 +92,7 @@ test('a saved claim grade keeps its qualifier and finding', async t => {
   assert.equal((await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' })).data.status, 'graded');
   await call('case_save', { caseId });
   const saved = parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
-  assert.equal(saved.evidence['claim:1.1'].text, 'verified (For the base model only.; reuse until Jan 6, 2027): Example claim. Finding: Rated at 22 hours of video playback.');
+  assert.equal(saved.evidence['claim:1.1'].text, 'verified (reuse until Jan 6, 2027; For the base model only.): Example claim. Finding: Rated at 22 hours of video playback.');
   assert.equal(saved.evidence['claim:1.1:change'].text, 'What would change this grade: A primary record.');
   const page = renderCase(caseId, saved);
   assert.match(page, /reuse until Jan 6, 2027/);
@@ -125,9 +125,9 @@ test('a saved case is a valid case file with its store checks and no code refere
 });
 
 test('saved category guidance keeps whether its pack was verified, and the case page shows it', async t => {
-  const dir = casesDir(t);
   const shown: Record<string, string> = {};
   for (const verification of ['baseline_unverified', null, 'forged_verified'] as const) {
+    const dir = casesDir(t);
     const stub = truthStub({ shelf: () => shelfAnswer({ verification }) });
     const { call, caseId } = await withTruth(stub, {}, { casesDir: dir });
     assert.equal((await call('case_ground_shelf', { caseId })).data.status, 'ok');
@@ -337,4 +337,115 @@ test('loading needs a cases directory and a readable case, and says when the pur
   assert.doesNotMatch(JSON.stringify(broken.data), /secret-note/);
   assert.deepEqual((await later.call('case_load', {})).data.cases.find((c: { caseId: string }) => c.caseId === 'broken'), { caseId: 'broken', error: 'Invalid JSON' });
   assert.match((await later.call('case_load', { caseId: session.caseId })).data.note, /purchase date has passed/);
+});
+
+test('a reopened case never gives the postal code, in any recorded field or in its brief', async t => {
+  const dir = casesDir(t);
+  const code = '92705';
+  const c = {
+    id: 'private', item: { ...item, name: `Laptop ${code}` }, context: { ...context, destination: { country: 'US', region: `CA ${code}`, postalCode: code } },
+    paths: [offer('best-buy', 300000, 24000).path, offer('shop', 310000, 24800).path] as any[],
+    evidence: { e1: { ...evidence('e1', `https://best-buy.example/927/x/%2e%2e/05`), text: 'See best-buy.example/927/x/../05' }, 'match-page': { ...evidence('match-page'), text: `Rule for ${code}` } },
+    platform: { stores: { [`s${code}.example`]: { check: null, checkedAt: '2026-12-01T18:00:00Z' } } },
+  };
+  for (const e of Object.values(c.evidence)) e.source = 'shopper';
+  Object.assign(c.paths[0], { seller: `Comp ${code}`, domain: `s-${code}.example`, fulfilment: { method: 'pickup', place: `Santa Ana ${code}`, window: `By Friday to ${code}`, stock: 'ready', evidence: 'e1' } });
+  Object.assign(c.paths[1], { channel: 'price_match', matches: 'best-buy', offered: { ...c.paths[1].offered, evidence: 'match-page' }, eligibility: { ...c.paths[1].eligibility, rule: `Stores near ${code}` } });
+  writeFileSync(join(dir, 'private.json'), JSON.stringify(c));
+  const { call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const brief = async () => call('case_checkout_brief', { caseId: 'private', pathId: 'shop' });
+  for (const result of [await call('case_load', {}), await call('case_load', { caseId: 'private' }), await call('case_compare', { caseId: 'private' }), await brief()]) {
+    assert.equal(result.isError, false, JSON.stringify(result.data));
+    assert.doesNotMatch(JSON.stringify(result.data), /92705|927\/x/);
+  }
+  assert.match((await brief()).data.priceMatch.place, /^Withheld/);
+});
+
+test('an offer or source id that repeats the postal code is refused, on recording and on loading', async t => {
+  const dir = casesDir(t);
+  const { call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  const destination = { country: 'US', postalCode: '92705' };
+  const { caseId } = (await call('case_open', { item, context: { ...context, destination } })).data;
+  const named = offer('best-buy', 300000, 24000);
+  for (const bad of [{ path: { ...named.path, id: 'pickup-92705' }, evidence: named.evidence }, { path: named.path, evidence: [...named.evidence, evidence('cart-92705')] }]) {
+    const { data } = await call('case_record_offer', { caseId, ...bad });
+    assert.equal(data.error, 'invalid_input');
+    assert.doesNotMatch(data.message, /92705/);
+  }
+  await call('case_record_offer', { caseId, ...named });
+  await call('case_save', { caseId });
+  const saved = JSON.parse(readFileSync(join(dir, `${caseId}.json`), 'utf8'));
+  saved.paths[0].id = 'pickup-92705';
+  writeFileSync(join(dir, 'older.json'), JSON.stringify(saved));
+  const older = await call('case_load', { caseId: 'older' });
+  assert.equal(older.data.error, 'not_available');
+  assert.doesNotMatch(JSON.stringify(older.data), /92705/);
+});
+
+test('a reopened case can move its decision time, so a recheck counts on the same purchase date', async t => {
+  const dir = casesDir(t);
+  const first = await withCheckout(checkoutStub(), { casesDir: dir });
+  await first.call('case_save', { caseId: first.caseId });
+  const { caseId } = first;
+  // Still the evening of Dec 1 in California, after the case's default decision time in UTC.
+  const later = await connect(undefined, undefined, undefined, { casesDir: dir, now: () => new Date('2026-12-02T02:00:00Z') });
+  const loaded = (await later.call('case_load', { caseId })).data;
+  assert.match(loaded.note, /later than this case's decision time/);
+  assert.doesNotMatch(loaded.note, /has passed/);
+  const recheck = offer('best-buy', 290000, 23200);
+  const fresh = { ...evidence('recheck'), observedAt: '2026-12-02T01:55:00Z' };
+  const path = JSON.parse(JSON.stringify(recheck.path).replaceAll('"e1"', '"recheck"'));
+  await later.call('case_record_offer', { caseId, path, evidence: [fresh] });
+  assert.equal((await later.call('case_compare', { caseId })).data.first, null);
+  const moved = (await later.call('case_load', { caseId, asOf: '2026-12-01T18:00:00-08:00' })).data;
+  assert.equal(moved.comparison.first, 'best-buy');
+  assert.equal(moved.comparison.ranked[0].totalCents, 313200);
+  assert.doesNotMatch(moved.note, /later than/);
+  assert.equal((await later.call('case_load', { caseId, asOf: '2026-12-02T18:00:00-08:00' })).data.error, 'invalid_case');
+});
+
+test('a save never silently replaces what another session saved', async t => {
+  const dir = casesDir(t);
+  const a = await withCheckout(checkoutStub(), { casesDir: dir });
+  const { caseId } = a;
+  await a.call('case_save', { caseId });
+  const b = await connect(undefined, undefined, undefined, { casesDir: dir });
+  await b.call('case_load', { caseId });
+  await b.call('case_record_offer', { caseId, ...offer('micro-center', 280000, 25200) });
+  assert.equal((await b.call('case_save', { caseId })).isError, false);
+  const paths = () => parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).paths.map(p => p.id);
+  assert.match((await a.call('case_load', { caseId })).data.note, /saved copy has changed/);
+  const refused = await a.call('case_save', { caseId });
+  assert.equal(refused.data.error, 'conflict');
+  assert.deepEqual(paths(), ['best-buy', 'micro-center']);
+  // The session can take the saved copy and carry on from it, or replace it when told to.
+  assert.equal((await a.call('case_load', { caseId, discardChanges: true })).data.paths.length, 2);
+  assert.equal((await a.call('case_save', { caseId })).isError, false);
+  await b.call('case_record_offer', { caseId, ...offer('apple', 290000, 25200) });
+  await b.call('case_save', { caseId });
+  assert.equal((await a.call('case_save', { caseId, replace: true })).isError, false);
+  assert.deepEqual(paths(), ['best-buy', 'micro-center']);
+});
+
+test('a loaded file keeps its name as the id and its example label', async t => {
+  const dir = casesDir(t);
+  const example = JSON.parse(readFileSync(new URL('./fixtures/cases/espresso-example.json', import.meta.url), 'utf8'));
+  writeFileSync(join(dir, 'renamed.json'), JSON.stringify(example));
+  const { call } = await connect(undefined, undefined, undefined, { casesDir: dir });
+  assert.equal((await call('case_load', {})).data.cases[0].example, true);
+  assert.equal((await call('case_load', { caseId: 'renamed' })).data.example, true);
+  assert.equal((await call('case_compare', { caseId: 'renamed' })).data.example, true);
+  assert.equal((await call('case_checkout_brief', { caseId: 'renamed', pathId: 'kitchen-a' })).data.example, true);
+  await call('case_save', { caseId: 'renamed' });
+  assert.equal(parseCase(readFileSync(join(dir, 'renamed.json'), 'utf8')).id, 'renamed');
+});
+
+test('a long claim keeps its reuse date', async t => {
+  const dir = casesDir(t);
+  const claim = { ...gradedClaim, condition: 'x'.repeat(600) };
+  const { call, caseId } = await withTruth(truthStub({ check: () => ({ status: 'graded', checkId, claims: [claim] }) }), {}, { casesDir: dir });
+  await call('case_check_claim', { caseId, claim: 'Example claim.' });
+  await call('case_check_claim', { caseId, claim: 'Example claim.', approved: 'Example claim.' });
+  await call('case_save', { caseId });
+  assert.match(parseCase(readFileSync(join(dir, `${caseId}.json`), 'utf8')).evidence['claim:1.1'].text, /reuse until Jan 6, 2027/);
 });

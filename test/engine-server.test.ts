@@ -1008,9 +1008,47 @@ test('a comparison names the cheaper offer that could change the first choice, c
   let result = await compared();
   assert.equal(result.first, 'best-buy');
   assert.deepEqual(result.couldChange, { path: 'guess', totalCents: 216000, confirmed: false, nextCheck: 'Confirm the estimates for tax at checkout.' });
+  // A confirmed total that only needs a stock check comes before a cheaper guess.
   const waiting = offer('waiting', 250000, 20000);
-  waiting.path.eligibility = { state: 'pending', rule: 'Asked the store', evidence: 'e1', effectiveOn: '2026-12-01' };
+  waiting.path.fulfilment = { method: 'pickup', stock: 'unknown' } as typeof waiting.path.fulfilment;
   await call('case_record_offer', { caseId, ...waiting });
   result = await compared();
   assert.deepEqual([result.couldChange.path, result.couldChange.confirmed], ['waiting', true]);
+  // Among those, the cheapest.
+  const cheaper = offer('cheaper', 240000, 19200);
+  cheaper.path.fulfilment = waiting.path.fulfilment;
+  await call('case_record_offer', { caseId, ...cheaper });
+  assert.equal((await compared()).couldChange.path, 'cheaper');
+});
+
+test('the offer that could change the decision is one a check can clear, and is called confirmed only for a stock or credit check', async () => {
+  const weak = { ...evidence('weak'), source: 'simplycodes' };
+  const lines = (change: (l: any) => void) => (p: any) => p.lines.forEach(change);
+  const rule = { rule: 'Example', evidence: 'e1', effectiveOn: '2026-12-01' };
+  const cases: [string, (p: any) => void, boolean | null][] = [
+    ['unknown stock', p => { p.fulfilment = { method: 'pickup', stock: 'unknown' }; }, true],
+    ['sold out', p => { p.fulfilment.stock = 'sold_out'; }, null],
+    ['last seen sold out', p => { p.fulfilment = { method: 'pickup', stock: 'sold_out', evidence: 'old' }; }, null],
+    ['excluded', p => { p.eligibility = { state: 'excluded', ...rule }; }, null],
+    ['a different item', p => { p.offered = { ...p.offered, mpn: 'OTHER-1' }; }, null],
+    ['no part number', p => { p.offered = { variant: { condition: 'new' }, evidence: 'e1' }; }, false],
+    ['awaiting approval', p => { p.eligibility = { state: 'pending', ...rule }; }, false],
+    ['unknown eligibility', p => { p.eligibility = { state: 'unknown' }; }, false],
+    ['an estimate', lines(l => { if (l.kind === 'tax') l.status = 'estimated'; }), false],
+    ['an unsupported amount', lines(l => { if (l.kind === 'tax') l.evidence = 'weak'; }), false],
+    ['a missing line', p => { p.lines = p.lines.filter((l: any) => l.kind !== 'tax'); }, null],
+    ['a match with no competitor', p => { p.channel = 'price_match'; p.matches = 'best-buy'; p.offered = { ...p.offered, gtin: '12345678' }; p.fulfilment.stock = 'orderable'; }, null],
+    ['the same total', p => { p.fulfilment = { method: 'pickup', stock: 'unknown' }; p.lines = offer('x', 300000, 24000).path.lines; }, null],
+  ];
+  for (const [name, change, expected] of cases) {
+    const { call, caseId } = await opened();
+    await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+    const { path } = offer('cheap', 200000, 16000);
+    change(path);
+    const added = await call('case_record_offer', { caseId, path, evidence: [weak, { ...evidence('old'), observedAt: '2026-11-20T10:00:00Z' }] });
+    assert.equal(added.isError, false, `${name}: ${JSON.stringify(added.data)}`);
+    const { first, couldChange } = (await call('case_compare', { caseId })).data;
+    assert.equal(first, 'best-buy', name);
+    assert.equal(couldChange === null ? null : couldChange.confirmed, expected, name);
+  }
 });

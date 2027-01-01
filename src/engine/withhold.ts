@@ -5,7 +5,7 @@ import { hasPostalCode, inspectSource } from './postal.ts';
 
 // The case's free-text fields: what a shopper, a seller page or a provider wrote. Ids, dates, amounts,
 // domains and fixed choices are not free text, so page links, dates and totals are never rewritten.
-const freeText = new Set(['name', 'seller', 'rule', 'place', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
+const freeText = new Set(['name', 'seller', 'rule', 'place', 'window', 'text', 'mpn', 'gtin', 'configuration', 'voltage', 'region', 'country']);
 // Identifiers keep their own characters: a postal code is withheld from one only where it stands alone.
 const identifiers = new Set(['mpn', 'gtin']);
 export const withheld = 'Withheld: this may contain your postal code';
@@ -36,4 +36,35 @@ export function withheldCase(c: PurchaseCase) {
   const distinctParts = new Set(c.paths.filter(p => p.offered.mpn && p.offered.mpn !== c.item.mpn).map(p => p.id));
   const display = withheldFrom(c, c.context.destination.postalCode) as PurchaseCase;
   return { ...display, distinctParts };
+}
+
+/**
+ * The case as an assistant may see it. Beyond what the pages withhold: a domain or store record that repeats
+ * the postal code, and any address that does, with the note beside it.
+ */
+export function sharedCase(c: PurchaseCase): PurchaseCase {
+  const { postalCode } = c.context.destination;
+  const { distinctParts: _, ...shown } = withheldCase(c);
+  const named = <T>(records: Record<string, T> | undefined) =>
+    records && Object.fromEntries(Object.entries(records).filter(([host]) => !hasPostalCode(host, postalCode)));
+  const { postalCode: _code, ...destination } = shown.context.destination;
+  return {
+    ...shown,
+    context: { ...shown.context, destination },
+    paths: shown.paths.map(p => ({ ...p, domain: displayField(p.domain, postalCode),
+      lines: p.lines.map(line => (line.at === undefined ? line : { ...line, at: displayField(line.at, postalCode) })) })),
+    evidence: Object.fromEntries(Object.entries(shown.evidence).map(([id, e]) => {
+      const source = e.url === null ? 'public' : inspectSource(e.url, postalCode);
+      return [id, { ...e, url: source === 'public' ? e.url : null, text: source === 'private' ? withheld : e.text }];
+    })),
+    ...(shown.platform && { platform: { stores: named(shown.platform.stores), lookups: named(shown.platform.lookups) } }),
+  };
+}
+
+// Ids this server makes hold a provider's own numbers, which a short postal code could match by chance.
+const serverId = /^(?:claim|law|gate|codes|lead|policy):/;
+/** Whether an offer or source id repeats the postal code. Ids tie the record together, so they cannot be withheld. */
+export function privateId(c: PurchaseCase): boolean {
+  const { postalCode } = c.context.destination;
+  return [...c.paths.map(p => p.id), ...Object.keys(c.evidence).filter(id => !serverId.test(id))].some(id => hasPostalCode(id, postalCode, 'identifier'));
 }

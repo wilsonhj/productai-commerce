@@ -2,7 +2,7 @@
 // way to buy, the sources behind them, and a printable sheet for a price-match counter. The pages make
 // no outside call and never show the case's postal code.
 import { priceMatchFacts, recordedLines } from '../engine/brief.ts';
-import { compareCase, canDiscussPriceMatch, pricedLines, takenAtCheckout } from '../engine/case.ts';
+import { compareCase, canDiscussPriceMatch, pricedLines, purchaseDateOver, requiredKinds, takenAtCheckout } from '../engine/case.ts';
 import type { Assessment, LineKind, Path, PurchaseCase } from '../engine/case.ts';
 import { hasPostalCode, inspectSource, publicAddress } from '../engine/postal.ts';
 import { displayField, inlineAddress, withheld, withheldCase } from '../engine/withhold.ts';
@@ -55,15 +55,9 @@ function stockAssessment(c: PurchaseCase, asOf: string): string {
   return `Stock assessed <time datetime="${escapeHtml(asOf)}">${when}</time>. Recheck availability before buying.`;
 }
 
-/**
- * Said beside the decision once the purchase date is over. A decision time with an offset other
- * than UTC carries the shopper's zone. UTC, or no decision time, says nothing about where they
- * are, so wait until the date has ended everywhere, at UTC-12: the page never calls a date past
- * while the shopper may still be on it.
- */
+/** Said beside the decision once the purchase date is over. */
 function pastPurchase(c: PurchaseCase, now: number): string {
-  const offset = /[+-](?!00:00)\d\d:\d\d$/.exec(c.context.asOf ?? '')?.[0] ?? '-12:00';
-  if (!(now > Date.parse(`${c.context.purchaseOn}T23:59:59.999${offset}`))) return '';
+  if (!purchaseDateOver(c.context, now)) return '';
   return `\n        <p><strong>The purchase date, ${escapeHtml(day(c.context.purchaseOn))}, has passed.</strong> Recheck totals and stock with each seller before buying.</p>`;
 }
 
@@ -216,14 +210,14 @@ const lineStatus = { confirmed: 'Confirmed', estimated: 'Estimate', unknown: 'No
 const sourceAnchor = (c: PurchaseCase, id: string) => `source-${Object.keys(c.evidence).indexOf(id) + 1}`;
 
 /** Every amount recorded for one way to buy, with what backs it, closed until the shopper opens it. */
-function costLines(c: PurchaseCase, p: Path, a: Assessment): string {
+function costLines(c: PurchaseCase, p: Path): string {
   const { currency, withProtection } = c.context;
   const source = (id: string) => {
     const e = c.evidence[id];
     return `<a href="#${sourceAnchor(c, id)}">${escapeHtml(sourceNames[e.source] ?? e.source)}, ${escapeHtml(day(e.observedAt) ?? 'undated')}</a>`;
   };
   const row = (name: string, amount: string, detail: string) => `<li><span>${name}</span> <strong>${escapeHtml(amount)}</strong> <span class="muted">${detail}</span></li>`;
-  const recorded = recordedLines(c, p, a).map(line => {
+  const recorded = recordedLines(c, p).map(line => {
     const amount = line.cents == null ? '—' : (line.kind === 'discount' ? '−' : '') + money(line.cents, currency);
     const notes = [
       lineStatus[line.status] + '.',
@@ -233,7 +227,7 @@ function costLines(c: PurchaseCase, p: Path, a: Assessment): string {
     ];
     return row(lineNames[line.kind], amount, notes.filter(Boolean).join(' '));
   });
-  const absent = a.missing.filter(kind => !p.lines.some(line => line.kind === kind)).map(kind => row(lineNames[kind], '—', 'Not recorded'));
+  const absent = requiredKinds(c, p).filter(kind => !p.lines.some(line => line.kind === kind)).map(kind => row(lineNames[kind], '—', 'Not recorded'));
   return `<details class="cost-lines"><summary>Cost lines for ${escapeHtml(p.seller)}</summary><ul>${[...recorded, ...absent].join('')}</ul></details>`;
 }
 
@@ -283,7 +277,7 @@ function decisionText(c: PurchaseCase, result: ReturnType<typeof compareCase>): 
     if (change) {
       const amount = money(change.totalCents, currency);
       waits = (change.confirmed ? `${seller(change.path)} has a lower confirmed total, ${amount}, but is not ranked yet.`
-        : `${seller(change.path)} could cost less: ${amount}, but that total is not confirmed.`) + ` ${change.nextCheck}`;
+        : `${seller(change.path)} could cost less: ${amount}, but that is not confirmed yet.`) + ` ${change.nextCheck}`;
     }
     // The first choice's credit comes before any other row, so it cannot be read as that row's.
     const credit = creditText(first, pathOf(first.path), currency);
@@ -346,7 +340,7 @@ export function renderCase(id: string, original: PurchaseCase, now = Date.now())
           <td data-label="Stock">${escapeHtml(stockText(c, p, a))}</td>
           <td data-label="Store codes">${escapeHtml(storeText(stores[p.domain]?.check))}</td>
         </tr>
-        <tr class="${status} lines"><td colspan="5">${costLines(c, p, a)}</td></tr>`;
+        <tr class="${status} lines"><td colspan="5">${costLines(c, p)}</td></tr>`;
   }).join('\n');
   // A year can match the postal code. Keep the validated lookup date separate from the withheld note.
   const lookups = new Map(Object.values(c.platform?.lookups ?? {}).map(check => [check.evidence, check]));
