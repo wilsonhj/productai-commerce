@@ -58,7 +58,7 @@ The defaults below apply to the direct server entry point. The [local npm comman
 | [`PERPLEXITY_API_KEY`](#comparison_mode) | Required for live Perplexity Search | none | **yes** |
 | [`SERPER_API_KEY`](#comparison_mode) | Required for live Serper search | none | **yes** |
 | [`COMPARISON_AI`](#comparison_mode) | Optional Claude shortlist for live research | `off` | no |
-| [`CASES_DIR`](#cases_dir) | Directory of purchase-case files for the local case pages and `case_save` | none (case pages off) | no |
+| [`CASES_DIR`](#cases_dir) | Directory of purchase-case files for the local case pages, `case_save` and `case_load` | none (case pages off) | no |
 | [`PUBLIC_HOST`](#public_host) | Public host name; turns hosted mode on | none | no |
 | [`ACCESS_TOKEN`](#access_token) | Access-link token, or pilot passphrase | none | **yes** |
 | [`PILOT_MODE`](#pilot_mode) | Turns pilot mode on | off | no |
@@ -151,7 +151,7 @@ Hosted, pilot and container settings keep research and claim checks off. Empty c
 
 ### `CASES_DIR`
 
-The directory the local case pages read purchase-case files from, and where the purchase-case server's `case_save` tool writes them. Unset or empty, the case pages do not exist and `case_save` answers `not_configured`.
+The directory the local case pages read purchase-case files from, and where the purchase-case server's `case_save` tool writes them and `case_load` reopens them. Saving also creates an empty `.cases.lock` file there, which keeps two sessions from saving at once. Unset or empty, the case pages do not exist and both tools answer `not_configured`.
 
 - The pages run on a loopback server only. The server refuses to start with `CASES_DIR` in the hosted, pilot or container profile, and when the directory does not exist.
 - Each `<name>.json` file is one case, at `/cases/<name>`. A name is letters, digits, `-` and `_`.

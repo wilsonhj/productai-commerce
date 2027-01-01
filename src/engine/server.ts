@@ -11,18 +11,19 @@ import { DealsError } from '../contract.ts';
 import type { Outcome, ProviderLookup, StoreCheck } from '../contract.ts';
 import { permitLinks } from '../deals/result.ts';
 import type { MerchantLookup } from '../deals/result.ts';
-import { caseStore, isCaseId } from '../cases.ts';
+import { caseStore, isCaseId, SavedCopyChanged, SavedCopyUnreadable } from '../cases.ts';
 import { BriefError, channelList, checkoutBrief, codeSummary, pathOf, regionalStoreNote, storeScope } from './brief.ts';
 import { purchaseCaseInfo } from '../mcp-info.ts';
-import { compareCase, domainProblem, listingRelation, recordPath } from './case.ts';
+import { compareCase, domainProblem, listingRelation, purchaseDateOver, recordPath } from './case.ts';
 import type { CodeCheckRecord, Eligibility, Evidence, Path, PurchaseCase, StoreRecord } from './case.ts';
 import { validateCase } from './load.ts';
 import { OfferError } from './offers.ts';
 import type { OfferSource } from './offers.ts';
 import { PolicyError, sellerHost } from './policy.ts';
 import { hasPostalCode, inspectSource, publicAddress } from './postal.ts';
+import { privateId, serverId, sharedCase, withheld } from './withhold.ts';
 import type { PolicySource } from './policy.ts';
-import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, str } from './schema.ts';
+import { choice, contextSchema, day, eligibilitySchema, evidenceList, itemSchema, list, maxLink, mismatch, obj, pathSchema, stockTime, str } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { checkIdPattern, claimReason, shelfSlug, TruthError } from './truth.ts';
 import type { ClaimAnswer, ShelfAnswer, TruthSource } from './truth.ts';
@@ -127,9 +128,10 @@ function checkoutEvidence(host: string, check: CodeCheckRecord, offers: Provider
   });
   return entries;
 }
-/** A graded claim as one line of evidence: the grade and its limits first, then the claim, then the finding. */
-function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null }): string {
-  const limits = [claim.condition, claim.qualifier].filter(Boolean).join('; ');
+/** A graded claim as one line of evidence: the grade, its limits and its reuse date first, then the claim, then the finding. */
+function claimText(claim: { state: string; condition: string | null; qualifier: string | null; text: string; plainTruth: string | null; reuseUntil: string }): string {
+  const until = providerDate(claim.reuseUntil);
+  const limits = [until && `reuse until ${until}`, claim.condition, claim.qualifier].filter(Boolean).join('; ');
   return `${claim.state}${limits ? ` (${limits})` : ''}: ${claim.text}${claim.plainTruth ? ` Finding: ${claim.plainTruth}` : ''}`;
 }
 const safeId = /^[\w.:-]{1,120}$/;
@@ -166,8 +168,12 @@ const tools = [
     inputSchema: obj({ caseId, offerId: str('An offerId a code check on this case returned'), outcome: choice('worked', 'failed', 'expired', 'not_applicable') }) },
   { name: 'case_find_offers', description: 'Outside call, only on the shopper\'s explicit request: one web search for the case\'s item using selected sellers where supported. Optional checkRetailers reads up to two domestic catalog pages. Sends the item name, its part number and the country; never the postal code. Returns leads, not offers: a listed price can be out of date and leaves out tax, shipping and fees, and nothing here says the item is in stock. It records no path. A lead becomes a choice only after the seller\'s own page or cart confirms the part number, condition and price; recorded before that, its price is estimated and everything it does not show is unknown.',
     inputSchema: obj({ caseId, 'checkRetailers?': { type: 'boolean', description: 'Only with explicit permission, also read fixed seller pages for a supported model. No case details go to retailers.' } }) },
-  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file.',
-    inputSchema: obj({ caseId }) },
+  { name: 'case_save', description: 'Write the case to the local cases directory so the case page at /cases/<caseId> can show it, with its store checks. Makes no outside call. The file holds no code reference and no link query string. Saving again replaces the file. If another session has saved the case since, it is refused with "conflict": ask the shopper which copy to keep before passing replace.',
+    inputSchema: obj({ caseId, 'replace?': { type: 'boolean', description: 'Overwrite a newer copy another session saved. Only when the shopper says so' } }) },
+  { name: 'case_load', description: 'Reopen a case an earlier session saved, to compare, edit or check it again. Without a caseId, lists the saved cases. Makes no outside call. Returns the recorded paths, evidence and comparison; the postal code is left out, and a note or name that repeats it is withheld. Prices and stock are as recorded: recheck them before the shopper buys. Offers from earlier code checks cannot be reported on; check codes again for that. Changes are kept only after case_save.',
+    inputSchema: obj({ 'caseId?': str('The id of a saved case'),
+      'asOf?': { ...stockTime, description: 'Move the decision time so that later checks can count. Recheck and record first, then pass the current time in the shopper\'s time zone, still on the purchase date' },
+      'discardChanges?': { type: 'boolean', description: 'Replace the copy open in this session with the saved one. Only when the shopper says so' } }) },
 ];
 const inputs = Object.fromEntries(tools.map(tool => [tool.name, tool.inputSchema]));
 
@@ -205,7 +211,7 @@ export function createCaseServer(options: {
   // New claim checks are bounded per process; previews and polls are not counted.
   let claimChecksLeft = options.claimLimit ?? 10;
   let claimChecks = 0;
-  type ClaimRecord = { number: number; notBefore: number; final?: object };
+  type ClaimRecord = { notBefore: number; final?: object };
   const claims = new Map<string, Map<string, ClaimRecord>>();
   // Each policy search costs a search credit, so one process sends a bounded number.
   let policySearchesLeft = options.policyLimit ?? 10;
@@ -231,7 +237,13 @@ export function createCaseServer(options: {
 
   function need(args: unknown, tool: string): Record<string, any> {
     const at = mismatch(args, inputs[tool], 'arguments');
+    for (const [key, { maxItems }] of Object.entries(inputs[tool].properties ?? {})) {
+      const given = (args as Record<string, unknown> | undefined)?.[key];
+      if (at && maxItems != null && Array.isArray(given) && given.length > maxItems) throw invalid(`${tool}: ${key} takes at most ${maxItems}`);
+    }
     if (at) throw invalid(`${tool}: ${at.replace(/^arguments\.?/, '') || 'arguments'} is missing, not allowed or of the wrong kind`);
+    // The notice case_load puts in place of a detail is never a detail itself.
+    if (JSON.stringify(args)?.includes(withheld)) throw invalid(`${tool}: a detail case_load withheld cannot be used; ask the shopper for it or leave it out`);
     return args as Record<string, any>;
   }
   function caseOf(id: string): PurchaseCase {
@@ -252,6 +264,14 @@ export function createCaseServer(options: {
   function withStore(c: PurchaseCase, domain: string, record: StoreRecord): PurchaseCase {
     return { ...c, platform: { ...c.platform, stores: { ...c.platform?.stores, [domain]: record } } };
   }
+  /** Adds sources the shopper or assistant supplied, which may not pass for this server's own. */
+  function withSupplied(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
+    if (added.some(e => serverId.test(e.id) && !Object.hasOwn(c.evidence, e.id))) {
+      throw invalid('evidence: ids starting with claim:, law:, gate:, codes:, lead: or policy: are made by this server; use another id');
+    }
+    return withEvidence(c, added);
+  }
+
   function withEvidence(c: PurchaseCase, added: Evidence[]): PurchaseCase['evidence'] {
     const merged: PurchaseCase['evidence'] = Object.assign(Object.create(null), c.evidence);
     for (const e of added) {
@@ -273,6 +293,15 @@ export function createCaseServer(options: {
     return merged;
   }
 
+  /** The next number whose evidence ids this case does not hold: a loaded case keeps those of earlier sessions.
+   * Take it once an answer arrives: while it was pending, the case may have taken in another session's ids. */
+  function freeNumber(c: PurchaseCase, last: number, prefix: string): number {
+    let n = last + 1;
+    const ids = Object.keys(c.evidence);
+    while (ids.some(id => id === prefix + n || id.startsWith(`${prefix}${n}.`) || id.startsWith(`${prefix}${n}:`))) n++;
+    return n;
+  }
+
   const handlers: Record<string, (args: unknown) => object | Promise<object>> = {
     case_open(args) {
       const { item, context } = need(args, 'case_open');
@@ -292,7 +321,8 @@ export function createCaseServer(options: {
         .some(([cents, currency]) => currency === 'JPY' && typeof cents === 'number' && cents % 100 !== 0))) {
         throw invalid('case_record_offer: a JPY amount must be whole yen. Amounts are integer hundredths, so ¥149,800 is 14980000.');
       }
-      const next = recordPath({ ...c, evidence: withEvidence(c, evidence) }, path);
+      const next = recordPath({ ...c, evidence: withSupplied(c, evidence) }, path);
+      if (privateId(next)) throw invalid('case_record_offer: a path or evidence id repeats the postal code; use another id');
       commit(next);
       // Yen read back as currency show a hundredfold slip that no whole-yen check can catch.
       const readAs = c.context.currency === 'JPY' ? lines.flatMap(line => line.cents === null ? []
@@ -303,7 +333,8 @@ export function createCaseServer(options: {
       const { caseId, pathId, eligibility, evidence } = need(args, 'case_check_eligibility');
       const c = caseOf(caseId);
       pathOf(c, pathId);
-      const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withEvidence(c, evidence) };
+      const next = { ...c, paths: c.paths.map(p => (p.id === pathId ? { ...p, eligibility: eligibility as Eligibility } : p)), evidence: withSupplied(c, evidence) };
+      if (privateId(next)) throw invalid('case_check_eligibility: an evidence id repeats the postal code; use another id');
       commit(next);
       const result = compareCase(next);
       const assessed = [...result.ranked, ...result.unranked].find(a => a.path === pathId)!;
@@ -311,7 +342,8 @@ export function createCaseServer(options: {
     },
     case_compare(args) {
       const { caseId } = need(args, 'case_compare');
-      return compareCase(caseOf(caseId));
+      const c = caseOf(caseId);
+      return { ...(c.example && { example: true }), ...compareCase(c) };
     },
     case_checkout_brief(args) {
       const { caseId, pathId } = need(args, 'case_checkout_brief');
@@ -370,7 +402,6 @@ export function createCaseServer(options: {
     if (policySearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its policy searches; restart it to search again');
     // A search that fails after it was sent still counts: the provider may have charged for it.
     policySearchesLeft--;
-    const search = ++policySearches;
     let found;
     try {
       found = await options.policy.find(host, topic);
@@ -379,6 +410,7 @@ export function createCaseServer(options: {
       throw new ToolError(code, `the policy search for ${host} did not complete${error instanceof PolicyError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
     const observedAt = now().toISOString();
+    const search = policySearches = freeNumber(caseOf(caseId), policySearches, `policy:${host}:${topic}:`);
     // Ids carry the search number, so a later search never rewrites evidence a rule already cites.
     const pages = found.map((page, index) => ({
       evidence: `policy:${host}:${topic}:${search}.${index + 1}`,
@@ -405,7 +437,6 @@ export function createCaseServer(options: {
     if (checkoutLookupsLeft <= 0) throw new ToolError('allowance_used', 'this server has used its code checks; restart it to check again');
     // A lookup that fails after it was sent still counts: the provider may have counted it.
     checkoutLookupsLeft--;
-    const lookup = ++checkoutLookups;
     let answer: MerchantLookup;
     try {
       answer = await options.checkout.lookupMerchant(host);
@@ -418,6 +449,7 @@ export function createCaseServer(options: {
     const shown = permitLinks(answer, [host, apex, `www.${apex}`]);
     const channels = checkedChannels(shown);
     const checkedAt = now().toISOString();
+    const lookup = checkoutLookups = freeNumber(caseOf(caseId), checkoutLookups, `codes:${host}:`);
     const evidence = `codes:${host}:${lookup}`;
     const offers = shown.offers.map((offer, index) => {
       const offerId = `offer:${lookup}.${index + 1}`;
@@ -475,7 +507,7 @@ export function createCaseServer(options: {
 
   const caseFiles = options.casesDir ? caseStore(options.casesDir) : undefined;
   handlers.case_save = async args => {
-    const { caseId } = need(args, 'case_save');
+    const { caseId, replace } = need(args, 'case_save');
     const c = caseOf(caseId);
     if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
     // The case id is the file name, so it must be one plain name the case page can address.
@@ -484,11 +516,54 @@ export function createCaseServer(options: {
     // Code references stay in this server and are never written.
     try {
       // The case as it stands now; the store writes it after any earlier save of it finishes.
-      await caseFiles.write(caseId, c);
-    } catch {
+      await caseFiles.write(caseId, c, replace === true);
+    } catch (error) {
+      if (error instanceof SavedCopyUnreadable) throw new ToolError('conflict', `${caseId}.json cannot be read as a case, so this save would replace something unknown. Ask the shopper before calling case_save with replace`);
+      if (error instanceof SavedCopyChanged) {
+        throw new ToolError('conflict', 'another session has saved this case since this one read it. Ask the shopper which copy to keep: case_load with discardChanges takes the saved one, and case_save with replace overwrites it');
+      }
       throw new ToolError('unavailable', 'the case file could not be written to the cases directory');
     }
     return { caseId, file: `${caseId}.json`, page: `/cases/${caseId}` };
+  };
+
+  handlers.case_load = async args => {
+    const { caseId, asOf, discardChanges } = need(args, 'case_load');
+    if (!caseFiles) throw new ToolError('not_configured', 'this server has no cases directory; start it with CASES_DIR');
+    if (caseId === undefined) {
+      let files;
+      try { files = await caseFiles.list(); } catch { throw new ToolError('unavailable', 'the cases directory could not be read'); }
+      return { cases: files.map(file => ('error' in file ? { caseId: file.id, error: file.error }
+        : { caseId: file.id, item: sharedCase(file.case).item.name, purchaseOn: file.case.context.purchaseOn, paths: file.case.paths.length,
+          ...(file.case.example && { example: true }) })) };
+    }
+    const file = await caseFiles.read(caseId);
+    // Looked up after the read: a case open in this session, with changes not saved yet, is replaced only on request.
+    const alreadyOpen = cases.has(caseId) && !discardChanges;
+    if (!alreadyOpen) {
+      if (!file) throw new ToolError('not_found', 'no saved case with that id; call case_load without a caseId to list them');
+      if ('error' in file) throw new ToolError('invalid_case', `the saved case cannot be read: ${file.error}`);
+      if (privateId(file.case)) throw new ToolError('not_available', 'an offer or source id in this file repeats the postal code, so the case cannot be shared here. The case page still shows it');
+    }
+    const source = alreadyOpen || !file || 'error' in file ? caseOf(caseId)
+      // The file name is the case's address, as on the case pages.
+      : { ...file.case, id: file.id };
+    commit(asOf === undefined ? source : { ...source, context: { ...source.context, asOf } });
+    if (!alreadyOpen && file) caseFiles.take(file);
+    const c = caseOf(caseId), comparison = compareCase(c);
+    const { item, context, paths, evidence, platform } = sharedCase(c);
+    const notes = [
+      alreadyOpen && file && 'error' in file && 'The saved file cannot be read as a case. This is the copy open here.',
+      alreadyOpen && file && !('error' in file) && caseFiles.changed(file) && 'The saved copy has changed in another session, and this is the copy open here. Ask the shopper which to keep: discardChanges takes the saved one.',
+      purchaseDateOver(c.context, now().getTime())
+        ? 'The purchase date has passed, and the comparison is for that date. Open a new case for a later purchase.'
+        : now().getTime() > Date.parse(comparison.asOf) && 'It is now later than this case\'s decision time, so a price or stock check made now cannot count yet. If it is still the purchase date for the shopper, recheck and record the offers, then call case_load with asOf set to the current time in their time zone. Otherwise open a new case.',
+      'Prices and stock are as recorded. Recheck them with the seller before buying.',
+    ];
+    return {
+      caseId, alreadyOpen, ...(c.example && { example: true }), item, context, postalCodeWithheld: c.context.destination.postalCode !== undefined,
+      paths, evidence: Object.values(evidence), ...(platform && { platform }), comparison, note: notes.filter(Boolean).join(' '),
+    };
   };
 
   handlers.case_find_offers = async args => {
@@ -508,7 +583,6 @@ export function createCaseServer(options: {
     if (offerSearchesLeft <= 0) throw new ToolError('allowance_used', 'this server has used its offer searches; restart it to search again');
     // A search that fails after it was sent still counts.
     offerSearchesLeft--;
-    const search = ++offerSearches;
     let found;
     try {
       found = await options.offers.find({ text, ...(partNumber ? { partNumber } : {}), country: c.context.destination.country, currency: c.context.currency });
@@ -517,6 +591,7 @@ export function createCaseServer(options: {
       throw new ToolError(code, `the offer search did not complete${error instanceof OfferError && error.retryAfterSeconds ? `; retry after ${error.retryAfterSeconds} seconds` : ''}`);
     }
     const observedAt = now().toISOString();
+    const search = offerSearches = freeNumber(caseOf(caseId), offerSearches, 'lead:');
     const leads = found.map((lead, index) => ({ evidence: `lead:${search}.${index + 1}`, ...lead, seller: lead.seller.slice(0, 85), title: lead.title.slice(0, 180) }));
     if (leads.length) {
       const amount = (cents: number) => `${c.context.currency} ${(cents / 100).toFixed(2)}`;
@@ -633,11 +708,15 @@ export function createCaseServer(options: {
       result = { caseId: id, status: answer.status, checkId, reason: claimReason(answer.reason), note: 'The claim was not graded. This says nothing for or against it.' };
     } else {
       const observedAt = now().toISOString();
-      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${record.number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
+      const number = claimChecks = freeNumber(caseOf(id), claimChecks, 'claim:');
+      const graded = answer.claims.map((claim, position) => ({ evidence: `claim:${number}.${position + 1}`, ...claim, reason: claimReason(claim.reason) }));
       const c = caseOf(id);
-      commit({ ...c, evidence: withEvidence(c, graded.map(claim => (
-        // When the grade applies and what the provider found travel with it, so a saved case keeps them.
-        { id: claim.evidence, source: 'truth_graph' as const, url: null, observedAt, text: clipped(claimText(claim)) }))) });
+      commit({ ...c, evidence: withEvidence(c, graded.flatMap(claim => {
+        // When the grade applies, how long it can be reused and what the provider found travel with it, so a saved case keeps them.
+        const kept = (id: string, text: string) => ({ id, source: 'truth_graph' as const, url: null, observedAt, text: clipped(text) });
+        return [kept(claim.evidence, claimText(claim)),
+          ...(claim.whatWouldChange?.trim() ? [kept(`${claim.evidence}:change`, `What would change this grade: ${claim.whatWouldChange.trim()}`)] : [])];
+      })) });
       result = { caseId: id, status: 'graded', checkId, source: truthName, claims: graded,
         note: 'Only "verified" and "failed_check" are findings. Every other state means the claim was not settled, and says nothing for or against it.' };
     }
@@ -675,7 +754,7 @@ export function createCaseServer(options: {
     if (claimChecksLeft <= 0) throw new ToolError('allowance_used', 'this server has used its claim checks; restart it to check again');
     // A check that fails after it was sent still counts.
     claimChecksLeft--;
-    const record = { number: ++claimChecks, notBefore: 0 };
+    const record = { notBefore: 0 };
     return claimResult(caseId, record, null, await asked('the claim check', () => truth.check({ claim: text, ...(category ? { category } : {}) })));
   };
 

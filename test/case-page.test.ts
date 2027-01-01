@@ -1051,3 +1051,93 @@ test('the case list links an unreadable file to its reason, and neither page sho
   assert.match(text(reason.html), /broken\.json : Invalid JSON/);
   assert.doesNotMatch(list.html + reason.html, /private words/);
 });
+
+test('each way to buy lists its cost lines with their status, source and date', async t => {
+  const c = fixture('espresso-example.json');
+  const kitchen = c.paths[0];
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  kitchen.lines.find((l: { kind: string }) => l.kind === 'tax').status = 'estimated';
+  kitchen.lines.push({ kind: 'credit', cents: 5000, status: 'confirmed', evidence: 'weak' });
+  const app = await casesApp(t, { 'c.json': c, 'plain.json': { ...c, context: { ...c.context, withProtection: false } } });
+  const { html } = await page(app, '/cases/c');
+  const lists = [...html.matchAll(/<details class="cost-lines">.*?<\/details>/gs)].map(match => match[0]);
+  assert.equal(lists.length, c.paths.length);
+  const shown = lists.map(text).find(list => list.includes('Kitchen A'))!;
+  assert.match(shown, /Item \$1,499\.00 Confirmed\. Shopper, Dec 15, 2026/);
+  assert.match(shown, /Discount −\$150\.00/);
+  assert.match(shown, /Shipping \$0\.00/);
+  assert.match(shown, /Tax \$138\.95 Estimate/);
+  assert.match(shown, /Credit — Needs confirmation\. Not taken off the total\. SimplyCodes/);
+  assert.doesNotMatch(html, /\$50\.00/);
+  // A missing plan is named, never shown as zero.
+  assert.match(lists.map(text).find(list => list.includes('Shop C'))!, /Protection plan — Not recorded/);
+  // Each source link lands on an entry in the list of sources.
+  for (const [, id] of lists.join('').matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(`<li id="${id}"`), id);
+  assert.match(text((await page(app, '/cases/plain')).html), /Protection plan \$129\.00 Confirmed\. Not counted in this case\./);
+});
+
+test('a line seen in another currency shows that amount and its rate', async t => {
+  const c = fixture('espresso-example.json');
+  c.paths[0].lines[0].observed = { cents: 139900, currency: 'EUR', rate: 1.0715, rateEvidence: 'e-quotes' };
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  assert.match(text(html), /Item \$1,499\.00 Confirmed\. Seen as €1,399\.00 at 1\.0715\./);
+});
+
+test('the decision names a cheaper offer that could change it, beside a fallback and on an estimate', async t => {
+  const c = fixture('espresso-example.json');
+  const cheap = structuredClone(c.paths[0]);
+  Object.assign(cheap, { id: 'cheap', seller: 'Cheap Shop', domain: 'cheap.example' });
+  cheap.lines.find((l: { kind: string }) => l.kind === 'item').cents = 100000;
+  cheap.lines.find((l: { kind: string }) => l.kind === 'tax').status = 'estimated';
+  const withCheap = (change: (p: any) => void = () => {}) => { const p = structuredClone(cheap); change(p); return { ...c, paths: [...c.paths, p] }; };
+  const app = await casesApp(t, {
+    'estimate.json': withCheap(),
+    'sold.json': withCheap(p => { p.fulfilment.stock = 'sold_out'; }),
+    'other.json': withCheap(p => { p.offered.mpn = 'ESP-800'; }),
+    'dearer.json': withCheap(p => { p.lines.find((l: { kind: string }) => l.kind === 'item').cents = 900000; }),
+  });
+  const decision = async (id: string) => { const shown = text((await page(app, `/cases/${id}`)).html); return shown.slice(shown.indexOf('Decision'), shown.indexOf('Every way to buy')); };
+  const shown = await decision('estimate');
+  assert.match(shown, /Fallback: Maker direct .* Cheap Shop could cost less: \$1,117\.95, but that is not confirmed yet\. Confirm the estimates for tax at checkout\./);
+  // No difference is stated against an unconfirmed total.
+  assert.doesNotMatch(shown, /499\.00/);
+  for (const id of ['sold', 'other', 'dearer']) assert.doesNotMatch(await decision(id), /Cheap Shop/, id);
+});
+
+test('each cost line stands on its own source, and an import names the lines it lacks', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.withProtection = false;
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  const [kitchen, maker] = c.paths;
+  kitchen.lines.find((l: { kind: string }) => l.kind === 'plan').evidence = 'weak';
+  kitchen.lines.push({ kind: 'discount', cents: 500, status: 'confirmed', evidence: 'weak' });
+  maker.channel = 'import';
+  maker.lines = [{ ...maker.lines[0], observed: { cents: 1, currency: '<b>', rate: 1, rateEvidence: 'e-quotes' } }];
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  const lists = [...html.matchAll(/<details class="cost-lines">.*?<\/details>/gs)].map(match => text(match[0]));
+  const shown = lists.find(list => list.includes('Kitchen A'))!;
+  assert.match(shown, /Discount −\$150\.00 Confirmed\./);
+  assert.match(shown, /Discount −\$5\.00 Needs confirmation\./);
+  assert.match(shown, /Protection plan \$129\.00 Needs confirmation\. Not counted/);
+  const imported = lists.find(list => list.includes('Maker direct'))!;
+  for (const name of ['Shipping', 'Fee', 'Duty', 'Tax']) assert.match(imported, new RegExp(`${name} — Not recorded`));
+  assert.doesNotMatch(html, /<b>/);
+});
+
+test('a seller name that repeats the postal code is withheld from its cost lines too', async t => {
+  const c = fixture('espresso-example.json');
+  c.context.destination.postalCode = '98101';
+  c.paths[0].seller = 'Kitchen 98101';
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  assert.doesNotMatch(html, /98101/);
+  assert.match(text(html), /Cost lines for Withheld/);
+});
+
+test('an unsupported credit shows neither its amount nor the foreign amount it came from', async t => {
+  const c = fixture('espresso-example.json');
+  c.evidence.weak = { ...c.evidence['e-quotes'], id: 'weak', source: 'simplycodes' };
+  c.paths[0].lines.push({ kind: 'credit', cents: 7700, status: 'confirmed', evidence: 'weak', redeem: 'later', observed: { cents: 6543, currency: 'EUR', rate: 1.177, rateEvidence: 'e-quotes' } });
+  const { html } = await page(await casesApp(t, { 'c.json': c }), '/cases/c');
+  assert.match(text(html), /Credit — Needs confirmation/);
+  assert.doesNotMatch(text(html), /65\.43|77\.00|1\.177/);
+});

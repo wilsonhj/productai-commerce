@@ -7,6 +7,12 @@ See [Versioning and releases](README.md#versioning-and-releases) for the release
 - The README now opens with a clickable gallery of Commerce demonstrations, plus a guide to testing a seller comparison on Product.ai.
 - The Commerce MCP clients, plugin and local purchase-case server now report the package version. The plugin checks that same version before allowing provider requests.
 - The Product Research Advisor skill compares exact models against a shopper's must-haves before shopping, with a source for each deciding fact. Changing a limit makes no provider call.
+- The Product Research Advisor can compare one product across two to six uses. It shows the trade-offs first, adds them up only with the shopper's own weights, and names the most useful next check.
+- A saved purchase case can be reopened in a later session with `case_load`, then compared, edited and checked again.
+- The purchase-case page lists each seller's cost lines with their status and source, and the checkout brief returns them.
+- The purchase decision names the cheaper offer most likely to change the first choice and what to check, even when there is a fallback.
+- A saved claim grade keeps the date it can be reused until and what would change it.
+- Asking for more than six store checks at once now says what the limit is. A Commerce plugin reference that has expired is no longer described only as belonging to another connection.
 - Members can connect Axioms through its public OAuth client. Connecting works when the provider signs people in on another site, and `offline_access` is requested without being required. Wrong Axioms settings are no longer described as an outage.
 - Product names with set and model numbers, such as "LEGO Titanic 10294", are accepted. Names beside a street, town, postal code, phone number, order number or access key are refused before anything is sent.
 - Boxes, parts, accessories, multi-packs, sold items and unavailable items no longer set an item's price. This covers parts named right after the item, such as "Sony WH-1000XM5 ear pads". A power supply, remote, stand or cable named after a catalog camera, keyboard or audio interface is covered too.

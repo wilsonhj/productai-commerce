@@ -20,7 +20,7 @@ import type { Stores } from './fixtures/case-server.ts';
 test('the server lists the case tools, each with an input schema', async () => {
   const { client } = await connect();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save']);
+  assert.deepEqual(tools.map(t => t.name), ['case_open', 'case_record_offer', 'case_check_eligibility', 'case_compare', 'case_checkout_brief', 'case_check_stores', 'case_find_policy', 'case_consult', 'case_ground_shelf', 'case_check_claim', 'case_check_codes', 'case_report_outcome', 'case_find_offers', 'case_save', 'case_load']);
   for (const tool of tools) assert.equal(tool.inputSchema.type, 'object', tool.name);
 });
 
@@ -344,6 +344,7 @@ test('more than six sellers, an unknown path or a server without store access is
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
   const { call, caseId } = await withSellers(stores, ...ids);
   assert.equal((await call('case_check_stores', { caseId, pathIds: ids })).data.error, 'invalid_input');
+  assert.match((await call('case_check_stores', { caseId, pathIds: ids })).data.message, /pathIds takes at most 6/);
   assert.equal((await call('case_check_stores', { caseId, pathIds: [] })).data.error, 'invalid_input');
   assert.equal((await call('case_check_stores', { caseId, pathIds: ['a', 'nowhere'] })).data.error, 'not_found');
   assert.deepEqual(asked, []);
@@ -979,4 +980,104 @@ test('case tools state that every amount is in hundredths, and hold a JPY case t
   // An agent that recorded yen as if they were hundredths can see what was stored.
   const { data } = await call('case_record_offer', { caseId, ...offer('shop', 149800, 0) });
   assert.deepEqual(data.readAs.slice(0, 1), ['item JPY 1,498']);
+});
+
+test('the brief gives every cost line with its status, source and date', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const { data } = await call('case_checkout_brief', { caseId, pathId: 'best-buy' });
+  assert.deepEqual(data.lines[0], { kind: 'item', cents: 300000, status: 'confirmed', evidence: 'e1', observedAt: '2026-12-01T17:40:00Z' });
+  assert.equal(data.lines.length, 4);
+  // An amount its source cannot establish is marked, and such a credit's amount is withheld.
+  const weak = offer('weak', 310000, 24800);
+  weak.evidence.push({ ...evidence('code'), source: 'simplycodes' });
+  (weak.path.lines as object[]).push({ kind: 'discount', cents: 1000, status: 'confirmed', evidence: 'code' }, { kind: 'credit', cents: 2000, status: 'confirmed', evidence: 'code' });
+  assert.equal((await call('case_record_offer', { caseId, ...weak })).isError, false);
+  const { lines } = (await call('case_checkout_brief', { caseId, pathId: 'weak' })).data;
+  assert.deepEqual(lines.slice(4).map((l: { cents: number | null; status: string }) => [l.cents, l.status]), [[1000, 'unconfirmed'], [null, 'unconfirmed']]);
+});
+
+test('a comparison names the cheaper offer that could change the first choice, confirmed totals first', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const compared = async () => (await call('case_compare', { caseId })).data;
+  assert.equal((await compared()).couldChange, null);
+  const guess = offer('guess', 200000, 16000);
+  (guess.path.lines as { status: string }[])[1].status = 'estimated';
+  await call('case_record_offer', { caseId, ...guess });
+  let result = await compared();
+  assert.equal(result.first, 'best-buy');
+  assert.deepEqual(result.couldChange, { path: 'guess', totalCents: 216000, confirmed: false, nextCheck: 'Confirm the estimates for tax at checkout.' });
+  // A confirmed total that only needs a stock check comes before a cheaper guess.
+  const waiting = offer('waiting', 250000, 20000);
+  waiting.path.fulfilment = { method: 'pickup', stock: 'unknown' } as typeof waiting.path.fulfilment;
+  await call('case_record_offer', { caseId, ...waiting });
+  result = await compared();
+  assert.deepEqual([result.couldChange.path, result.couldChange.confirmed], ['waiting', true]);
+  // Among those, the cheapest.
+  const cheaper = offer('cheaper', 240000, 19200);
+  cheaper.path.fulfilment = waiting.path.fulfilment;
+  await call('case_record_offer', { caseId, ...cheaper });
+  assert.equal((await compared()).couldChange.path, 'cheaper');
+});
+
+test('the offer that could change the decision is one a check can clear, and is called confirmed only for a stock or credit check', async () => {
+  const weak = { ...evidence('weak'), source: 'simplycodes' };
+  const lines = (change: (l: any) => void) => (p: any) => p.lines.forEach(change);
+  const rule = { rule: 'Example', evidence: 'e1', effectiveOn: '2026-12-01' };
+  const cases: [string, (p: any) => void, boolean | null][] = [
+    ['unknown stock', p => { p.fulfilment = { method: 'pickup', stock: 'unknown' }; }, true],
+    ['sold out', p => { p.fulfilment.stock = 'sold_out'; }, null],
+    ['last seen sold out', p => { p.fulfilment = { method: 'pickup', stock: 'sold_out', evidence: 'old' }; }, null],
+    ['excluded', p => { p.eligibility = { state: 'excluded', ...rule }; }, null],
+    ['a different item', p => { p.offered = { ...p.offered, mpn: 'OTHER-1' }; }, null],
+    ['no part number', p => { p.offered = { variant: { condition: 'new' }, evidence: 'e1' }; }, false],
+    ['awaiting approval', p => { p.eligibility = { state: 'pending', ...rule }; }, false],
+    ['unknown eligibility', p => { p.eligibility = { state: 'unknown' }; }, false],
+    ['an estimate', lines(l => { if (l.kind === 'tax') l.status = 'estimated'; }), false],
+    ['an unsupported amount', lines(l => { if (l.kind === 'tax') l.evidence = 'weak'; }), false],
+    ['a match to an estimated price', p => { Object.assign(p, { channel: 'price_match', matches: 'guess' }); for (const key of ['offered', 'eligibility', 'fulfilment']) p[key] = { ...p[key], evidence: 'match-page' }; for (const l of p.lines) l.evidence = 'match-page'; }, false],
+    ['a missing line', p => { p.lines = p.lines.filter((l: any) => l.kind !== 'tax'); }, null],
+    ['a match with no competitor', p => { p.channel = 'price_match'; p.matches = 'best-buy'; p.offered = { ...p.offered, gtin: '12345678' }; p.fulfilment.stock = 'orderable'; }, null],
+    ['the same total', p => { p.fulfilment = { method: 'pickup', stock: 'unknown' }; p.lines = offer('x', 300000, 24000).path.lines; }, null],
+  ];
+  for (const [name, change, expected] of cases) {
+    const { call, caseId } = await opened();
+    await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+    const guess = offer('guess', 400000, 16000);
+    (guess.path.lines as { status: string }[])[0].status = 'estimated';
+    for (const key of ['offered', 'eligibility', 'fulfilment'] as const) (guess.path[key] as { evidence: string }).evidence = 'guess-page';
+    for (const l of guess.path.lines) l.evidence = 'guess-page';
+    await call('case_record_offer', { caseId, path: guess.path, evidence: [evidence('guess-page')] });
+    const { path } = offer('cheap', 200000, 16000);
+    change(path);
+    const added = await call('case_record_offer', { caseId, path, evidence: [weak, evidence('match-page'), { ...evidence('old'), observedAt: '2026-11-20T10:00:00Z' }] });
+    assert.equal(added.isError, false, `${name}: ${JSON.stringify(added.data)}`);
+    const { first, couldChange } = (await call('case_compare', { caseId })).data;
+    assert.equal(first, 'best-buy', name);
+    assert.equal(couldChange === null ? null : couldChange.confirmed, expected, name);
+  }
+});
+
+test('a cheaper quote is not put forward when the same stock was later seen sold out, however long ago', async () => {
+  const { call, caseId } = await opened();
+  await call('case_record_offer', { caseId, ...offer('best-buy', 300000, 24000) });
+  const at = async (id: string, stock: string, cents: number, observedAt: string) => {
+    const { path } = offer('cheap', cents, 16000);
+    const renamed = JSON.parse(JSON.stringify(path).replaceAll('"e1"', `"${id}"`));
+    const added = await call('case_record_offer', { caseId, path: { ...renamed, id, fulfilment: { ...renamed.fulfilment, stock } },
+      evidence: [{ ...evidence(id, 'https://cheap.example/item'), observedAt }] });
+    assert.equal(added.isError, false, JSON.stringify(added.data));
+  };
+  await at('morning', 'ready', 200000, '2026-11-20T08:00:00Z');
+  const named = async () => (await call('case_compare', { caseId })).data.couldChange?.path ?? null;
+  assert.equal(await named(), 'morning');
+  await at('afternoon', 'sold_out', 210000, '2026-11-20T15:00:00Z');
+  assert.equal(await named(), null);
+  // A later check of the quote itself counts again.
+  await at('evening', 'ready', 205000, '2026-11-20T18:00:00Z');
+  assert.equal(await named(), 'evening');
+  // A sellout the shopper already knows of counts here even when it is later than the decision time.
+  await at('tomorrow', 'sold_out', 205000, '2026-12-02T09:00:00Z');
+  assert.equal(await named(), null);
 });
