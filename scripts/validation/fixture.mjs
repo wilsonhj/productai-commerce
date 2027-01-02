@@ -197,6 +197,62 @@ async function checkWideComparison(page) {
   await page.setViewportSize(desktop);
 }
 
+// From a guide to the seller check for its model, with every choice still the shopper's.
+async function followGuideToSellers(page, local, dispatched) {
+  const requests = [];
+  const record = request => { if (request.method() === 'POST') requests.push(new URL(request.url()).pathname); };
+  page.on('request', record);
+  await page.goto(local + '/cards/canon-r6-iii');
+  await audit(page, false);
+  await tabTo(page, 'a[href="/shortlist?model=canon-r6-iii#shortlist-research"]');
+  await page.keyboard.press('Enter');
+  const section = page.locator('#shortlist-research');
+  const configuration = section.locator('[name=candidate]');
+  await configuration.waitFor();
+  const chosen = () => configuration.evaluate(select => select.selectedOptions[0].textContent);
+  assert.equal(await chosen(), 'Canon EOS R6 Mark III · New');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'shortlist-research');
+  assert.ok(await section.evaluate(node => {
+    const { top } = node.getBoundingClientRect();
+    return top >= -1 && top < innerHeight / 2;
+  }), 'the seller check is in view');
+  assert.match(await page.locator('thead th.shortlist-baseline').innerText(), /Canon EOS R6 Mark III/);
+  assert.equal(await page.getByRole('button', { name: 'Camera bodies' }).getAttribute('aria-pressed'), 'true');
+  await audit(page, false);
+  const quoted = page.locator('#quote-controls [name=candidateId]');
+  assert.equal(await quoted.evaluate(select => select.selectedOptions[0].textContent.trim()), 'Canon EOS R6 Mark III · New',
+    'a quote added here is for the guide’s model');
+  // Condition, market and fulfillment can change before anything is previewed.
+  await configuration.selectOption({ label: 'Canon EOS R6 Mark III · Open box' });
+  await section.locator('[name=market]').selectOption('GB');
+  await section.locator('[name=intent]').selectOption('pickup');
+  assert.deepEqual(requests, []);
+  await page.reload();
+  await configuration.waitFor();
+  assert.equal(await chosen(), 'Canon EOS R6 Mark III · New');
+  await section.getByRole('button', { name: 'Preview requests' }).click();
+  await section.getByRole('button', { name: 'Approve and check once' }).waitFor();
+  assert.match(await section.locator('[data-preview]').innerText(), /pictureline\.com/);
+  await section.getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual(dispatched, []);
+  await section.getByRole('link', { name: 'Back to the Canon EOS R6 Mark III guide' }).click();
+  await page.waitForURL(local + '/cards/canon-r6-iii');
+
+  await page.goto(local + '/shortlist?model=nord-electro-7-hp&condition=open-box&market=DE#shortlist-research');
+  await configuration.waitFor();
+  assert.equal(await chosen(), 'Nord Electro 7 HP · Open box');
+  assert.equal(await section.locator('[name=market]').inputValue(), 'DE');
+  await page.goto(local + '/shortlist?model=sony-a7-v&condition=used');
+  await section.getByText(/Some choices in this link/).waitFor();
+  await page.goto(local + '/shortlist?model=%3Cimg%20src=x%3E');
+  await page.getByText(/This link’s product isn’t in the reviewed list/).waitFor();
+  assert.equal(await page.locator('main img[src="x"]').count(), 0);
+  assert.equal(await chosen(), 'Sony a7 V · New');
+  await audit(page, false);
+  assert.deepEqual(dispatched, []);
+  page.off('request', record);
+}
+
 async function checkSellerPreview(page, local, dispatched) {
   await page.goto(local + '/shortlist');
   const section = page.locator('#shortlist-research');
@@ -1072,6 +1128,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         'catalog photos keep their original color');
     }
     await compareProductSearches(page, local, searches);
+    await followGuideToSellers(page, local, dispatched);
     await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
     await compareWrittenQuotes(page);

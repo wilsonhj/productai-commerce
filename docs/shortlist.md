@@ -39,6 +39,8 @@ Amounts may be written as a checkout prints them, such as `1950`, `1,950.00` or 
 
 Stop the demo. Set `PERPLEXITY_API_KEY` in the [ignored local settings file](configuration.md#local-credentials) and add `AXIOMS_API_KEY` for product claims. Run `npm start` with the default Perplexity provider. Return to [the shortlist](http://127.0.0.1:3000/shortlist). **Local research** replaces the examples with six catalog products. Each belongs to a decision about camera bodies, audio interfaces or a stage piano.
 
+**Start from a guide.** In the same live profile, each catalog product page has **Compare sellers**. It opens **Check sellers** with that model selected, its new and open-box configurations added and **Seller quotes** set to it. Change the condition, market or fulfillment, or return to the guide. Opening the link contacts no provider. The [link format](api.md#get-shortlist) holds only public choices.
+
 1. Under **Check sellers**, choose **Sony a7 V · New**, **United States** and **Shipping**. Select Perplexity Search, retailer stock and the optional Axioms product claim. Choose **Preview requests**. No provider has been contacted.
 2. Inspect the search terms, seller URLs, SKUs and statement with its manufacturer link. **Cancel** ends the preview. **Approve and check once** authorizes only the displayed work. Changes require another preview. An unused approval expires after two minutes.
 3. Compare the dated results with a written quote. Perplexity supplies leads. Axioms checks the product statement. The seller pages supply online stock for matching new items. Enter price, delivery terms, discounts and trade-in terms yourself. The shortlist never reserves stock, submits a cart or pays.

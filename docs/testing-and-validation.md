@@ -698,7 +698,7 @@ Follow the [written quote example](shortlist.md#compare-written-quotes) on deskt
 
 #### Local research regression
 
-Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. No provider credentials are required.
+Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. It follows **Compare sellers** from a guide by keyboard, checks the selected model, condition, market, quote form and return link, and confirms that opening the link sends nothing. No provider credentials are required.
 
 | Exercise | Expected result |
 |---|---|

@@ -136,3 +136,47 @@ test('online sellout wins a timestamp tie in either order, including after a fai
     assert.match(renderHistory(updateEvidence(tied, [newer]), now + 1), /Listed in stock online/);
   }
 });
+
+test('a guide links to the seller check for its own model only where live checks run', async t => {
+  const live = await startApp(t, {
+    cards, mode: 'live', comparison: research, deals: fixtureDeals,
+    shortlistResearch: { apiKey: 'example-only', fetch: async () => { throw new Error('opening a page sent a request'); } },
+  });
+  const offered = new Set(liveCatalog.flatMap(group => group.create().candidates.map(c => c.hardwareGroupId)));
+  for (const card of cards) {
+    const guide = await (await live.request('/cards/' + card.id)).text();
+    assert.ok(guide.includes(`href="/shortlist?model=${card.id}#shortlist-research"`), card.id);
+    assert.match(guide, /approve each request/);
+    assert.ok(offered.has(card.id), card.id + ' has no seller check');
+    assert.equal((await live.request('/shortlist?model=' + card.id)).status, 200);
+  }
+  for (const options of [{ mode: 'fixture' as const }, { mode: 'live' as const }, { mode: 'live' as const, comparison: research }]) {
+    const { request } = await startApp(t, { cards, deals: fixtureDeals, ...options });
+    const guide = await (await request('/cards/sony-a7-v')).text();
+    assert.doesNotMatch(guide, /\/shortlist/);
+    assert.match(guide, /Compare buying options/);
+  }
+});
+
+test('a guide link selects only reviewed models and the choices the seller check offers', async () => {
+  const { readHandoff } = await import('../src/reader/shortlist-live.js');
+  const groups = liveCatalog.map(({ id, create }) => ({ id, decision: create() }));
+  const read = (query: string) => readHandoff(query, groups);
+  assert.equal(read(''), null);
+  assert.equal(read('?market=GB'), null);
+  assert.deepEqual(read('?model=canon-r6-iii'),
+    { groupId: 'camera-bodies', cardId: 'canon-r6-iii', condition: 'new', market: 'US', intent: 'shipping', adjusted: false });
+  assert.deepEqual(read('?model=nord-electro-7-hp&condition=open-box&market=GB&fulfillment=pickup'),
+    { groupId: 'keyboards', cardId: 'nord-electro-7-hp', condition: 'open-box', market: 'GB', intent: 'pickup', adjusted: false });
+  // A choice this page cannot check is never passed off as the one the link asked for.
+  for (const query of ['condition=used', 'market=JP', 'fulfillment=locker', 'market=', 'condition=new&condition=open-box']) {
+    const result = read('?model=sony-a7-v&' + query)!;
+    assert.deepEqual([result.condition, result.market, result.intent, result.adjusted], ['new', 'US', 'shipping', true], query);
+  }
+  for (const model of ['', 'sony-a7-v-open-box', 'SONY-A7-V', 'constructor', '__proto__', '<b>x</b>', 'sony-a7-v&model=canon-r6-iii']) {
+    assert.deepEqual(read('?model=' + model), { unknown: true }, model);
+  }
+  // Nothing else in the address is read.
+  assert.deepEqual(Object.keys(read('?model=sony-a7-v&zip=92705&q=private')!).sort(),
+    ['adjusted', 'cardId', 'condition', 'groupId', 'intent', 'market']);
+});

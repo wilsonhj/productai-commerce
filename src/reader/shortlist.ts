@@ -67,6 +67,7 @@ export function renderShortlist(live = false, discovery = false): string {
       </section>
       <noscript><p class="shortlist-panel">Turn on JavaScript to use the shortlist.</p></noscript>
 
+      ${live ? '<p class="shortlist-panel" id="shortlist-handoff" hidden>This link’s product isn’t in the reviewed list. Choose a product group to check its sellers.</p>' : ''}
       <div id="shortlist-workspace" class="shortlist-workspace" hidden>
         <section class="shortlist-panel shortlist-comparison" aria-labelledby="shortlist-compare-title">
           <div class="shortlist-panel-header">

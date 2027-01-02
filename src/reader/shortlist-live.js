@@ -140,9 +140,33 @@ async function post(action, body) {
   return data;
 }
 
+const choices = { condition: ['new', 'open-box'], market: ['US', 'DE', 'GB', 'CA'], fulfillment: ['shipping', 'pickup'] };
+
+/**
+ * What a guide's link asks for, from its public model ID and optional choices. Null without a model. Nothing
+ * else in the address is read, and a choice this page does not offer becomes the default and is reported.
+ */
+export function readHandoff(search, groups) {
+  const query = new URLSearchParams(search);
+  const models = query.getAll('model');
+  if (!models.length) return null;
+  const [cardId] = models;
+  const group = models.length === 1 && groups.find(({ decision }) => decision.candidates.some(c => c.hardwareGroupId === cardId));
+  if (!group) return { unknown: true };
+  let adjusted = false;
+  const pick = name => {
+    const values = query.getAll(name);
+    if (values.length === 1 && choices[name].includes(values[0])) return values[0];
+    if (values.length) adjusted = true;
+    return choices[name][0];
+  };
+  return { groupId: group.id, cardId, condition: pick('condition'), market: pick('market'), intent: pick('fulfillment'), adjusted };
+}
+
 const markup = `
   <h2 id="research-heading">Check sellers</h2>
   <p>Choose one shortlisted configuration and a seller market. Preview exactly what each provider will receive.</p>
+  <p data-guide hidden></p>
   <form autocomplete="off">
     <div class="quote-grid">
       <label>Configuration to check<select name="candidate" required></select></label>
@@ -287,6 +311,20 @@ export function initResearch(root, quotes, stores) {
     configure();
   }
 
+  /** Select what a guide's link asked for. Like any other choice here, it sends nothing. */
+  function choose(id, { cardId, adjusted, ...wanted }) {
+    candidate.value = id;
+    market.value = wanted.market;
+    intent.value = wanted.intent;
+    configure();
+    const guide = root.querySelector('[data-guide]');
+    guide.innerHTML = `<a class="source" href="/cards/${encodeURIComponent(cardId)}">Back to the ${text(current().hardware.name)} guide</a>` +
+      (adjusted ? '<br>Some choices in this link aren’t available here. Check the condition, market and fulfillment below.' : '');
+    guide.hidden = false;
+    root.scrollIntoView();
+    root.focus({ preventScroll: true });
+  }
+
   function fail(error, revision) {
     if (revision !== version) return;
     submit.disabled = false;
@@ -379,5 +417,5 @@ export function initResearch(root, quotes, stores) {
       }
     }
   });
-  return { sync };
+  return { sync, choose };
 }

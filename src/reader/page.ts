@@ -62,7 +62,8 @@ function quoteGuide(id: string) {
 }
 
 // `index` adds a link back to the card list. Set it when the catalog holds several cards.
-export function renderReader(card: Card, mode: SourceMode, options: { catalog?: Card[]; index?: boolean; pilot?: boolean; claims?: boolean } = {}): string {
+// `sellers` adds a link to the live seller check for this model. Set it only where that check runs.
+export function renderReader(card: Card, mode: SourceMode, options: { catalog?: Card[]; index?: boolean; pilot?: boolean; claims?: boolean; sellers?: boolean } = {}): string {
   const { id, productName, claim, sourceUrl, retailerUrl, merchant } = card;
 
   return `<!doctype html>
@@ -93,8 +94,10 @@ export function renderReader(card: Card, mode: SourceMode, options: { catalog?: 
           <p class="claim">${escapeHtml(claim)}</p>
           <div class="actions recommendation-actions">
             <a class="action action-check" href="/cards/${encodeURIComponent(id)}/compare">Compare buying options</a>
+            ${options.sellers ? `<a class="action action-retailer" href="/shortlist?model=${encodeURIComponent(id)}#shortlist-research" aria-describedby="sellers-note">Compare sellers</a>` : ''}
             <a class="source" href="${escapeHtml(sourceUrl)}">Manufacturer specifications</a>
           </div>
+          ${options.sellers ? '<p class="muted" id="sellers-note">Compare sellers finds listings, new or open box, and checks stock at reviewed stores. You approve each request before it’s sent.</p>' : ''}
         </div>
         ${productPhoto(card)}
       </article>
