@@ -35,20 +35,22 @@ export function readHandoff(search, groups) {
 }
 
 /** @typedef {{candidateId: string, market: string, intent: string}} SellerChoice */
-/** @typedef {{candidateIds: string[], baselineCandidateId: string, hiddenRequirementIds: string[], onlyDifferences: boolean}} Shared */
+/** @typedef {{candidateIds: string[], baselineCandidateId: string, hiddenRequirementIds: string[], onlyDifferences: boolean, peerId?: string | null}} Shared */
 
 /**
  * The query for a comparison, baseline first. Choices left at their defaults stay out. Requirements the
- * shopper turned off are kept, because they change which products fit.
+ * shopper turned off are kept, because they change which products fit. `peerId` is the product a narrow
+ * screen shows beside the baseline, when it is not the usual one.
  * @param {Shared} comparison
  * @param {SellerChoice} [seller]
  */
-export function comparisonQuery({ candidateIds, baselineCandidateId, hiddenRequirementIds, onlyDifferences }, seller) {
+export function comparisonQuery({ candidateIds, baselineCandidateId, hiddenRequirementIds, onlyDifferences, peerId }, seller) {
   /** @param {string[]} ids */
   const list = ids => ids.map(encodeURIComponent).join(',');
   const parts = ['compare=' + list([baselineCandidateId, ...candidateIds.filter(id => id !== baselineCandidateId)])];
   if (hiddenRequirementIds.length) parts.push('without=' + list(hiddenRequirementIds));
   if (onlyDifferences) parts.push('differences=only');
+  if (peerId) parts.push('beside=' + encodeURIComponent(peerId));
   if (seller && seller.candidateId !== baselineCandidateId) parts.push('check=' + encodeURIComponent(seller.candidateId));
   if (seller && seller.market !== choices.market[0]) parts.push('market=' + encodeURIComponent(seller.market));
   if (seller && seller.intent !== choices.fulfillment[0]) parts.push('fulfillment=' + encodeURIComponent(seller.intent));
@@ -81,12 +83,14 @@ export function readComparison(search, groups) {
   const without = ids('without');
   const hiddenRequirementIds = without.filter(id => group.decision.requirements.some(requirement => requirement.id === id));
   const onlyDifferences = query.get('differences') === 'only';
+  const beside = query.get('beside');
+  const peerId = beside && candidateIds.slice(1).includes(beside) ? beside : null;
   const check = query.get('check');
   const { pick, report } = picker(query);
   const seller = {
     candidateId: check && candidateIds.includes(check) ? check : candidateIds[0], market: pick('market'), intent: pick('fulfillment'),
   };
   partial ||= report.adjusted || candidateIds.length < asked.length || hiddenRequirementIds.length < without.length
-    || (query.has('differences') && !onlyDifferences) || (check !== null && check !== seller.candidateId);
-  return { groupId: group.id, candidateIds, hiddenRequirementIds, onlyDifferences, seller, partial };
+    || (query.has('differences') && !onlyDifferences) || beside !== peerId || (check !== null && check !== seller.candidateId);
+  return { groupId: group.id, candidateIds, hiddenRequirementIds, onlyDifferences, peerId, seller, partial };
 }

@@ -233,10 +233,11 @@ function initShortlist(root, shortlistExamples, live) {
     research?.choose(seller);
   }
 
-  function openShared({ candidateIds, hiddenRequirementIds, onlyDifferences, seller }) {
+  function openShared({ candidateIds, hiddenRequirementIds, onlyDifferences, peerId, seller }) {
     view.decision = candidateIds.reduce((decision, id) =>
       addCandidate(decision, view.palette.find(entry => entry.candidate.id === id).candidate), clearCandidates(view.decision));
     view.onlyDifferences = onlyDifferences;
+    view.peerId = peerId;
     for (const id of hiddenRequirementIds) view.requirementIds.delete(id);
     requirements.innerHTML = renderRequirements(view.decision.requirements, view.requirementIds);
     render();
@@ -246,10 +247,12 @@ function initShortlist(root, shortlistExamples, live) {
   // Everything in the link is a public catalog ID or a fixed choice. Quotes and results are never read here.
   function shareLink() {
     const { candidates, baselineCandidateId, requirements: all } = view.decision;
+    const usualPeer = eligiblePeers()[0]?.candidate.id;
     return window.location.origin + '/shortlist?' + comparisonQuery({
       candidateIds: candidates.map(candidate => candidate.id), baselineCandidateId,
       hiddenRequirementIds: all.map(requirement => requirement.id).filter(id => !view.requirementIds.has(id)),
       onlyDifferences: view.onlyDifferences && candidates.length > 1,
+      peerId: view.peerId === usualPeer ? null : view.peerId,
     }, research?.chosen());
   }
 
@@ -272,18 +275,23 @@ function initShortlist(root, shortlistExamples, live) {
     return view.palette.filter(({ candidate }) => !shown.has(candidate.id));
   }
 
+  function eligiblePeers() {
+    const { candidates, baselineCandidateId } = view.decision;
+    return view.palette.filter(({ candidate }) => candidate.id !== baselineCandidateId &&
+      candidates.some(item => item.id === candidate.id));
+  }
+
   function render() {
     closeInline(false);
     // A link copied before this change no longer matches the page.
     linkNote.textContent = '';
-    const { candidates, baselineCandidateId } = view.decision;
-    const eligiblePeers = view.palette.filter(({ candidate }) => candidate.id !== baselineCandidateId &&
-      candidates.some(item => item.id === candidate.id));
-    const currentPeer = eligiblePeers.find(({ candidate }) => candidate.id === view.peerId) ?? eligiblePeers[0];
+    const { candidates } = view.decision;
+    const peers = eligiblePeers();
+    const currentPeer = peers.find(({ candidate }) => candidate.id === view.peerId) ?? peers[0];
     view.peerId = currentPeer?.candidate.id ?? null;
     peerWrap.hidden = !compact.matches || !currentPeer;
     if (!peerWrap.hidden) {
-      peer.innerHTML = eligiblePeers.map(entry => `<option value="${escapeHtml(entry.candidate.id)}">
+      peer.innerHTML = peers.map(entry => `<option value="${escapeHtml(entry.candidate.id)}">
         ${escapeHtml(candidateName(entry))}
       </option>`).join('');
       peer.value = view.peerId;
@@ -305,7 +313,7 @@ function initShortlist(root, shortlistExamples, live) {
     const quoteEntries = view.palette.filter(({ candidate }) => selected.has(candidate.id));
     const moved = quotes.sync(view.example.id, quoteEntries);
     research?.sync(quoteEntries);
-    differences.disabled = !eligiblePeers.length;
+    differences.disabled = !peers.length;
     differences.checked = view.onlyDifferences && !differences.disabled;
     return moved;
   }

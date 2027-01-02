@@ -232,6 +232,11 @@ async function shareLiveComparison(page, local, dispatched) {
   assert.equal(await section.locator('[name=share]').isChecked(), false, 'sharing a ZIP is never carried over');
   assert.equal(await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').last().isChecked(), false);
   assert.equal(await page.locator('#shortlist-handoff').isVisible(), false);
+  // A first configuration that cannot use retailer stock must not switch that source off for the one in the link.
+  await page.goto(local + '/shortlist?compare=canon-r6-iii,sony-a7-v-open-box');
+  await section.locator('[name=candidate]').waitFor();
+  assert.equal(await section.locator('[name=candidate]').inputValue(), 'canon-r6-iii');
+  assert.equal(await section.locator('[value=retailers]').isChecked(), true);
   await page.goto(local + '/shortlist?compare=retired-model,nikon-z6-iii');
   await page.getByText(/Part of this link isn’t available here/).waitFor();
   assert.deepEqual(await columns(), ['nikon-z6-iii']);
@@ -612,6 +617,15 @@ async function compareConfigurations(page, mobile) {
   }
   if (!mobile) await checkWideComparison(page);
   // Share the last example with one requirement off, then open the link in place.
+  // A phone shows one product beside the baseline, so the link has to carry which one.
+  if (mobile) {
+    await button('Add configurations').click();
+    for (const box of (await page.getByRole('dialog').getByRole('checkbox').all()).slice(0, 2)) await box.check();
+    await button('Add selected').click();
+    await peer.selectOption({ index: 1 });
+  }
+  const columns = () => page.locator('thead [data-candidate-label]').evaluateAll(nodes => nodes.map(node => node.dataset.candidateLabel));
+  const shown = await columns();
   await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first().uncheck();
   const shared = await copyLink(page);
   const name = await baseline.innerText();
@@ -630,6 +644,7 @@ async function compareConfigurations(page, mobile) {
   await page.goto(shared);
   await fact.waitFor();
   assert.equal(await baseline.innerText(), name);
+  assert.deepEqual(await columns(), shown, 'the product beside the baseline is the one that was shared');
   assert.equal(await button('MacBook for AI').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first().isChecked(), false);
 }

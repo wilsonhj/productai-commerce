@@ -255,6 +255,7 @@ Both serve `/shortlist/model.js`, `/shortlist/link.js` and the JS and CSS files 
 | `compare` | Comma-separated configuration IDs from one product group, baseline first | The group's usual selection |
 | `without` | With `compare`: comma-separated requirement IDs to turn off | All on |
 | `differences` | With `compare`: `only` | Off |
+| `beside` | With `compare`: the configuration a narrow screen shows beside the baseline | The first other one |
 | `check` | With `compare`, live: the configuration selected under **Check sellers** | The baseline |
 | `market` | Live: `US`, `DE`, `GB`, `CA` | `US` |
 | `fulfillment` | Live: `shipping`, `pickup` | `shipping` |

@@ -293,6 +293,8 @@ export function initResearch(root, quotes, stores) {
     candidate.value = chosen.candidateId;
     market.value = chosen.market;
     intent.value = chosen.intent;
+    // Listing the configurations can pass through one without stock checks, which clears this default.
+    retailer.checked = true;
     configure();
   }
 

@@ -18,7 +18,7 @@ These examples do not look up sellers, save a case or place an order. See the [v
 
 ## Share a comparison
 
-Choose **Copy link** above the comparison. Opening the link shows the same products and baseline, with the same requirements turned off and the same **Only differences** setting. Requirements are included because they change which products fit. A live link also keeps the configuration, market and fulfillment chosen under **Check sellers**.
+Choose **Copy link** above the comparison. Opening the link shows the same products and baseline, with the same requirements turned off and the same **Only differences** setting. On a phone it also keeps the product beside the baseline. Requirements are included because they change which products fit. A live link also keeps the configuration, market and fulfillment chosen under **Check sellers**.
 
 The link holds public catalog IDs and fixed choices. Quotes, a ZIP, selected sources, approvals and check results stay in your tab. Opening a link contacts no provider. The app runs on your own computer, so the link works on a computer that runs it at the same address. Example and live comparisons have separate products, and a link from one does not open in the other.
 

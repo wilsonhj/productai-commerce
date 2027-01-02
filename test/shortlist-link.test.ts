@@ -14,18 +14,18 @@ test('a comparison link restores the same products, baseline, requirements and s
   const ids = ['canon-r6-iii', 'sony-a7-v-open-box', 'nikon-z6-iii'];
   const query = comparisonQuery({
     candidateIds: ['sony-a7-v-open-box', 'canon-r6-iii', 'nikon-z6-iii'], baselineCandidateId: 'canon-r6-iii',
-    hiddenRequirementIds: ['claim'], onlyDifferences: true,
+    hiddenRequirementIds: ['claim'], onlyDifferences: true, peerId: 'nikon-z6-iii',
   }, seller('nikon-z6-iii', 'GB', 'pickup'));
-  assert.equal(query, 'compare=canon-r6-iii,sony-a7-v-open-box,nikon-z6-iii&without=claim&differences=only&check=nikon-z6-iii&market=GB&fulfillment=pickup');
+  assert.equal(query, 'compare=canon-r6-iii,sony-a7-v-open-box,nikon-z6-iii&without=claim&differences=only&beside=nikon-z6-iii&check=nikon-z6-iii&market=GB&fulfillment=pickup');
   assert.deepEqual(readComparison('?' + query, live), {
-    groupId: 'camera-bodies', candidateIds: ids, hiddenRequirementIds: ['claim'], onlyDifferences: true,
+    groupId: 'camera-bodies', candidateIds: ids, hiddenRequirementIds: ['claim'], onlyDifferences: true, peerId: 'nikon-z6-iii',
     seller: seller('nikon-z6-iii', 'GB', 'pickup'), partial: false,
   });
   // Choices left at their defaults stay out, and read back as the same defaults.
   const short = comparisonQuery({ candidateIds: ['sony-a7-v'], baselineCandidateId: 'sony-a7-v', hiddenRequirementIds: [], onlyDifferences: false }, seller('sony-a7-v'));
   assert.equal(short, 'compare=sony-a7-v');
   assert.deepEqual(readComparison(short, live), {
-    groupId: 'camera-bodies', candidateIds: ['sony-a7-v'], hiddenRequirementIds: [], onlyDifferences: false, seller: seller('sony-a7-v'), partial: false,
+    groupId: 'camera-bodies', candidateIds: ['sony-a7-v'], hiddenRequirementIds: [], onlyDifferences: false, peerId: null, seller: seller('sony-a7-v'), partial: false,
   });
   assert.ok(decision.candidates.length);
 });
@@ -62,12 +62,15 @@ test('a comparison link uses only what this page lists and says when part of it 
     ['?compare=sony-a7-v&without=battery', ['sony-a7-v']],
     ['?compare=sony-a7-v&differences=yes', ['sony-a7-v']],
     ['?compare=sony-a7-v&check=canon-r6-iii', ['sony-a7-v']],
+    // Only another product in the link can sit beside the baseline.
+    ['?compare=sony-a7-v&beside=canon-r6-iii', ['sony-a7-v']],
+    ['?compare=sony-a7-v&beside=sony-a7-v', ['sony-a7-v']],
     ['?compare=sony-a7-v&market=JP', ['sony-a7-v']],
     ['?compare=sony-a7-v&fulfillment=locker', ['sony-a7-v']],
   ] as const) {
-    const { candidateIds, hiddenRequirementIds, onlyDifferences, seller: chosen, partial } = read(query);
-    assert.deepEqual({ candidateIds, hiddenRequirementIds, onlyDifferences, chosen, partial },
-      { candidateIds: ids, hiddenRequirementIds: [], onlyDifferences: false, chosen: seller('sony-a7-v'), partial: true }, query);
+    const { candidateIds, hiddenRequirementIds, onlyDifferences, peerId, seller: chosen, partial } = read(query);
+    assert.deepEqual({ candidateIds, hiddenRequirementIds, onlyDifferences, peerId, chosen, partial },
+      { candidateIds: ids, hiddenRequirementIds: [], onlyDifferences: false, peerId: null, chosen: seller('sony-a7-v'), partial: true }, query);
   }
   // A repeated product is not an error, and nothing else in the address is read.
   const repeated = read('?compare=sony-a7-v,sony-a7-v&zip=92705&quote=1999');
