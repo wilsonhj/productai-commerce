@@ -65,6 +65,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/shortlist/quotes.ts`](../src/shortlist/quotes.ts) | Resolves the case for each configuration, checks dated shopper evidence and converts amounts. | `engine/case.ts`, `engine/brief.ts`, `engine/schema.ts`, `shortlist/examples.js` |
 | [`../src/reader/shortlist-quotes.js`](../src/reader/shortlist-quotes.js) | Edits quotes in tab memory, resets confirmations and shows the printable brief. | [Quote API](api.md#post-apishortlistquotes), [styles](../src/reader/shortlist-quotes.css) |
 | [`../src/shortlist/model.js`](../src/shortlist/model.js) | Validates configurations, units and evidence. Maintains the baseline and derives feature differences and requirement fit. | None |
+| [`../src/shortlist/link.js`](../src/shortlist/link.js) | Writes and reads the public query for a guide's model or a shared comparison. Accepts only the page's own IDs and choices, and reports anything missing. | None |
 | [`../src/shortlist/examples.js`](../src/shortlist/examples.js) | Creates independent, labelled [shortlist examples](shortlist.md) for a cinema rig and an AI development laptop. | `shortlist/model.js` |
 | [`../src/pilot.ts`](../src/pilot.ts) | `pilotSettings`: validates the pilot environment variables and builds the pilot options and the request budget. | `deals/budget.ts`, types from `app.ts` and `contract.ts` |
 | [`../src/deals/fixture.ts`](../src/deals/fixture.ts) | The fixture adapter. Returns one fixed example answer. Its `report` always throws. | `contract.ts` (types) |
@@ -73,7 +74,7 @@ The [catalog](../src/cards.ts) supplies aliases for [model matching](../src/mode
 | [`../src/deals/cache.ts`](../src/deals/cache.ts) | `cachedDeals`: wraps an adapter. Reuses the last answer per store, shares in-flight calls, stamps `checkedAt`, marks `reused`. | `deals/result.ts`, `contract.ts` (types) |
 | [`../src/deals/budget.ts`](../src/deals/budget.ts) | `PilotBudget`: counts outbound provider requests and feedback reports against fixed limits. | `contract.ts` |
 | [`../src/reader/shortlist.ts`](../src/reader/shortlist.ts) | Renders the fixture and live comparison pages served by `app.ts`. | [Shortlist styles](../src/reader/shortlist.css), `reader/style.css`, `reader/shortlist.js` |
-| [`../src/reader/shortlist.js`](../src/reader/shortlist.js) | Keeps the selections in tab memory. Shows evidence and a baseline comparison for the visible configurations. | `shortlist/model.js`, `shortlist/examples.js`, browser APIs |
+| [`../src/reader/shortlist.js`](../src/reader/shortlist.js) | Keeps the selections in tab memory. Shows evidence and a baseline comparison for the visible configurations. | `shortlist/model.js`, `shortlist/link.js`, `shortlist/examples.js`, browser APIs |
 | [`../src/reader/page.ts`](../src/reader/page.ts) | Server-side HTML for the card page, the card index and the buying-options worksheet. | `reader/client.js` (`escapeHtml`), `contract.ts` (types) |
 | [`../src/reader/client.js`](../src/reader/client.js) | The browser script. Runs the savings and claim checks, renders the answers, sends feedback and click events. Also imported by the server and the tests for `escapeHtml` and the render functions. It touches the DOM only when `document` exists. | Browser APIs only |
 | [`../src/reader/stock.js`](../src/reader/stock.js) | Keeps the most recent known availability for each product URL. A tie favors sold out. | None |
@@ -226,7 +227,7 @@ sequenceDiagram
   Tab-->>Shopper: Review or print checklist
 ```
 
-The [live check](shortlist.md#preview-a-live-check) has a separate approval step. The server builds the plan from reviewed cards and URLs. It rebuilds that plan on approval. A product page's **Compare sellers** link only preselects the model through `readHandoff` in the browser. A mismatch, expiry or replay stops before dispatch.
+The [live check](shortlist.md#preview-a-live-check) has a separate approval step. The server builds the plan from reviewed cards and URLs. It rebuilds that plan on approval. A product page's **Compare sellers** link only preselects the model through `readHandoff` in the browser. **Copy link** writes the comparison with `comparisonQuery`, and `readComparison` restores it. A mismatch, expiry or replay stops before dispatch.
 
 ```mermaid
 sequenceDiagram

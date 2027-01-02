@@ -80,7 +80,7 @@ Enter shipping, taxes, handling, duty and card fees in the [landed-cost workshee
 
 ## Compare a shortlist
 
-With live research configured, open `/shortlist` and choose **Camera bodies**. You can also choose **Compare sellers** on a product page to open the seller check for that model. Pin a model to keep it in the first column. Check part numbers and lens mounts before you [preview seller checks](docs/shortlist.md#preview-a-live-check).
+With live research configured, open `/shortlist` and choose **Camera bodies**. You can also choose **Compare sellers** on a product page to open the seller check for that model. Pin a model to keep it in the first column. Choose **Copy link** to [reopen the same comparison later](docs/shortlist.md#share-a-comparison). Check part numbers and lens mounts before you [preview seller checks](docs/shortlist.md#preview-a-live-check).
 
 ![Canon EOS R6 Mark III and Nikon Z6 III camera bodies side by side, with model numbers, mount types and claims to check.](docs/media/shortlist-bodies.png)
 

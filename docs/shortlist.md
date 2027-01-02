@@ -6,7 +6,7 @@ The shortlist compares exact configurations for one buying decision. The compari
 
 [Watch the app in action](../README.md#watch-the-app-in-action) · [Compare written quotes](#compare-written-quotes)
 
-With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over.
+With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then open [Product shortlist](http://127.0.0.1:3000/shortlist). You can also choose **Compare camera and MacBook configurations** on the catalog page. The examples require JavaScript and no API key. Reload to start over, or [copy a link](#share-a-comparison) to keep your choices.
 
 1. Choose **Cinema camera rig**. Compare the FX5 kit with the body alone. Select **XLR handle missing** to inspect the example source and date. Choose **Add configurations** to include the PYXIS or FX3A. Pin a different baseline, then select **Only differences**. The selected must-haves still determine fit even when a shared row is hidden.
 2. Choose **MacBook for AI**. Compare the 24 GB and 48 GB configurations, then add both open-box units. Each unit has its own condition and warranty evidence. An unresolved benchmark stays unverified. On a narrow screen, use **Compare with baseline** to change the second column. [View the mobile comparison](media/shortlist-macbooks.png).
@@ -15,6 +15,14 @@ With Node.js 24, run `npm ci` and `npm run demo` from the repository root, then 
 ![Example shortlist showing the Sony FX5 kit, FX5 body and Nikon ZR, with evidence for audio inputs and lens compatibility.](media/shortlist-cameras.png)
 
 These examples do not look up sellers, save a case or place an order. See the [validation checklist](testing-and-validation.md#compare-configurations) and [page access rules](api.md#get-shortlist).
+
+## Share a comparison
+
+Choose **Copy link** above the comparison. Opening the link shows the same products and baseline, with the same requirements turned off and the same **Only differences** setting. Requirements are included because they change which products fit. A live link also keeps the configuration, market and fulfillment chosen under **Check sellers**.
+
+The link holds public catalog IDs and fixed choices. Quotes, a ZIP, selected sources, approvals and check results stay in your tab. Opening a link contacts no provider. The app runs on your own computer, so the link works on a computer that runs it at the same address. Example and live comparisons have separate products, and a link from one does not open in the other.
+
+A link opens the choices as they were when you copied it. Later changes stay in the tab, and reloading returns to the link. If a product or choice is no longer listed, the page shows the rest and says that part of the link is missing. See the [link format](api.md#get-shortlist).
 
 ## Compare written quotes
 
@@ -74,9 +82,11 @@ The [DeepWiki-Open](https://github.com/wilsonhj/deepwiki-open) repository scanne
 
 - [src/shortlist/examples.js](../src/shortlist/examples.js)
 - [src/shortlist/model.js](../src/shortlist/model.js)
+- [src/shortlist/link.js](../src/shortlist/link.js)
 - [src/reader/shortlist.js](../src/reader/shortlist.js)
 - [test/shortlist-examples.test.ts](../test/shortlist-examples.test.ts)
 - [test/shortlist-model.test.ts](../test/shortlist-model.test.ts)
+- [test/shortlist-link.test.ts](../test/shortlist-link.test.ts)
 </details>
 
 <details>

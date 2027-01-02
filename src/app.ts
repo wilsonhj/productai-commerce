@@ -44,7 +44,8 @@ for (const [path, asset] of assets) {
 const shortlistAssets = new Map([
   '/reader/shortlist-live.js', '/reader/shortlist-live.css', '/reader/stock.js',
   '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css',
-  '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js', '/shortlist/examples.js',
+  '/reader/shortlist.js', '/reader/shortlist.css', '/shortlist/model.js',
+  '/shortlist/link.js', '/shortlist/examples.js',
 ].map(path => [path, {
   type: path.endsWith('.css') ? 'text/css' : 'text/javascript',
   data: readFileSync(new URL('.' + path, import.meta.url)),

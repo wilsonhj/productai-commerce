@@ -67,7 +67,7 @@ export function renderShortlist(live = false, discovery = false): string {
       </section>
       <noscript><p class="shortlist-panel">Turn on JavaScript to use the shortlist.</p></noscript>
 
-      ${live ? '<p class="shortlist-panel" id="shortlist-handoff" hidden>This link’s product isn’t in the reviewed list. Choose a product group to check its sellers.</p>' : ''}
+      <p class="shortlist-panel" id="shortlist-handoff" hidden></p>
       <div id="shortlist-workspace" class="shortlist-workspace" hidden>
         <section class="shortlist-panel shortlist-comparison" aria-labelledby="shortlist-compare-title">
           <div class="shortlist-panel-header">
@@ -84,8 +84,10 @@ export function renderShortlist(live = false, discovery = false): string {
                 ${live ? '<a href="#shortlist-research" id="research-link" class="shortlist-text-button">Check sellers</a>' : ''}
                 <a href="#shortlist-quotes" class="shortlist-text-button" id="shortlist-quote-link">Seller quotes</a>
                 <a href="#shortlist-requirements-title" class="shortlist-text-button">Requirements</a>
+                <button type="button" class="shortlist-text-button" data-action="share">Copy link</button>
               </div>
             </div>
+            <p id="shortlist-link-note" role="status"></p>
           </div>
           <div class="shortlist-stage">
             <div class="shortlist-peer" id="shortlist-peer-wrap" hidden>

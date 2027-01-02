@@ -120,6 +120,10 @@
   gap: .5rem 1rem;
   margin-block-start: .55rem;
 }
+#shortlist-handoff { padding: .85rem 1.1rem; }
+#shortlist-link-note { margin: .35rem 0 0; color: var(--muted); font-size: .9rem; }
+#shortlist-link-note:empty { margin: 0; }
+.shortlist-link { display: block; width: 100%; min-height: 2.75rem; margin-block-start: .35rem; padding-inline: .7rem; font: inherit; }
 
 .shortlist-filters {
   display: flex;
