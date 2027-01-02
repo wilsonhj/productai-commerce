@@ -205,6 +205,7 @@ async function readInput(req: IncomingMessage, limit?: number): Promise<Input> {
   throw new InputError(400);
 }
 
+const sellerModels = new Set(liveCatalog.flatMap(group => group.create().hardwareGroups.map(({ id }) => id)));
 const cardPath = (card: Card) => `/cards/${encodeURIComponent(card.id)}`;
 
 function catalogOf(cards: Card[]) {
@@ -506,7 +507,8 @@ export function createApp(options: AppOptions) {
             automatic: Boolean(comparison), provider: comparison?.provider, advisor: Boolean(comparison?.recommend),
             retailers: Boolean(comparison?.snapshots) && hasRetailerLookup(page.card.id),
           }));
-          return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim) }));
+          return html(res, 200, renderReader(page.card, mode, { catalog: cards, index: cards.length > 1, pilot: Boolean(pilot), claims: Boolean(checkClaim),
+            sellers: Boolean(checks) && sellerModels.has(page.card.id) }));
         }
         if (caseFiles && (path === '/cases' || path.startsWith('/cases/'))) {
           const casePage = await renderCaseRequest(caseFiles, path, now());

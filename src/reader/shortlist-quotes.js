@@ -362,6 +362,12 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     return { shelved: shelved.length, restored: restored.length };
   }
 
+  /** Offer this configuration first when a quote is added. */
+  function choose(id) {
+    book.selected = id;
+    controls.querySelector('[name=candidateId]').value = id;
+  }
+
   // A comparison ranks the whole book. Retire it before dispatch and block a
   // replacement even if the shopper edits a quote or switches views mid-check.
   function beginStockCheck(candidateId, storeIds) {
@@ -553,5 +559,5 @@ export function initQuotes(root, { stores = [], live = false } = {}) {
     if (action === 'compare') compare();
     if (action === 'print') window.print();
   });
-  return { sync, beginStockCheck };
+  return { sync, choose, beginStockCheck };
 }

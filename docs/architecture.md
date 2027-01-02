@@ -24,6 +24,7 @@ flowchart LR
     adapter --> live["SimplyCodes over MCP"]
     card -->|"Check product claim on local live"| claim["POST /api/claims/check"]
     claim --> truth["Axioms claim check"]
+    card -->|"Compare sellers on local live"| list
     card -->|"Compare buying options"| compare["GET /cards/:id/compare"]
     compare -->|"Local live, on request"| stock["POST /api/retailers/check"]
     stock --> pages["Fixed product URLs and SKUs"]
@@ -225,7 +226,7 @@ sequenceDiagram
   Tab-->>Shopper: Review or print checklist
 ```
 
-The [live check](shortlist.md#preview-a-live-check) has a separate approval step. The server builds the plan from reviewed cards and URLs. It rebuilds that plan on approval. A mismatch, expiry or replay stops before dispatch.
+The [live check](shortlist.md#preview-a-live-check) has a separate approval step. The server builds the plan from reviewed cards and URLs. It rebuilds that plan on approval. A product page's **Compare sellers** link only preselects the model through `readHandoff` in the browser. A mismatch, expiry or replay stops before dispatch.
 
 ```mermaid
 sequenceDiagram

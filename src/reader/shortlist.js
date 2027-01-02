@@ -212,6 +212,19 @@ function initShortlist(root, shortlistExamples, live) {
     render();
   }
 
+  // Offer both conditions of the guide's model beside its alternatives, then open its seller check. A quote
+  // added from here is for that model too.
+  function openFromGuide(handoff) {
+    const own = ({ candidate }) => candidate.hardwareGroupId === handoff.cardId;
+    for (const { candidate } of availableConfigurations().filter(own)) view.decision = addCandidate(view.decision, candidate);
+    const { id } = view.palette.find(entry => own(entry) && entry.candidate.condition === handoff.condition).candidate;
+    view.decision = pinBaseline(view.decision, id);
+    view.peerId = view.decision.candidates.find(candidate => candidate.hardwareGroupId !== handoff.cardId)?.id ?? null;
+    render();
+    quotes.choose(id);
+    research.choose(id, handoff);
+  }
+
   function availableConfigurations() {
     const shown = new Set(view.decision.candidates.map(candidate => candidate.id));
     return view.palette.filter(({ candidate }) => !shown.has(candidate.id));
@@ -433,8 +446,11 @@ function initShortlist(root, shortlistExamples, live) {
     if (activeId) focusCandidate(activeId, '[data-candidate-label]', add);
   });
 
-  selectExample(shortlistExamples[0].id);
+  const handoff = live?.readHandoff(window.location.search, shortlistExamples);
+  selectExample(handoff?.groupId ?? shortlistExamples[0].id);
   workspace.hidden = false;
+  if (handoff?.unknown) root.querySelector('#shortlist-handoff').hidden = false;
+  else if (handoff) openFromGuide(handoff);
 }
 
 const shortlist = typeof document !== 'undefined' ? document.querySelector('[data-shortlist]') : null;
@@ -442,8 +458,8 @@ if (shortlist) {
   const catalog = shortlist.querySelector('#reviewed-catalog');
   if (catalog) {
     const { groups, stores, photos } = JSON.parse(catalog.textContent);
-    const { initResearch } = await import('./shortlist-live.js');
-    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, photos, initResearch });
+    const { initResearch, readHandoff } = await import('./shortlist-live.js');
+    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, photos, initResearch, readHandoff });
   } else {
     const { shortlistExamples } = await import('../shortlist/examples.js');
     initShortlist(shortlist, shortlistExamples);

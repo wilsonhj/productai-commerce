@@ -246,6 +246,17 @@ The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its 
 
 Both serve `/shortlist/model.js` and the JS and CSS files for `/reader/shortlist` and `/reader/shortlist-quotes`. Each profile excludes the other catalog's assets. Other live configurations, hosted and pilot return `404` for the shortlist and its API after the usual access checks.
 
+**Opening one model.** The live page reads an optional query in the browser. The server ignores it. Each choice comes from a fixed list, and nothing else in the address is read.
+
+| Field | Values | Default |
+|---|---|---|
+| `model` | A catalog card ID, such as `sony-a7-v` | The first product group |
+| `condition` | `new`, `open-box` | `new` |
+| `market` | `US`, `DE`, `GB`, `CA` | `US` |
+| `fulfillment` | `shipping`, `pickup` | `shipping` |
+
+`/shortlist?model=nord-electro-7-hp&market=GB#shortlist-research` opens **Check sellers** with the Nord and the United Kingdom selected. An unknown `model` opens the usual page with a note. An unsupported or repeated choice uses the default and asks the shopper to check it. No preview or check starts.
+
 ### `POST /api/shortlist/quotes`
 
 **Compare quotes** sends one JSON snapshot. The server accepts up to 32 KiB, with 1–20 quotes and no extra fields. Use the [usual same-origin checks](#post-requests). Fixture requests omit cookies. Live requests require the reader cookie and a [live decision and candidate](../src/shortlist/catalog.ts). An approved inventory request in progress holds matching delivery quotes for that reader, item and seller. Retry the comparison after the check ends, including after a lost response. A matching sellout holds the quote until newer ready stock and terms are confirmed. The shortlist reports request start as `checkedAt` and the conservative page timestamp as `observedAt`. The response is uncached. No provider, file, cart or payment operation runs.
@@ -291,7 +302,7 @@ Malformed fields return `400`. An expired, replaced, changed or consumed approva
 
 ### `GET /cards/<id>`
 
-**Purpose.** The card shows the product name, the editorial claim, the source link, the retailer link and the "Check store savings" button. Eligible local live cards also show **Check product claim**. Serving the page makes no provider call.
+**Purpose.** The card shows the product name, the editorial claim, the source link, the retailer link and the "Check store savings" button. Eligible local live cards also show **Check product claim**. Where the [live shortlist](#get-shortlist) runs, **Compare sellers** links to the seller check for that model. Serving the page makes no provider call.
 
 **Profiles.** All. Hosted and pilot need a grant.
 
