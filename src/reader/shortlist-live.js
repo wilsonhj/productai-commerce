@@ -140,29 +140,6 @@ async function post(action, body) {
   return data;
 }
 
-const choices = { condition: ['new', 'open-box'], market: ['US', 'DE', 'GB', 'CA'], fulfillment: ['shipping', 'pickup'] };
-
-/**
- * What a guide's link asks for, from its public model ID and optional choices. Null without a model. Nothing
- * else in the address is read, and a choice this page does not offer becomes the default and is reported.
- */
-export function readHandoff(search, groups) {
-  const query = new URLSearchParams(search);
-  const models = query.getAll('model');
-  if (!models.length) return null;
-  const [cardId] = models;
-  const group = models.length === 1 && groups.find(({ decision }) => decision.candidates.some(c => c.hardwareGroupId === cardId));
-  if (!group) return { unknown: true };
-  let adjusted = false;
-  const pick = name => {
-    const values = query.getAll(name);
-    if (values.length === 1 && choices[name].includes(values[0])) return values[0];
-    if (values.length) adjusted = true;
-    return choices[name][0];
-  };
-  return { groupId: group.id, cardId, condition: pick('condition'), market: pick('market'), intent: pick('fulfillment'), adjusted };
-}
-
 const markup = `
   <h2 id="research-heading">Check sellers</h2>
   <p>Choose one shortlisted configuration and a seller market. Preview exactly what each provider will receive.</p>
@@ -311,12 +288,21 @@ export function initResearch(root, quotes, stores) {
     configure();
   }
 
-  /** Select what a guide's link asked for. Like any other choice here, it sends nothing. */
-  function choose(id, { cardId, adjusted, ...wanted }) {
-    candidate.value = id;
-    market.value = wanted.market;
-    intent.value = wanted.intent;
+  /** Select what a link asked for. Like any other choice here, it sends nothing. */
+  function choose(chosen) {
+    candidate.value = chosen.candidateId;
+    market.value = chosen.market;
+    intent.value = chosen.intent;
+    // Listing the configurations can pass through one without stock checks, which clears this default.
+    retailer.checked = true;
     configure();
+  }
+
+  /** The choices a shared link may carry. A ZIP, the sources and any result stay on this page. */
+  const chosen = () => ({ candidateId: candidate.value, market: market.value, intent: intent.value });
+
+  /** Bring a shopper from a guide straight here, with the way back. */
+  function arrive({ cardId, adjusted }) {
     const guide = root.querySelector('[data-guide]');
     guide.innerHTML = `<a class="source" href="/cards/${encodeURIComponent(cardId)}">Back to the ${text(current().hardware.name)} guide</a>` +
       (adjusted ? '<br>Some choices in this link aren’t available here. Check the condition, market and fulfillment below.' : '');
@@ -417,5 +403,5 @@ export function initResearch(root, quotes, stores) {
       }
     }
   });
-  return { sync, choose };
+  return { sync, choose, chosen, arrive };
 }

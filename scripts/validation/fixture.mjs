@@ -100,7 +100,7 @@ for (const profile of ['hosted', 'pilot']) {
     assert.doesNotMatch((await request('/', 200, { cookie })).text, /href="\/shortlist"/);
     for (const path of ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
       '/reader/shortlist-live.js', '/reader/shortlist-live.css',
-      '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js']) {
+      '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/link.js', '/shortlist/examples.js']) {
       await request(path, 404, { cookie });
     }
     await request(offers, 403, { ...admitted, origin: 'http://' + host }, check);
@@ -197,6 +197,61 @@ async function checkWideComparison(page) {
   await page.setViewportSize(desktop);
 }
 
+// Copy the link, as the page would put it on the clipboard, without reading the real one.
+async function copyLink(page) {
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied.push(text); } } });
+  });
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await page.getByText(/^Link copied/).waitFor();
+  return page.evaluate(() => window.copied.at(-1));
+}
+
+// A live comparison travels as public choices only. Quotes, a ZIP and results stay behind.
+async function shareLiveComparison(page, local, dispatched) {
+  const columns = () => page.locator('thead [data-candidate-label]').evaluateAll(nodes => nodes.map(node => node.dataset.candidateLabel));
+  const section = page.locator('#shortlist-research');
+  await page.goto(local + '/shortlist?model=canon-r6-iii');
+  await section.locator('[name=intent]').selectOption('pickup');
+  await section.locator('[name=share]').check();
+  await section.locator('[name=zip]').fill('92705');
+  await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').last().uncheck();
+  const before = await columns();
+  const link = await copyLink(page);
+  assert.equal(link, local + '/shortlist?compare=canon-r6-iii,sony-a7-v,nikon-z6-iii,canon-r6-iii-open-box&without=claim&fulfillment=pickup');
+  await audit(page, false);
+  await section.locator('[name=market]').selectOption('DE');
+  assert.equal(await page.locator('#shortlist-link-note').textContent(), '', 'a copied link that no longer matches is not called current');
+  assert.match(await copyLink(page), /&market=DE&fulfillment=pickup$/);
+  // A copy that finishes after another change must not claim the new comparison was copied.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve; }); });
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await section.locator('[name=market]').selectOption('GB');
+  await page.evaluate(async () => { window.finishCopy(); await new Promise(resolve => { requestAnimationFrame(resolve); }); });
+  assert.equal(await page.locator('#shortlist-link-note').textContent(), '');
+  await page.goto(link);
+  await section.locator('[name=candidate]').waitFor();
+  assert.deepEqual(await columns(), before);
+  assert.equal(await section.locator('[name=candidate]').inputValue(), 'canon-r6-iii');
+  assert.equal(await section.locator('[name=intent]').inputValue(), 'pickup');
+  assert.equal(await section.locator('[name=share]').isChecked(), false, 'sharing a ZIP is never carried over');
+  assert.equal(await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').last().isChecked(), false);
+  assert.equal(await page.locator('#shortlist-handoff').isVisible(), false);
+  // A first configuration that cannot use retailer stock must not switch that source off for the one in the link.
+  await page.goto(local + '/shortlist?compare=canon-r6-iii,sony-a7-v-open-box');
+  await section.locator('[name=candidate]').waitFor();
+  assert.equal(await section.locator('[name=candidate]').inputValue(), 'canon-r6-iii');
+  assert.equal(await section.locator('[value=retailers]').isChecked(), true);
+  await page.goto(local + '/shortlist?compare=retired-model,nikon-z6-iii');
+  await page.getByText(/Part of this link isn’t available here/).waitFor();
+  assert.deepEqual(await columns(), ['nikon-z6-iii']);
+  await page.goto(local + '/shortlist?compare=fx5-kit');
+  await page.getByText(/This link’s product isn’t in the list here/).waitFor();
+  await audit(page, false);
+  assert.deepEqual(dispatched, []);
+}
+
 // From a guide to the seller check for its model, with every choice still the shopper's.
 async function followGuideToSellers(page, local, dispatched) {
   const requests = [];
@@ -245,7 +300,7 @@ async function followGuideToSellers(page, local, dispatched) {
   await page.goto(local + '/shortlist?model=sony-a7-v&condition=used');
   await section.getByText(/Some choices in this link/).waitFor();
   await page.goto(local + '/shortlist?model=%3Cimg%20src=x%3E');
-  await page.getByText(/This link’s product isn’t in the reviewed list/).waitFor();
+  await page.getByText(/This link’s product isn’t in the list here/).waitFor();
   assert.equal(await page.locator('main img[src="x"]').count(), 0);
   assert.equal(await chosen(), 'Sony a7 V · New');
   await audit(page, false);
@@ -557,6 +612,7 @@ async function compareConfigurations(page, mobile) {
     assert.notEqual(await remove.getAttribute('data-id'), chosen);
     await button('Clear shortlist').click();
     await page.getByRole('heading', { name: 'Your shortlist is empty' }).waitFor();
+    assert.ok(await button('Copy link').isDisabled(), 'an empty shortlist has nothing to share');
     await button('Add configurations').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('checkbox', { name: extra }).check();
@@ -566,8 +622,37 @@ async function compareConfigurations(page, mobile) {
     await audit(page);
   }
   if (!mobile) await checkWideComparison(page);
+  // Share the last example with one requirement off, then open the link in place.
+  // A phone shows one product beside the baseline, so the link has to carry which one.
+  if (mobile) {
+    await button('Add configurations').click();
+    for (const box of (await page.getByRole('dialog').getByRole('checkbox').all()).slice(0, 2)) await box.check();
+    await button('Add selected').click();
+    await peer.selectOption({ index: 1 });
+  }
+  const columns = () => page.locator('thead [data-candidate-label]').evaluateAll(nodes => nodes.map(node => node.dataset.candidateLabel));
+  const shown = await columns();
+  await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first().uncheck();
+  const shared = await copyLink(page);
+  const name = await baseline.innerText();
+  // Without clipboard access the link is shown, ready to copy by hand.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+  await button('Copy link').click();
+  const field = page.getByRole('dialog').getByLabel('Link to this comparison');
+  assert.equal(await field.inputValue(), shared);
+  assert.equal(await page.locator('#shortlist-link-note').textContent(), '', 'nothing claims the link was copied');
+  assert.equal(await field.evaluate(input => input.selectionEnd - input.selectionStart), shared.length);
+  await audit(page);
+  await page.keyboard.press('Escape');
+  assert.ok(await button('Copy link').evaluate(node => document.activeElement === node));
   page.off('request', track);
   assert.deepEqual(requests, [], 'shortlist actions stay in the tab');
+  await page.goto(shared);
+  await fact.waitFor();
+  assert.equal(await baseline.innerText(), name);
+  assert.deepEqual(await columns(), shown, 'the product beside the baseline is the one that was shared');
+  assert.equal(await button('MacBook for AI').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByRole('region', { name: 'Your requirements' }).getByRole('checkbox').first().isChecked(), false);
 }
 
 async function tabTo(page, selector) {
@@ -1129,6 +1214,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     }
     await compareProductSearches(page, local, searches);
     await followGuideToSellers(page, local, dispatched);
+    await shareLiveComparison(page, local, dispatched);
     await checkSellerPreview(page, local, dispatched);
     await page.goto(preview + '/shortlist');
     await compareWrittenQuotes(page);

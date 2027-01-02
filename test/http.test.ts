@@ -176,7 +176,7 @@ test('B5 a catalog with a repeated card id refuses to start', () => {
 });
 
 const shortlistPaths = ['/shortlist', '/reader/shortlist.js', '/reader/shortlist.css',
-  '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/examples.js'];
+  '/reader/shortlist-quotes.js', '/reader/shortlist-quotes.css', '/shortlist/model.js', '/shortlist/link.js', '/shortlist/examples.js'];
 
 test('the local fixture index opens a read-only shortlist without a provider or a new session', async t => {
   const calls = recordCalls();

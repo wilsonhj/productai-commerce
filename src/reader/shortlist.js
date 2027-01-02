@@ -1,4 +1,5 @@
 import { addCandidate, clearCandidates, compareShortlist, createShortlist, pinBaseline, removeCandidate } from '../shortlist/model.js';
+import { comparisonQuery, readComparison, readHandoff } from '../shortlist/link.js';
 import { initQuotes } from './shortlist-quotes.js';
 
 const statusLabel = { met: 'Met', unmet: 'Unmet', unverified: 'Unverified' };
@@ -173,6 +174,8 @@ function initShortlist(root, shortlistExamples, live) {
   const differences = root.querySelector('#shortlist-differences');
   const add = root.querySelector('[data-action="open-add"]');
   const clear = root.querySelector('[data-action="clear"]');
+  const share = root.querySelector('[data-action="share"]');
+  const linkNote = root.querySelector('#shortlist-link-note');
   const peer = root.querySelector('#shortlist-peer');
   const peerWrap = root.querySelector('#shortlist-peer-wrap');
   const status = root.querySelector('#shortlist-status');
@@ -221,8 +224,56 @@ function initShortlist(root, shortlistExamples, live) {
     view.decision = pinBaseline(view.decision, id);
     view.peerId = view.decision.candidates.find(candidate => candidate.hardwareGroupId !== handoff.cardId)?.id ?? null;
     render();
-    quotes.choose(id);
-    research.choose(id, handoff);
+    selectSellers({ candidateId: id, market: handoff.market, intent: handoff.intent });
+    research.arrive(handoff);
+  }
+
+  function selectSellers(seller) {
+    quotes.choose(seller.candidateId);
+    research?.choose(seller);
+  }
+
+  function openShared({ candidateIds, hiddenRequirementIds, onlyDifferences, peerId, seller }) {
+    view.decision = candidateIds.reduce((decision, id) =>
+      addCandidate(decision, view.palette.find(entry => entry.candidate.id === id).candidate), clearCandidates(view.decision));
+    view.onlyDifferences = onlyDifferences;
+    view.peerId = peerId;
+    for (const id of hiddenRequirementIds) view.requirementIds.delete(id);
+    requirements.innerHTML = renderRequirements(view.decision.requirements, view.requirementIds);
+    render();
+    selectSellers(seller);
+  }
+
+  // Everything in the link is a public catalog ID or a fixed choice. Quotes and results are never read here.
+  function shareLink() {
+    const { candidates, baselineCandidateId, requirements: all } = view.decision;
+    const usualPeer = eligiblePeers()[0]?.candidate.id;
+    return window.location.origin + '/shortlist?' + comparisonQuery({
+      candidateIds: candidates.map(candidate => candidate.id), baselineCandidateId,
+      hiddenRequirementIds: all.map(requirement => requirement.id).filter(id => !view.requirementIds.has(id)),
+      onlyDifferences: view.onlyDifferences && candidates.length > 1,
+      peerId: view.peerId === usualPeer ? null : view.peerId,
+    }, research?.chosen());
+  }
+
+  async function copyLink() {
+    const link = shareLink();
+    linkNote.textContent = '';
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      copied = false;
+    }
+    // The comparison changed while the browser was copying, so this link is not the one on the page.
+    if (link !== shareLink()) return;
+    if (!copied) {
+      // No clipboard, or no permission. Show the link, selected, to copy by hand.
+      showDialog('Copy this link', `<label>Link to this comparison<input class="shortlist-link" readonly value="${escapeHtml(link)}"></label>`, share);
+      dialogContent.querySelector('input').select();
+      return;
+    }
+    linkNote.textContent = 'Link copied. It holds your products and choices, never quotes, a ZIP or results, and opens on a computer running this app.';
   }
 
   function availableConfigurations() {
@@ -230,16 +281,23 @@ function initShortlist(root, shortlistExamples, live) {
     return view.palette.filter(({ candidate }) => !shown.has(candidate.id));
   }
 
+  function eligiblePeers() {
+    const { candidates, baselineCandidateId } = view.decision;
+    return view.palette.filter(({ candidate }) => candidate.id !== baselineCandidateId &&
+      candidates.some(item => item.id === candidate.id));
+  }
+
   function render() {
     closeInline(false);
-    const { candidates, baselineCandidateId } = view.decision;
-    const eligiblePeers = view.palette.filter(({ candidate }) => candidate.id !== baselineCandidateId &&
-      candidates.some(item => item.id === candidate.id));
-    const currentPeer = eligiblePeers.find(({ candidate }) => candidate.id === view.peerId) ?? eligiblePeers[0];
+    // A link copied before this change no longer matches the page.
+    linkNote.textContent = '';
+    const { candidates } = view.decision;
+    const peers = eligiblePeers();
+    const currentPeer = peers.find(({ candidate }) => candidate.id === view.peerId) ?? peers[0];
     view.peerId = currentPeer?.candidate.id ?? null;
     peerWrap.hidden = !compact.matches || !currentPeer;
     if (!peerWrap.hidden) {
-      peer.innerHTML = eligiblePeers.map(entry => `<option value="${escapeHtml(entry.candidate.id)}">
+      peer.innerHTML = peers.map(entry => `<option value="${escapeHtml(entry.candidate.id)}">
         ${escapeHtml(candidateName(entry))}
       </option>`).join('');
       peer.value = view.peerId;
@@ -255,13 +313,13 @@ function initShortlist(root, shortlistExamples, live) {
     if (scroller) scroller.scrollLeft = scrollLeft;
 
     add.disabled = availableConfigurations().length === 0;
-    clear.disabled = !candidates.length;
+    clear.disabled = share.disabled = !candidates.length;
     root.querySelector('#shortlist-quote-link').hidden = !candidates.length;
     const selected = new Set(candidates.map(candidate => candidate.id));
     const quoteEntries = view.palette.filter(({ candidate }) => selected.has(candidate.id));
     const moved = quotes.sync(view.example.id, quoteEntries);
     research?.sync(quoteEntries);
-    differences.disabled = !eligiblePeers.length;
+    differences.disabled = !peers.length;
     differences.checked = view.onlyDifferences && !differences.disabled;
     return moved;
   }
@@ -333,6 +391,7 @@ function initShortlist(root, shortlistExamples, live) {
     const trigger = event.target.closest('button[data-action]');
     if (!trigger) return;
     const { action, id } = trigger.dataset;
+    if (action === 'share') void copyLink();
     if (action === 'open-add') showDialog('Add configurations', renderAddList(availableConfigurations(), live), trigger);
     if (action === 'close-dialog') dialog.close();
     if (action === 'clear') {
@@ -381,6 +440,7 @@ function initShortlist(root, shortlistExamples, live) {
 
   root.addEventListener('change', event => {
     const input = event.target;
+    linkNote.textContent = '';
     if (input === differences) {
       view.onlyDifferences = input.checked;
       render();
@@ -446,11 +506,18 @@ function initShortlist(root, shortlistExamples, live) {
     if (activeId) focusCandidate(activeId, '[data-candidate-label]', add);
   });
 
-  const handoff = live?.readHandoff(window.location.search, shortlistExamples);
-  selectExample(handoff?.groupId ?? shortlistExamples[0].id);
+  const catalogs = shortlistExamples.map(({ id, create }) => ({ id, decision: create() }));
+  const handoff = live && readHandoff(window.location.search, catalogs);
+  const shared = handoff ? null : readComparison(window.location.search, catalogs);
+  const opened = handoff || shared;
+  selectExample(opened?.groupId ?? shortlistExamples[0].id);
   workspace.hidden = false;
-  if (handoff?.unknown) root.querySelector('#shortlist-handoff').hidden = false;
+  const notice = root.querySelector('#shortlist-handoff');
+  if (opened?.unknown) notice.textContent = 'This link’s product isn’t in the list here. Choose a product group to start.';
   else if (handoff) openFromGuide(handoff);
+  else if (shared) openShared(shared);
+  if (shared?.partial) notice.textContent = 'Part of this link isn’t available here. Check the products and choices below.';
+  notice.hidden = !notice.textContent;
 }
 
 const shortlist = typeof document !== 'undefined' ? document.querySelector('[data-shortlist]') : null;
@@ -458,8 +525,8 @@ if (shortlist) {
   const catalog = shortlist.querySelector('#reviewed-catalog');
   if (catalog) {
     const { groups, stores, photos } = JSON.parse(catalog.textContent);
-    const { initResearch, readHandoff } = await import('./shortlist-live.js');
-    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, photos, initResearch, readHandoff });
+    const { initResearch } = await import('./shortlist-live.js');
+    initShortlist(shortlist, groups.map(group => ({ ...group, create: () => createShortlist(group.decision) })), { stores, photos, initResearch });
   } else {
     const { shortlistExamples } = await import('../shortlist/examples.js');
     initShortlist(shortlist, shortlistExamples);

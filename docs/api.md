@@ -237,25 +237,32 @@ The [comparison](../src/reader/cross-border.js) multiplies the second price by t
 
 ### `GET /shortlist`
 
-The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's selections and edits.
+The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's edits and returns to the usual selections, or to those in the link that opened the page.
 
 | Local profile | Catalog and assets | Cookie |
 |---|---|---|
 | Fixture, including loopback Docker preview | Two examples from `/shortlist/examples.js` | No cookie issued by the shortlist |
 | Live deals and live comparison with Perplexity | Six reviewed products in the page and `/reader/shortlist-live.js` and `.css` | Sets `reader` if absent |
 
-Both serve `/shortlist/model.js` and the JS and CSS files for `/reader/shortlist` and `/reader/shortlist-quotes`. Each profile excludes the other catalog's assets. Other live configurations, hosted and pilot return `404` for the shortlist and its API after the usual access checks.
+Both serve `/shortlist/model.js`, `/shortlist/link.js` and the JS and CSS files for `/reader/shortlist` and `/reader/shortlist-quotes`. Each profile excludes the other catalog's assets. Other live configurations, hosted and pilot return `404` for the shortlist and its API after the usual access checks.
 
-**Opening one model.** The live page reads an optional query in the browser. The server ignores it. Each choice comes from a fixed list, and nothing else in the address is read.
+**Opening a guide's model or a shared comparison.** The page reads an optional query in the browser. The server ignores it. Each value must match the page's own list, and nothing else in the address is read. No preview or check starts.
 
 | Field | Values | Default |
 |---|---|---|
-| `model` | A catalog card ID, such as `sony-a7-v` | The first product group |
-| `condition` | `new`, `open-box` | `new` |
-| `market` | `US`, `DE`, `GB`, `CA` | `US` |
-| `fulfillment` | `shipping`, `pickup` | `shipping` |
+| `model` | Live only. A catalog card ID, such as `sony-a7-v`. Takes priority over `compare`. | None |
+| `condition` | With `model`: `new` or `open-box` | `new` |
+| `compare` | Comma-separated configuration IDs from one product group, baseline first | The group's usual selection |
+| `without` | With `compare`: comma-separated requirement IDs to turn off | All on |
+| `differences` | With `compare`: `only` | Off |
+| `beside` | With `compare`: the configuration a narrow screen shows beside the baseline | The first other one |
+| `check` | With `compare`, live: the configuration selected under **Check sellers** | The baseline |
+| `market` | Live: `US`, `DE`, `GB`, `CA` | `US` |
+| `fulfillment` | Live: `shipping`, `pickup` | `shipping` |
 
-`/shortlist?model=nord-electro-7-hp&market=GB#shortlist-research` opens **Check sellers** with the Nord and the United Kingdom selected. An unknown `model` opens the usual page with a note. An unsupported or repeated choice uses the default and asks the shopper to check it. No preview or check starts.
+`/shortlist?model=nord-electro-7-hp&market=GB#shortlist-research` opens **Check sellers** with the Nord and the United Kingdom selected. `/shortlist?compare=canon-r6-iii,sony-a7-v&without=claim` compares two cameras against the Canon with one requirement off. **Copy link** writes the second form.
+
+When no product is listed, the usual page opens with a note. When part of a link is unavailable, unsupported or repeated, the page uses the rest and says so.
 
 ### `POST /api/shortlist/quotes`
 

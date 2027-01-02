@@ -690,7 +690,9 @@ Open the [shortlist](http://127.0.0.1:3000/shortlist) from the local catalog. Re
 | Open a fact with Enter, then close the evidence | On desktop a dialog shows the source or the missing check. On mobile the evidence expands in the table. Focus returns to the fact. |
 | Remove the baseline and clear the list | Another option becomes the baseline. An empty list offers a way to add an option again. |
 | Save a seller quote, remove its configuration or clear the list, then add it again | The announcement says the quote is kept in this tab, and a line under Seller quotes counts it. It joins no comparison while removed, and returns with the configuration. **Delete kept quotes** beside that line removes them without adding it back. |
-| Reload the page | The original examples return. No shortlist is saved. |
+| Choose **Copy link**, then open the link | The same products, baseline, requirements and **Only differences** setting return. Without clipboard access, a dialog shows the link selected. The button is disabled for an empty list. |
+| Change a product ID in the link and open it | A note says part of the link isn't available, or that the product isn't listed. |
+| Reload the page | The original examples return, or the comparison in the link that opened the page. No shortlist is saved. |
 
 #### Seller quote regression
 
@@ -698,7 +700,7 @@ Follow the [written quote example](shortlist.md#compare-written-quotes) on deskt
 
 #### Local research regression
 
-Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. It follows **Compare sellers** from a guide by keyboard, checks the selected model, condition, market, quote form and return link, and confirms that opening the link sends nothing. No provider credentials are required.
+Run `node --test test/shortlist*.test.ts` offline. The [HTTP and provider tests](../test/shortlist-checks.test.ts) inject transports. The [browser suite](../scripts/validation/fixture.mjs) also exercises a local live profile using controlled responses. It follows **Compare sellers** from a guide by keyboard, checks the selected model, condition, market, quote form and return link, and confirms that opening the link sends nothing. It also copies a live comparison with a ZIP entered and checks that only public choices travel. No provider credentials are required.
 
 | Exercise | Expected result |
 |---|---|
