@@ -237,7 +237,7 @@ The [comparison](../src/reader/cross-border.js) multiplies the second price by t
 
 ### `GET /shortlist`
 
-The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's selections and edits.
+The [local shortlist](shortlist.md) supports `GET` and `HEAD`. The page and its dedicated assets set `Cache-Control: no-store`. The page allows same-origin connections and blocks form submissions. Loading it makes no provider call. Reloading clears the tab's edits and returns to the usual selections, or to those in the link that opened the page.
 
 | Local profile | Catalog and assets | Cookie |
 |---|---|---|

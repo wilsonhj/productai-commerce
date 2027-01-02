@@ -68,11 +68,13 @@ export function readComparison(search, groups) {
   if (!query.has('compare')) return null;
   let partial = false;
   /** @param {string} name */
-  const ids = name => {
-    const [value = '', ...repeated] = query.getAll(name);
+  const one = name => {
+    const [value = null, ...repeated] = query.getAll(name);
     if (repeated.length) partial = true;
-    return [...new Set(value.split(',').filter(Boolean))];
+    return value;
   };
+  /** @param {string} name */
+  const ids = name => [...new Set((one(name) ?? '').split(',').filter(Boolean))];
   const asked = ids('compare');
   /** @param {{decision: import('./model.js').Shortlist}} group @param {string} id */
   const lists = ({ decision }, id) => decision.candidates.some(candidate => candidate.id === id);
@@ -82,15 +84,16 @@ export function readComparison(search, groups) {
   const candidateIds = asked.filter(id => lists(group, id));
   const without = ids('without');
   const hiddenRequirementIds = without.filter(id => group.decision.requirements.some(requirement => requirement.id === id));
-  const onlyDifferences = query.get('differences') === 'only';
-  const beside = query.get('beside');
+  const differences = one('differences');
+  const onlyDifferences = differences === 'only';
+  const beside = one('beside');
   const peerId = beside && candidateIds.slice(1).includes(beside) ? beside : null;
-  const check = query.get('check');
+  const check = one('check');
   const { pick, report } = picker(query);
   const seller = {
     candidateId: check && candidateIds.includes(check) ? check : candidateIds[0], market: pick('market'), intent: pick('fulfillment'),
   };
   partial ||= report.adjusted || candidateIds.length < asked.length || hiddenRequirementIds.length < without.length
-    || (query.has('differences') && !onlyDifferences) || beside !== peerId || (check !== null && check !== seller.candidateId);
+    || (differences !== null && !onlyDifferences) || beside !== peerId || (check !== null && check !== seller.candidateId);
   return { groupId: group.id, candidateIds, hiddenRequirementIds, onlyDifferences, peerId, seller, partial };
 }

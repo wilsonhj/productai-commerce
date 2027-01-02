@@ -224,6 +224,12 @@ async function shareLiveComparison(page, local, dispatched) {
   await section.locator('[name=market]').selectOption('DE');
   assert.equal(await page.locator('#shortlist-link-note').textContent(), '', 'a copied link that no longer matches is not called current');
   assert.match(await copyLink(page), /&market=DE&fulfillment=pickup$/);
+  // A copy that finishes after another change must not claim the new comparison was copied.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve; }); });
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await section.locator('[name=market]').selectOption('GB');
+  await page.evaluate(async () => { window.finishCopy(); await new Promise(resolve => { requestAnimationFrame(resolve); }); });
+  assert.equal(await page.locator('#shortlist-link-note').textContent(), '');
   await page.goto(link);
   await section.locator('[name=candidate]').waitFor();
   assert.deepEqual(await columns(), before);

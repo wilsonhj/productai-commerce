@@ -72,6 +72,12 @@ test('a comparison link uses only what this page lists and says when part of it 
     assert.deepEqual({ candidateIds, hiddenRequirementIds, onlyDifferences, peerId, chosen, partial },
       { candidateIds: ids, hiddenRequirementIds: [], onlyDifferences: false, peerId: null, chosen: seller('sony-a7-v'), partial: true }, query);
   }
+  // A setting given twice uses the first and says so.
+  for (const [repeat, field, value] of [['check=sony-a7-v&check=canon-r6-iii', 'seller', seller('sony-a7-v')],
+    ['differences=only&differences=off', 'onlyDifferences', true], ['beside=canon-r6-iii&beside=nikon-z6-iii', 'peerId', 'canon-r6-iii']] as const) {
+    const result = read('?compare=sony-a7-v,canon-r6-iii,nikon-z6-iii&' + repeat);
+    assert.deepEqual([result[field], result.partial], [value, true], repeat);
+  }
   // A repeated product is not an error, and nothing else in the address is read.
   const repeated = read('?compare=sony-a7-v,sony-a7-v&zip=92705&quote=1999');
   assert.deepEqual([repeated.candidateIds, repeated.partial], [['sony-a7-v'], false]);

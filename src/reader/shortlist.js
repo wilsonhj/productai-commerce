@@ -259,9 +259,15 @@ function initShortlist(root, shortlistExamples, live) {
   async function copyLink() {
     const link = shareLink();
     linkNote.textContent = '';
+    let copied = true;
     try {
       await navigator.clipboard.writeText(link);
     } catch {
+      copied = false;
+    }
+    // The comparison changed while the browser was copying, so this link is not the one on the page.
+    if (link !== shareLink()) return;
+    if (!copied) {
       // No clipboard, or no permission. Show the link, selected, to copy by hand.
       showDialog('Copy this link', `<label>Link to this comparison<input class="shortlist-link" readonly value="${escapeHtml(link)}"></label>`, share);
       dialogContent.querySelector('input').select();
